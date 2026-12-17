@@ -46,19 +46,19 @@ contains
     subroutine on_fill_clicked(data)
         use studio_construction_draft, only: construction_draft
         class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
         type(construction_draft),allocatable :: draft
         character(:),allocatable :: error
 
-        select type(s=>data)
-        type is(studio_t)
-            call prepare_boundary_fill(s,draft,error)
-            if(allocated(draft).and.len(error)==0)call finish_gui_construction(s,draft,error)
-            if(len(error)>0)then
-                call s%status%showMessage(error,6000,warning=.true.)
-            else if(allocated(draft))then
-                call close_fill(s)
-            end if
-        end select
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        call prepare_boundary_fill(s,draft,error)
+        if(allocated(draft).and.len(error)==0)call finish_gui_construction(s,draft,error)
+        if(len(error)>0)then
+            call s%status%showMessage(error,6000,warning=.true.)
+        else if(allocated(draft))then
+            call close_fill(s)
+        end if
     end subroutine on_fill_clicked
 
     module procedure build_ui

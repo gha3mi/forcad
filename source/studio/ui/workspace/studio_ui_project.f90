@@ -516,20 +516,20 @@ contains
         use qt, only: QJsonObject
         use studio_units, only: model_units,display_units
         class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
         type(QJsonObject) :: inputs
 
-        select type(s=>data)
-        type is(studio_t)
-            ! Discard stale fields if the document or its units changed while editing.
-            call sync_tool_row(s)
-            if(.not.s%unit_tool%active)return
-            inputs=QJsonObject()
-            call inputs%insert('model',trim(model_units(s%unit_tool%model%currentIndex())))
-            call inputs%insert('display',trim(display_units(s%unit_tool%display%currentIndex())))
-            call dismiss_units(s)
-            call activate_command(s,units_command,inputs)
-            call inputs%delete()
-        end select
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        ! Discard stale fields if the document or its units changed while editing.
+        call sync_tool_row(s)
+        if(.not.s%unit_tool%active)return
+        inputs=QJsonObject()
+        call inputs%insert('model',trim(model_units(s%unit_tool%model%currentIndex())))
+        call inputs%insert('display',trim(display_units(s%unit_tool%display%currentIndex())))
+        call dismiss_units(s)
+        call activate_command(s,units_command,inputs)
+        call inputs%delete()
     end subroutine
 
     module procedure set_workspace_units
@@ -1817,18 +1817,18 @@ contains
     end procedure run_project_edit
 
     module procedure finish_offset_copy
+        type(studio_t),pointer :: s
         integer :: kind,variant
         real(dp) :: offset(3)
 
-        select type(s=>data)
-        type is(studio_t)
-            if(.not.read_copy_fields(s,active_length_unit(s),kind,variant,offset))return
-            call copy_project_patch(s,kind,variant,s%copy_tool%name%text(),offset)
-        end select
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        if(.not.read_copy_fields(s,active_length_unit(s),kind,variant,offset))return
+        call copy_project_patch(s,kind,variant,s%copy_tool%name%text(),offset)
     end procedure finish_offset_copy
 
     subroutine copy_project_patch(s,kind,variant,name,offset)
-        type(studio_t),intent(inout) :: s
+        type(studio_t),intent(inout),target :: s
         integer,intent(in) :: kind,variant
         character(*),intent(in) :: name
         real(dp),intent(in),optional :: offset(3)

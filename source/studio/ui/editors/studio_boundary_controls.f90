@@ -202,7 +202,6 @@ contains
         type(selection_target_t),allocatable :: selected(:)
         type(studio_native_patch) :: candidate
         integer :: created,kind,side_sources(6),side_axes(2,6)
-        real(rk),allocatable :: trim_points(:,:,:)
         character(:),allocatable :: name
 
         associate(t=>s%fill_tool)
@@ -222,7 +221,7 @@ contains
             call publish_boundary_feature(s%document%patches,t%mode,selected,0,0.0_rk,name,kind,created,error, &
                 auto_arrange=t%automatic%isChecked(),side_sources=side_sources,side_axes=side_axes,candidate=candidate)
             if(len(error)==0)call prepare_single_draft(draft,candidate,name,0,multipatch_join(),error)
-            if(len(error)==0)call annotate_boundary_draft(draft,t%mode,side_sources,side_axes,trim_points)
+            if(len(error)==0)call annotate_boundary_draft(draft,t%mode,side_sources,side_axes)
         end associate
     end subroutine prepare_boundary_fill
 

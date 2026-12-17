@@ -123,7 +123,7 @@ contains
         call source%line('program rebuild_forcad_project')
         call source%line('    use forcad, only: rk, nurbs_curve, nurbs_surface, nurbs_volume, &')
         call source%line('        nurbs_multipatch_curve, nurbs_multipatch_surface, nurbs_multipatch_volume')
-        if(size(roots)>0)call source%line('    use forcad, only: parametric_model, coordinate_frame')
+        if(size(roots)>0)call source%line('    use forcad, only: parametric_model, coordinate_frame, world_frame')
         if(document_mesh_count(document)>0)call source%line('    use forcad_utils, only: export_vtk_legacy')
         call source%line('    implicit none')
         call source%line('')
@@ -282,7 +282,7 @@ contains
         call source%line('')
         key=quoted(d%model%name(id))
         if(info%source==0)then
-            call source%line('        frame = coordinate_frame()')
+            call source%line('        frame = world_frame')
             associate(f=>info%placement)
                 if(any(f%origin/=0))call source%reals('frame%origin',f%origin)
                 do i=1,3

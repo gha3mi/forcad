@@ -131,7 +131,7 @@ contains
     subroutine annotate_boundary_draft(draft,mode,side_sources,side_axes,trim_points,output_index)
         type(construction_draft),intent(inout) :: draft
         integer,intent(in) :: mode,side_sources(:),side_axes(:,:)
-        real(rk),allocatable,intent(in) :: trim_points(:,:,:)
+        real(rk),optional,intent(in) :: trim_points(:,:,:)
         integer,optional,intent(in) :: output_index
         integer :: i,n,rank
         i=1
@@ -142,7 +142,7 @@ contains
                 rank=boundary_input_rank(mode)
                 o%side_sources(:n)=side_sources(:n)
                 o%side_axes(:rank,:n)=side_axes(:rank,:n)
-            else if(allocated(trim_points))then
+            else if(present(trim_points))then
                 allocate(o%trim_points(3,2,size(trim_points,3)),source=0.0_rk)
                 o%trim_points(:size(trim_points,1),:,:)=trim_points
                 select type(g=>draft%patches(i)%geometry)

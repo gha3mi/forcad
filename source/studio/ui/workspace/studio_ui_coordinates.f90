@@ -202,41 +202,42 @@ contains
 
     subroutine finish_edit(data)
         class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
         real(dp) :: v(3,5)
         integer :: i,j
         character(:),allocatable :: error
-        select type(s=>data)
-        type is(studio_t)
-            associate(c=>s%coordinates)
-                if(.not.c%active)return
-                if(c%stamp/=document_undo_stamp(s%document).or.c%document/=s%document%document_revision.or. &
-                   c%model_unit/=s%document%model_unit.or.c%unit/=active_length_unit(s).or.c%frame_id/=s%document%frames%active)then
-                    call exit_editor(s)
-                    call s%status%showMessage('The project or working frame changed. Start the edit again.',4500)
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        associate(c=>s%coordinates)
+            if(.not.c%active)return
+            if(c%stamp/=document_undo_stamp(s%document).or.c%document/=s%document%document_revision.or. &
+               c%model_unit/=s%document%model_unit.or.c%unit/=active_length_unit(s).or.c%frame_id/=s%document%frames%active)then
+                call exit_editor(s)
+                call s%status%showMessage('The project or working frame changed. Start the edit again.',4500)
+                return
+            end if
+            v=0.0_dp
+            do j=1,c%selector%count()
+                do i=1,3
+                    if(parse_parameter_number(c%decimal,c%field(i,j)%text(),v(i,j)))cycle
+                    call c%selector%setCurrentIndex(j-1)
+                    call focus_exact_input(c%field(i,j))
+                    call s%status%showMessage('Enter a finite value for '//c%field(i,j)%accessibleName(),4500,warning=.true.)
                     return
-                end if
-                v=0.0_dp
-                do j=1,c%selector%count()
-                    do i=1,3
-                        if(parse_parameter_number(c%decimal,c%field(i,j)%text(),v(i,j)))cycle
-                        call c%selector%setCurrentIndex(j-1)
-                        call focus_exact_input(c%field(i,j))
-                        call s%status%showMessage('Enter a finite value for '//c%field(i,j)%accessibleName(),4500,warning=.true.)
-                        return
-                    end do
                 end do
-                if(c%affine)then
-                    call commit_matrix(s,v,error)
-                else
-                    call commit_frame(s,v,error)
-                end if
-                if(len(error)>0)then
-                    call s%status%showMessage(error,5000,warning=.true.)
-                else
-                    call exit_editor(s)
-                end if
-            end associate
-        end select
+            end do
+            if(c%affine)then
+                call commit_matrix(s,v,error)
+            else
+                call commit_frame(s,v,error)
+            end if
+            if(len(error)>0)then
+                call s%status%showMessage(error,5000,warning=.true.)
+            else
+                call exit_editor(s)
+            end if
+        end associate
     end subroutine
 
     subroutine commit_frame(s,v,error)

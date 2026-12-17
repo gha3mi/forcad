@@ -1,6 +1,6 @@
 module studio_mcp_design
     use qt, only: QJsonArray,QJsonObject,QJsonValue_String,QJsonValue_Object,QJsonValue_Array
-    use forcad, only: rk,coordinate_frame,design_definition
+    use forcad, only: rk,coordinate_frame,world_frame,design_definition
     use studio_dimensions, only: feature_action
     use studio_state, only: studio_t
     use studio_presentation_text, only: integer_text,number_text
@@ -243,7 +243,7 @@ contains
     end subroutine
 
     subroutine finish_linked(s,name,edit,result,error)
-        type(studio_t),intent(inout) :: s
+        type(studio_t),intent(inout),target :: s
         character(*),intent(in) :: name
         type(dimension_edit),intent(inout) :: edit
         type(QJsonObject),intent(inout) :: result
@@ -275,7 +275,7 @@ contains
     end subroutine
 
     subroutine linked_profile(s,args,operation,kind,id,direction,origin,key,result,error)
-        type(studio_t),intent(inout) :: s
+        type(studio_t),intent(inout),target :: s
         type(QJsonObject),intent(in) :: args
         integer,intent(in) :: operation,kind,id
         real(rk),intent(in) :: direction(3),origin(3)
@@ -303,7 +303,7 @@ contains
     end subroutine
 
     subroutine linked_primitive(s,args,result,handled,error)
-        type(studio_t),intent(inout) :: s
+        type(studio_t),intent(inout),target :: s
         type(QJsonObject),intent(in) :: args
         type(QJsonObject),intent(inout) :: result
         logical,intent(out) :: handled
@@ -327,7 +327,7 @@ contains
     end subroutine
 
     subroutine create_primitive(s,step,result,error)
-        type(studio_t),intent(inout) :: s
+        type(studio_t),intent(inout),target :: s
         type(QJsonObject),intent(in) :: step
         type(QJsonObject),intent(inout) :: result
         character(:),allocatable,intent(out) :: error
@@ -365,7 +365,7 @@ contains
             if(step%valueType('frame')==QJsonValue_String)then
                 edit%frame_index=s%document%frames%index_of(step%stringValue('frame'))
                 edit%base=base
-                base=coordinate_frame()
+                base=world_frame
             end if
         end if
         if(step%contains('normal'))then

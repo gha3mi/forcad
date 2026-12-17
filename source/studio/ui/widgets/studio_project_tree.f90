@@ -308,7 +308,7 @@ contains
         type(QTreeWidgetItem) :: item
         type(QHeaderView) :: header
         type(QFontMetrics) :: metrics
-        integer :: id,slot,existing,state
+        integer :: id,slot,existing,state,digits
         logical :: new_row,stale,validity_changed
 
         if(present(changed))changed=.false.
@@ -356,7 +356,8 @@ contains
             ! Bound the widest count once, without asking Qt to measure thousands of member rows.
             metrics=QFontMetrics(view%tree%font())
             header=view%tree%header()
-            call header%resizeSection(count_column,metrics%horizontalAdvance(repeat('8',len(integer_text(view%row_count))))+16)
+            digits=len(integer_text(view%row_count))
+            call header%resizeSection(count_column,metrics%horizontalAdvance(repeat('8',digits))+16)
             call metrics%delete()
         end if
     end subroutine fill_project_mesh_rows

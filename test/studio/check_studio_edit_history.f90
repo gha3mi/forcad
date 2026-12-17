@@ -30,7 +30,7 @@ contains
         character(*),intent(in) :: output_dir
         character(*),parameter :: group='studio_edit_history'
         type(studio_document_t) :: doc,clip
-        type(dimension_edit) :: edit
+        type(dimension_edit) :: sheet,extrusion
         type(coordinate_frame) :: base
         type(frame_collection) :: next
         type(single_patch_controls) :: initial,after
@@ -52,20 +52,27 @@ contains
         associate(c=>doc%patches)
             face=c%patch_count(2)+1
             solid=c%patch_count(3)+1
-            edit=dimension_edit(shape=rectangle_shape,kind=2,variant=face,frame_index=1,base=base)
-            edit%placement%origin=[1,2,3]
+            sheet%shape=rectangle_shape
+            sheet%kind=2
+            sheet%variant=face
+            sheet%frame_index=1
+            sheet%base=base
+            sheet%placement%origin=[1,2,3]
             call resolve_fields(c%design,unit_mm,2,face,['Width ','Height'],[character(18)::'Width=20','Height=2*Width'], &
-                unit_mm,edit%fields,values,error)
+                unit_mm,sheet%fields,values,error)
             if(len(error)>0)error stop error
-            call create_design_patch(c,edit,'Sheet',error)
+            call create_design_patch(c,sheet,'Sheet',error)
             if(len(error)>0)error stop error
             width=c%design%model%id('Width')
             height=c%design%model%id('Height')
-            edit=dimension_edit(shape=-extrude_operation,kind=3,variant=solid,source=c%linked_feature(2,face))
-            edit%axis=[0,0,1]
-            call resolve_fields(c%design,unit_mm,3,solid,['Depth'],['Depth=5'],unit_mm,edit%fields,values(:1),error)
+            extrusion%shape=-extrude_operation
+            extrusion%kind=3
+            extrusion%variant=solid
+            extrusion%source=c%linked_feature(2,face)
+            extrusion%axis=[0,0,1]
+            call resolve_fields(c%design,unit_mm,3,solid,['Depth'],['Depth=5'],unit_mm,extrusion%fields,values(:1),error)
             if(len(error)>0)error stop error
-            call create_design_patch(c,edit,'Solid',error)
+            call create_design_patch(c,extrusion,'Solid',error)
             if(len(error)>0)error stop error
             call mark_document_saved(doc)
             stamp=document_undo_stamp(doc)

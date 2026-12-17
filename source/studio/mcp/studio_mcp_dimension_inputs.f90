@@ -15,7 +15,7 @@ module studio_mcp_dimension_inputs
 contains
 
     integer function node_handle(d,args,key) result(id)
-        type(studio_design_t),allocatable,intent(in) :: d
+        class(studio_design_t),allocatable,intent(in) :: d
         type(QJsonObject),intent(in) :: args
         character(*),intent(in) :: key
         id=0
@@ -44,7 +44,7 @@ contains
 
     ! Translate typed inputs to exactly the same fields used by the inline editor.
     subroutine input_text(d,input,creating,text,error)
-        type(studio_design_t),allocatable,intent(in) :: d
+        class(studio_design_t),allocatable,intent(in) :: d
         type(QJsonObject),intent(in) :: input
         logical,intent(in) :: creating
         character(:),allocatable,intent(out) :: text,error

@@ -1171,26 +1171,27 @@ contains
     subroutine align_selection(data)
         use forcad, only: align_frames
         class(*),optional,intent(inout) :: data
+        type(studio_t),pointer :: s
         type(affine_transform_t) :: transform
         integer :: from,to
-        select type(s=>data)
-        type is(studio_t)
-            associate(a=>s%alignment)
-                if(.not.a%active)return
-                from=a%source%currentIndex()
-                to=a%destination%currentIndex()
-                if(.not.alignment_available(s).or..not.alignment_current(s).or. &
-                    .not.a%frames%matches_placement(s%document%frames,from).or..not.a%frames%matches_placement(s%document%frames,to))then
-                    call close_alignment(s)
-                    call s%status%showMessage('The selection or frames changed. Choose Align frames again.',5000,warning=.true.)
-                    return
-                end if
-                call align_frames(a%frames%placement_at(from),a%frames%placement_at(to),transform%linear,transform%offset)
-            end associate
-            call close_alignment(s)
-            call apply_geometry_transform(s,transform,fit_after=.false.)
-            call s%surface%setFocus()
-        end select
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        associate(a=>s%alignment)
+            if(.not.a%active)return
+            from=a%source%currentIndex()
+            to=a%destination%currentIndex()
+            if(.not.alignment_available(s).or..not.alignment_current(s).or. &
+                .not.a%frames%matches_placement(s%document%frames,from).or..not.a%frames%matches_placement(s%document%frames,to))then
+                call close_alignment(s)
+                call s%status%showMessage('The selection or frames changed. Choose Align frames again.',5000,warning=.true.)
+                return
+            end if
+            call align_frames(a%frames%placement_at(from),a%frames%placement_at(to),transform%linear,transform%offset)
+        end associate
+        call close_alignment(s)
+        call apply_geometry_transform(s,transform,fit_after=.false.)
+        call s%surface%setFocus()
     end subroutine
 
     module procedure apply_geometry_transform

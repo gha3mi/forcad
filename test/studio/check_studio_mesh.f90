@@ -31,7 +31,7 @@ contains
         integer,intent(inout) :: ti
         character(*),intent(in) :: directory
         type(studio_t),target :: s
-        type(dimension_edit) :: edit
+        type(dimension_edit) :: box(3)
         type(document_undo_result_t) :: undone
         type(mesh_source_t) :: source
         type(mesh_publication_t) :: publication
@@ -50,12 +50,14 @@ contains
         s%document%model_unit=unit_mm
         do i=1,3
             id=s%document%patches%patch_count(3)+1
-            edit=dimension_edit(shape=box_shape,kind=3,variant=id)
-            edit%placement%origin(2)=50*i
+            box(i)%shape=box_shape
+            box(i)%kind=3
+            box(i)%variant=id
+            box(i)%placement%origin(2)=50*i
             call resolve_fields(s%document%patches%design,unit_mm,3,id,[character(6)::'Width','Depth','Height'], &
-                [character(16)::widths(i),'10','5'],unit_mm,edit%fields,values,error)
+                [character(16)::widths(i),'10','5'],unit_mm,box(i)%fields,values,error)
             if(len(error)>0)error stop error
-            call create_design_patch(s%document%patches,edit,'Box',error)
+            call create_design_patch(s%document%patches,box(i),'Box',error)
             if(len(error)>0)error stop error
             source=read_document_mesh_source(s%document,3,id,0,0)
             call generate_document_mesh(s%document,source,[2,1,1],.false.,0,.false.,publication,error, &

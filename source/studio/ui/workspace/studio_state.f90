@@ -526,6 +526,9 @@ contains
         select type(data)
         type is(studio_callback_t)
             workspace=>data%workspace
+        type is(studio_t)
+            ! Qt passes the workspace itself to controls that share shortcut handlers.
+            workspace=>data%callback%workspace
         end select
     end function callback_workspace
     logical function scene_patch_drawn(s,kind,variant) result(drawn)

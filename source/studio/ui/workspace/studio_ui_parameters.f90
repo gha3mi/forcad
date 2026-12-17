@@ -432,21 +432,22 @@ contains
     subroutine begin_expression(reason,data)
         integer,intent(in) :: reason
         class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
         type(QLineEdit) :: field
         type(QWidget) :: viewport
-        select type(s=>data)
-        type is(studio_t)
-            if(reason<0.or.s%parameters%binding)return
-            if(s%parameters%table%currentColumn()==1)then
-                call expression_editor(s,field)
-            else if(s%parameters%table%currentColumn()==0)then
-                ! A Tab can open the next editor before Qt deletes the name editor.
-                viewport=s%parameters%table%viewport()
-                call viewport%findChild('',field)
-                if(field%isNull())return
-                if(field%inherits('QLineEdit'))call field%setObjectName('studioParameterName')
-            end if
-        end select
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        if(reason<0.or.s%parameters%binding)return
+        if(s%parameters%table%currentColumn()==1)then
+            call expression_editor(s,field)
+        else if(s%parameters%table%currentColumn()==0)then
+            ! A Tab can open the next editor before Qt deletes the name editor.
+            viewport=s%parameters%table%viewport()
+            call viewport%findChild('',field)
+            if(field%isNull())return
+            if(field%inherits('QLineEdit'))call field%setObjectName('studioParameterName')
+        end if
     end subroutine
 
     subroutine expression_editor(s,field)
@@ -474,33 +475,34 @@ contains
     subroutine insert_function(index,data)
         integer,intent(in) :: index
         class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
         type(QLineEdit) :: field
         character(:),allocatable :: text,token
         integer :: pos,row
         if(index<1.or.index>size(functions))return
-        select type(s=>data)
-        type is(studio_t)
-            associate(v=>s%parameters)
-                call v%fx%setCurrentIndex(0)
-                row=v%table%currentRow()
-                if(row<0)return
-                call v%table%setCurrentCell(row,1)
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        associate(v=>s%parameters)
+            call v%fx%setCurrentIndex(0)
+            row=v%table%currentRow()
+            if(row<0)return
+            call v%table%setCurrentCell(row,1)
+            call expression_editor(s,field)
+            if(field%isNull())then
+                call v%table%edit(row,1)
                 call expression_editor(s,field)
-                if(field%isNull())then
-                    call v%table%edit(row,1)
-                    call expression_editor(s,field)
-                end if
-                if(field%isNull())return
-                if(.not.field%inherits('QLineEdit'))return
-                text=field%text()
-                pos=field%intProperty('cursorPosition')
-                if(pos<0.or.pos>len(text))return
-                token=trim(functions(lbound(functions,1)+index-1))//'('
-                call field%setText(text(:pos)//token//')'//text(pos+1:))
-                call field%setFocus()
-                call field%setProperty('cursorPosition',pos+len(token))
-            end associate
-        end select
+            end if
+            if(field%isNull())return
+            if(.not.field%inherits('QLineEdit'))return
+            text=field%text()
+            pos=field%intProperty('cursorPosition')
+            if(pos<0.or.pos>len(text))return
+            token=trim(functions(lbound(functions,1)+index-1))//'('
+            call field%setText(text(:pos)//token//')'//text(pos+1:))
+            call field%setFocus()
+            call field%setProperty('cursorPosition',pos+len(token))
+        end associate
     end subroutine
 
     subroutine complete_expression(text,data)
@@ -654,47 +656,48 @@ contains
     ! Follow the reverse graph once on demand, even if several paths converge.
     subroutine highlight_users(data)
         class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
         type(selection_target_t),allocatable :: targets(:)
         integer,allocatable :: queue(:),users(:)
         logical,allocatable :: seen(:)
         integer :: i,j,id,n,last,total
-        select type(s=>data)
-        type is(studio_t)
-            associate(c=>s%document%patches,d=>s%document%patches%design)
-                if(s%parameters%selected<1)return
-                n=d%model%definition_count()
-                allocate(queue(n),targets(n))
-                allocate(seen(n),source=.false.)
-                queue(1)=s%parameters%selected
-                seen(queue(1))=.true.
-                i=1
-                last=1
-                total=0
-                do while(i<=last)
-                    id=queue(i)
-                    associate(b=>d%links(id))
-                        if(b%kind>0.and.b%variant>0)then
-                            if(c%linked_feature(b%kind,b%variant)==id)then
-                                total=total+1
-                                targets(total)=selection_target_t(selection_patch,b%variant,b%kind)
-                            end if
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        associate(c=>s%document%patches,d=>s%document%patches%design)
+            if(s%parameters%selected<1)return
+            n=d%model%definition_count()
+            allocate(queue(n),targets(n))
+            allocate(seen(n),source=.false.)
+            queue(1)=s%parameters%selected
+            seen(queue(1))=.true.
+            i=1
+            last=1
+            total=0
+            do while(i<=last)
+                id=queue(i)
+                associate(b=>d%links(id))
+                    if(b%kind>0.and.b%variant>0)then
+                        if(c%linked_feature(b%kind,b%variant)==id)then
+                            total=total+1
+                            targets(total)=selection_target_t(selection_patch,b%variant,b%kind)
                         end if
-                    end associate
-                    call d%model%dependencies(d%model%name(id),users=users)
-                    do j=1,size(users)
-                        if(seen(users(j)))cycle
-                        seen(users(j))=.true.
-                        last=last+1
-                        queue(last)=users(j)
-                    end do
-                    i=i+1
+                    end if
+                end associate
+                call d%model%dependencies(d%model%name(id),users=users)
+                do j=1,size(users)
+                    if(seen(users(j)))cycle
+                    seen(users(j))=.true.
+                    last=last+1
+                    queue(last)=users(j)
                 end do
-            end associate
-            if(total>0)then
-                call apply_workspace_selection_batch(s,targets(:total),selection_replace)
-            else
-                call s%status%showMessage('No linked geometry uses this parameter.',3000)
-            end if
-        end select
+                i=i+1
+            end do
+        end associate
+        if(total>0)then
+            call apply_workspace_selection_batch(s,targets(:total),selection_replace)
+        else
+            call s%status%showMessage('No linked geometry uses this parameter.',3000)
+        end if
     end subroutine
 end submodule studio_ui_parameters

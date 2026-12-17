@@ -1,4 +1,4 @@
-module forcad_test_studio_assistant_actions
+module test_actions
     use forunittest, only: unit_tests
     use studio_command_registry, only: command_entry, direct_command, command_context, command_index, command_enabled, command_requires_approval, &
         search_commands, operation_records_edit, local_only, commands
@@ -10,11 +10,11 @@ module forcad_test_studio_assistant_actions
         patch_colors_command,interface_issues_command
     implicit none
     private
-    public :: run_studio_assistant_actions_tests, run_assistant_panel_tests, run_registered_operations_tests
+    public :: run_studio_assistant_actions_tests, run_assistant_panel_tests, run_registry_tests
 
 contains
 
-    subroutine run_registered_operations_tests(ut,ti,directory)
+    subroutine run_registry_tests(ut,ti,directory)
         use, intrinsic :: iso_fortran_env, only: int64
         use forcad,only: rk
         use qt, only: QJsonDocument,QJsonDocument_fromJson,QApplication_processEvents,QThread_msleep
@@ -661,7 +661,7 @@ contains
             call execute_operation(w,'execute',args,result)
             call args%delete()
         end subroutine issue
-    end subroutine run_registered_operations_tests
+    end subroutine run_registry_tests
 
     subroutine run_assistant_panel_tests(ut, ti)
         use qt, only: QApplication_processEvents, QWidget, QMainWindow, QToolButton, QRect, QPoint, Qt_RightDockWidgetArea
@@ -937,4 +937,4 @@ contains
         ti = ti + 1
     end subroutine check_opencode_model_selection
 
-end module forcad_test_studio_assistant_actions
+end module test_actions

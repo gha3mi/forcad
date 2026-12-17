@@ -1,11 +1,12 @@
 module forcad_test_studio_widgets
-    use studio_state, only: studio_t, initialize_state, area_box, area_lasso
-    use qt, only: QtfWidget, QScrollArea, QScrollBar, QTimer, QWidget, QStackedWidget, QToolButton, QAbstractButton, QImage, QColor, &
-        QPainter, QLabel, QLineEdit, QTimer_singleShot, QApplication_activeModalWidget, qt_string, QApplication_processEvents, &
-        QMouseEvent, QCoreApplication_sendEvent, QEvent_MouseButtonPress, QEvent_MouseMove, QEvent_MouseButtonRelease, &
-        Qt_LeftButton, Qt_NoButton, QKeyEvent, Qt_Key_Return, Qt_Key_Escape, QEvent_KeyPress, QProgressBar, QJsonObject, QPoint, &
-        QPushButton, QEvent_MouseButtonDblClick, QTabBar, QRect, QJsonDocument, QJsonDocument_fromJson, QThread_msleep, QJsonArray, &
-        QComboBox, QMainWindow, QTabWidget, QCheckBox, QTableWidget, QTableWidgetItem
+    use studio_state, only: studio_t, initialize_state, area_box, area_lasso, viewport_workload_t
+    use qt, only: QtfWidget, QScrollArea, QScrollBar, QTimer, QWidget, QStackedWidget, QToolButton, QAbstractButton, QImage, &
+        QColor, QPainter, QLabel, QLineEdit, QTimer_singleShot, QApplication_activeModalWidget, qt_string, &
+        QApplication_processEvents, QMouseEvent, QCoreApplication_sendEvent, QEvent_MouseButtonPress, QEvent_MouseMove, &
+        QEvent_MouseButtonRelease, Qt_LeftButton, Qt_NoButton, QKeyEvent, Qt_Key_Return, Qt_Key_Escape, QEvent_KeyPress, &
+        QProgressBar, QJsonObject, QPoint, QPushButton, QEvent_MouseButtonDblClick, QTabBar, QRect, QJsonDocument, &
+        QJsonDocument_fromJson, QThread_msleep, QJsonArray, QComboBox, QMainWindow, QTabWidget, QCheckBox, QTableWidget, &
+        QTableWidgetItem, QMenu, Qt_Key_Down, QTreeWidgetItem, QAction, QPlainTextEdit, QHeaderView, QSize, QObject, QTextEdit
     use studio_construction, only: construct_studio_primitive
     use studio_edit_history, only: document_undo_stamp, undo_document_edit, document_undo_result_t
     use studio_single_patch, only: commit_single_patch_split, single_patch_controls, read_single_patch_controls, &
@@ -13,16 +14,36 @@ module forcad_test_studio_widgets
         studio_native_patch, copy_single_patch_geometry, active_patch_id
     use studio_document, only: set_document_project_directory, studio_document_t
     use studio_ui, only: build_ui, invoke_command, select_multipatch_group, rebuild_project_tree, apply_workspace_selection, &
-        set_panel_visibility, open_project_tab, apply_workspace_selection_batch
+        set_panel_visibility, open_project_tab, apply_workspace_selection_batch, generate_workspace_mesh, select_project_mesh, &
+        set_workspace_grid_spacing, workspace_command_context
     use forunittest, only: unit_tests
     use forcad_test_studio_working_frames, only: check_control_drag_coordinates
-    use, intrinsic :: iso_fortran_env, only: int8
-    use studio_viewport_camera, only: settle_camera_frame
-    use studio_display_refinement, only: watch_panel_scroll, refined_frame_ready
+    use, intrinsic :: iso_fortran_env, only: int8, int64
+    use studio_viewport_camera, only: settle_camera_frame, frame_workspace_scene, workspace_view_hit, prepare_camera, &
+        project_vertex, viewport_camera, look_normal_to_frame, set_viewport_orientation, viewport_sample_count, &
+        clear_fit_bounds, fit_around_panels, set_camera_reference, gizmo_screen_axes, live_viewport_point, set_grid_plane, &
+        orbit_live_viewport
+    use studio_display_refinement, only: watch_panel_scroll, refined_frame_ready, connect_display_refinement, &
+        request_display_refinement, finish_display_refinement, display_grid_current
     use, intrinsic :: iso_c_binding, only: c_double
     use studio_signals, only: connect_notification
-    use studio_canvas_construction,only: finish_canvas_construction
-    use studio_commands, only: studio_samples, viewport_shaded, viewport_wireframe, quality_presentation, quality_custom
+    use studio_canvas_construction, only: finish_canvas_construction, construction_click, construction_move, &
+        construction_release, cancel_canvas_construction
+    use studio_commands, only: studio_samples, viewport_shaded, viewport_wireframe, quality_presentation, quality_custom, &
+        find_command, multipatch_ribbon_tab, interface_guides_command, interface_issues_command, undo_patch_command, &
+        show_inspector_command, toggle_panel_command_base, toggle_inspector_command, canvas_command, deform_command, &
+        primitive_command, redo_patch_command, extract_patch_command, extract_section_command, mirror_command, &
+        linear_pattern_command, circular_pattern_command, fillet_command, chamfer_command, units_command, select_tool_command, &
+        clear_selection_command, fit_scene_command, fit_around_panels_command, project_show_all_command, grid_snap, &
+        home_command, resume_project_command, grid_spacing_command, view_ribbon_tab, project_ribbon_tab, quality_balanced, &
+        frame_choice_command, construction_command, inspect_design_command, loft_command, project_rename_command, &
+        model_ribbon_tab, measure_geometry_command, apply_interval_command, mesh_sizing_command, &
+        toggle_patch_inspection_command, mesh_ribbon_tab, show_knots_command, domain_probe_command, domain_split_command, &
+        edit_interval_axis_base, insert_knot_command, remove_knot_command, split_patch_command, refine_command, &
+        elevate_degree_command, reduce_degree_command, insert_assembly_knot_command, elevate_assembly_degree_command, &
+        mesh_edges_command, translate_geometry_command, transform_exact_base, transform_apply_command, transform_done_command, &
+        transform_command, affine_geometry_command, frame_align_command, fill_surface_command, extrude_command, &
+        revolve_command, sweep_command, frame_create_command
     use studio_preferences, only: workspace_preferences_t, read_preferences, write_preferences
     use qt_core_classes, only: QSettings
     use studio_storage_paths, only: studio_sample_path
@@ -30,9 +51,53 @@ module forcad_test_studio_widgets
     use studio_measure_dialog, only: show_geometry_measure
     use studio_measurements, only: measurement_t
     use studio_help_dialog, only: show_about_dialog
-    use studio_presentation_text, only: studio_version
-    use studio_units, only: unit_mm
-    use studio_viewport_depth, only: viewport_depth_t,quad_may_cover_sample
+    use studio_presentation_text, only: studio_version, number_text, integer_text
+    use studio_units, only: unit_mm, unit_cm, unitless
+    use studio_viewport_depth, only: viewport_depth_t, quad_may_cover_sample
+    use studio_command_registry, only: registered_command, command_enabled
+    use studio_operations, only: execute_operation
+    use forcad_utils, only: boundary_axes
+    use studio_multipatch, only: multipatch_join, same_join, multipatch_draft
+    use studio_multipatch_dialog, only: show_orientation, read_orientation
+    use forcad, only: rk, coordinate_frame, make_coordinate_frame, nurbs_volume, plane_yz, nurbs_curve
+    use studio_forcad, only: line_shape, rectangle_shape, box_shape, circle_shape, studio_native_patch, stage_studio_primitive, &
+        extrude_operation, rk, point_shape, arc_shape, cylinder_shape, tube_shape, revolve_operation, evaluate_patch
+    use studio_interface_display, only: join_category, join_labels, position_join, first_join, tangent_join, second_join, &
+        curvature_join, higher_join, free_join, invalid_join, ambiguous_join, unjoined_pair, show_issues, interface_display, &
+        prepare_interfaces
+    use studio_multipatch_collection, only: save_multipatch
+    use studio_scene, only: refresh_studio_scene, studio_scene_set_visible, set_studio_material, get_studio_material, &
+        geometry_center
+    use studio_viewport_interfaces, only: interface_hit, interface_description, legend_boxes
+    use studio_project_tree, only: scene_filter_multipatches, scene_filter_all, scene_feature_row
+    use studio_viewport_deformation, only: press_lattice, drag_lattice, close_deformation_controls, finish_lattice_drag, &
+        cancel_lattice_drag
+    use studio_selection, only: selection_patch, selection_control, selection_target_t, selection_replace, selection_add, &
+        pick_edge, pick_face
+    use studio_canvas_controls, only: display_control_fields
+    use studio_knot_interaction, only: domain_knot_anchor
+    use,intrinsic :: iso_fortran_env, only: int64
+    use studio_status_hints, only: status_hint_text
+    use studio_status_bar, only: studio_status_log
+    use studio_project_file, only: reset_project_document, save_project_document
+    use studio_tool_style, only: exit_construction, exit_control
+    use studio_mcp_view, only: set_workspace, inspect_view, set_mesh_view
+    use studio_multipatch_refinement, only: edit_document_knots, move_document_knots
+    use studio_mcp_construction, only: build_model
+    use studio_mcp_transforms, only: transform_selection, transform_scene
+    use studio_viewport_transform, only: transform_gizmo_point, transform_gizmo_pivot
+    use studio_assistant_transcript, only: assistant_transcript_t
+    use studio_assistant_markup, only: assistant_html
+    use studio_workspace_preferences, only: apply_viewport_preferences
+    use studio_live_viewport, only: paint_live_viewport
+    use studio_construction_draft, only: construction_draft
+    use studio_boundary_controls, only: prepare_boundary_fill
+    use studio_mesh_operations, only: read_document_mesh_source, generate_document_mesh, mesh_source_t, mesh_publication_t
+    use studio_viewport_scene, only: pick_scene_patch
+    use studio_viewport_mesh, only: pick_mesh_cell, mesh_section_position
+    use studio_viewport_selection, only: collect_viewport_region
+    use studio_control_editor, only: edit_multipatch_controls
+    use studio_multipatch_controls, only: multipatch_controls_t, read_document_multipatch_controls, assembly_control_id
     implicit none
     private
     integer :: finding_mesh=0,finding_cell=0
@@ -151,7 +216,6 @@ contains
     end subroutine run_studio_widgets_tests
 
     subroutine dismiss_iges_menu(data)
-        use qt, only: QMenu
         class(*),intent(inout),optional :: data
         type(QMenu) :: menu
 
@@ -163,7 +227,6 @@ contains
     end subroutine
 
     subroutine keep_iges_values(data)
-        use qt, only: QMenu,Qt_Key_Down
         class(*),intent(inout),optional :: data
         type(QMenu) :: menu
         type(QKeyEvent) :: event
@@ -184,10 +247,6 @@ contains
     end subroutine
 
     subroutine check_command_registry(ut,ti,s)
-        use studio_command_registry, only: registered_command
-        use studio_commands, only: find_command
-        use studio_operations, only: execute_operation
-        use, intrinsic :: iso_fortran_env, only: int64
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
         type(studio_t),intent(inout),target :: s
@@ -318,9 +377,6 @@ contains
     end subroutine find_working_grid
 
     subroutine check_join_orientation(ut,ti)
-        use forcad_utils,only: boundary_axes
-        use studio_multipatch,only: multipatch_join,same_join
-        use studio_multipatch_dialog,only: show_orientation,read_orientation
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
         type(QWidget) :: parent
@@ -367,18 +423,6 @@ contains
     end subroutine check_join_orientation
 
     subroutine check_join_display(ut,ti,directory)
-        use studio_operations, only: execute_operation
-        use, intrinsic :: iso_fortran_env,only: int64
-        use forcad,only: rk
-        use studio_commands,only: multipatch_ribbon_tab,interface_guides_command,interface_issues_command,undo_patch_command
-        use studio_forcad,only: line_shape,rectangle_shape,box_shape
-        use studio_interface_display,only: join_category,join_labels,position_join,first_join,tangent_join,second_join, &
-            curvature_join,higher_join,free_join,invalid_join,ambiguous_join,unjoined_pair,show_issues,interface_display,prepare_interfaces
-        use studio_multipatch,only: multipatch_draft,multipatch_join
-        use studio_multipatch_collection,only: save_multipatch
-        use studio_scene,only: refresh_studio_scene,studio_scene_set_visible
-        use studio_viewport_camera,only: frame_workspace_scene,workspace_view_hit
-        use studio_viewport_interfaces,only: interface_hit,interface_description,legend_boxes
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
         character(*),intent(in) :: directory
@@ -500,8 +544,6 @@ contains
         call s%window%delete()
     contains
         subroutine check_panel_switches()
-            use studio_commands,only: show_inspector_command,toggle_panel_command_base,toggle_inspector_command,canvas_command
-            use studio_ui,only: generate_workspace_mesh,select_project_mesh
             integer :: mesh
             integer(int64) :: stamp
 
@@ -546,8 +588,6 @@ contains
         end subroutine check_panel_switches
 
         subroutine check_scene_search()
-            use qt,only: QTreeWidgetItem
-            use studio_project_tree,only: scene_filter_multipatches,scene_filter_all
             type(QTreeWidgetItem) :: assembly,member
             integer(int64) :: stamp,undo
 
@@ -600,17 +640,6 @@ contains
     end subroutine
 
     subroutine check_lattice_coordinates(ut,ti,directory)
-        use forcad,only: coordinate_frame,make_coordinate_frame,rk
-        use studio_commands,only: deform_command
-        use studio_forcad,only: box_shape
-        use studio_multipatch,only: multipatch_draft,multipatch_join
-        use studio_multipatch_collection,only: save_multipatch
-        use studio_presentation_text,only: number_text
-        use studio_scene,only: refresh_studio_scene
-        use studio_units,only: unit_cm
-        use studio_viewport_camera,only: frame_workspace_scene,prepare_camera,project_vertex,viewport_camera,look_normal_to_frame
-        use studio_viewport_deformation,only: press_lattice,drag_lattice,close_deformation_controls
-        use, intrinsic :: iso_fortran_env,only: int64
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
         character(*),intent(in) :: directory
@@ -747,19 +776,6 @@ contains
     end subroutine
 
     subroutine check_live_viewport_edits(ut,ti,directory)
-        use forcad,only: coordinate_frame,make_coordinate_frame,rk
-        use studio_commands,only: primitive_command,undo_patch_command,redo_patch_command,extract_patch_command,extract_section_command, &
-            mirror_command,linear_pattern_command,circular_pattern_command,fillet_command,chamfer_command,deform_command
-        use studio_selection,only: selection_patch,selection_control,selection_target_t,selection_replace
-        use studio_forcad,only: box_shape,circle_shape,rectangle_shape,studio_native_patch
-        use studio_scene,only: refresh_studio_scene
-        use studio_canvas_controls,only: display_control_fields
-        use studio_canvas_construction,only: construction_click,construction_move,construction_release
-        use studio_viewport_camera,only: look_normal_to_frame,frame_workspace_scene,prepare_camera,project_vertex,viewport_camera,set_viewport_orientation
-        use studio_viewport_deformation,only: press_lattice,drag_lattice,finish_lattice_drag,cancel_lattice_drag
-        use studio_knot_interaction,only: domain_knot_anchor
-        use studio_units,only: unit_cm
-        use,intrinsic :: iso_fortran_env,only:int64
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
         character(*),intent(in) :: directory
@@ -807,8 +823,6 @@ contains
         call w%window%delete()
     contains
         subroutine inline_units()
-            use studio_commands, only: units_command
-            use studio_units, only: unitless
             integer(int64) :: before
             logical :: ok
 
@@ -829,10 +843,6 @@ contains
             end associate
         end subroutine
         subroutine viewport_actions()
-            use qt,only: QAction
-            use studio_status_hints,only: status_hint_text
-            use studio_commands,only: select_tool_command,clear_selection_command,fit_scene_command,fit_around_panels_command, &
-                project_show_all_command,grid_snap
             integer,parameter :: shared(*)=[select_tool_command,clear_selection_command,fit_scene_command, &
                 fit_around_panels_command,project_show_all_command]
             integer :: i
@@ -868,9 +878,6 @@ contains
         end subroutine
 
         subroutine compact_status()
-            use qt,only: QPlainTextEdit
-            use studio_status_bar,only: studio_status_log
-            use studio_presentation_text,only: integer_text
             type(QLabel) :: guidance,summary
             type(QPlainTextEdit) :: history
             type(QScrollBar) :: scroll
@@ -934,10 +941,6 @@ contains
         end subroutine
 
         subroutine project_loading()
-            use studio_commands,only: home_command,resume_project_command
-            use studio_forcad,only: stage_studio_primitive
-            use studio_project_file,only: reset_project_document,save_project_document
-            use studio_scene,only: studio_scene_set_visible
             integer,parameter :: n=143
             type(QProgressBar) :: progress
             type(QLabel) :: performance
@@ -1013,8 +1016,6 @@ contains
         end subroutine project_loading
 
         subroutine compact_tool_row()
-            use studio_forcad, only: line_shape
-            use studio_tool_style, only: exit_construction
             integer :: top,edge
             integer(int64) :: before
             logical :: ok
@@ -1056,8 +1057,6 @@ contains
         end subroutine
 
         subroutine inline_grid_spacing()
-            use studio_ui, only: set_workspace_grid_spacing
-            use studio_commands, only: grid_spacing_command
             real(rk) :: initial
             integer(int64) :: before
             integer :: top
@@ -1086,9 +1085,6 @@ contains
         end subroutine
 
         subroutine quality_controls()
-            use studio_commands,only: view_ribbon_tab,project_ribbon_tab,quality_balanced,frame_choice_command,canvas_command
-            use studio_viewport_camera,only: viewport_sample_count
-            use studio_mcp_view,only: set_workspace
             type(QJsonObject) :: args,result,workspace
             character(:),allocatable :: error
             integer(int64) :: before
@@ -1166,10 +1162,6 @@ contains
         end subroutine
 
         subroutine linked_dimensions()
-            use studio_commands,only: construction_command,inspect_design_command
-            use qt,only: QHeaderView
-            use studio_project_tree,only: scene_feature_row
-            use studio_forcad,only: extrude_operation
             type(single_patch_controls) :: controls
             integer(int64) :: before,created,edited,unrelated
             type(QHeaderView) :: rows
@@ -1334,7 +1326,6 @@ contains
         end subroutine
 
         real(rk) function volume_of(id)
-            use forcad,only: nurbs_volume
             integer,intent(in) :: id
             class(*),allocatable :: geometry
             call copy_single_patch_geometry(3,id,geometry,w%document%patches)
@@ -1346,7 +1337,6 @@ contains
         end function
 
         subroutine inline_rectangle()
-            use studio_commands,only: fit_scene_command
             type(single_patch_controls) :: c
             integer(int64) :: before
             real(rk) :: pos(3)
@@ -1394,7 +1384,6 @@ contains
         end subroutine
 
         subroutine inline_sections()
-            use studio_commands,only: loft_command
             integer(int64) :: before
             integer :: first,last
             logical :: ok
@@ -1481,7 +1470,6 @@ contains
         end subroutine
 
         subroutine inline_scene_rename()
-            use studio_commands,only: project_rename_command
             character(:),allocatable :: original
             integer(int64) :: before
             logical :: ok
@@ -1517,8 +1505,6 @@ contains
         end subroutine
 
         subroutine ribbon_copies()
-            use studio_scene,only: set_studio_material,get_studio_material
-            use studio_commands,only: model_ribbon_tab
             type(QToolButton) :: duplicate,offset
             type(single_patch_controls) :: source,placed
             real(rk),parameter :: dz=3.012345678901_rk
@@ -1581,7 +1567,6 @@ contains
         end subroutine
 
         subroutine measure_and_isolate()
-            use studio_commands,only: measure_geometry_command
             type(qt_string),target :: result
             type(QToolButton) :: patch_pick,group_pick
             integer(int64) :: before
@@ -1617,7 +1602,6 @@ contains
         end subroutine
 
         subroutine check_ribbon_width()
-            use qt,only: QSize
             type(QWidget) :: strip,page
             type(QSize) :: hint
             integer :: tab
@@ -1637,10 +1621,6 @@ contains
         end subroutine
 
         subroutine compact_workspace()
-            use qt,only: QObject
-            use studio_commands,only: apply_interval_command
-            use studio_commands,only: mesh_sizing_command,toggle_patch_inspection_command,model_ribbon_tab,mesh_ribbon_tab
-            use studio_viewport_camera,only: workspace_view_hit,clear_fit_bounds,fit_around_panels
             type(QPoint) :: origin
             type(QPushButton) :: dismiss
             type(QTabBar) :: tabs
@@ -1798,9 +1778,6 @@ contains
         end subroutine
 
         subroutine precise_knot()
-            use studio_commands,only: show_knots_command,domain_probe_command,domain_split_command
-            use studio_operations,only: execute_operation
-            use studio_multipatch_refinement,only: edit_document_knots
             type(QJsonObject) :: args,result,workspace
             integer(int64) :: before,inserted
             integer :: accepted
@@ -1855,7 +1832,6 @@ contains
         end subroutine
 
         subroutine exact_patch_inputs()
-            use studio_commands,only: edit_interval_axis_base,insert_knot_command,remove_knot_command,split_patch_command,domain_probe_command
             integer(int64) :: before,inserted
             integer :: volumes
             logical :: ok
@@ -1915,7 +1891,6 @@ contains
         end subroutine
 
         subroutine patch_refinement()
-            use studio_commands,only: refine_command,elevate_degree_command,reduce_degree_command
             integer(int64) :: before,elevated
             integer :: degree(3),controls(3),panel_top
             logical :: ok
@@ -2055,7 +2030,6 @@ contains
         end subroutine
 
         subroutine circle_weight()
-            use studio_tool_style,only: exit_control
             type(single_patch_controls) :: c
             integer(int64) :: before
             real(rk),allocatable :: plot(:,:)
@@ -2261,8 +2235,6 @@ contains
     end subroutine
 
     subroutine check_direct_assembly(s)
-        use studio_mcp_construction,only: build_model
-        use,intrinsic :: iso_fortran_env,only: int64
         type(studio_t),intent(inout),target :: s
         type(QJsonDocument) :: json
         type(QJsonObject) :: args,result
@@ -2288,8 +2260,6 @@ contains
     end subroutine
 
     subroutine check_joined_knot_changes(ut,ti,s,first,second)
-        use studio_multipatch_refinement,only: edit_document_knots,move_document_knots
-        use,intrinsic :: iso_fortran_env,only:int64
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
         type(studio_t),intent(inout) :: s
@@ -2323,8 +2293,6 @@ contains
     end subroutine
 
     subroutine check_linked_refinement(ut,ti,s,group,ids)
-        use studio_commands,only: insert_assembly_knot_command,elevate_assembly_degree_command
-        use,intrinsic :: iso_fortran_env,only: int64
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
         integer,intent(in) :: group,ids(2)
@@ -2398,8 +2366,6 @@ contains
     end subroutine
 
     subroutine check_live_mesh(ut,ti,s,group)
-        use studio_commands,only: mesh_sizing_command,mesh_edges_command
-        use,intrinsic :: iso_fortran_env,only: int64
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
         integer,intent(in) :: group
@@ -2534,13 +2500,6 @@ contains
     end subroutine
 
     subroutine check_canvas_primitives(ut,ti,s)
-        use studio_commands,only: primitive_command,undo_patch_command,construction_command
-        use studio_forcad,only: rk,point_shape,line_shape,circle_shape,arc_shape,rectangle_shape,box_shape,cylinder_shape,tube_shape, &
-            extrude_operation,revolve_operation
-        use studio_canvas_construction,only: construction_click,construction_move
-        use studio_selection,only: selection_patch,selection_target_t,selection_replace
-        use studio_viewport_camera,only: look_normal_to_frame
-        use,intrinsic :: iso_fortran_env,only:int64
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
         type(studio_t),intent(inout),target :: s
@@ -2602,12 +2561,6 @@ contains
     end subroutine
 
     subroutine check_canvas_construction(ut,ti,s)
-        use forcad,only: rk,plane_yz,coordinate_frame
-        use studio_commands,only: primitive_command
-        use studio_forcad,only: rectangle_shape,box_shape
-        use studio_canvas_construction,only: construction_click,construction_move,cancel_canvas_construction
-        use studio_viewport_camera,only: look_normal_to_frame
-        use,intrinsic :: iso_fortran_env,only: int64
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
         type(studio_t),intent(inout),target :: s
@@ -2649,15 +2602,6 @@ contains
     end subroutine
 
     subroutine check_transform_coordinates(ut,ti,s,group,frame,ids)
-        use forcad,only: coordinate_frame,rk
-        use studio_commands,only: translate_geometry_command,transform_exact_base,transform_apply_command,transform_done_command, &
-            transform_command
-        use studio_mcp_transforms,only: transform_selection,transform_scene
-        use studio_scene,only: refresh_studio_scene,geometry_center
-        use studio_viewport_camera,only: set_camera_reference,set_viewport_orientation,frame_workspace_scene, &
-            viewport_camera,prepare_camera,gizmo_screen_axes
-        use studio_viewport_transform,only: transform_gizmo_point,transform_gizmo_pivot
-        use, intrinsic :: iso_fortran_env,only: int64
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
         type(studio_t),intent(inout),target :: s
@@ -2846,13 +2790,6 @@ contains
     end subroutine
 
     subroutine check_affine_alignment(ut,ti,s,group,frame,ids)
-        use forcad,only: coordinate_frame,rk
-        use studio_commands,only: affine_geometry_command,frame_align_command
-        use studio_selection,only: selection_target_t,selection_patch,selection_replace
-        use studio_mcp_transforms,only: transform_selection
-        use studio_mcp_view,only: inspect_view
-        use studio_scene,only: refresh_studio_scene
-        use, intrinsic :: iso_fortran_env,only: int64
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
         type(studio_t),intent(inout),target :: s
@@ -3004,7 +2941,6 @@ contains
     end subroutine check_affine_alignment
 
     subroutine check_quality_finding(ut,ti)
-        use studio_assistant_transcript, only: assistant_transcript_t
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
         type(assistant_transcript_t),target :: chat
@@ -3041,9 +2977,6 @@ contains
     end subroutine
 
     subroutine check_assistant_timeline(ut,ti)
-        use studio_assistant_transcript, only: assistant_transcript_t
-        use studio_assistant_markup, only: assistant_html
-        use qt, only: QTextEdit
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
         type(assistant_transcript_t),target :: chat
@@ -3124,7 +3057,6 @@ contains
     end subroutine
 
     subroutine check_edge_preferences(ut, ti, path)
-        use studio_workspace_preferences, only: apply_viewport_preferences
         type(unit_tests), intent(inout) :: ut
         integer, intent(inout) :: ti
         character(*), intent(in) :: path
@@ -3246,9 +3178,6 @@ contains
     end subroutine check_sample_bounds
 
     subroutine check_camera_settle(ut, ti, studio)
-        use studio_live_viewport,only: paint_live_viewport
-        use studio_state,only: viewport_workload_t
-        use studio_viewport_camera,only: viewport_camera,prepare_camera
         type(unit_tests), intent(inout) :: ut
         integer, intent(inout) :: ti
         type(studio_t), intent(inout) :: studio
@@ -3340,10 +3269,6 @@ contains
     end subroutine check_panel_scroll
 
     subroutine check_refinement_batches(ut, ti)
-        use forcad, only: nurbs_curve, rk
-        use studio_display_refinement, only: connect_display_refinement, request_display_refinement, finish_display_refinement, display_grid_current
-        use studio_scene, only: refresh_studio_scene
-        use, intrinsic :: iso_fortran_env, only: int64
         type(unit_tests), intent(inout) :: ut
         integer, intent(inout) :: ti
         integer, parameter :: n = 41
@@ -3499,14 +3424,6 @@ contains
     end subroutine count_changes
 
     subroutine check_fill_bars(ut,ti,directory)
-        use studio_construction_draft,only: construction_draft
-        use studio_forcad,only: rectangle_shape,box_shape,rk
-        use studio_commands,only: fill_surface_command,undo_patch_command
-        use studio_ui,only: workspace_command_context
-        use studio_command_registry,only: command_enabled
-        use studio_boundary_controls,only: prepare_boundary_fill
-        use studio_selection,only: selection_target_t,selection_add,selection_patch,pick_edge,pick_face
-        use,intrinsic :: iso_fortran_env,only: int64
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
         character(*),intent(in) :: directory
@@ -3573,8 +3490,6 @@ contains
     end subroutine check_fill_bars
 
     subroutine add_corner_profile(w,id)
-        use forcad,only: nurbs_curve,rk
-        use studio_scene,only: refresh_studio_scene
         type(studio_t),intent(inout) :: w
         integer,intent(out) :: id
         type(studio_native_patch) :: source(1)
@@ -3595,15 +3510,6 @@ contains
     end subroutine
 
     subroutine check_construction_inputs(ut,ti,directory)
-        use forcad,only: rk,coordinate_frame,make_coordinate_frame
-        use studio_commands,only: primitive_command,extrude_command,revolve_command,loft_command,sweep_command, &
-            mirror_command,linear_pattern_command,circular_pattern_command,chamfer_command,undo_patch_command
-        use studio_forcad,only: line_shape,box_shape,rectangle_shape,evaluate_patch
-        use studio_scene,only: refresh_studio_scene
-        use studio_canvas_construction,only: construction_click,cancel_canvas_construction
-        use studio_selection,only: selection_target_t,selection_patch,selection_control,selection_replace,pick_face
-        use studio_viewport_camera,only: set_viewport_orientation,frame_workspace_scene,live_viewport_point
-        use,intrinsic :: iso_fortran_env,only: int64
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
         character(*),intent(in) :: directory
@@ -3793,14 +3699,6 @@ contains
     end subroutine check_construction_inputs
 
     subroutine check_tilted_mesh_cut(ut,ti,directory)
-        use forcad,only: coordinate_frame,make_coordinate_frame,rk
-        use studio_project_file,only: reset_project_document
-        use studio_forcad,only: box_shape
-        use studio_mesh_operations,only: read_document_mesh_source,generate_document_mesh,mesh_source_t,mesh_publication_t
-        use studio_viewport_camera,only: look_normal_to_frame,live_viewport_point,set_grid_plane,orbit_live_viewport
-        use studio_viewport_scene,only: pick_scene_patch
-        use studio_scene,only: studio_scene_set_visible
-        use studio_viewport_mesh,only: pick_mesh_cell
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
         character(*),intent(in) :: directory
@@ -3860,18 +3758,6 @@ contains
     end subroutine check_tilted_mesh_cut
 
     subroutine check_multipatch_sections(ut,ti,directory)
-        use forcad,only: coordinate_frame,make_coordinate_frame,rk
-        use studio_forcad,only: box_shape
-        use studio_multipatch,only: multipatch_draft,multipatch_join
-        use studio_multipatch_collection,only: save_multipatch
-        use studio_mesh_operations,only: read_document_mesh_source,generate_document_mesh,mesh_source_t,mesh_publication_t
-        use studio_viewport_camera,only: set_viewport_orientation,set_camera_reference,frame_workspace_scene,live_viewport_point,set_grid_plane
-        use studio_viewport_mesh,only: pick_mesh_cell,mesh_section_position
-        use studio_viewport_selection,only: collect_viewport_region
-        use studio_selection,only: selection_target_t,selection_patch,pick_face,selection_replace
-        use studio_mcp_view,only: set_mesh_view
-        use studio_units,only: unit_cm
-        use, intrinsic :: iso_fortran_env,only: int64
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
         character(*),intent(in) :: directory
@@ -4025,9 +3911,6 @@ contains
     end subroutine check_multipatch_sections
 
     subroutine check_frame_bar(ut,ti,directory)
-        use studio_commands,only: frame_create_command
-        use forcad,only: coordinate_frame,rk
-        use, intrinsic :: iso_fortran_env,only: int64
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
         character(*),intent(in) :: directory
@@ -4102,14 +3985,6 @@ contains
     end subroutine read_measurement
 
     subroutine check_shared_control_table(ut,ti,directory)
-        use forcad,only: rk,coordinate_frame,make_coordinate_frame
-        use, intrinsic :: iso_fortran_env,only: int64
-        use studio_control_editor,only: edit_multipatch_controls
-        use studio_multipatch,only: multipatch_draft,multipatch_join
-        use studio_multipatch_collection,only: save_multipatch
-        use studio_multipatch_controls,only: multipatch_controls_t,read_document_multipatch_controls,assembly_control_id
-        use studio_forcad,only: box_shape
-        use studio_units,only: unit_cm
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
         character(*),intent(in) :: directory
@@ -4172,7 +4047,6 @@ contains
     end subroutine check_shared_control_table
 
     subroutine raise_table_control(data)
-        use studio_presentation_text,only: number_text
         class(*),optional,intent(inout) :: data
         type(QWidget) :: dialog
         type(QTableWidget) :: table

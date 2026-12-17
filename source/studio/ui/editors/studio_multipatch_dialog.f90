@@ -62,6 +62,11 @@ module studio_multipatch_dialog
         logical :: checked=.false.,compact=.false.
     end type multipatch_editor
 
+    ! Lazy member pages register callbacks that outlive the rank-change event.
+    type :: member_page_context
+        type(multipatch_editor), pointer :: editor=>null()
+    end type
+
     type :: interface_editor
         type(studio_patch_catalog), pointer :: catalog=>null()
         type(QDialog) :: dialog
@@ -87,6 +92,7 @@ contains
         integer,intent(in),optional::first_variant,initial_members(:)
         type(studio_patch_catalog), pointer, intent(in) :: catalog
         type(multipatch_editor), target :: editor
+        type(member_page_context), target :: context
         type(QVBoxLayout) :: layout, member_layout, interface_layout
         type(QHBoxLayout) :: row, details, footer
         type(QLabel) :: label
@@ -251,7 +257,8 @@ contains
 
         call editor%name%textChanged%connect(name_changed,editor)
         call editor%filter%textChanged%connect(filter_members,editor)
-        call editor%kind_box%currentIndexChanged%connect(change_kind,editor)
+        context%editor=>editor
+        call editor%kind_box%currentIndexChanged%connect(change_kind,context)
         call connect_notification(editor%pages_bar%currentChanged,change_page,editor)
         call connect_notification(editor%table%cellDoubleClicked,edit_join,editor)
         call connect_notification(editor%table%currentCellChanged,change_join_row,editor)
@@ -460,8 +467,10 @@ contains
     subroutine change_kind(index,data)
         integer, intent(in) :: index
         class(*), optional, intent(inout) :: data
-        select type(editor=>data)
-        type is(multipatch_editor)
+        type(multipatch_editor), pointer :: editor
+        select type(data)
+        type is(member_page_context)
+            editor=>data%editor
             if(index<0.or.index>=size(ranks))return
             editor%kind=index+1
             call show_member_page(editor)

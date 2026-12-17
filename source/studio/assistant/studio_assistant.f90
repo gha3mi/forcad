@@ -980,7 +980,6 @@ contains
         type(studio_tool_effect) :: effect
         logical :: locate
 
-        details=''
         locate=.false.
         summary=pending_studio_mcp_approval(ticket)
         if(ticket/=0_int64)then
@@ -1003,6 +1002,7 @@ contains
             if(id==state%permission_id)return
             state%permission_id=id
             title='Agent permission'
+            details=''
             if(len(summary)==0)summary='The agent is requesting permission to use a tool.'
         end if
         call state%panel%suggestions%hide()
