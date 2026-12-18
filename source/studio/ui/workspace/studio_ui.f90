@@ -107,7 +107,7 @@ module studio_ui
     use studio_assistant, only: show_studio_assistant, sync_studio_assistant, sync_result_history, &
         studio_assistant_is_docked, studio_assistant_is_visible, hide_studio_assistant, &
         ask_studio_diagnostic
-    use studio_diagnostics, only: studio_diagnostic_summary, record_studio_diagnostic
+    use studio_diagnostics, only: studio_diagnostic_summary, record_workspace_issue, clear_studio_diagnostic
     use studio_command_registry, only: command_context
 
     use studio_single_patch, only: read_single_patch, read_single_patch_scene, read_single_patch_plot, &

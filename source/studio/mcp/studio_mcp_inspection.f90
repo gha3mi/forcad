@@ -1,4 +1,5 @@
 module studio_mcp_inspection
+    use fordebug, only: debug
     use, intrinsic :: iso_fortran_env, only: int64
     use qt, only: QJsonObject, QJsonArray, QJsonValue_Array, QJsonValue_Object
     use studio_diagnostics, only: studio_diagnostic_summary
@@ -7,7 +8,7 @@ module studio_mcp_inspection
     use studio_multipatch_collection, only: count_multipatches
     use studio_multipatch_controls, only: multipatch_controls_t, read_document_multipatch_controls
     use studio_geometry_operations, only: read_geometry_target
-    use studio_measurements, only: closest_in_frame, probe_in_frame, vertex_pair, measure_vertices, measure_document_selection, measurement_t, measurement_label, measurement_unit, measurement_warning
+    use studio_measurements, only: closest_in_frame, probe_in_frame, vertex_pair, measure_vertices, measure_document_selection, measurement_t, measurement_label, measurement_unit, measurement_warning, measurement_issue
     use studio_scene, only: project_patch_exists, project_geometry_targets, studio_scene_is_visible, get_studio_material
     use studio_selection, only: selection_target_t, selection_patch, selection_assembly, selection_control, selection_mesh
     use studio_single_patch, only: patch_inspection, single_patch_name, single_patch_revision, &
@@ -20,7 +21,7 @@ module studio_mcp_inspection
     private
 
     public :: inspect_scene, inspect_patch, inspect_assembly, measure_geometry, describe_selection, describe_probe, query_closest_point
-    public :: append_selection_target,insert_numbers,unit_name
+    public :: append_selection_target,insert_numbers,unit_name,describe_diagnostic
     public :: design_revision,patch_identity, assembly_identity, mesh_identity, active_rank, patch_kind, revision_text
 
     integer, parameter, public :: default_scene_page=64, max_scene_page=128
@@ -28,6 +29,32 @@ module studio_mcp_inspection
     character(8), parameter :: rank_names(3)=[character(8)::'curve','surface','volume']
 
 contains
+
+    subroutine describe_diagnostic(result,diagnostic,error)
+        type(QJsonObject),intent(inout) :: result
+        type(debug),intent(in) :: diagnostic
+        character(:),allocatable,intent(out) :: error
+        type(QJsonObject) :: item
+
+        error=''
+        if(diagnostic%ok)return
+        item=QJsonObject()
+        call item%insert('code',diagnostic%get_code())
+        call item%insert('category',trim(diagnostic%get_category()))
+        call item%insert('location',trim(diagnostic%get_location()))
+        call item%insert('message',trim(diagnostic%get_message()))
+        call item%insert('suggestion',trim(diagnostic%get_suggestion()))
+        if(diagnostic%has_error())then
+            call item%insert('severity','error')
+            error=trim(diagnostic%get_message())
+        else if(diagnostic%has_warning())then
+            call item%insert('severity','warning')
+        else
+            call item%insert('severity','info')
+        end if
+        call result%insert('diagnostic',item)
+        call item%delete()
+    end subroutine
 
     function design_revision(s) result(text)
         type(studio_t),intent(in) :: s
@@ -522,11 +549,8 @@ contains
         if(size(targets)==0)return
         call measure_document_selection(s%document,targets,values,unit)
         if(all(values%count==0))return
-        do rank=1,3
-            if(values(rank)%count==0)cycle
-            error=values(rank)%error
-            if(len(error)>0)return
-        end do
+        call describe_diagnostic(result,measurement_issue(values),error)
+        if(len(error)>0)return
         measurements=QJsonArray()
         do rank=1,3
             if(values(rank)%count==0)cycle

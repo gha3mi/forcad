@@ -50,7 +50,7 @@ module forcad_multipatch_volume
     use forcad_nurbs_surface, only: nurbs_surface
     use forcad_nurbs_volume, only: nurbs_volume
     use forcad_utils, only: active_span_count, export_vtk_legacy,boundary_axes
-    use fordebug, only: debug
+    use fordebug, only: debug, debug_error
 
     implicit none
 
@@ -333,7 +333,7 @@ contains
         character(:), optional, allocatable, intent(out) :: message
 
         call volume%finalize()
-        call volume%err%set(code=205,severity=1,category='forcad_multipatch_volume',location=location, &
+        call volume%err%set(code=205,severity=debug_error,category='forcad_multipatch_volume',location=location, &
             message=reason,suggestion='Check the construction inputs.')
         if (present(message)) message=reason
     end subroutine reject_volume_build
@@ -686,7 +686,7 @@ contains
         do i=1,this%npatch
             if (dirs(i)==0) cycle
             if (this%patches(i)%get_parameter_wrapping(dirs(i))) then
-                call result%err%set(code=204,severity=1,category="forcad_multipatch_volume",location="split_member", &
+                call result%err%set(code=204,severity=debug_error,category="forcad_multipatch_volume",location="split_member", &
                     message="The cut would open a wrapped parameter seam.",suggestion="Use an open parameter direction.")
                 return
             end if
@@ -700,7 +700,7 @@ contains
         call rebuild_split_interfaces(parts,3,this%connections,this%nconnection,dirs,upper,joins,njoin,result%err)
         if (.not.result%err%ok) return
         if (.not.valid_multipatch(parts,size(parts),joins,njoin,3)) then
-            call result%err%set(code=204,severity=1,category="forcad_multipatch_volume",location="split_member", &
+            call result%err%set(code=204,severity=debug_error,category="forcad_multipatch_volume",location="split_member", &
                 message="The split would violate an existing interface or continuity condition.", &
                 suggestion="Inspect continuity and the cut location before splitting.")
             return
@@ -714,6 +714,10 @@ contains
 
     !> Extend an unoccupied face by a displacement directed out of the parent at its centre.
     !! Preserves the parent's handedness and records a C0 connection to the new W-min face.
+    !! Extension diagnostics distinguish wrapped seams (1401), occupied faces (1402),
+    !! missing members (1403), invalid face indices (1404), invalid displacements (1405),
+    !! non-3D coordinates (1406), singular faces (1407) and inward or tangent directions (1408).
+    !! Inspect `err` and reset it before retrying a failed edit.
     pure subroutine extend_face(this,member,side,vector,id)
         class(nurbs_multipatch_volume), intent(inout) :: this
         integer, intent(in) :: member,side
@@ -749,28 +753,43 @@ contains
         type(nurbs_volume), intent(out) :: solid
         type(multipatch_connection), intent(out) :: join
         real(rk), allocatable :: knot(:),derivative(:)
-        real(rk) :: t(3),tangent(3,3),normal(3),offset,along,outward
+        real(rk) :: t(3),tangent(3,3),normal(3),offset,along,outward,magnitude
         integer :: i,j,d,axis,axes(3),order(3)
         logical :: flip_first
 
         err=this%err
         if (.not.err%ok) return
-        if (member<1.or.member>this%npatch.or.side<1.or.side>6.or.size(vector)/=3) then
-            call err%set(code=201,severity=1,category="forcad_multipatch_volume",location="extend_face", &
-                message="Invalid source face or extrusion vector.",suggestion="Select a volume face and a three-dimensional displacement.")
+        if (member<1.or.member>this%npatch) then
+            call err%set(code=1403,category="multipatch",location="extend_face", &
+                message="The source volume is not a member of this assembly.", &
+                suggestion="Select a volume in the target assembly.",severity=debug_error)
+            return
+        end if
+        if (side<1.or.side>6) then
+            call err%set(code=1404,category="multipatch",location="extend_face", &
+                message="The volume face index is outside the range 1 to 6.", &
+                suggestion="Select a face of the source volume.",severity=debug_error)
+            return
+        end if
+        if (size(vector)/=3.or..not.all(ieee_is_finite(vector))) then
+            call err%set(code=1405,category="multipatch",location="extend_face", &
+                message="The displacement requires three finite components.", &
+                suggestion="Supply finite X, Y and Z values.",severity=debug_error)
             return
         end if
         axis=(side+1)/2
         if (this%patches(member)%get_parameter_wrapping(axis)) then
-            call err%set(code=202,severity=1,category="forcad_multipatch_volume",location="extend_face", &
-                message="A wrapped parameter seam is not an exterior face.",suggestion="Select an open exterior face.")
+            call err%set(code=1401,category="multipatch",location="extend_face", &
+                message="A periodic seam cannot be extended.", &
+                suggestion="Select an exterior face in an open direction.",severity=debug_error)
             return
         end if
         do i=1,this%nconnection
             associate(c=>this%connections(i))
                 if ((c%get_patch_a()==member.and.c%get_side_a()==side).or.(c%get_patch_b()==member.and.c%get_side_b()==side)) then
-                    call err%set(code=202,severity=1,category="forcad_multipatch_volume",location="extend_face", &
-                        message="The selected face already has a connection.",suggestion="Choose an unconnected exterior face.")
+                    call err%set(code=1402,category="multipatch",location="extend_face", &
+                        message="The selected face already has a connection.", &
+                        suggestion="Select an unconnected exterior face.",severity=debug_error)
                     return
                 end if
             end associate
@@ -789,29 +808,46 @@ contains
                 order(axes(d))=1
                 derivative=patch%cmp_Xg(t,order)
                 if (size(derivative)/=3) then
-                    call err%set(code=205,severity=1,category="forcad_multipatch_volume",location="extend_face", &
-                        message="The volume requires three physical coordinates.",suggestion="Select a three-dimensional volume.")
+                    call err%set(code=1406,category="multipatch",location="extend_face", &
+                        message="The volume requires three physical coordinates.", &
+                        suggestion="Select a three-dimensional volume.",severity=debug_error)
                     return
                 end if
                 tangent(:,d)=derivative
-                if (maxval(abs(derivative))>0.0_rk) tangent(:,d)=derivative/maxval(abs(derivative))
+                magnitude=maxval(abs(derivative))
+                if (magnitude>0.0_rk) tangent(:,d)=derivative/magnitude
             end do
             normal=tangent([2,3,1],1)*tangent([3,1,2],2)-tangent([3,1,2],1)*tangent([2,3,1],2)
             along=dot_product(normal,tangent(:,3))
+            if (.not.ieee_is_finite(along).or.along==0.0_rk) then
+                call err%set(code=1407,category="multipatch",location="extend_face", &
+                    message="The volume has no regular outward direction at the face centre.", &
+                    suggestion="Repair the volume or select another face.",severity=debug_error)
+                return
+            end if
+            magnitude=maxval(abs(vector))
             offset=0.0_rk
-            if(maxval(abs(vector))>0.0_rk)offset=dot_product(normal,vector/maxval(abs(vector)))
+            if (magnitude>0.0_rk) offset=dot_product(normal,vector/magnitude)
             outward=merge(-1.0_rk,1.0_rk,mod(side,2)==1)
-            if (.not.(abs(along)>0.0_rk.and.offset*sign(1.0_rk,along)*outward>0.0_rk)) then
-                call err%set(code=207,severity=1,category="forcad_multipatch_volume",location="extend_face", &
+            if (offset*sign(1.0_rk,along)*outward<=0.0_rk) then
+                call err%set(code=1408,category="multipatch",location="extend_face", &
                     message="The displacement must point outside the volume at the face centre.", &
-                    suggestion="Choose an outward, non-tangent extrusion direction on a regular face.")
+                    suggestion="Choose a nonzero direction pointing out of the selected face.",severity=debug_error)
                 return
             end if
             face=patch%slice(axis,t(axis))
+            if (face%err%has_error()) then
+                err=face%err
+                return
+            end if
         end associate
         flip_first=any(side==[1,4,5])
         if (flip_first) then
             oriented=face%reverse(1)
+            if (oriented%err%has_error()) then
+                err=oriented%err
+                return
+            end if
             solid=extrude(oriented,vector)
         else
             solid=extrude(face,vector)
@@ -942,7 +978,7 @@ contains
                     span_count3 < 1 .or. ncoord < 2 .or. ncoord > 3) then
                     call this%err%set(&
                         code       = 205,&
-                        severity   = 1,&
+                        severity   = debug_error,&
                         category   = "forcad_multipatch_volume",&
                         message    = "A patch visualization dataset is unavailable.",&
                         location   = "export_combined",&
@@ -979,7 +1015,7 @@ contains
             case default
                 call this%err%set(&
                     code       = 205,&
-                    severity   = 1,&
+                    severity   = debug_error,&
                     category   = "forcad_multipatch_volume",&
                     message    = "Unknown visualization representation.",&
                     location   = "export_combined",&
@@ -991,7 +1027,7 @@ contains
                 size(patch_elem,1) == 0) then
                 call this%err%set(&
                     code       = 205,&
-                    severity   = 1,&
+                    severity   = debug_error,&
                     category   = "forcad_multipatch_volume",&
                     message    = "A patch visualization dataset is unavailable.",&
                     location   = "export_combined",&
@@ -1001,7 +1037,7 @@ contains
             if (ncoord < 1 .or. ncoord > 3) then
                 call this%err%set(&
                     code       = 205,&
-                    severity   = 1,&
+                    severity   = debug_error,&
                     category   = "forcad_multipatch_volume",&
                     message    = "A patch has an unsupported visualization dimension.",&
                     location   = "export_combined",&
@@ -1013,7 +1049,7 @@ contains
             if (size(patch_elem,2) /= nnode) then
                 call this%err%set(&
                     code       = 205,&
-                    severity   = 1,&
+                    severity   = debug_error,&
                     category   = "forcad_multipatch_volume",&
                     message    = "Patch visualization cell orders differ.",&
                     location   = "export_combined",&
@@ -1074,7 +1110,7 @@ contains
         if (point_offset /= npoint .or. cell_offset /= ncell) then
             call this%err%set(&
                 code       = 205,&
-                severity   = 1,&
+                severity   = debug_error,&
                 category   = "forcad_multipatch_volume",&
                 message    = "Combined visualization sizes are inconsistent.",&
                 location   = "export_combined",&
@@ -1404,7 +1440,7 @@ contains
             if (.not. this%patches(i)%err%ok) then
                 call this%err%set(&
                     code       = 205,&
-                    severity   = 1,&
+                    severity   = debug_error,&
                     category   = "forcad_multipatch_volume",&
                     message    = "Patch create failed.",&
                     location   = "create",&
@@ -1432,7 +1468,7 @@ contains
             !! Synchronize connected tangential counts; default is true.
         if (.not.this%err%ok) return
         if (size(res)/=3) then
-            call this%err%set(code=206,severity=1,category="forcad_multipatch_volume",location="create", &
+            call this%err%set(code=206,severity=debug_error,category="forcad_multipatch_volume",location="create", &
                 message="Invalid common volume resolution.",suggestion="Pass one count per parameter direction.")
             return
         end if
@@ -1470,7 +1506,7 @@ contains
             if (.not. this%patches(i)%err%ok) then
                 call this%err%set(&
                     code       = 205,&
-                    severity   = 1,&
+                    severity   = debug_error,&
                     category   = "forcad_multipatch_volume",&
                     message    = "Patch create failed.",&
                     location   = "create",&

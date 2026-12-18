@@ -9,7 +9,8 @@ module studio_mcp_construction
     use studio_boundary_operations, only: boundary_action,boundary_input_count,boundary_input_rank,publish_boundary_feature,annotate_boundary_draft
     use studio_edit_history, only: document_undo_stamp
     use studio_viewport_camera, only: fit_viewport_bounds
-    use studio_mcp_inspection, only: revision_text,default_scene_page,max_scene_page
+    use fordebug, only: debug
+    use studio_mcp_inspection, only: revision_text,default_scene_page,max_scene_page,describe_diagnostic
     use studio_state, only: repaint_all, studio_t, dp, studio_mesh_count, append_studio_mesh
     use studio_scene, only: project_patch_exists
     use studio_single_patch, only: studio_native_patch, single_patch_count, active_patch_id, publish_native_patches
@@ -400,6 +401,7 @@ contains
         type(QJsonArray) :: list
         type(QJsonObject) :: item
         type(selection_target_t),allocatable :: added(:)
+        type(debug) :: diagnostic
         integer :: group,kind,id,i,before(3)
         error=d%summary
         if(.not.d%ready)return
@@ -410,8 +412,9 @@ contains
             if(len(error)>0)return
         else if(d%extension_group>0)then
             group=d%extension_group
-            call publish_assembly_extension(s%document%multipatches,group,d%patches,d%names,d%extension_join,id,error, &
+            call publish_assembly_extension(s%document%multipatches,group,d%patches,d%names,d%extension_join,id,diagnostic, &
                 s%document%patches,s%document%meshes)
+            call describe_diagnostic(result,diagnostic,error)
             if(len(error)>0)return
             kind=3
             item=assembly_identity(s,group)
@@ -568,6 +571,7 @@ contains
         type(studio_native_patch),allocatable :: candidate
         type(construction_draft),allocatable :: draft
         type(multipatch_join) :: new_join
+        type(debug) :: diagnostic
         type(QJsonObject) :: item
         integer,allocatable :: profile_ids(:)
         type(selection_target_t),allocatable :: profiles(:),axes(:)
@@ -738,7 +742,8 @@ contains
             if(group<1.or.size(profiles)/=1)return
             if(profiles(1)%rank/=3.or.profiles(1)%feature/=pick_face)return
             call extend_assembly_face(s%document%multipatches,group,profiles(1)%id,profiles(1)%item,vector,name,created_id, &
-                error,s%document%patches,s%document%meshes,candidate,new_join)
+                diagnostic,s%document%patches,s%document%meshes,candidate,new_join)
+            call describe_diagnostic(result,diagnostic,error)
             if(len(error)>0)return
             created_kind=3
         else

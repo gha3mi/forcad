@@ -416,7 +416,7 @@ contains
         end if
         if(response%valueType('ok')/=QJsonValue_Bool)then
             call send_invalid_response(id)
-        else if(response%boolValue('ok'))then
+        else if(response%boolValue('ok').or.response%valueType('diagnostic')==QJsonValue_Object)then
             if(.not.response%contains('result'))then
                 data=response%copy()
                 call data%remove('ok')
@@ -429,6 +429,7 @@ contains
             end if
             result=QJsonObject()
             contents=text_content(data%toJson(.true.))
+            if(.not.response%boolValue('ok'))call result%insert('isError',.true.)
             call result%insert('structuredContent',data)
             call result%insert('content',contents)
             call send_result(id,result)

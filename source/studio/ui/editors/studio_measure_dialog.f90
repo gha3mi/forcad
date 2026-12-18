@@ -75,8 +75,8 @@ contains
                     call layout%addWidget(separator)
                 end if
                 rows=rows+1
-                if(len(measure%error)>0)then
-                    readout=QLabel(measurement_label(kind)//' unavailable. '//measure%error,dialog)
+                if(measure%diagnostic%has_error())then
+                    readout=QLabel(measurement_label(kind)//' unavailable. '//trim(measure%diagnostic%get_message()),dialog)
                     call readout%setTextFormat(Qt_PlainText)
                     call readout%setWordWrap(.true.)
                     call readout%setProperty('dialogRole','error')
@@ -108,7 +108,7 @@ contains
                 call readout%setTextFormat(Qt_PlainText)
                 call readout%setWordWrap(.true.)
                 call readout%setProperty('dialogRole','detail')
-                if(measure%reversed)call readout%setStyleSheet('color:#f4ce8b;')
+                if(measure%diagnostic%has_warning())call readout%setStyleSheet('color:#f4ce8b;')
                 call layout%addWidget(readout)
             end associate
         end do

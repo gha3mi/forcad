@@ -115,7 +115,7 @@ module forcad_multipatch
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use, intrinsic :: iso_fortran_env, only: int64
     use forcad_utils, only: minimum_constraint_correction
-    use fordebug, only: debug
+    use fordebug, only: debug, debug_error
     use forcad_utils, only: bernstein_span, equilibrate_field_row, eval_bernstein_endpoint, &
         prepare_bernstein_pair, eval_bernstein_pair
     use forcad_kinds, only: rk
@@ -256,7 +256,7 @@ contains
 
         if (.not.err%ok) return
         if (.not.present(patches).or.member<1.or.member>npatch.or.axis<1.or.axis>rank) then
-            call err%set(code=201,severity=1,category=patch_category(rank),location="split_member", &
+            call err%set(code=201,severity=debug_error,category=patch_category(rank),location="split_member", &
                 message="The selected member or split axis does not exist.",suggestion="Select a member and one of its axes.")
             return
         end if
@@ -265,7 +265,7 @@ contains
         lo=knot(degrees(axis)+1)
         hi=knot(counts(axis)+1)
         if (.not.(parameter>lo.and.parameter<hi)) then
-            call err%set(code=202,severity=1,category=patch_category(rank),location="split_member", &
+            call err%set(code=202,severity=debug_error,category=patch_category(rank),location="split_member", &
                 message="The split parameter must be inside the member's active interval.",suggestion="Choose an interior parameter.")
             return
         end if
@@ -315,7 +315,7 @@ contains
                             last=last+1
                             queue(last)=n
                         else if (dirs(n)/=new_axis.or.abs(fraction(n)-f)>16*epsilon(f)) then
-                            call err%set(code=204,severity=1,category=patch_category(rank),location="split_member", &
+                            call err%set(code=204,severity=debug_error,category=patch_category(rank),location="split_member", &
                                 message="A connection cycle would require several distinct cuts on the same patch.", &
                                 suggestion="Split the assembly into simpler connected regions first.")
                             return
@@ -368,7 +368,7 @@ contains
                 end if
             end do
             if (halved.and.(c%has_transition_jet().or.c%has_projective_jet())) then
-                call err%set(code=204,severity=1,category=patch_category(rank),location="split_member", &
+                call err%set(code=204,severity=debug_error,category=patch_category(rank),location="split_member", &
                     message="Splitting an interface with a full Bernstein transition or projective jet requires jet restriction.", &
                     suggestion="Choose a direction which leaves this interface intact.")
                 return
@@ -450,7 +450,7 @@ contains
             if (valid_request()) then
                 call build_interface_rule(patches,connections(connection),ndim,Xt_a,Xt_b,weight,ngauss,physical,status)
             else
-                call status%set(code=205,severity=1,category="forcad_multipatch",location="interface_quadrature", &
+                call status%set(code=205,severity=debug_error,category="forcad_multipatch",location="interface_quadrature", &
                     message="Invalid interface, patch, or quadrature order.", &
                     suggestion="Use a stored interface and positive tangent orders.")
             end if
@@ -549,14 +549,14 @@ contains
             weight=scaled_measure(weight,weight_power)
         end if
         if (any(weight<=0.0_rk)) then
-            call status%set(code=208,severity=1,category="forcad_multipatch",location="interface_quadrature", &
+            call status%set(code=208,severity=debug_error,category="forcad_multipatch",location="interface_quadrature", &
                 message="A quadrature weight is singular or outside the working real range.", &
                 suggestion="Check the tangents on side A and the requested integration measure.")
         end if
     contains
         pure subroutine rule_range_error(status)
             type(debug), intent(inout) :: status
-            call status%set(code=208,severity=1,category="forcad_multipatch",location="interface_quadrature", &
+            call status%set(code=208,severity=debug_error,category="forcad_multipatch",location="interface_quadrature", &
                 message="The paired Gauss rule exceeds the available index or parameter precision.", &
                 suggestion="Use representable knot intervals and Gauss orders.")
         end subroutine
@@ -727,7 +727,7 @@ contains
     pure subroutine require_patches(ndim,npatch,err)
         integer, intent(in) :: ndim,npatch
         type(debug), intent(inout) :: err
-        if (err%ok .and. npatch<1) call err%set(code=205,severity=1,category=patch_category(ndim),location="create", &
+        if (err%ok .and. npatch<1) call err%set(code=205,severity=debug_error,category=patch_category(ndim),location="create", &
             message="No patches are available.",suggestion="Add at least one patch before calling create().")
     end subroutine
 
@@ -755,7 +755,7 @@ contains
             if (valid) maximum=max_res
         end if
         if (.not.valid .or. any(minimum<1) .or. any(maximum<minimum)) then
-            call err%set(code=206,severity=1,category=patch_category(ndim),location="create", &
+            call err%set(code=206,severity=debug_error,category=patch_category(ndim),location="create", &
                 message="Invalid target size or directional bounds.", &
                 suggestion="Use a positive finite target size and one pair of ordered positive bounds per direction.")
         end if
@@ -816,7 +816,7 @@ contains
         call require_patches(ndim,npatch,err)
         if (.not.err%ok) return
         if (any(shape(res)/=[ndim,npatch]) .or. any(res<1)) then
-            call err%set(code=206,severity=1,category=patch_category(ndim),location="create", &
+            call err%set(code=206,severity=debug_error,category=patch_category(ndim),location="create", &
                 message="Invalid patch resolutions.",suggestion="Use positive counts with shape [ndim,npatch].")
         end if
         if (.not.err%ok) return
@@ -1186,11 +1186,11 @@ contains
         sa = connection_side(label_a, ndim)
         sb = connection_side(label_b, ndim)
         if (min(pa,pb) < 1 .or. max(pa,pb) > npatch) then
-            call err%set(code=201, severity=1, category=category//trim(names(ndim)), location="connect", &
+            call err%set(code=201, severity=debug_error, category=category//trim(names(ndim)), location="connect", &
                 message=merge("Invalid first patch id. ", "Invalid second patch id.", pa<1 .or. pa>npatch), &
                 suggestion="Use a patch id from add_patch's optional id argument.")
         else if (min(sa,sb) == 0) then
-            call err%set(code=202, severity=1, category=category//trim(names(ndim)), location="connect", &
+            call err%set(code=202, severity=debug_error, category=category//trim(names(ndim)), location="connect", &
                 message="Invalid "//trim(names(ndim))//" side label.", &
                 suggestion="Use left/right for curves or a patch axis with min/max, such as u_min, for surfaces and volumes.")
         end if
@@ -1210,7 +1210,7 @@ contains
         order=0
         if (present(continuity)) order=continuity
         if (order < -1 .or. order > normal_degree(patches,pa,sa,pb,sb)) then
-            call err%set(code=203,severity=1,category=patch_category(ndim),location="connect", &
+            call err%set(code=203,severity=debug_error,category=patch_category(ndim),location="connect", &
                 message="Invalid interface continuity order.", &
                 suggestion="Use -1 for independent patches, or an order up to the lower of the two normal degrees.")
         end if
@@ -1235,7 +1235,7 @@ contains
         type(debug), intent(inout) :: err
         if (allocated(conn%prolongation)) deallocate(conn%prolongation)
         if (.not.valid_connection_metadata(conn,npatch,ndim)) then
-            call err%set(code=203,severity=1,category=patch_category(ndim),location="connect", &
+            call err%set(code=203,severity=debug_error,category=patch_category(ndim),location="connect", &
                 message="Invalid continuity reparameterization.", &
                 suggestion="Check the jet dimensions, finite derivatives and the side-consistent normal sign.")
             return
@@ -1244,7 +1244,7 @@ contains
             if (.not.matching_trace_space(patches,conn,ndim,sqrt(epsilon(1.0_rk)))) then
                 if (conn%continuity==0 .and. .not.conn%has_projective_jet()) call set_nested_trace(patches,conn,ndim)
                 if (.not.allocated(conn%prolongation)) then
-                    call err%set(code=204,severity=1,category=patch_category(ndim),location="connect", &
+                    call err%set(code=204,severity=debug_error,category=patch_category(ndim),location="connect", &
                         message="The connected sides have incompatible tangential trace spaces.", &
                         suggestion="Use matching spaces, or clamped nested edges or faces for order zero.")
                     return
@@ -1404,7 +1404,7 @@ contains
         if (.not.err%ok) return
         do i=2,npatch
             if (patch_ncoord(patches(i))==ncoord) cycle
-            call err%set(code=207,severity=1,category=patch_category(ndim),location="transform", &
+            call err%set(code=207,severity=debug_error,category=patch_category(ndim),location="transform", &
                 message="All patches must use one coordinate dimension.",suggestion="Embed every patch in the same physical space.")
             return
         end do
@@ -1707,7 +1707,7 @@ contains
         if (solver .and. .not.ordinary) then
             rowptr=[1]
             allocate(col(0),val(0))
-            if (present(err)) call err%set(code=204,severity=1,category="forcad_multipatch",location="cmp_dof_constraint", &
+            if (present(err)) call err%set(code=204,severity=debug_error,category="forcad_multipatch",location="cmp_dof_constraint", &
                 message="Active solver IDs identify ordinary scalar coefficients.", &
                 suggestion="Omit field=.false. for solver rows, or omit active_only for raw homogeneous rows.")
             return
@@ -1717,7 +1717,7 @@ contains
                 if (patch_is_valid(patches(i))) cycle
                 rowptr=[1]
                 allocate(col(0),val(0))
-                if (present(err)) call err%set(code=205,severity=1,category="forcad_multipatch",location="cmp_dof_constraint", &
+                if (present(err)) call err%set(code=205,severity=debug_error,category="forcad_multipatch",location="cmp_dof_constraint", &
                     message="Field constraints require valid stored patches.",suggestion="Recover or replace invalid patches.")
                 return
             end do
@@ -1792,10 +1792,10 @@ contains
         if (present(id)) id=0
         if (.not.err%ok) return
         if (.not.ready) then
-            call err%set(code=205,severity=1,category=patch_category(ndim),location="add_patch", &
+            call err%set(code=205,severity=debug_error,category=patch_category(ndim),location="add_patch", &
                 message="Patch has an active error state.",suggestion="Resolve the patch error before adding it.")
         else if (.not.patch_is_valid(patch)) then
-            call err%set(code=205,severity=1,category=patch_category(ndim),location="add_patch", &
+            call err%set(code=205,severity=debug_error,category=patch_category(ndim),location="add_patch", &
                 message="Patch geometry is incomplete or internally inconsistent.", &
                 suggestion="Initialize consistent knots, controls, degrees and optional weights.")
         end if
@@ -1931,7 +1931,7 @@ contains
         if (present(powers)) powers = [integer ::]
         if (.not. present(err)) return
         if (.not. samples_ok) then
-            call err%set(code=204,severity=1,category="forcad_multipatch",location="cmp_dof_constraint", &
+            call err%set(code=204,severity=debug_error,category="forcad_multipatch",location="cmp_dof_constraint", &
                 message="The element-local Bernstein evaluation of the interface jet is unrepresentable.", &
                 suggestion="Check the knot scaling, interface jets and requested derivative order.")
             return
@@ -1942,7 +1942,7 @@ contains
         else
             message = "A homogeneous constraint coefficient is outside the working real range."
         end if
-        call err%set(code=204,severity=1,category="forcad_multipatch",message=message,location="cmp_dof_constraint", &
+        call err%set(code=204,severity=debug_error,category="forcad_multipatch",message=message,location="cmp_dof_constraint", &
             suggestion="Check interface weights and jets. Use field=.true. for ordinary scalar coefficients.")
     end subroutine
 
@@ -2856,12 +2856,12 @@ contains
         nstorage=offsets(size(offsets))
         call status%reset()
         if (.not.valid) then
-            call status%set(code=205,severity=1,category="forcad_multipatch",location="assemble_sensitivities", &
+            call status%set(code=205,severity=debug_error,category="forcad_multipatch",location="assemble_sensitivities", &
                 message="Invalid multipatch geometry.",suggestion="Check the geometry and interfaces.")
         else if ((want_x.and..not.have_x) .or. (have_w.and..not.want_w) .or. &
                 (want_w.and..not.(have_x.or.have_w)) .or. (have_x.and..not.(want_x.or.want_w)) .or. &
                 .not.(want_x.or.want_w.or.present(map))) then
-            call status%set(code=208,severity=1,category="forcad_multipatch",location="assemble_sensitivities", &
+            call status%set(code=208,severity=debug_error,category="forcad_multipatch",location="assemble_sensitivities", &
                 message="Inconsistent local partials and requested design gradients.", &
                 suggestion="Supply local partials for the requested gradient, or request the map alone.")
         else
@@ -2878,7 +2878,7 @@ contains
                 end if
             end if
             if (.not.ok) then
-                call status%set(code=208,severity=1,category="forcad_multipatch",location="assemble_sensitivities", &
+                call status%set(code=208,severity=debug_error,category="forcad_multipatch",location="assemble_sensitivities", &
                     message="Invalid local derivative shape, padding or value.", &
                     suggestion="Use finite storage-ordered arrays and zero padding for absent coordinates.")
             else
@@ -2900,7 +2900,7 @@ contains
                 allocate(gw(nactive),source=0.0_rk)
                 if (present(local_dlogWc)) call sum_design_column(ids,local_dlogWc,gw,ok)
             end if
-            if (.not.ok) call status%set(code=208,severity=1,category="forcad_multipatch",location="assemble_sensitivities", &
+            if (.not.ok) call status%set(code=208,severity=debug_error,category="forcad_multipatch",location="assemble_sensitivities", &
                 message="An assembled geometry derivative exceeds the working real range.",suggestion="Rescale the objective.")
             if (ok.and.nested) call nested_design_pullback(patches,connections,nconnection,offsets,ids,gx,gw,status)
         end if
@@ -3009,12 +3009,12 @@ contains
                     cycle
                 end if
                 if (conn%continuity>0 .or. .not.shareable(i)) then
-                    call err%set(code=204,severity=1,category="forcad_multipatch",location="assemble_sensitivities", &
+                    call err%set(code=204,severity=debug_error,category="forcad_multipatch",location="assemble_sensitivities", &
                         message="Independent geometry variables require matching or nested C0 interfaces.", &
                         suggestion="Use the linearized interface equations for constrained geometry variations.")
                 else if (with_weights .and. conn%has_projective_jet()) then
                     if (patch_is_rational(patches(conn%patch_a)) .and. patch_is_rational(patches(conn%patch_b))) cycle
-                    call err%set(code=204,severity=1,category="forcad_multipatch",location="assemble_sensitivities", &
+                    call err%set(code=204,severity=debug_error,category="forcad_multipatch",location="assemble_sensitivities", &
                         message="Varying polynomial weights can change the gauge of a prescribed projective jet.", &
                         suggestion="Request coordinate sensitivities alone, or use a join with an implicit weight scale.")
                 end if
@@ -3269,14 +3269,14 @@ contains
     contains
         pure subroutine inconsistent_dependencies(err)
             type(debug), intent(inout) :: err
-            call err%set(code=204,severity=1,category="forcad_multipatch",location="assemble_sensitivities", &
+            call err%set(code=204,severity=debug_error,category="forcad_multipatch",location="assemble_sensitivities", &
                 message="Nested control dependencies have a cycle or incompatible definitions.", &
                 suggestion="Supply nested interfaces with a consistent coarse-to-fine design hierarchy.")
         end subroutine inconsistent_dependencies
 
         pure subroutine unrepresentable_adjoint(err)
             type(debug), intent(inout) :: err
-            call err%set(code=208,severity=1,category="forcad_multipatch",location="assemble_sensitivities", &
+            call err%set(code=208,severity=debug_error,category="forcad_multipatch",location="assemble_sensitivities", &
                 message="A nested design coefficient or adjoint is outside the working real range.", &
                 suggestion="Rescale the weights or objective.")
         end subroutine unrepresentable_adjoint

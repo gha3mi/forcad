@@ -3,10 +3,10 @@
 module forcad_model_operations
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use forcad_kinds, only: rk
-    use fordebug, only: debug
+    use fordebug, only: debug, debug_error
     use forcad_model_sketch, only: sketch_layout, sketch_report, solve_sketch
     use forcad_model_assemblies, only: connected_group, connected_mesh
-    use forcad_utils, only: coordinate_frame, frame_from_points, axis_rotation
+    use forcad_utils, only: coordinate_frame, frame_from_points, axis_rotation, accumulate_measure
     use forcad_nurbs_curve, only: nurbs_curve
     use forcad_nurbs_surface, only: nurbs_surface
     use forcad_nurbs_volume, only: nurbs_volume, nurbs_control_lattice
@@ -185,52 +185,56 @@ contains
     !> Integrate the current geometry, including any connected control
     !! corrections. A group owns its corrected patches, so summing the
     !! original inputs would give a different result after an assembly edit.
-    subroutine measure_geometry(body,ngauss,value,error)
+    !! The optional diagnostic retains the original cause for design responses.
+    subroutine measure_geometry(body,ngauss,value,error,diagnostic)
         type(geometry), intent(inout) :: body
         integer, intent(in) :: ngauss
         real(rk), intent(out) :: value
         character(:), allocatable, intent(out) :: error
+        type(debug), optional, intent(out) :: diagnostic
+        type(debug) :: err
         type(geometry) :: member
         real(rk) :: part
         integer :: i
 
-        if (.not.allocated(body%group)) then
+        if (allocated(body%group)) then
+            value=0
+            associate(g=>body%group)
+                do i=1,size(g%members)
+                    if (allocated(g%curves)) member%curve=g%curves%get_patch(i)
+                    if (allocated(g%surfaces)) member%surface=g%surfaces%get_patch(i)
+                    if (allocated(g%volumes)) member%volume=g%volumes%get_patch(i)
+                    call integrate(member,part)
+                    call accumulate_measure(value,part,err)
+                    if (err%has_error()) exit
+                end do
+            end associate
+        else
             call integrate(body,value)
-            return
         end if
-        value=0
-        associate(g=>body%group)
-            do i=1,size(g%members)
-                if (allocated(g%curves)) member%curve=g%curves%get_patch(i)
-                if (allocated(g%surfaces)) member%surface=g%surfaces%get_patch(i)
-                if (allocated(g%volumes)) member%volume=g%volumes%get_patch(i)
-                call integrate(member,part)
-                if (len(error)/=0) return
-                if (part>huge(part)-value) then
-                    error='The combined measure is too large.'
-                    return
-                end if
-                value=value+part
-            end do
-        end associate
+        if (present(diagnostic)) diagnostic=err
+        if (err%has_error()) then
+            error=trim(err%get_message())
+        else
+            error=''
+        end if
     contains
         subroutine integrate(patch,total)
             type(geometry), intent(inout) :: patch
             real(rk), intent(out) :: total
-            type(debug) :: diagnostic
 
             if (allocated(patch%curve)) then
-                call patch%curve%cmp_length(total,merge(ngauss,patch%curve%get_degree()+1,ngauss>0),err=diagnostic)
+                call patch%curve%cmp_length(total,merge(ngauss,patch%curve%get_degree()+1,ngauss>0),err=err)
             else if (allocated(patch%surface)) then
-                call patch%surface%cmp_area(total,merge(ngauss,patch%surface%get_degree()+1,ngauss>0),err=diagnostic)
+                call patch%surface%cmp_area(total,merge(ngauss,patch%surface%get_degree()+1,ngauss>0),err=err)
             else if (allocated(patch%volume)) then
-                call patch%volume%cmp_volume(total,merge(ngauss,patch%volume%get_degree()+1,ngauss>0),err=diagnostic)
+                call patch%volume%cmp_volume(total,merge(ngauss,patch%volume%get_degree()+1,ngauss>0),err=err)
             else
-                error='Select a parameter, coordinate, curve, surface, volume or assembly.'
-                return
+                total=0
+                call err%set(code=1303,category='analysis',location='measure_geometry', &
+                    message='The target has no measurable geometry.', &
+                    suggestion='Choose a curve, surface, volume or assembly.',severity=debug_error)
             end if
-            error=''
-            if (.not.diagnostic%ok) error='Geometry integration failed.'
         end subroutine
     end subroutine
 

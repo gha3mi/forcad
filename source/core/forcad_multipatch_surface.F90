@@ -38,7 +38,7 @@ module forcad_multipatch_surface
     use forcad_multipatch, only: multipatch_elements, element_layout, multipatch_element_ids, requested
     use forcad_nurbs_surface, only: nurbs_surface
     use forcad_utils, only: active_span_count, export_vtk_legacy
-    use fordebug, only: debug
+    use fordebug, only: debug, debug_error
 
     implicit none
 
@@ -150,7 +150,7 @@ contains
         do i=1,this%npatch
             if (dirs(i)==0) cycle
             if (this%patches(i)%get_parameter_wrapping(dirs(i))) then
-                call result%err%set(code=204,severity=1,category="forcad_multipatch_surface",location="split_member", &
+                call result%err%set(code=204,severity=debug_error,category="forcad_multipatch_surface",location="split_member", &
                     message="The cut would open a wrapped parameter seam.",suggestion="Use an open parameter direction.")
                 return
             end if
@@ -164,7 +164,7 @@ contains
         call rebuild_split_interfaces(parts,2,this%connections,this%nconnection,dirs,upper,joins,njoin,result%err)
         if (.not.result%err%ok) return
         if (.not.valid_multipatch(parts,size(parts),joins,njoin,2)) then
-            call result%err%set(code=204,severity=1,category="forcad_multipatch_surface",location="split_member", &
+            call result%err%set(code=204,severity=debug_error,category="forcad_multipatch_surface",location="split_member", &
                 message="The split would violate an existing interface or continuity condition.", &
                 suggestion="Inspect continuity and the cut location before splitting.")
             return
@@ -292,7 +292,7 @@ contains
                     ncoord < 2 .or. ncoord > 3) then
                     call this%err%set(&
                         code       = 205,&
-                        severity   = 1,&
+                        severity   = debug_error,&
                         category   = "forcad_multipatch_surface",&
                         message    = "A patch visualization dataset is unavailable.",&
                         location   = "export_combined",&
@@ -318,7 +318,7 @@ contains
             case default
                 call this%err%set(&
                     code       = 205,&
-                    severity   = 1,&
+                    severity   = debug_error,&
                     category   = "forcad_multipatch_surface",&
                     message    = "Unknown visualization representation.",&
                     location   = "export_combined",&
@@ -330,7 +330,7 @@ contains
                 size(patch_elem,1) == 0) then
                 call this%err%set(&
                     code       = 205,&
-                    severity   = 1,&
+                    severity   = debug_error,&
                     category   = "forcad_multipatch_surface",&
                     message    = "A patch visualization dataset is unavailable.",&
                     location   = "export_combined",&
@@ -340,7 +340,7 @@ contains
             if (ncoord < 1 .or. ncoord > 3) then
                 call this%err%set(&
                     code       = 205,&
-                    severity   = 1,&
+                    severity   = debug_error,&
                     category   = "forcad_multipatch_surface",&
                     message    = "A patch has an unsupported visualization dimension.",&
                     location   = "export_combined",&
@@ -352,7 +352,7 @@ contains
             if (size(patch_elem,2) /= nnode) then
                 call this%err%set(&
                     code       = 205,&
-                    severity   = 1,&
+                    severity   = debug_error,&
                     category   = "forcad_multipatch_surface",&
                     message    = "Patch visualization cell orders differ.",&
                     location   = "export_combined",&
@@ -413,7 +413,7 @@ contains
         if (point_offset /= npoint .or. cell_offset /= ncell) then
             call this%err%set(&
                 code       = 205,&
-                severity   = 1,&
+                severity   = debug_error,&
                 category   = "forcad_multipatch_surface",&
                 message    = "Combined visualization sizes are inconsistent.",&
                 location   = "export_combined",&
@@ -741,7 +741,7 @@ contains
             if (.not. this%patches(i)%err%ok) then
                 call this%err%set(&
                     code       = 205,&
-                    severity   = 1,&
+                    severity   = debug_error,&
                     category   = "forcad_multipatch_surface",&
                     message    = "Patch create failed.",&
                     location   = "create",&
@@ -769,7 +769,7 @@ contains
             !! Synchronize connected tangential counts; default is true.
         if (.not.this%err%ok) return
         if (size(res)/=2) then
-            call this%err%set(code=206,severity=1,category="forcad_multipatch_surface",location="create", &
+            call this%err%set(code=206,severity=debug_error,category="forcad_multipatch_surface",location="create", &
                 message="Invalid common surface resolution.",suggestion="Pass one count per parameter direction.")
             return
         end if
@@ -806,7 +806,7 @@ contains
             if (.not. this%patches(i)%err%ok) then
                 call this%err%set(&
                     code       = 205,&
-                    severity   = 1,&
+                    severity   = debug_error,&
                     category   = "forcad_multipatch_surface",&
                     message    = "Patch create failed.",&
                     location   = "create",&

@@ -20,7 +20,9 @@ module studio_canvas_construction
     use studio_viewport_camera, only: viewport_camera,prepare_camera,project_vertex
     use studio_canvas_features,only: canvas_feature,start_feature,update_feature,press_feature,move_feature,pick_reference
     use studio_construction_draft,only: construction_draft
-    use studio_multipatch_collection,only: extend_assembly_face
+    use fordebug, only: debug
+    use studio_diagnostics,only: show_studio_diagnostic,clear_studio_diagnostic
+    use studio_multipatch_collection,only: extend_assembly_face,publish_assembly_extension
     use studio_construction_controls,only: build_parameters,setup_parameters,profile_added,read_profile_settings, &
         input_value,profile_settings,resize_construction,set_frame_label
     use studio_canvas_controls,only: hide_control_fields
@@ -278,6 +280,7 @@ contains
             if(allocated(t%sources))deallocate(t%sources)
             if(allocated(t%grid%points))deallocate(t%grid%points)
             if(allocated(t%candidate%geometry))deallocate(t%candidate%geometry)
+            t%extension_group=0
             t%ready=.false.
             call sync_tool_row(s)
         end associate
@@ -1035,6 +1038,7 @@ contains
         associate(t=>s%tool)
             if(allocated(t%feature_draft))deallocate(t%feature_draft)
             if(allocated(t%candidate%geometry))deallocate(t%candidate%geometry)
+            t%extension_group=0
             if(allocated(t%grid%points))deallocate(t%grid%points)
             t%ready=.false.
             if(canvas_feature(t%command))then
@@ -1048,6 +1052,7 @@ contains
     subroutine update_candidate(s)
         type(studio_t),intent(inout) :: s
         type(studio_native_patch) :: candidate
+        type(debug) :: diagnostic
         real(rk),allocatable :: xyz(:,:),controls(:,:)
         real(rk) :: origin(3),values(3)
         integer :: op,n,kind,primitive,created
@@ -1074,8 +1079,16 @@ contains
                     values=t%direction*model_length(t%amount,s%document%model_unit,t%unit)
                     if(settings%group>0)then
                         associate(d=>s%document,p=>t%sources(1))
-                            call extend_assembly_face(d%multipatches,settings%group,p%id,p%item,values,t%name,created,error,d%patches,d%meshes,candidate)
+                            call extend_assembly_face(d%multipatches,settings%group,p%id,p%item,values,t%name,created, &
+                                diagnostic,d%patches,preview=candidate,preview_join=t%extension_join)
                         end associate
+                        if(diagnostic%has_error())then
+                            call show_studio_diagnostic(s,diagnostic,2500,'extend_face')
+                            return
+                        end if
+                        t%extension_group=settings%group
+                        call clear_studio_diagnostic(s,'extend_face')
+                        error=''
                     else
                         call publish_selected_construction(op,t%sources,t%name,kind,error,vector=values, &
                             catalog=s%document%patches,candidate=candidate,profile_frame=settings%placement)
@@ -1373,6 +1386,7 @@ contains
         type(studio_t),intent(inout),target :: s
         type(construction_draft),allocatable :: feature
         type(studio_native_patch) :: patches(1)
+        type(debug) :: diagnostic
         type(dimension_edit) :: edit
         real(dp) :: v(3)
         integer :: kind,id
@@ -1415,15 +1429,23 @@ contains
             if(allocated(edit%fields))then
                 call create_design_patch(s%document%patches,edit,name,error)
                 kind=edit%kind
-            else if(t%command==construction_command+extrude_operation-1.and.t%assembly%currentIndex()>0)then
-                associate(d=>s%document,p=>t%sources(1))
-                    call extend_assembly_face(d%multipatches,t%assembly_ids(t%assembly%currentIndex()+1),p%id,p%item, &
-                        t%direction*model_length(t%amount,d%model_unit,t%unit),name,id,error,d%patches,d%meshes)
-                    kind=3
-                end associate
             else
                 call move_alloc(t%candidate%geometry,patches(1)%geometry)
-                call publish_native_patches(patches,[name],kind,id,error,operation=t%name,catalog=s%document%patches)
+                if(t%extension_group>0)then
+                    ! The document stamp still matches the prepared geometry and join.
+                    associate(d=>s%document)
+                        call publish_assembly_extension(d%multipatches,t%extension_group,patches,[name],t%extension_join, &
+                            id,diagnostic,d%patches,d%meshes)
+                    end associate
+                    if(diagnostic%has_error())then
+                        call show_studio_diagnostic(s,diagnostic,5000,'extend_face')
+                        call clear_candidate(s)
+                        return
+                    end if
+                    kind=3
+                else
+                    call publish_native_patches(patches,[name],kind,id,error,operation=t%name,catalog=s%document%patches)
+                end if
             end if
             if(len(error)>0)then
                 call s%status%showMessage(error,5000,warning=.true.)

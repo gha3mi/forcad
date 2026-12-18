@@ -1,4 +1,5 @@
 module studio_diagnostics
+    use fordebug, only: debug,debug_error
     use studio_presentation_text, only: integer_text, without_nul
     use studio_scene, only: project_patch_exists
     use studio_single_patch, only: active_patch_id
@@ -7,22 +8,90 @@ module studio_diagnostics
     implicit none(type, external)
     private
 
-    public :: studio_diagnostic_summary, record_studio_diagnostic
+    public :: studio_diagnostic_summary, record_studio_diagnostic, clear_studio_diagnostic
+    public :: show_studio_diagnostic, record_workspace_issue
 
 contains
 
-    subroutine record_studio_diagnostic(s,message)
-        type(studio_t), intent(inout) :: s
-        character(*), intent(in) :: message
+    subroutine clear_studio_diagnostic(s,operation)
+        type(studio_t),intent(inout) :: s
+        character(*),optional,intent(in) :: operation
 
-        if(len_trim(message)==0)then
-            s%diagnostic=workspace_diagnostic_t()
+        if(s%diagnostic%cause%ok)return
+        if(present(operation))then
+            if(s%diagnostic%operation/=operation)return
+        end if
+        s%diagnostic=workspace_diagnostic_t()
+    end subroutine
+
+    subroutine record_studio_diagnostic(s,diagnostic,detail,repeated,operation)
+        type(studio_t),intent(inout) :: s
+        type(debug),intent(in) :: diagnostic
+        character(*),optional,intent(in) :: detail,operation
+        logical,optional,intent(out) :: repeated
+        character(:),allocatable :: key
+        character(128) :: action
+
+        if(present(repeated))repeated=.false.
+        if(diagnostic%ok)then
+            call clear_studio_diagnostic(s,operation)
             return
         end if
-        s%diagnostic%message=trim(message)
-        s%diagnostic%selection_key=workspace_selection_key(s)
-        s%diagnostic%document_revision=s%document%document_revision
-    end subroutine record_studio_diagnostic
+        action=diagnostic%get_location()
+        if(present(operation))action=operation
+        key=workspace_selection_key(s)
+        associate(previous=>s%diagnostic)
+            if(present(repeated).and.allocated(previous%selection_key))then
+                repeated=previous%operation==action.and.previous%document_revision==s%document%document_revision.and.previous%selection_key==key.and. &
+                    previous%cause%get_code()==diagnostic%get_code().and.previous%cause%get_location()==diagnostic%get_location()
+            end if
+            previous%operation=action
+            previous%cause=diagnostic
+            call move_alloc(key,previous%selection_key)
+            previous%document_revision=s%document%document_revision
+            if(allocated(previous%detail))deallocate(previous%detail)
+            if(present(detail))then
+                if(detail/=diagnostic%get_message())previous%detail=detail
+            end if
+        end associate
+    end subroutine
+
+    ! Workspace operations can include extended text such as a list of failed interfaces.
+    subroutine record_workspace_issue(s,code,location,message,suggestion)
+        type(studio_t),intent(inout) :: s
+        integer,intent(in) :: code
+        character(*),intent(in) :: location,message,suggestion
+        type(debug) :: diagnostic
+        integer :: last
+        character(:),allocatable :: summary
+
+        if(len_trim(message)==0)then
+            call clear_studio_diagnostic(s,location)
+            return
+        end if
+        last=index(message,new_line('a'))-1
+        if(last<0)last=len_trim(message)
+        if(last==0.or.last>len(diagnostic%get_message()))then
+            summary='See Messages for the full diagnostic.'
+        else
+            summary=message(:last)
+        end if
+        call diagnostic%set(code=code,category='workspace',location=location,message=summary,suggestion=suggestion,severity=debug_error)
+        call record_studio_diagnostic(s,diagnostic,message)
+    end subroutine
+
+    subroutine show_studio_diagnostic(s,diagnostic,timeout,operation)
+        type(studio_t),intent(inout) :: s
+        type(debug),intent(in) :: diagnostic
+        integer,intent(in) :: timeout
+        character(*),optional,intent(in) :: operation
+        logical :: repeated
+
+        call record_studio_diagnostic(s,diagnostic,repeated=repeated,operation=operation)
+        if(diagnostic%ok)return
+        call s%status%showMessage(trim(diagnostic%get_message()),timeout,warning=.not.diagnostic%has_info(), &
+            detail=trim(diagnostic%get_suggestion()),record=.not.repeated)
+    end subroutine
 
     function studio_diagnostic_summary(s) result(text)
         type(studio_t),intent(in) :: s
@@ -58,17 +127,24 @@ contains
                 call add_issue(s%live_scene%diagnostic)
             end if
         end if
-        if(allocated(s%diagnostic%message))then
-            if(s%diagnostic%document_revision==s%document%document_revision)then
-                if(s%diagnostic%selection_key==workspace_selection_key(s))call add_issue(s%diagnostic%message)
+        associate(issue=>s%diagnostic)
+            if(.not.issue%cause%ok.and.issue%document_revision==s%document%document_revision)then
+                if(issue%selection_key==workspace_selection_key(s))then
+                    if(allocated(issue%detail))then
+                        call add_issue(issue%detail)
+                    else
+                        call add_issue(issue%cause%get_message())
+                    end if
+                    call add_issue(issue%cause%get_suggestion())
+                end if
             end if
-        end if
+        end associate
         text=without_nul(text)
     contains
         subroutine add_issue(issue)
             character(*),intent(in) :: issue
             if(len_trim(issue)==0)return
-            if(index(text,trim(issue))>0)return
+            if(text==issue)return
             if(len(text)>0)text=text//new_line('a')
             text=text//trim(issue)
         end subroutine add_issue

@@ -119,7 +119,7 @@ module forcad_utils
         ieee_value
     use, intrinsic :: iso_fortran_env, only: file_storage_size, int8, int32, int64, real64
     use forcad_kinds, only: rk
-    use fordebug, only: debug
+    use fordebug, only: debug, debug_error
 
     implicit none
 
@@ -135,7 +135,7 @@ module forcad_utils
     public :: mesh_cell_quality, bernstein_span
     public :: geometry_jet, map_analysis_point, gradient_sensitivity, jacobian_log_sensitivity
     public :: axis_transfer, nested_edge_transfer, tensor_transfer
-    public :: tensor_ansatz, tensor_ansatz_element, curve_frame, tensor_basis_jet, tensor_measure
+    public :: tensor_ansatz, tensor_ansatz_element, curve_frame, tensor_basis_jet, tensor_measure, accumulate_measure
     public :: prepare_bernstein_pair, eval_bernstein_pair, eval_bernstein_endpoint
     public :: interval_ratio, two_sum, add_scaled_term, weighted_tangent_measure, scaled_measure
     public basis_bernstein, basis_bspline, elemConn_C0, kron, compute_multiplicity, compute_knot_vector, &
@@ -421,7 +421,7 @@ contains
         integer :: i
 
         if(size(points,2)/=3.or..not.frame%valid())then
-            call status%set(code=101,severity=1,category='coordinate_frame',location='place_frame_controls', &
+            call status%set(code=101,severity=debug_error,category='coordinate_frame',location='place_frame_controls', &
                 message='Invalid spatial placement.',suggestion='Provide three coordinates and finite right-handed orthonormal axes.')
             return
         end if
@@ -938,7 +938,7 @@ contains
         character(*), intent(in) :: message
         character(:),allocatable,optional,intent(out) :: detail
         if (present(detail)) detail=message
-        call err%set(code=108,severity=1,category="forcad",location="fill_boundary",message=message, &
+        call err%set(code=108,severity=debug_error,category="forcad",location="fill_boundary",message=message, &
             suggestion="Use compatible, consistently oriented open boundaries in min/max order for each axis.")
     end subroutine fill_error
 
@@ -1523,7 +1523,7 @@ contains
         type(debug), intent(inout) :: err
         integer, intent(in) :: code
         character(*), intent(in) :: message
-        call err%set(code=code,severity=1,category="forcad_utils",location="nearest_point2",message=message, &
+        call err%set(code=code,severity=debug_error,category="forcad_utils",location="nearest_point2",message=message, &
             suggestion="Check geometry, dimensions, parameter bounds and numerical scale; adjust the initial point or iteration limit.")
     end subroutine projection_error
 
@@ -1550,7 +1550,7 @@ contains
         if (.not.err%ok) return
         if (allocated(Xg)) then
             if (size(Xg,2)/=ncoord) then
-                call err%set(code=101,severity=1,category=category,location="transform", &
+                call err%set(code=101,severity=debug_error,category=category,location="transform", &
                     message="Cached and control coordinates are inconsistent.", &
                     suggestion="Recreate or clear sampled geometry before transformation.")
                 return
@@ -1589,14 +1589,14 @@ contains
         character(*), intent(in) :: category
 
         if (size(linear,1)/=ncoord .or. size(linear,2)/=ncoord) then
-            call err%set(code=shape_code,severity=1,category=category,location="transform", &
+            call err%set(code=shape_code,severity=debug_error,category=category,location="transform", &
                 message="Affine matrix shape must match the coordinate dimension.", &
                 suggestion="Provide linear with shape [ncoord,ncoord].")
             return
         end if
         if (present(translation)) then
             if (size(translation)/=ncoord) then
-                call err%set(code=shape_code,severity=1,category=category,location="transform", &
+                call err%set(code=shape_code,severity=debug_error,category=category,location="transform", &
                     message="Translation size must match the coordinate dimension.", &
                     suggestion="Provide translation with size ncoord.")
                 return
@@ -1604,21 +1604,21 @@ contains
         end if
         if (present(center)) then
             if (size(center)/=ncoord) then
-                call err%set(code=shape_code,severity=1,category=category,location="transform", &
+                call err%set(code=shape_code,severity=debug_error,category=category,location="transform", &
                     message="Transformation-center size must match coordinates.", &
                     suggestion="Provide center with size ncoord.")
                 return
             end if
         end if
         if (.not.all(ieee_is_finite(linear))) then
-            call err%set(code=value_code,severity=1,category=category,location="transform", &
+            call err%set(code=value_code,severity=debug_error,category=category,location="transform", &
                 message="Affine matrix entries must be finite.", &
                 suggestion="Remove NaN and infinite entries from linear.")
             return
         end if
         if (present(translation)) then
             if (.not.all(ieee_is_finite(translation))) then
-                call err%set(code=value_code,severity=1,category=category,location="transform", &
+                call err%set(code=value_code,severity=debug_error,category=category,location="transform", &
                     message="Translation entries must be finite.", &
                     suggestion="Remove NaN and infinite entries from translation.")
                 return
@@ -1626,7 +1626,7 @@ contains
         end if
         if (present(center)) then
             if (.not.all(ieee_is_finite(center))) then
-                call err%set(code=value_code,severity=1,category=category,location="transform", &
+                call err%set(code=value_code,severity=debug_error,category=category,location="transform", &
                     message="Transformation-center entries must be finite.", &
                     suggestion="Remove NaN and infinite entries from center.")
                 return
@@ -1663,7 +1663,7 @@ contains
         end if
         if (.not.present(spans) .and. (ie<1 .or. ie>product(ne) .or. any(ne<1))) then
             allocate(ids(0))
-            call err%set(code=100,severity=1,category="forcad_utils",location="bezier", &
+            call err%set(code=100,severity=debug_error,category="forcad_utils",location="bezier", &
                 message="The requested active element does not exist.",suggestion="Use a one-based active element index.")
             return
         end if
@@ -1870,7 +1870,7 @@ contains
                 end do
             end do
         end do
-        if (any(maxval(A,dim=1)==0.0_rk)) call err%set(code=108,severity=1,category="forcad_utils",location="bezier", &
+        if (any(maxval(A,dim=1)==0.0_rk)) call err%set(code=108,severity=debug_error,category="forcad_utils",location="bezier", &
             message="The Bernstein extraction coefficients are not representable.", &
             suggestion="Rescale the knot parameter domain before extraction.")
     end subroutine bezier_axis
@@ -2024,13 +2024,13 @@ contains
 
         if (.not.err%ok) return
         if (.not.all(ieee_is_finite([lo,hi,a,b])) .or. .not.all(ieee_is_finite(values))) then
-            call err%set(code=107,severity=1,category="forcad_utils",location="map_parameter_values", &
+            call err%set(code=107,severity=debug_error,category="forcad_utils",location="map_parameter_values", &
                 message="Affine parameter mapping requires finite coordinates.", &
                 suggestion="Supply finite parameter values and bounds.")
             return
         end if
         if (lo>=hi .or. a==b) then
-            call err%set(code=107,severity=1,category="forcad_utils",location="map_parameter_values", &
+            call err%set(code=107,severity=debug_error,category="forcad_utils",location="map_parameter_values", &
                 message="Affine parameter mapping requires nonzero intervals.", &
                 suggestion="Use lo < hi and distinct target endpoints.")
             return
@@ -2057,7 +2057,7 @@ contains
             end do
         end if
         if (.not.all(ieee_is_finite(mapped))) then
-            call err%set(code=108,severity=1,category="forcad_utils",location="map_parameter_values", &
+            call err%set(code=108,severity=debug_error,category="forcad_utils",location="map_parameter_values", &
                 message="Affine parameter mapping exceeds the finite coordinate range.", &
                 suggestion="Choose a target interval whose complete mapped coordinates are representable.")
         end if
@@ -2223,7 +2223,7 @@ contains
         if (.not.err%ok) return
         if (present(category)) then
             if (.not.all(ieee_is_finite([a,b])) .or. a>=b) then
-                call err%set(code=107,severity=1,category=category,location="reparameterize", &
+                call err%set(code=107,severity=debug_error,category=category,location="reparameterize", &
                     message="The new parameter interval must be increasing.",suggestion="Provide finite bounds a < b.")
                 return
             end if
@@ -2238,7 +2238,7 @@ contains
         end if
         if (.not.valid_knot_vector(mapped,nc,degree) .or. &
             any(repeated .neqv. (mapped(:n-1)==mapped(2:)))) then
-            call err%set(code=108,severity=1,category="forcad_utils",location="reparameterize_knots", &
+            call err%set(code=108,severity=debug_error,category="forcad_utils",location="reparameterize_knots", &
                 message="Affine mapping cannot preserve distinct knots in this interval.", &
                 suggestion="Choose a target interval that preserves every distinct knot.")
         end if
@@ -2279,7 +2279,7 @@ contains
         if (.not.err%ok) return
         ! Count signed matches directly so the most negative integer is safe to reject.
         if (size(axes)/=size(nc) .or. any([(count(axes==d .or. axes==-d)/=1,d=1,size(nc))])) then
-            call err%set(code=100,severity=1,category="forcad_utils",location="reparameterize", &
+            call err%set(code=100,severity=debug_error,category="forcad_utils",location="reparameterize", &
                 message="Axes must be a signed permutation of the patch directions.",suggestion="Use each direction exactly once.")
             return
         end if
@@ -2393,7 +2393,7 @@ contains
         if (present(t)) then
             operation="elevate_degree"
             if (t<0) then
-                call err%set(code=100,severity=1,category="forcad_utils",location=trim(operation), &
+                call err%set(code=100,severity=debug_error,category="forcad_utils",location=trim(operation), &
                     message="Invalid degree elevation request.",suggestion="Use a nonnegative degree increment.")
                 return
             end if
@@ -2401,19 +2401,19 @@ contains
             identity=t==0
         else
             if (size(Xth)/=size(r)) then
-                call err%set(code=101,severity=1,category="forcad_utils",location=trim(operation), &
+                call err%set(code=101,severity=debug_error,category="forcad_utils",location=trim(operation), &
                     message="Knot insertion input sizes do not match.",suggestion="Use matching Xth and r arrays.")
                 return
             end if
             if (any(.not.ieee_is_finite(Xth)) .or. any(r<0)) then
-                call err%set(code=100,severity=1,category="forcad_utils",location=trim(operation), &
+                call err%set(code=100,severity=debug_error,category="forcad_utils",location=trim(operation), &
                     message="Invalid knot insertion request.",suggestion="Use finite knots and nonnegative insertion counts.")
                 return
             end if
             identity=.not.any(r>0)
         end if
         if (dir<1 .or. dir>size(nc)) then
-            call err%set(code=100,severity=1,category="forcad_utils",location=trim(operation), &
+            call err%set(code=100,severity=debug_error,category="forcad_utils",location=trim(operation), &
                 message="Invalid refinement direction.",suggestion="Use a parameter direction of the patch.")
             return
         end if
@@ -2440,7 +2440,7 @@ contains
                 end if
             end if
             if (.not.success) then
-                call err%set(code=108,severity=1,category="forcad_utils",location=trim(operation), &
+                call err%set(code=108,severity=debug_error,category="forcad_utils",location=trim(operation), &
                     message="Degree elevation failed to construct a valid directional transformation.", &
                     suggestion="Check the knot vector, degree and active interval.")
                 return
@@ -2461,7 +2461,7 @@ contains
         success=valid_knot_vector(knots,counts(dir),new_degree).and.all(ieee_is_finite(Xout))
         if (allocated(Wout)) success=success.and.valid_weights(Wout)
         if (.not.success) then
-            call err%set(code=100,severity=1,category="forcad_utils",location=trim(operation), &
+            call err%set(code=100,severity=debug_error,category="forcad_utils",location=trim(operation), &
                 message="Refinement produced invalid knots, coordinates or weights.", &
                 suggestion="Rescale coordinates or relative weights before refinement.")
             return
@@ -2502,13 +2502,13 @@ contains
             hi = knot_end(knot,nc,degree)
             tol = knot_tolerance(knot,degree+1,nc+1)
             if (Xth(i)<lo-tol .or. Xth(i)>hi+tol) then
-                call err%set(code=100,severity=1,category="forcad_utils",location="insert_knots", &
+                call err%set(code=100,severity=debug_error,category="forcad_utils",location="insert_knots", &
                     message="Knot insertion is outside the active interval.",suggestion="Insert inside the active domain.")
                 return
             end if
             s = compute_multiplicity(knot,Xth(i))
             if (s+r(i)>degree+merge(0,1,periodic)) then
-                call err%set(code=100,severity=1,category="forcad_utils",location="insert_knots", &
+                call err%set(code=100,severity=debug_error,category="forcad_utils",location="insert_knots", &
                     message="Knot insertion exceeds the topology's multiplicity limit.", &
                     suggestion="Use final multiplicity <= degree+1, or <= degree for periodic geometry.")
                 return
@@ -2528,7 +2528,7 @@ contains
                 end if
             end if
             if (nq<0) then
-                call err%set(code=108,severity=1,category="forcad_utils",location="insert_knots", &
+                call err%set(code=108,severity=debug_error,category="forcad_utils",location="insert_knots", &
                     message="Knot insertion failed to preserve spline topology.", &
                     suggestion="Check the knot value, multiplicity and periodic representation.")
                 return
@@ -2621,19 +2621,19 @@ contains
         if (present(error_bound)) error_bound=0.0_rk
         if (.not.err%ok) return
         if (size(Xth)/=size(r)) then
-            call err%set(code=101,severity=1,category="forcad_utils",location="remove_knots", &
+            call err%set(code=101,severity=debug_error,category="forcad_utils",location="remove_knots", &
                 message="Knot removal input sizes do not match.",suggestion="Use matching Xth and r arrays.")
             return
         end if
         if (present(tol)) then
             if (.not.ieee_is_finite(tol) .or. tol<0.0_rk) then
-                call err%set(code=100,severity=1,category="forcad_utils",location="remove_knots", &
+                call err%set(code=100,severity=debug_error,category="forcad_utils",location="remove_knots", &
                     message="Invalid physical knot removal tolerance.",suggestion="Use finite tol >= 0 in physical units.")
                 return
             end if
         end if
         if (any(.not.ieee_is_finite(Xth)) .or. any(r<0)) then
-            call err%set(code=100,severity=1,category="forcad_utils",location="remove_knots", &
+            call err%set(code=100,severity=debug_error,category="forcad_utils",location="remove_knots", &
                 message="Invalid knot removal request.",suggestion="Use finite knots and nonnegative removal counts.")
             return
         end if
@@ -2656,7 +2656,7 @@ contains
             hi=knot_end(knot,ncontrol,degree)
             multiplicity=compute_multiplicity(knot,Xth(i))
             if (Xth(i)<=lo .or. Xth(i)>=hi .or. multiplicity==0 .or. r(i)>multiplicity) then
-                call err%set(code=100,severity=1,category="forcad_utils",location="remove_knots", &
+                call err%set(code=100,severity=debug_error,category="forcad_utils",location="remove_knots", &
                     message="Requested interior knot multiplicity is unavailable.", &
                     suggestion="Use exact stored interior knots and r <= their current multiplicity.")
                 return
@@ -2733,7 +2733,7 @@ contains
         error_bound=0.0_rk
         if (.not.err%ok) return
         if (t<0 .or. t>degree .or. .not.ieee_is_finite(tol) .or. tol<0.0_rk) then
-            call err%set(code=100,severity=1,category="forcad_utils",location="reduce_degree", &
+            call err%set(code=100,severity=debug_error,category="forcad_utils",location="reduce_degree", &
                 message="Invalid degree reduction request.",suggestion="Use 0 <= t <= degree and finite physical tol >= 0.")
             return
         end if
@@ -2820,7 +2820,7 @@ contains
 
     pure subroutine geometry_bound_error(err)
         type(debug), intent(inout) :: err
-        call err%set(code=108,severity=1,category="forcad_utils",location="control_geometry_bound", &
+        call err%set(code=108,severity=debug_error,category="forcad_utils",location="control_geometry_bound", &
             message="The physical geometry-error workspace is not representable.", &
             suggestion="Rescale coordinates, relative weights or the knot parameter domain.")
     end subroutine geometry_bound_error
@@ -3118,7 +3118,7 @@ contains
         if (.not.err%ok) return
         if (.not.ieee_is_finite(a) .or. .not.ieee_is_finite(b) .or. &
             a<knot(degree+1) .or. b>knot(nc(dir)+1) .or. a>=b) then
-            call err%set(code=107,severity=1,category="forcad_utils",location="restrict", &
+            call err%set(code=107,severity=debug_error,category="forcad_utils",location="restrict", &
                 message="Restriction requires finite bounds and a positive interval inside the active domain.", &
                 suggestion="Use knot_start <= a < b <= knot_end without wrapping.")
             return
@@ -3140,7 +3140,7 @@ contains
             if (allocated(Wout)) success = success .and. valid_weights(Wout)
             if (success) return
         end if
-        call err%set(code=108,severity=1,category="forcad_utils",location="restrict", &
+        call err%set(code=108,severity=debug_error,category="forcad_utils",location="restrict", &
             message="Restriction could not represent finite controls and positive weights.", &
             suggestion="Check the knot data or rescale coordinates and relative weights.")
     end subroutine restrict_control_net
@@ -3167,13 +3167,13 @@ contains
         call basis_bspline_der_order_active(map_parameter(Xt,knot,nc(dir),degree,wrap_parameter), &
             knot,nc(dir),degree,0,first,N)
         if (.not. all(ieee_is_finite(N))) then
-            call err%set(code=108,severity=1,category="forcad_utils",location="slice", &
+            call err%set(code=108,severity=debug_error,category="forcad_utils",location="slice", &
                 message="The slice basis is outside the floating-point range.", &
                 suggestion="Rescale the knot parameter domain.")
             return
         end if
         if (.not. ieee_is_finite(Xt) .or. sum(N)<=0.0_rk) then
-            call err%set(code=107,severity=1,category="forcad_utils",location="slice", &
+            call err%set(code=107,severity=debug_error,category="forcad_utils",location="slice", &
                 message="The slice parameter must be finite and inside the active interval unless wrapping is enabled.", &
                 suggestion="Use an active knot endpoint or an interior parameter.")
             return
@@ -3259,7 +3259,7 @@ contains
         end block decoding
         deallocate(Xout)
         if (allocated(Wout)) deallocate(Wout)
-        call err%set(code=108,severity=1,category="forcad_utils",location="project_control_layers", &
+        call err%set(code=108,severity=debug_error,category="forcad_utils",location="project_control_layers", &
             message="The contracted controls or weights are outside the floating-point range.", &
             suggestion="Rescale the source coordinates or weights.")
     end subroutine project_control_layers
@@ -3511,7 +3511,7 @@ contains
         end block packing
         if (allocated(Xdir)) deallocate(Xdir)
         allocate(Xdir(0,0))
-        if (present(err)) call err%set(code=108,severity=1,category="forcad_utils",location="pack_refinement_controls", &
+        if (present(err)) call err%set(code=108,severity=debug_error,category="forcad_utils",location="pack_refinement_controls", &
             message="The homogeneous refinement workspace is outside the floating-point range.", &
             suggestion="Rescale coordinates or reduce the relative weight range before refinement.")
     end subroutine pack_refinement_controls
@@ -4351,7 +4351,7 @@ contains
         character(128) :: detail
         detail="Cannot evaluate the requested quadrature data."
         if (present(message)) detail=message
-        call diagnostic%set(code=code,severity=1,category=trim(categories(ndim)), &
+        call diagnostic%set(code=code,severity=debug_error,category=trim(categories(ndim)), &
             location=location,message=trim(detail), &
             suggestion="Check geometry initialization, element and Gauss indices, knot-span separation, rank and orientation.")
         if (present(err)) then
@@ -4738,9 +4738,25 @@ contains
         end select
     end subroutine combine_basis_tables
 
+    !> Sum nonnegative patch measures while preserving any nonfatal diagnostic.
+    pure subroutine accumulate_measure(total,part,err)
+        real(rk),intent(inout) :: total
+        real(rk),intent(in) :: part
+        type(debug),intent(inout) :: err
+
+        if (err%has_error()) return
+        if (part>huge(total)-total) then
+            call err%set(code=1302,category='analysis',location='measure_geometry', &
+                message='The combined measure exceeds the numeric range.', &
+                suggestion='Reduce the model scale or measure fewer members.',severity=debug_error)
+            return
+        end if
+        total=total+part
+    end subroutine accumulate_measure
+
     !> Integrate the metric density using the same native-knot Jacobian as ansatz.
     !! Keep valid quadrature contributions if another point in the element fails.
-    pure subroutine tensor_measure(Xc,degree,nc,knot1,knot2,Wc,rational,measure,object_err,err,ngauss,strict,knot3)
+    pure subroutine tensor_measure(Xc,degree,nc,knot1,knot2,Wc,rational,measure,object_err,err,ngauss,strict,knot3,reversed)
         real(rk), allocatable, intent(in) :: Xc(:,:), knot1(:), knot2(:)
         real(rk), contiguous, optional, intent(in) :: knot3(:)
         real(rk), allocatable, intent(in) :: Wc(:)
@@ -4755,9 +4771,11 @@ contains
         real(rk), allocatable :: points(:,:), weights(:)
         real(rk) :: subtotal, largest
         integer :: counts(size(nc)), ne(size(nc)), e, code, failure, ndim
-        logical :: oriented, ready
+        logical, optional, intent(out) :: reversed
+        logical :: oriented, ready, inverted_element
         character(10) :: location
 
+        if (present(reversed)) reversed=.false.
         measure=0.0_rk
         if (present(err)) then
             call err%reset()
@@ -4792,7 +4810,8 @@ contains
         largest=0.0_rk
         failure=0
         do e=1,product(ne)
-            call integrate_element(e,subtotal,code)
+            call integrate_element(e,subtotal,code,inverted_element)
+            if (present(reversed)) reversed=reversed.or.inverted_element
             measure=measure+subtotal
             largest=max(largest,subtotal)
             failure=max(failure,code)
@@ -4803,7 +4822,8 @@ contains
         end if
         if (failure/=0) call analysis_error(object_err,ndim,failure,trim(location),"Invalid quadrature contributions were omitted.",err)
     contains
-        pure subroutine integrate_element(element,total,errcode)
+        pure subroutine integrate_element(element,total,errcode,inverted_element)
+            logical, intent(out) :: inverted_element
             integer, intent(in) :: element
             real(rk), intent(out) :: total
             integer, intent(out) :: errcode
@@ -4825,6 +4845,7 @@ contains
             widths=bounds(2,:)-bounds(1,:)
             total=0.0_rk
             errcode=0
+            inverted_element=.false.
             do q=1,size(weights)
                 parameter=bounds(1,:)+points(q,:)*widths
                 if (.not.all(parameter>bounds(1,:) .and. parameter<bounds(2,:))) then
@@ -4840,6 +4861,7 @@ contains
                 end if
                 call geometry_jet(Xc,gradient,jac,ids)
                 call jacobian_frame(jac,frame,density,inverted,valid)
+                inverted_element=inverted_element.or.inverted
                 contribution=scaled_product([density,widths,weights(q)])
                 if (.not.valid .or. (oriented .and. inverted) .or. .not.ieee_is_finite(contribution) .or. &
                     contribution<=0.0_rk .or. total>huge(total)-contribution) then
@@ -10811,7 +10833,7 @@ contains
 
             call active_span_at(Xt,knot,n,p,span,u,inside,side,wrapped)
             if (.not.ieee_is_finite(u)) then
-                call status%set(code=108,severity=1,category="forcad_utils",location="cmp_Xg", &
+                call status%set(code=108,severity=debug_error,category="forcad_utils",location="cmp_Xg", &
                     message="Parameter wrapping is not representable.",suggestion="Rescale the parameter domain.")
                 return
             end if
@@ -10831,7 +10853,7 @@ contains
             axis%ders=matmul(axis%B,axis%A)
             if (.not.all(ieee_is_finite(axis%ders)) .or. &
                 (u>knot(span) .and. u<knot(span+1) .and. any(axis%B(0,:)==0.0_rk))) call status%set( &
-                code=108,severity=1,category="forcad_utils",location="cmp_Xg", &
+                code=108,severity=debug_error,category="forcad_utils",location="cmp_Xg", &
                 message="The local derivative workspace is not representable.",suggestion="Rescale the parameter domain.")
         end subroutine axis_derivatives
     end subroutine geometry_derivative

@@ -1,5 +1,10 @@
 module test_assembly
     use studio_state, only: studio_t, initialize_state
+    use studio_operations, only: execute_operation
+    use studio_diagnostics, only: show_studio_diagnostic,studio_diagnostic_summary,clear_studio_diagnostic
+    use fordebug, only: debug
+    use forcad, only: nurbs_multipatch_volume,multipatch_connection
+    use qt, only: QMainWindow,QWidget
     use qt, only: QJsonArray, QJsonDocument, QJsonDocument_fromJson, QJsonObject, QJsonValue
     use studio_single_patch, only: commit_single_patch_split, rename_single_patch, single_patch_name, &
         copy_single_patch_geometry, scene_transform_step, scene_rotate, scene_translate, commit_scene_transforms, &
@@ -96,6 +101,7 @@ contains
         call check_assistant_assembly_inspection()
         call check_assistant_mesh_preview()
         call check_connected_extension()
+        call check_wrapped_volume()
         call check_mesh_split()
 
         selected = [selection_target_t(category=selection_assembly,id=first),selection_target_t(category=selection_assembly,id=second)]
@@ -405,11 +411,113 @@ contains
                 project%meshes(mesh_id)%elements==32.and.document_undo_stamp(project)==edited)
         end subroutine check_mesh_split
 
+        subroutine check_wrapped_volume()
+            type(studio_t),target :: state
+            type(studio_native_patch) :: patches(2)
+            type(multipatch_draft) :: pair
+            type(nurbs_volume) :: ring
+            type(debug) :: diagnostic
+            type(QJsonObject) :: args,result,reported
+            real(rk),parameter :: knots(7)=[0,0,1,2,3,4,4],linear(4)=[0,0,1,1]
+            real(rk) :: xyz(20,3)
+            integer :: group,id,rank,i
+
+            ! Two square annuli. Increasing radius along V reverses the orientation.
+            call reset_project_document(state%document,.false.)
+            call set_document_project_directory(state%document,output_dir)
+            xyz(:5,1)=[1,0,-1,0,1]
+            xyz(:5,2)=[0,1,0,-1,0]
+            xyz(6:10,:2)=2*xyz(:5,:2)
+            xyz(11:,:2)=xyz(:10,:2)
+            do i=1,2
+                xyz(:10,3)=i-1
+                xyz(11:,3)=i
+                call ring%set(knots,linear,linear,xyz,degree=[1,1,1],wrap_parameters=[.true.,.false.,.false.])
+                allocate(patches(i)%geometry,source=ring)
+            end do
+            call publish_native_patches(patches,['Lower','Upper'],rank,id,error,catalog=state%document%patches)
+            call check_error()
+            pair%name='Wrapped assembly'
+            pair%kind=rank
+            pair%members=[id-1,id]
+            pair%joins=[multipatch_join(patch_a=id-1,side_a=6,patch_b=id,side_b=5)]
+            group=0
+            call save_multipatch(state%document%multipatches,group,pair,error,catalog=state%document%patches)
+            call check_error()
+            call check_rejected_extension(state,group,id-1,1401,'Periodic seam',diagnostic)
+            args=QJsonObject()
+            call args%insert('kind','assembly')
+            call args%insert('id',group)
+            call execute_operation(state,'measure',args,result)
+            reported=result%objectValue('diagnostic')
+            call check('An orientation warning preserves the unsigned assembly volume in the Assistant', &
+                result%boolValue('ok').and.abs(result%doubleValue('value')-12.0_rk)<1.0e-10_rk.and. &
+                reported%intValue('code')==1301.and.reported%stringValue('severity')=='warning'.and. &
+                reported%stringValue('location')=='cmp_volume')
+            call reported%delete()
+            call result%delete()
+            call args%delete()
+        end subroutine
+
+        subroutine check_rejected_extension(state,group,id,expected_code,label,diagnostic)
+            type(studio_t),intent(inout),target :: state
+            integer,intent(in) :: group,id,expected_code
+            character(*),intent(in) :: label
+            type(debug),intent(out) :: diagnostic
+            type(debug) :: original
+            type(QJsonDocument) :: json
+            type(QJsonObject) :: args,result,reported
+            type(nurbs_volume) :: solid
+            type(multipatch_connection) :: join
+            type(QWidget) :: workspace
+            integer(int64) :: before
+            integer :: added
+            real(rk),parameter :: normal(3)=[1,0,0]
+
+            before=document_undo_stamp(state%document)
+            call extend_assembly_face(state%document%multipatches,group,id,2,normal,'Extension',added,diagnostic,state%document%patches)
+            select type(native=>state%document%multipatches%groups(group)%native)
+            type is(nurbs_multipatch_volume)
+                call native%prepare_face_extension(1,2,normal,solid,join,original)
+            end select
+            call check(label//' · A protected face rejects extension without changing history', &
+                diagnostic%has_error().and.added==0.and.document_undo_stamp(state%document)==before)
+            call check(label//' · Studio forwards the original face diagnostic',original%get_code()==expected_code.and. &
+                diagnostic%get_code()==original%get_code().and.diagnostic%get_category()==original%get_category().and. &
+                diagnostic%get_location()==original%get_location().and.diagnostic%get_message()==original%get_message().and. &
+                diagnostic%get_suggestion()==original%get_suggestion().and.diagnostic%get_severity()==original%get_severity())
+            state%window=QMainWindow()
+            workspace=QWidget(state%window)
+            call state%status%build(state%window,workspace)
+            call show_studio_diagnostic(state,diagnostic,2500)
+            call check(label//' · The Qt status bar and Assistant context share the cause and suggestion', &
+                state%status%currentMessage()==original%get_message().and. &
+                studio_diagnostic_summary(state)==trim(original%get_message())//new_line('a')//trim(original%get_suggestion()))
+            call clear_studio_diagnostic(state,'extend_face')
+            json=QJsonDocument_fromJson('{"op":"extrude","name":"Extension","assembly":'//integer_text(group)// &
+                ',"targets":[{"kind":"volume","id":'//integer_text(id)//',"feature":"face","index":2}],"vector":[1,0,0]}')
+            args=json%object()
+            call execute_operation(state,'construct',args,result)
+            reported=result%objectValue('diagnostic')
+            call check(label//' · The Assistant receives the unchanged six fields on a rejected edit', &
+                .not.result%boolValue('ok').and.result%stringValue('error')==original%get_message().and. &
+                reported%intValue('code')==original%get_code().and.reported%stringValue('category')==original%get_category().and. &
+                reported%stringValue('location')==original%get_location().and.reported%stringValue('severity')=='error'.and. &
+                reported%stringValue('message')==original%get_message().and.reported%stringValue('suggestion')==original%get_suggestion().and. &
+                document_undo_stamp(state%document)==before)
+            call reported%delete()
+            call result%delete()
+            call args%delete()
+            call json%delete()
+            call state%window%delete()
+        end subroutine
+
         subroutine check_connected_extension()
             type(studio_t),target :: state
             type(QJsonDocument) :: json
             type(QJsonObject) :: args,result
             type(selection_target_t) :: face,edge,vertices(2)
+            type(debug) :: diagnostic
             type(studio_native_patch) :: boundary
             type(mesh_source_t) :: target
             type(mesh_publication_t) :: generated
@@ -466,11 +574,13 @@ contains
             call result%delete()
             call args%delete()
             call json%delete()
-            call extend_assembly_face(state%document%multipatches,first,left,2,normal,'Occupied',added,error,state%document%patches)
-            call check('An occupied face rejects extension without changing history', &
-                len(error)>0 .and. added==0 .and. document_undo_stamp(state%document)==before)
-            call extend_assembly_face(state%document%multipatches,first,right,2,normal,'Extension',added,error,state%document%patches)
-            call check_error()
+            call extend_assembly_face(state%document%multipatches,0,left,2,normal,'Missing',added,diagnostic,state%document%patches)
+            call check('A missing assembly fails in the workspace before geometry changes', &
+                diagnostic%get_category()=='workspace'.and.diagnostic%get_code()==2002.and.added==0.and. &
+                document_undo_stamp(state%document)==before)
+            call check_rejected_extension(state,first,left,1402,'Connected face',diagnostic)
+            call extend_assembly_face(state%document%multipatches,first,right,2,normal,'Extension',added,diagnostic,state%document%patches)
+            call check('The retry clears the previous failure',diagnostic%ok.and.diagnostic%get_code()==0)
             call check('The extension connects to the selected assembly', &
                 added==count+1 .and. size(state%document%multipatches%groups(first)%definition%members)==3)
             target=read_document_mesh_source(state%document,3,0,first,0)
@@ -526,6 +636,7 @@ contains
             type(QJsonDocument) :: json
             type(QJsonObject) :: args,result
             integer :: extra
+            type(debug) :: diagnostic
             integer(int64) :: before
             character(:),allocatable :: revision
             call reset_project_document(state%document,.false.)
@@ -577,8 +688,8 @@ contains
             result=QJsonObject()
             call args%insert('preview_revision',revision)
             call extend_assembly_face(state%document%multipatches,first,right,2,[1.0_rk,0.0_rk,0.0_rk],'Another edit', &
-                extra,error,state%document%patches,state%document%meshes)
-            call check_error()
+                extra,diagnostic,state%document%patches,state%document%meshes)
+            call check('A valid extension returns a clear diagnostic',diagnostic%ok)
             call build_model(state,args,result,error)
             call check('Reject a stale assembly extension', index(error,'preview changed')/=0)
             call check('Stale preview preserves the assembly', &

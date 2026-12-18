@@ -302,7 +302,7 @@ contains
         character(*), intent(in) :: error
         integer, intent(in) :: duration
 
-        call record_studio_diagnostic(s,error)
+        call record_workspace_issue(s,2008,'edit_patch',error,'')
         call refresh_studio_diagnostics(s)
         call s%status%showMessage(error,duration,warning=.true.)
     end subroutine show_patch_issue

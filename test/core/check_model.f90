@@ -862,6 +862,7 @@ contains
         integer, intent(inout) :: ti
         type(parametric_model) :: design
         type(design_response) :: targets(2)
+        type(nurbs_volume) :: flat
         type(multipatch_connection) :: join(1)
         real(rk), allocatable :: values(:),table(:,:)
         integer(int64) :: rev
@@ -958,6 +959,15 @@ contains
         ti=ti+1
         call design%err%reset()
         call design%set_parameter('Offset','0 mm')
+        call flat%set_hexahedron([1.0_rk,1.0_rk,0.0_rk],[2,2,2])
+        call design%add_snapshot('Flat',flat)
+        call design%design_sweep('Width',[20.0_rk],'Flat',values)
+        call ut%test(ti)%check(name='A failed sweep preserves the integration cause and adds the sample name',group=group, &
+            res=design%err%has_error().and.design%err%get_location()=='cmp_volume'.and.design%err%get_code()==108.and. &
+                index(design%message(),'Sample 1 - Flat')>0.and.index(design%message(),trim(design%err%get_message()))>0.and. &
+                .not.allocated(values),expected=.true.)
+        ti=ti+1
+        call design%err%reset()
         call design%set_parameter('Gap','abs(Offset)')
         call design%sensitivity('Offset','Gap',slope)
         call ut%test(ti)%check(name='One-sided disagreement detects a cusp at zero',group=group, &

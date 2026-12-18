@@ -50,7 +50,7 @@ module forcad_multipatch_curve
     use forcad_multipatch, only: multipatch_elements, element_layout, multipatch_element_ids, requested
     use forcad_nurbs_curve, only: nurbs_curve
     use forcad_utils, only: active_span_count, export_vtk_legacy
-    use fordebug, only: debug
+    use fordebug, only: debug, debug_error
 
     implicit none
 
@@ -160,7 +160,7 @@ contains
         do i=1,this%npatch
             if (dirs(i)==0) cycle
             if (this%patches(i)%get_parameter_wrapping()) then
-                call result%err%set(code=204,severity=1,category="forcad_multipatch_curve",location="split_member", &
+                call result%err%set(code=204,severity=debug_error,category="forcad_multipatch_curve",location="split_member", &
                     message="The cut would open a wrapped parameter seam.",suggestion="Use an open parameter direction.")
                 return
             end if
@@ -174,7 +174,7 @@ contains
         call rebuild_split_interfaces(parts,1,this%connections,this%nconnection,dirs,upper,joins,njoin,result%err)
         if (.not.result%err%ok) return
         if (.not.valid_multipatch(parts,size(parts),joins,njoin,1)) then
-            call result%err%set(code=204,severity=1,category="forcad_multipatch_curve",location="split_member", &
+            call result%err%set(code=204,severity=debug_error,category="forcad_multipatch_curve",location="split_member", &
                 message="The split would violate an existing interface or continuity condition.", &
                 suggestion="Inspect continuity and the cut location before splitting.")
             return
@@ -294,7 +294,7 @@ contains
                 if (.not. this%patches(i)%err%ok .or. span_count < 1 .or. ncoord < 2 .or. ncoord > 3) then
                     call this%err%set(&
                         code       = 205,&
-                        severity   = 1,&
+                        severity   = debug_error,&
                         category   = "forcad_multipatch_curve",&
                         message    = "A patch visualization dataset is unavailable.",&
                         location   = "export_combined",&
@@ -311,7 +311,7 @@ contains
             case default
                 call this%err%set(&
                     code       = 205,&
-                    severity   = 1,&
+                    severity   = debug_error,&
                     category   = "forcad_multipatch_curve",&
                     message    = "Unknown visualization representation.",&
                     location   = "export_combined",&
@@ -323,7 +323,7 @@ contains
                 size(patch_elem,1) == 0) then
                 call this%err%set(&
                     code       = 205,&
-                    severity   = 1,&
+                    severity   = debug_error,&
                     category   = "forcad_multipatch_curve",&
                     message    = "A patch visualization dataset is unavailable.",&
                     location   = "export_combined",&
@@ -333,7 +333,7 @@ contains
             if (ncoord < 1 .or. ncoord > 3) then
                 call this%err%set(&
                     code       = 205,&
-                    severity   = 1,&
+                    severity   = debug_error,&
                     category   = "forcad_multipatch_curve",&
                     message    = "A patch has an unsupported visualization dimension.",&
                     location   = "export_combined",&
@@ -345,7 +345,7 @@ contains
             if (size(patch_elem,2) /= nnode) then
                 call this%err%set(&
                     code       = 205,&
-                    severity   = 1,&
+                    severity   = debug_error,&
                     category   = "forcad_multipatch_curve",&
                     message    = "Patch visualization cell orders differ.",&
                     location   = "export_combined",&
@@ -401,7 +401,7 @@ contains
         if (point_offset /= npoint .or. cell_offset /= ncell) then
             call this%err%set(&
                 code       = 205,&
-                severity   = 1,&
+                severity   = debug_error,&
                 category   = "forcad_multipatch_curve",&
                 message    = "Combined visualization sizes are inconsistent.",&
                 location   = "export_combined",&
@@ -715,7 +715,7 @@ contains
             if (.not. this%patches(i)%err%ok) then
                 call this%err%set(&
                     code       = 205,&
-                    severity   = 1,&
+                    severity   = debug_error,&
                     category   = "forcad_multipatch_curve",&
                     message    = "Patch create failed.",&
                     location   = "create",&
@@ -746,7 +746,7 @@ contains
         if (size(res) /= this%get_npatch()) then
             call this%err%set(&
                 code       = 206,&
-                severity   = 1,&
+                severity   = debug_error,&
                 category   = "forcad_multipatch_curve",&
                 message    = "Patch-resolution count does not match the patch count.",&
                 location   = "create",&
@@ -756,7 +756,7 @@ contains
         if (any(res < 1)) then
             call this%err%set(&
                 code       = 206,&
-                severity   = 1,&
+                severity   = debug_error,&
                 category   = "forcad_multipatch_curve",&
                 message    = "Patch resolutions must be positive.",&
                 location   = "create",&
@@ -769,7 +769,7 @@ contains
             if (.not. this%patches(i)%err%ok) then
                 call this%err%set(&
                     code       = 205,&
-                    severity   = 1,&
+                    severity   = debug_error,&
                     category   = "forcad_multipatch_curve",&
                     message    = "Patch create failed.",&
                     location   = "create",&
@@ -837,7 +837,7 @@ contains
         if (.not. ieee_is_finite(target_size) .or. target_size <= 0.0_rk) then
             call err%set(&
                 code       = 206,&
-                severity   = 1,&
+                severity   = debug_error,&
                 category   = "forcad_multipatch_curve",&
                 message    = "Automatic target size must be positive and finite.",&
                 location   = "create",&
@@ -852,7 +852,7 @@ contains
         if (minimum < 1 .or. maximum < minimum) then
             call err%set(&
                 code       = 206,&
-                severity   = 1,&
+                severity   = debug_error,&
                 category   = "forcad_multipatch_curve",&
                 message    = "Automatic resolution bounds are inconsistent.",&
                 location   = "create",&

@@ -194,7 +194,6 @@ contains
         studio%document%model_unit = unit_mm
         measures(3)%count = 1
         measures(3)%value = 24
-        measures(3)%error = ''
         call QTimer_singleShot(0, read_measurement, dialog_text)
         call show_geometry_measure(studio%home_page, studio%document, measures,'Test box')
         call ut%test(ti)%check(name="Measurements displays the numeric volume and unit", group="studio_widgets", &

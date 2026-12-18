@@ -1,6 +1,6 @@
 ! Scene links, native validation snapshots, and Undo for multipatch definitions.
 module studio_multipatch_collection
-    use fordebug, only: debug
+    use fordebug, only: debug, debug_error
     use forcad, only: rk,nurbs_multipatch_volume,multipatch_connection,nurbs_volume
     use, intrinsic :: iso_fortran_env, only: int64
     use studio_multipatch, only: multipatch_draft, multipatch_join, multipatch_result, inspect_multipatch
@@ -467,18 +467,17 @@ contains
         created=children(2,upper(member)-n)
     end subroutine split_assembly_member
 
-    subroutine extend_assembly_face(collection,group,source,side,vector,name,created,error,catalog,meshes,preview,preview_join)
+    subroutine extend_assembly_face(collection,group,source,side,vector,name,created,diagnostic,catalog,meshes,preview,preview_join)
         type(multipatch_collection),intent(inout) :: collection
         integer,intent(in) :: group,source,side
         real(rk),intent(in) :: vector(3)
         character(*),intent(in) :: name
         integer,intent(out) :: created
-        character(:),allocatable,intent(out) :: error
+        type(debug),intent(out) :: diagnostic
         type(studio_patch_catalog),intent(inout) :: catalog
         type(studio_mesh_t),intent(inout),optional :: meshes(:)
         type(studio_native_patch),intent(out),optional :: preview
         type(multipatch_join),intent(out),optional :: preview_join
-        type(debug) :: diagnostic
         type(nurbs_volume) :: addition
         type(multipatch_connection) :: connection
         type(multipatch_join) :: join
@@ -486,21 +485,37 @@ contains
         integer :: member
 
         created=0
-        error='Choose an exterior face of a volume in the target assembly.'
-        if(len_trim(name)==0.or..not.multipatch_contains(collection,group,3,source))return
+        if(len_trim(name)==0)then
+            call diagnostic%set(code=2001,category='workspace',location='extend_face', &
+                message='The new volume needs a name.',suggestion='Enter a name for the extension.',severity=debug_error)
+            return
+        end if
+        member=0
+        if(group>=1.and.group<=count_multipatches(collection))then
+            associate(definition=>collection%groups(group)%definition)
+                if(definition%kind==3)member=findloc(definition%members,source,dim=1)
+            end associate
+        end if
+        if(member==0)then
+            call missing_extension_source(diagnostic)
+            return
+        end if
         call refresh_multipatch(collection,group,.false.,catalog)
         associate(entry=>collection%groups(group))
-            if(.not.entry%validation%valid.or..not.allocated(entry%native))return
+            if(.not.entry%validation%valid.or..not.allocated(entry%native))then
+                call diagnostic%set(code=2003,category='workspace',location='extend_face', &
+                    message='The assembly is unavailable for editing.', &
+                    suggestion='Check the assembly members and interfaces.',severity=debug_error)
+                return
+            end if
             select type(native=>entry%native)
             type is(nurbs_multipatch_volume)
-                member=findloc(entry%definition%members,source,dim=1)
                 call native%prepare_face_extension(member,side,vector,addition,connection,diagnostic)
             class default
-                return
+                call missing_extension_source(diagnostic)
             end select
         end associate
-        error='ForCAD could not extend this face. Choose an unconnected exterior face and a displacement pointing out of the volume.'
-        if(.not.diagnostic%ok)return
+        if(diagnostic%has_error())return
         allocate(patches(1)%geometry,source=addition)
         join%patch_a=source
         join%side_a=connection%get_side_a()
@@ -512,37 +527,59 @@ contains
         if(present(preview))then
             call move_alloc(patches(1)%geometry,preview%geometry)
             if(present(preview_join))preview_join=join
-            error=''
             return
         end if
-        call publish_assembly_extension(collection,group,patches,[trim(name)],join,created,error,catalog,meshes)
+        call publish_assembly_extension(collection,group,patches,[trim(name)],join,created,diagnostic,catalog,meshes)
     end subroutine extend_assembly_face
 
-    subroutine publish_assembly_extension(collection,group,patches,names,new_join,created,error,catalog,meshes)
+    subroutine missing_extension_source(diagnostic)
+        type(debug),intent(out) :: diagnostic
+        call diagnostic%set(code=2002,category='workspace',location='extend_face', &
+            message='The source face is unavailable in the target assembly.', &
+            suggestion='Select a volume face in the target assembly.',severity=debug_error)
+    end subroutine
+
+    subroutine publish_assembly_extension(collection,group,patches,names,new_join,created,diagnostic,catalog,meshes)
         type(multipatch_collection),intent(inout) :: collection
         integer,intent(in) :: group
         type(studio_native_patch),intent(in) :: patches(:)
         character(*),intent(in) :: names(:)
         type(multipatch_join),intent(in) :: new_join
         integer,intent(out) :: created
-        character(:),allocatable,intent(out) :: error
+        type(debug),intent(out) :: diagnostic
         type(studio_patch_catalog),intent(inout) :: catalog
         type(studio_mesh_t),optional,intent(inout) :: meshes(:)
         type(multipatch_draft) :: definition
         type(multipatch_join) :: join
         type(history_blob) :: previous
+        character(:),allocatable :: error
         integer :: kind,id
         created=0
-        error='The target assembly or its source face is no longer available.'
-        if(.not.multipatch_contains(collection,group,3,new_join%patch_a))return
-        if(size(patches)/=1.or.size(names)/=1)return
+        if(.not.multipatch_contains(collection,group,3,new_join%patch_a))then
+            call missing_extension_source(diagnostic)
+            return
+        end if
+        if(size(patches)/=1.or.size(names)/=1)then
+            call diagnostic%set(code=2004,category='workspace',location='extend_face', &
+                message='An extension requires one new volume and one name.', &
+                suggestion='Recreate the extension from the source face.',severity=debug_error)
+            return
+        end if
         definition=collection%groups(group)%definition
         join=new_join
-        error='Could not record the multipatch changes on disk.'
-        if(.not.save_group_history([definition],previous,patch_history_project(catalog)))return
+        if(.not.save_group_history([definition],previous,patch_history_project(catalog)))then
+            call diagnostic%set(code=2005,category='workspace',location='extend_face', &
+                message='Could not save the assembly for Undo.', &
+                suggestion='Check free space and write access in the project folder.',severity=debug_error)
+            return
+        end if
         call publish_native_patches(patches,names,kind,id,error,operation='extend multipatch face',catalog=catalog)
         if(len(error)>0)then
             call release_history_blob(previous)
+            if(len(error)>len(diagnostic%get_message()))error='The new volume could not be validated.'
+            call diagnostic%set(code=2006,category='workspace',location='extend_face', &
+                message=error, &
+                suggestion='Check the source geometry and project storage.',severity=debug_error)
             return
         end if
         join%patch_b=id

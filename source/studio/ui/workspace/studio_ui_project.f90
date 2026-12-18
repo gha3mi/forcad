@@ -2302,7 +2302,7 @@ contains
             call import_document_geometry(s,path,kind,variant,count,skipped,error,source_unit=source)
         end if
         if(len(error)>0)then
-            call record_studio_diagnostic(s,error)
+            call record_workspace_issue(s,2009,'import_iges',error,'')
             call refresh_studio_diagnostics(s)
             call s%status%showMessage('Could not import IGES',6500,warning=.true.,detail=error)
         end if

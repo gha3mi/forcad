@@ -1,4 +1,5 @@
 module studio_workspace_selection
+    use, intrinsic :: iso_fortran_env, only: int64
     use studio_geometry_operations, only: read_geometry_target
     use studio_multipatch_collection, only: count_multipatches, multipatch_undo_stamp, multipatch_contains
     use qt, only: Qt_ControlModifier, Qt_ShiftModifier
@@ -263,7 +264,7 @@ contains
         type(studio_t), intent(in) :: s
         character(:), allocatable :: key
         character(120) :: numbers
-        integer :: group,mesh,variant,i
+        integer :: group,mesh,variant,i,first
 
         mesh=selected_mesh(s)
         group=selected_group(s)
@@ -273,10 +274,10 @@ contains
                     studio_mesh_valid(s,mesh)
                 key='mesh '//trim(numbers)//' '//item%name
                 if(allocated(item%parts))then
-                    do i=1,size(item%parts)
-                        write(numbers,'(i0,1x,i0)') item%parts(i)%variant,item%parts(i)%revision
-                        key=key//' '//trim(numbers)
-                    end do
+                    if(size(item%parts)>0)then
+                        call reserve_fields(2,size(item%parts))
+                        write(key(first:),'(*(1x,i0))') (item%parts(i)%variant,item%parts(i)%revision,i=1,size(item%parts))
+                    end if
                 end if
             end associate
         else if(group>0)then
@@ -284,11 +285,12 @@ contains
                 write(numbers,'(i0,2(1x,i0))') group,definition%kind,multipatch_undo_stamp(s%document%multipatches,catalog=s%document%patches)
                 key='group '//trim(numbers)//' '//definition%name
                 if(allocated(definition%members))then
-                    do i=1,size(definition%members)
-                        variant=definition%members(i)
-                        write(numbers,'(i0,1x,i0)') variant,single_patch_revision(definition%kind,variant,catalog=s%document%patches)
-                        key=key//' '//trim(numbers)
-                    end do
+                    if(size(definition%members)>0)then
+                        call reserve_fields(2,size(definition%members))
+                        write(key(first:),'(*(1x,i0))') (definition%members(i), &
+                            single_patch_revision(definition%kind,definition%members(i),catalog=s%document%patches), &
+                            i=1,size(definition%members))
+                    end if
                 end if
             end associate
         else if(s%live_scene%valid)then
@@ -298,6 +300,26 @@ contains
         else
             key='workspace'
         end if
+        ! A different face, cell or subselection can have the same owning patch.
+        if(s%selection%count()>0)then
+            call reserve_fields(6,s%selection%count())
+            associate(target=>s%selection%items)
+                write(key(first:),'(" |",*(1x,i0))') (target(i)%category,target(i)%id,target(i)%rank, &
+                    target(i)%part,target(i)%item,target(i)%feature,i=1,size(target))
+            end associate
+        end if
+        key=trim(key)
+    contains
+        ! Reserve once per list. Appending each pair separately copies the whole prefix each time.
+        subroutine reserve_fields(fields,n)
+            integer,intent(in) :: fields,n
+            character(:),allocatable :: buffer
+
+            first=len_trim(key)+1
+            allocate(character(first+1+fields*(range(0_int64)+3)*int(n,int64)) :: buffer)
+            buffer(:first-1)=key
+            call move_alloc(buffer,key)
+        end subroutine
     end function workspace_selection_key
 
 end module studio_workspace_selection

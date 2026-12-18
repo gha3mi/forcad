@@ -93,4 +93,43 @@ See [Evaluate a surface point and its tangents](../fortran/evaluate-a-surface.ht
 
 ## Diagnostics
 
-Check `patch%err%ok` after a construction or edit. [Recover from a rejected edit](../fortran/handle-errors.html) shows how to print the diagnostic and retry with corrected input.
+Check `patch%err%has_error()` before using a result. A warning can accompany a usable result. The ForDebug flag `%ok` is true only when the diagnostic is empty. Use `%has_warning()` or `%has_info()` to distinguish nonfatal notices. [Recover from a rejected edit](../fortran/handle-errors.html) shows how to reset an object before retrying.
+
+Read the cause with `%get_code()`, `%get_category()`, `%get_location()`, `%get_message()`, `%get_suggestion()` and `%get_severity()`. Use `%format()` for plain text. A parametric model's `%message()` also includes the affected sample and feature when available.
+
+### Volume orientation
+
+Pass a caller-owned diagnostic to keep a warning separate from the volume's own state. The default integral uses the magnitude of the Jacobian. With `warn_reversed=.true.`, code `1301` means at least one sampled Jacobian had negative orientation. Use `strict=.true.` to reject reversed contributions instead. A quadrature check cannot establish that the map is one-to-one.
+
+```fortran
+program check_orientation
+    use forcad, only: rk, nurbs_volume
+    use fordebug, only: debug
+    implicit none
+    type(nurbs_volume) :: box, reversed
+    type(debug) :: issue
+    real(rk) :: volume
+
+    call box%set_hexahedron([2._rk, 3._rk, 4._rk], [2, 2, 2])
+    reversed = box%reverse(1)
+    call reversed%cmp_volume(volume, err=issue, warn_reversed=.true.)
+    if (issue%has_error()) error stop issue%format()
+    if (issue%has_warning()) print '(a)', issue%format()
+    print '(f6.2)', volume  ! 24.00
+end program
+```
+
+### Face extension
+
+`extend_face` and `prepare_face_extension` report the same cause. These codes apply to the `extend_face` location in the `multipatch` category.
+
+| Code | Cause | Correction |
+| --- | --- | --- |
+| 1401 | Periodic seam | Select a face in an open direction. |
+| 1402 | Existing connection | Select an unconnected exterior face. |
+| 1403 | Missing member | Check the assembly member index. |
+| 1404 | Invalid side | Choose a side from 1 to 6. |
+| 1405 | Invalid displacement | Supply three finite components. |
+| 1406 | Unsupported embedding | Use a volume with three physical coordinates. |
+| 1407 | Singular face centre | Repair the mapping or choose a regular face. |
+| 1408 | Zero, tangent or inward displacement | Direct the vector out of the volume. |

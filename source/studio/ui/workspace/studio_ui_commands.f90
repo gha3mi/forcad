@@ -1025,7 +1025,8 @@ contains
 
     subroutine measure_selection(s)
         use studio_workspace_selection, only: selection_measurement_targets
-        use studio_measurements, only: measurement_t, measure_document_selection, measurement_warning
+        use studio_diagnostics, only: record_studio_diagnostic
+        use studio_measurements, only: measurement_t, measure_document_selection, measurement_issue
         use studio_viewport_scene, only: viewport_feature_text
         type(studio_t), intent(inout), target :: s
         type(selection_target_t), allocatable :: targets(:)
@@ -1042,10 +1043,8 @@ contains
             end if
         end if
         call measure_document_selection(s%document,targets,measures)
-        if(measures(3)%reversed)then
-            call record_studio_diagnostic(s,measurement_warning(measures(3)))
-            call refresh_studio_diagnostics(s)
-        end if
+        call record_studio_diagnostic(s,measurement_issue(measures),operation='measure')
+        call refresh_studio_diagnostics(s)
         call show_geometry_measure(s%window,s%document,measures,title,targets,s%annotation)
         call s%surface%QtfWidget%update()
     end subroutine measure_selection

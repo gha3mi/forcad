@@ -14,8 +14,8 @@ program retry_a_weight
     if (.not. curve%err%ok) error stop "Could not build the line"
 
     call curve%modify_Wc(W=0._rk, num=2)
-    if (.not. curve%err%ok) then
-        call curve%err%print()
+    if (curve%err%has_error()) then
+        print '(a)', curve%err%format()
         call curve%err%reset()
         call curve%modify_Wc(W=2._rk, num=2)
     end if
@@ -27,4 +27,4 @@ end program
 
 The diagnostic identifies `modify_Wc` and the positive-weight requirement. The rejected edit preserves the original controls and weights. The successful retry prints `1.00  2.00`.
 
-Check `err%ok` immediately after a call that can fail. For operations that return a new patch, such as [range extraction](extract-a-subpatch.html), check the returned object’s diagnostic. In an integration loop, check the patch diagnostic after each quadrature call, as in [Integrate a field over a surface](integrate-a-surface-field.html).
+Check `err%has_error()` immediately after a call that can fail. See [Diagnostics](../reference/api.html#diagnostics) for warnings and error codes. For operations that return a new patch, such as [range extraction](extract-a-subpatch.html), check the returned object’s diagnostic. In an integration loop, check the patch diagnostic after each quadrature call, as in [Integrate a field over a surface](integrate-a-surface-field.html).

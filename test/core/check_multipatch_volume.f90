@@ -1,7 +1,7 @@
 module forcad_test_multipatch_volume
 
     use forcad, only: rk, build_radial_volume, radial_volume_station, build_block_volume
-    use fordebug, only: debug
+    use fordebug, only: debug, debug_error
     use forcad_multipatch, only: multipatch_connection
     use forcad_multipatch_volume, only: nurbs_multipatch_volume
     use forcad_nurbs_volume, only: nurbs_volume
@@ -2962,6 +2962,16 @@ contains
             msg="A one-patch container lost intrinsic cyclic equivalences.",group="forcad_multipatch_volume")
         ti = ti + 1
         call check_shifted_span_connectivity(ut,ti,cyclic)
+        call periodic%set(knot1=periodic_knots,knot2=linear_knots,knot3=linear_knots, &
+            Xc=controls_periodic,degree=[2,1,1],wrap_parameters=[.true.,.false.,.false.])
+        call cyclic%finalize()
+        call cyclic%add_patch(periodic)
+        call cyclic%extend_face(1,1,[-1.0_rk,0.0_rk,0.0_rk],i)
+        call ut%test(ti)%check(name="An extension distinguishes a periodic seam from a connected face", &
+            res=i==0.and.cyclic%err%has_error().and.cyclic%err%get_code()==1401.and. &
+                cyclic%err%get_message()=="A periodic seam cannot be extended.".and.cyclic%get_npatch()==1, &
+            expected=.true.,group="forcad_multipatch_volume")
+        ti=ti+1
 
         call p1%set_hexahedron([1.0_rk,1.0_rk,1.0_rk],[2,2,2])
         call p2%set_hexahedron([1.0_rk,1.0_rk,1.0_rk],[3,2,2])
@@ -3315,6 +3325,21 @@ contains
         call failed%extend_face(1,6,[0.0_rk,0.0_rk,1.0_rk],id)
         ok=id==0.and.failed%get_npatch()==2.and.failed%get_nconnection()==1
         call ut%test(ti)%check(name="Occupied face extension is atomic",res=ok,expected=.true.,group="forcad_multipatch_volume")
+        ti=ti+1
+        associate(err=>failed%err)
+            ok=err%has_error().and.err%get_code()==1402.and.err%get_severity()==debug_error.and. &
+                err%get_category()=="multipatch".and.err%get_location()=="extend_face".and. &
+                err%get_message()=="The selected face already has a connection.".and. &
+                err%get_suggestion()=="Select an unconnected exterior face."
+            call ut%test(ti)%check(name="An occupied face explains the cause and correction", &
+                res=ok,expected=.true.,group="forcad_multipatch_volume")
+            ti=ti+1
+            call err%reset()
+        end associate
+        call failed%extend_face(1,1,[-1.0_rk,0.0_rk,0.0_rk],id)
+        call ut%test(ti)%check(name="A valid retry after reset clears the previous failure", &
+            res=id==3.and.failed%err%ok.and.failed%err%get_code()==0.and.failed%err%format()=="", &
+            expected=.true.,group="forcad_multipatch_volume")
         ti=ti+1
         second=box%reparameterize([1,-3,2])
         call second%translate_Xc([1.0_rk,0.0_rk,0.0_rk])

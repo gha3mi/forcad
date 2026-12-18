@@ -1413,7 +1413,7 @@ contains
             end do
             if(size(published%removed_ids)>0)call rebuild_project_tree(s)
         end if
-        call record_studio_diagnostic(s,'')
+        call clear_studio_diagnostic(s,'mesh')
         call refresh_studio_diagnostics(s)
         call clamp_mesh_layer(s)
         call sync_project_meshes(s)
@@ -1625,7 +1625,7 @@ contains
                         call reconcile_remeshed_selection(s,updated(i),published)
                     end do
                     call clamp_mesh_layer(s)
-                    call record_studio_diagnostic(s,'')
+                    call clear_studio_diagnostic(s,'mesh')
                     call refresh_studio_diagnostics(s)
                     if(s%selected_mesh>0)then
                         call refresh_inspector(s)
@@ -2263,7 +2263,7 @@ contains
         type(studio_t),intent(inout) :: s
         character(*),intent(in) :: message
 
-        call record_studio_diagnostic(s,message)
+        call record_workspace_issue(s,2007,'mesh',message,'')
         call refresh_studio_diagnostics(s)
         call s%status%showMessage(message,7000)
     end subroutine show_mesh_diagnostic

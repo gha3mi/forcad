@@ -116,7 +116,7 @@
 module forcad_model
     use, intrinsic :: iso_fortran_env, only: int64
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
-    use fordebug, only: debug
+    use fordebug, only: debug, debug_error
     use forcad_kinds, only: rk
     use forcad_parameters, only: name_index, expression, quantity, compile_expression, evaluate_expression, &
         length_scale, valid_parameter_name, replace_literal, remap_expression
@@ -231,7 +231,7 @@ module forcad_model
         integer(int64) :: generation=0
         real(rk) :: unit_scale=0.001_rk
         character(2) :: unit='mm'
-        character(:), allocatable :: diagnostic
+        character(:), allocatable :: diagnostic_detail
     contains
         procedure :: id => model_id
         procedure :: definition_count
@@ -336,16 +336,26 @@ contains
     subroutine fail(self,detail)
         class(parametric_model), intent(inout) :: self
         character(*), intent(in) :: detail
-        self%diagnostic=detail
-        call self%err%set(code=100,severity=1,category='forcad_model',location='parametric_model', &
-            message=detail,suggestion='Correct the definition and retry the edit.')
+        ! Keep a lower-level cause intact. Only allocate text for extra context.
+        if (allocated(self%diagnostic_detail)) deallocate(self%diagnostic_detail)
+        if (.not.self%err%has_error()) then
+            if (len_trim(detail)<=len(self%err%get_message())) then
+                call self%err%set(code=100,category='design',location='parametric_model', &
+                    message=detail,suggestion='Correct the definition and retry the edit.',severity=debug_error)
+                return
+            end if
+            call self%err%set(code=100,category='design',location='parametric_model', &
+                message='The design definition could not be evaluated.', &
+                suggestion='Check the full definition and dependency chain in model%message().',severity=debug_error)
+        end if
+        self%diagnostic_detail=detail
     end subroutine
 
     function message(self) result(detail)
         class(parametric_model), intent(in) :: self
         character(:), allocatable :: detail
-        detail=''
-        if (.not.self%err%ok.and.allocated(self%diagnostic)) detail=self%diagnostic
+        detail=trim(self%err%get_message())
+        if (.not.self%err%ok.and.allocated(self%diagnostic_detail)) detail=self%diagnostic_detail
     end function
 
 
@@ -2498,7 +2508,7 @@ contains
                 else if (r%axis/=0) then
                     result(i)=item%output%frame%origin(r%axis)
                 else
-                    call measure_geometry(item%output,r%ngauss,result(i),error)
+                    call measure_geometry(item%output,r%ngauss,result(i),error,self%err)
                 end if
             end associate
             if (len(error)==0) then

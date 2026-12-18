@@ -2,7 +2,8 @@ module studio_state
     use forcad, only: coordinate_frame,world_frame,plane_xy,nurbs_volume
     use studio_mesh_section,only: mesh_section_settings
     use studio_commands, only: vertex_snap,mesh_ribbon_tab,view_ribbon_tab
-    use studio_forcad, only: studio_native_patch
+    use studio_forcad, only: studio_native_patch,multipatch_join
+    use fordebug, only: debug
     use studio_window_frame, only: window_frame
     use studio_tool_style, only: tool_strip_controls,exit_copy,exit_fill,exit_construction,exit_transform,exit_deformation,exit_control, &
         exit_mesh,exit_join,exit_quality
@@ -168,7 +169,9 @@ module studio_state
     end type studio_action_binding_t
 
     type :: workspace_diagnostic_t
-        character(:), allocatable :: message, selection_key
+        type(debug) :: cause
+        character(128) :: operation=""
+        character(:), allocatable :: selection_key, detail
         integer(int64) :: document_revision=0_int64
     end type workspace_diagnostic_t
 
@@ -341,6 +344,8 @@ module studio_state
         type(coordinate_frame) :: frame
         type(selection_target_t),allocatable :: sources(:)
         type(studio_native_patch) :: candidate
+        type(multipatch_join) :: extension_join
+        integer :: extension_group=0
         type(live_patch_grid) :: grid
         character(:),allocatable :: name
         integer(int64) :: stamp=0,document=0

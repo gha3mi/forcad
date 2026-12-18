@@ -22407,8 +22407,13 @@ contains
         axis=volume%get_Xt(1)
         call volume%cmp_volume(value,ngauss=[1,1,1],err=local_err)
         correct=local_err%ok .and. abs(value-2.0_rk)<1.0e-13_rk
-        call volume%cmp_volume(value,ngauss=[1,1,1],strict=.true.,err=local_err)
-        correct=correct .and. .not.local_err%ok .and. volume%err%ok .and. abs(value-1.0_rk)<1.0e-13_rk
+        call volume%cmp_volume(value,ngauss=[1,1,1],err=local_err,warn_reversed=.true.)
+        call ut%test(ti)%check(name="An orientation warning retains the complete unsigned volume", &
+            res=local_err%has_warning().and.local_err%get_code()==1301.and.volume%err%ok.and.abs(value-2.0_rk)<1.0e-13_rk, &
+            expected=.true.,group="forcad_nurbs_volume")
+        ti=ti+1
+        call volume%cmp_volume(value,ngauss=[1,1,1],strict=.true.,err=local_err,warn_reversed=.true.)
+        correct=correct .and. local_err%has_error() .and. volume%err%ok .and. abs(value-1.0_rk)<1.0e-13_rk
         call volume%err%set(code=100,severity=1,category="test",message="existing diagnostic", &
             location="integration test",suggestion="Reset after caller-owned diagnostics are checked.")
         call volume%cmp_volume(value)

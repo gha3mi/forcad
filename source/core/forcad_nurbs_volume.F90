@@ -94,7 +94,7 @@ module forcad_nurbs_volume
         unpack_refinement_controls, slice_control_net, isoparametric_grid, restrict_control_net, reparameterize_knots, &
         reorient_patch, map_parameter_values, nearest_sample_index, nearest_spline_point
     use forcad_nurbs_surface, only: nurbs_surface
-    use fordebug, only: debug
+    use fordebug, only: debug, debug_error, debug_warning
 
     implicit none
 
@@ -351,14 +351,14 @@ contains
         integer :: i,degree(3),d
         if (present(detail)) detail=''
         if (size(faces)/=6) then
-            call this%err%set(code=108,severity=1,category="forcad_nurbs_volume",location="fill_boundary", &
+            call this%err%set(code=108,severity=debug_error,category="forcad_nurbs_volume",location="fill_boundary", &
                 message="Expected 6 oriented faces.",suggestion="Supply both boundaries for each parameter axis.")
             if (present(detail)) detail="Expected 6 oriented faces."
             return
         end if
         do i=1,6
             if (.not.faces(i)%is_valid()) then
-                call this%err%set(code=108,severity=1,category="forcad_nurbs_volume",location="fill_boundary", &
+                call this%err%set(code=108,severity=debug_error,category="forcad_nurbs_volume",location="fill_boundary", &
                     message="An input boundary is invalid.",suggestion="Check the boundary geometry and its error state.")
                 if (present(detail)) detail="An input boundary is invalid."
                 return
@@ -367,7 +367,7 @@ contains
             sides(i)%weights=faces(i)%get_Wc()
             do d=1,2
                 if (faces(i)%get_parameter_wrapping(d)) then
-                    call this%err%set(code=108,severity=1,category="forcad_nurbs_volume",location="fill_boundary", &
+                    call this%err%set(code=108,severity=debug_error,category="forcad_nurbs_volume",location="fill_boundary", &
                         message="A parameter of a supplied boundary is wrapped.",suggestion="Use an open boundary.")
                     if (present(detail)) detail="A parameter of a supplied boundary is wrapped."
                     return
@@ -601,7 +601,7 @@ contains
         if (size(Xc,1) < 1 .or. size(Xc,2) < 1) then
             call this%err%set(&
                 code       = 101,&
-                severity   = 1,&
+                severity   = debug_error,&
                 category   = "forcad_nurbs_volume",&
                 message    = "Control points need at least one row and one coordinate.",&
                 location   = "set1",&
@@ -611,7 +611,7 @@ contains
         if (.not. all(ieee_is_finite(Xc))) then
             call this%err%set(&
                 code       = 100,&
-                severity   = 1,&
+                severity   = debug_error,&
                 category   = "forcad_nurbs_volume",&
                 message    = "Control-point coordinates must all be finite.",&
                 location   = "set1",&
@@ -624,7 +624,7 @@ contains
             if (size(wrap_parameters) < 3) then
                 call this%err%set(&
                     code       = 100,&
-                    severity   = 1,&
+                    severity   = debug_error,&
                     category   = "forcad_nurbs_volume",&
                     message    = "Volume parameter wrapping needs one value per parametric direction.",&
                     location   = "set1",&
@@ -638,7 +638,7 @@ contains
             if (size(degree) < 3) then
                 call this%err%set(&
                     code       = 103,&
-                    severity   = 1,&
+                    severity   = debug_error,&
                     category   = "forcad_nurbs_volume",&
                     message    = "Explicit volume degree must provide one entry per parametric direction.",&
                     location   = "set1",&
@@ -656,7 +656,7 @@ contains
         if (.not. ok .or. product(nc_) /= size(Xc,1)) then
             call this%err%set(&
                 code       = 103,&
-                severity   = 1,&
+                severity   = debug_error,&
                 category   = "forcad_nurbs_volume",&
                 message    = "Invalid or ambiguous knot vectors for the supplied control points.",&
                 location   = "set1",&
@@ -669,7 +669,7 @@ contains
             if (size(Wc) /= ncp) then
                 call this%err%set(&
                     code       = 101,&
-                    severity   = 1,&
+                    severity   = debug_error,&
                     category   = "forcad_nurbs_volume",&
                     message    = "Weights length mismatch: size(Wc) must equal number of control points.",&
                     location   = "set1",&
@@ -678,7 +678,7 @@ contains
             else if (.not. valid_weights(Wc)) then
                 call this%err%set(&
                     code       = 105,&
-                    severity   = 1,&
+                    severity   = debug_error,&
                     category   = "forcad_nurbs_volume",&
                     message    = "Invalid rational weights: all weights must be finite and positive.",&
                     location   = "set1",&
@@ -748,7 +748,7 @@ contains
         if (size(degree) < 3) then
             call this%err%set(&
                 code       = 103,&
-                severity   = 1,&
+                severity   = debug_error,&
                 category   = "forcad_nurbs_volume",&
                 message    = "Volume degree must provide one entry per parametric direction.",&
                 location   = "set2",&
@@ -766,7 +766,7 @@ contains
             .not. valid_knot_vector(knot3_, nc_(3), degree_(3))) then
             call this%err%set(&
                 code       = 103,&
-                severity   = 1,&
+                severity   = debug_error,&
                 category   = "forcad_nurbs_volume",&
                 message    = "Invalid knot vector generated from parameter nodes, degree, and continuity.",&
                 location   = "set2",&
@@ -784,7 +784,7 @@ contains
             if (size(Wc) /= ncp) then
                 call this%err%set(&
                     code       = 101,&
-                    severity   = 1,&
+                    severity   = debug_error,&
                     category   = "forcad_nurbs_volume", &
                     message    = "Weights size mismatch in set2",&
                     location   = "set2", &
@@ -793,7 +793,7 @@ contains
             else if (.not. valid_weights(Wc)) then
                 call this%err%set(&
                     code       = 105,&
-                    severity   = 1,&
+                    severity   = debug_error,&
                     category   = "forcad_nurbs_volume",&
                     message    = "Invalid rational weights: all weights must be finite and positive.",&
                     location   = "set2",&
@@ -842,7 +842,7 @@ contains
         if (size(nc) < 3) then
             call this%err%set(&
                 code       = 103,&
-                severity   = 1,&
+                severity   = debug_error,&
                 category   = "forcad_nurbs_volume",&
                 message    = "Bezier volume control-point count must provide one entry per parametric direction.",&
                 location   = "set3",&
@@ -855,7 +855,7 @@ contains
         if (any(nc_ <= 0) .or. size(Xc,1) /= ncp .or. size(Xc,2) < 1) then
             call this%err%set(&
                 code       = 103,&
-                severity   = 1,&
+                severity   = debug_error,&
                 category   = "forcad_nurbs_volume",&
                 message    = "Invalid Bezier volume dimensions.",&
                 location   = "set3",&
@@ -895,7 +895,7 @@ contains
         if (size(degree) < 3 .or. size(nc) < 3) then
             call this%err%set(&
                 code       = 103,&
-                severity   = 1,&
+                severity   = debug_error,&
                 category   = "forcad_nurbs_volume",&
                 message    = "Invalid volume rank for generated knot-vector construction.",&
                 location   = "set4",&
@@ -907,7 +907,7 @@ contains
             size(Xc, 1) /= nc(1)*nc(2)*nc(3) .or. size(Xc, 2) < 1) then
             call this%err%set(&
                 code       = 103,&
-                severity   = 1,&
+                severity   = debug_error,&
                 category   = "forcad_nurbs_volume",&
                 message    = "Invalid volume dimensions for generated knot-vector construction.",&
                 location   = "set4",&
@@ -954,7 +954,7 @@ contains
 
         if (.not. this%err%ok) return
         if (.not. this%is_valid()) then
-            call this%err%set(code=103,severity=1,category="forcad_nurbs_volume", &
+            call this%err%set(code=103,severity=debug_error,category="forcad_nurbs_volume", &
                 message="Sampling requires valid knots, controls, and positive weights.", &
                 location="create",suggestion="Initialize valid volume geometry before sampling.")
             return
@@ -972,7 +972,7 @@ contains
                 axis1,axis2,axis3)
         end if
         if (.not. valid) then
-            call this%err%set(code=107,severity=1,category="forcad_nurbs_volume", &
+            call this%err%set(code=107,severity=debug_error,category="forcad_nurbs_volume", &
                 message="Sampling parameters must be nonempty and finite in all three directions.", &
                 location="create",suggestion="Pass paired Xt rows or valid directional parameters and positive counts.")
             return
@@ -991,7 +991,7 @@ contains
                 this%Xc,this%wrap_parameters)
         end if
         if (.not. all(ieee_is_finite(points))) then
-            call this%err%set(code=108,severity=1,category="forcad_nurbs_volume", &
+            call this%err%set(code=108,severity=debug_error,category="forcad_nurbs_volume", &
                 message="Geometry sampling produced a nonfinite point.",location="create", &
                 suggestion="Rescale the geometry or choose numerically representable parameters.")
             return
@@ -1118,11 +1118,11 @@ contains
         err=this%err
         if (.not.err%ok) return
         if (dir<1 .or. dir>3) then
-            call err%set(code=100,severity=1,category="forcad_nurbs_volume", &
+            call err%set(code=100,severity=debug_error,category="forcad_nurbs_volume", &
                 message="The extraction direction must be one, two or three.",location=location, &
                 suggestion="Choose dir=1, dir=2 or dir=3.")
         else if (.not.this%is_valid()) then
-            call err%set(code=102,severity=1,category="forcad_nurbs_volume", &
+            call err%set(code=102,severity=debug_error,category="forcad_nurbs_volume", &
                 message="Extraction requires complete valid volume geometry.",location=location, &
                 suggestion="Initialize knots, controls and any rational weights before extraction.")
         end if
@@ -1316,7 +1316,7 @@ contains
             .not.allocated(this%knot1) .or. &
             .not.allocated(this%knot2) .or. &
             .not.allocated(this%knot3)) call err%set( &
-            code=103,severity=1,category="forcad_nurbs_volume",location="bezier", &
+            code=103,severity=debug_error,category="forcad_nurbs_volume",location="bezier", &
             message="Spline geometry is not initialized.",suggestion="Set knots and controls before Bezier extraction.")
     end subroutine bezier_check
 
@@ -1620,7 +1620,7 @@ contains
         last=3
         if (present(dir)) then
             if (dir<1 .or. dir>3) then
-                call this%err%set(code=100,severity=1,category="forcad_nurbs_volume",location="cmp_degree", &
+                call this%err%set(code=100,severity=debug_error,category="forcad_nurbs_volume",location="cmp_degree", &
                     message="Invalid direction for computing degree.",suggestion="Choose dir=1, dir=2 or dir=3.")
                 return
             end if
@@ -1631,7 +1631,7 @@ contains
         inferred=this%degree
         do d=first,last
             if (lengths(d)==0) then
-                call this%err%set(code=103,severity=1,category="forcad_nurbs_volume",location="cmp_degree", &
+                call this%err%set(code=103,severity=debug_error,category="forcad_nurbs_volume",location="cmp_degree", &
                     message="Knot vector is not set.",suggestion="Call set(...) before computing degree.")
                 return
             end if
@@ -1877,7 +1877,7 @@ contains
         if (.not.allocated(this%Xc)) then
             call this%err%set(&
                 code       = 102,&
-                severity   = 1,&
+                severity   = debug_error,&
                 category   = "forcad_nurbs_volume",&
                 message    = "Control points are not set.",&
                 location   = "export_Xc",&
@@ -1919,7 +1919,7 @@ contains
         if (.not.allocated(this%Xg)) then
             call this%err%set(&
                 code       = 104,&
-                severity   = 1,&
+                severity   = debug_error,&
                 category   = "forcad_nurbs_volume",&
                 message    = "Geometry points are not set.",&
                 location   = "export_Xg",&
@@ -2018,13 +2018,13 @@ contains
 
         if (.not.this%err%ok) return
         if (.not.allocated(this%Xc)) then
-            call this%err%set(code=102,severity=1,category="forcad_nurbs_volume", &
+            call this%err%set(code=102,severity=debug_error,category="forcad_nurbs_volume", &
                 message="Control points are not set.",location="export_Xth_in_Xg", &
                 suggestion="Call set(...) before exporting.")
             return
         end if
         if (.not.allocated(this%knot1) .or. .not.allocated(this%knot2) .or. .not.allocated(this%knot3)) then
-            call this%err%set(code=103,severity=1,category="forcad_nurbs_volume", &
+            call this%err%set(code=103,severity=debug_error,category="forcad_nurbs_volume", &
                 message="Knot vectors are not set.",location="export_Xth_in_Xg", &
                 suggestion="Call set(...) before exporting.")
             return
@@ -2033,7 +2033,7 @@ contains
             .not.valid_knot_vector(this%knot1,this%nc(1),this%degree(1)) .or. &
             .not.valid_knot_vector(this%knot2,this%nc(2),this%degree(2)) .or. &
             .not.valid_knot_vector(this%knot3,this%nc(3),this%degree(3))) then
-            call this%err%set(code=100,severity=1,category="forcad_nurbs_volume", &
+            call this%err%set(code=100,severity=debug_error,category="forcad_nurbs_volume", &
                 message="The grid requires valid knots and two or three physical coordinates.", &
                 location="export_Xth_in_Xg",suggestion="Check knot vectors and geometry dimension before exporting.")
             return
@@ -2070,7 +2070,7 @@ contains
         if (.not. allocated(this%Xc)) then
             call this%err%set(&
                 code       = 102,&
-                severity   = 1,&
+                severity   = debug_error,&
                 category   = "forcad_nurbs_volume",&
                 message    = "Control points are not set.",&
                 location   = "export_iges",&
@@ -2081,7 +2081,7 @@ contains
         if (len_trim(filename) == 0) then
             call this%err%set(&
                 code       = 100,&
-                severity   = 1,&
+                severity   = debug_error,&
                 category   = "forcad_nurbs_volume",&
                 message    = "Output filename is empty.",&
                 location   = "export_iges",&
@@ -2091,7 +2091,7 @@ contains
 
         call this%err%set(&
             code       = 110,&
-            severity   = 1,&
+            severity   = debug_error,&
             category   = "forcad_nurbs_volume",&
             message    = "IGES export for trivariate NURBS volumes is not implemented.",&
             location   = "export_iges",&
@@ -2112,12 +2112,12 @@ contains
         integer, intent(in) :: num,dir
         if (.not. this%err%ok) return
         if (.not. allocated(this%Xc)) then
-            call this%err%set(code=102,severity=1,category="forcad_nurbs_volume", &
+            call this%err%set(code=102,severity=debug_error,category="forcad_nurbs_volume", &
                 message="Control points are not set.",location="modify_Xc",suggestion="Initialize the control lattice first.")
             return
         end if
         if (num<1 .or. num>size(this%Xc,1) .or. dir<1 .or. dir>size(this%Xc,2) .or. .not. ieee_is_finite(X)) then
-            call this%err%set(code=100,severity=1,category="forcad_nurbs_volume", &
+            call this%err%set(code=100,severity=debug_error,category="forcad_nurbs_volume", &
                 message="Control indices and the replacement coordinate must be valid.",location="modify_Xc", &
                 suggestion="Use an existing control and coordinate index with a finite value.")
             return
@@ -2134,12 +2134,12 @@ contains
         logical, optional, intent(in) :: spatial
         if (.not. this%err%ok) return
         if (.not. allocated(this%Xc)) then
-            call this%err%set(code=102,severity=1,category="forcad_nurbs_volume", &
+            call this%err%set(code=102,severity=debug_error,category="forcad_nurbs_volume", &
                 message="Control points are not set.",location="modify_Xc",suggestion="Initialize the control lattice first.")
             return
         end if
         if (.not. valid_control_update(Xc,shape(this%Xc),spatial)) then
-            call this%err%set(code=101,severity=1,category="forcad_nurbs_volume", &
+            call this%err%set(code=101,severity=debug_error,category="forcad_nurbs_volume", &
                 message="Invalid control dimensions or nonfinite replacement coordinates.",location="modify_Xc", &
                 suggestion="Keep the current shape, or use spatial=.true. to promote controls to XYZ.")
             return
@@ -2155,13 +2155,13 @@ contains
         integer, intent(in) :: num
         if (.not. this%err%ok) return
         if (any(this%nc<1) .or. num<1 .or. num>product(this%nc)) then
-            call this%err%set(code=100,severity=1,category="forcad_nurbs_volume", &
+            call this%err%set(code=100,severity=debug_error,category="forcad_nurbs_volume", &
                 message="The weight index must belong to an initialized spline space.",location="modify_Wc", &
                 suggestion="Initialize the volume and use 1 <= num <= product(nc).")
             return
         end if
         if (.not. ieee_is_finite(W) .or. W<=0.0_rk) then
-            call this%err%set(code=105,severity=1,category="forcad_nurbs_volume", &
+            call this%err%set(code=105,severity=debug_error,category="forcad_nurbs_volume", &
                 message="Replacement weights must be finite and strictly positive.",location="modify_Wc", &
                 suggestion="Use a positive finite weight.")
             return
@@ -2180,7 +2180,7 @@ contains
         real(rk), intent(in) :: Wc(:)
         if (.not. this%err%ok) return
         if (any(this%nc<1) .or. size(Wc)/=product(this%nc) .or. .not. valid_weights(Wc)) then
-            call this%err%set(code=105,severity=1,category="forcad_nurbs_volume", &
+            call this%err%set(code=105,severity=debug_error,category="forcad_nurbs_volume", &
                 message="Replacement weights must match the control count and be finite and positive.",location="modify_Wc", &
                 suggestion="Provide one strictly positive weight for every stored control.")
             return
@@ -2265,7 +2265,7 @@ contains
         last=3
         if (present(dir)) then
             if (dir<1 .or. dir>3) then
-                call this%err%set(code=103,severity=1,category="forcad_nurbs_volume",location="cmp_nc", &
+                call this%err%set(code=103,severity=debug_error,category="forcad_nurbs_volume",location="cmp_nc", &
                     message="Invalid direction for computing nc.",suggestion="Choose dir=1, dir=2 or dir=3.")
                 return
             end if
@@ -2276,7 +2276,7 @@ contains
         inferred=this%nc
         do d=first,last
             if (lengths(d)==0) then
-                call this%err%set(code=103,severity=1,category="forcad_nurbs_volume",location="cmp_nc", &
+                call this%err%set(code=103,severity=debug_error,category="forcad_nurbs_volume",location="cmp_nc", &
                     message="Knot vector is not set.",suggestion="Call set(...) before computing nc.")
                 return
             end if
@@ -2349,14 +2349,14 @@ contains
         valid = .false.
         if (.not. this%err%ok) return
         if (.not. valid_trace_side(side,3)) then
-            call this%err%set(code=100,severity=1,category="forcad_nurbs_volume",location=location, &
+            call this%err%set(code=100,severity=debug_error,category="forcad_nurbs_volume",location=location, &
                 message="Invalid knot trace selector.",suggestion="Use -1, 0, or 1 for each parameter direction.")
             return
         end if
         if (.not. allocated(this%knot1) .or. .not. allocated(this%knot2) .or. .not. allocated(this%knot3)) then
             call this%err%set(&
                 code       = 103,&
-                severity   = 1,&
+                severity   = debug_error,&
                 category   = "forcad_nurbs_volume",&
                 message    = "Volume derivatives require three valid knot vectors and control counts.",&
                 location   = location,&
@@ -2373,7 +2373,7 @@ contains
         if (.not. valid) then
             call this%err%set(&
                 code       = 103,&
-                severity   = 1,&
+                severity   = debug_error,&
                 category   = "forcad_nurbs_volume",&
                 message    = "Volume derivative state is inconsistent.",&
                 location   = location,&
@@ -2396,12 +2396,12 @@ contains
         if (.not. valid) return
         if (size(Xt) < 3) then
             valid = .false.
-            call this%err%set(code=100,severity=1,category="forcad_nurbs_volume", &
+            call this%err%set(code=100,severity=debug_error,category="forcad_nurbs_volume", &
                 message="A volume query requires at least three parameters.",location=location, &
                 suggestion="Provide Xt=[u,v,w]; later entries are ignored.")
         else if (.not. all(ieee_is_finite(Xt(1:3)))) then
             valid = .false.
-            call this%err%set(code=107,severity=1,category="forcad_nurbs_volume", &
+            call this%err%set(code=107,severity=debug_error,category="forcad_nurbs_volume", &
                 message="Volume query parameters must be finite.",location=location, &
                 suggestion="Provide finite values in Xt(1:3).")
         end if
@@ -2434,7 +2434,7 @@ contains
         if (valid) call query_parameter_axis(this%knot2,this%nc(2),this%degree(2),this%Xt2,params2,valid,res2,Xt2)
         if (valid) call query_parameter_axis(this%knot3,this%nc(3),this%degree(3),this%Xt3,params3,valid,res3,Xt3)
         if (.not. valid) then
-            call this%err%set(code=107,severity=1,category="forcad_nurbs_volume", &
+            call this%err%set(code=107,severity=debug_error,category="forcad_nurbs_volume", &
                 message="Each query direction requires finite nonempty parameters or a positive resolution.", &
                 location=location,suggestion="Provide directional values/counts or create a parameter grid first.")
             return
@@ -2510,7 +2510,7 @@ contains
             .not. all(ieee_is_finite(Xt3))) then
             call this%err%set(&
                 code       = 107,&
-                severity   = 1,&
+                severity   = debug_error,&
                 category   = "forcad_nurbs_volume",&
                 message    = "Active volume derivative inputs must be finite with nonnegative orders.",&
                 location   = "derivative_order_active_vector",&
@@ -2571,7 +2571,7 @@ contains
         if (size(Xt) /= 3 .or. any(order < 0)) then
             call this%err%set(&
                 code       = 107,&
-                severity   = 1,&
+                severity   = debug_error,&
                 category   = "forcad_nurbs_volume",&
                 message    = "Active volume derivative input requires three finite parameters and nonnegative orders.",&
                 location   = "derivative_order_active_scalar",&
@@ -2582,7 +2582,7 @@ contains
         if (.not. all(ieee_is_finite(Xt))) then
             call this%err%set(&
                 code       = 107,&
-                severity   = 1,&
+                severity   = debug_error,&
                 category   = "forcad_nurbs_volume",&
                 message    = "Active volume derivative parameters must be finite.",&
                 location   = "derivative_order_active_scalar",&
@@ -2644,7 +2644,7 @@ contains
         if (any(order < 0)) then
             call this%err%set(&
                 code       = 100,&
-                severity   = 1,&
+                severity   = debug_error,&
                 category   = "forcad_nurbs_volume",&
                 message    = "Volume derivative orders must be nonnegative.",&
                 location   = "derivative_order_vector",&
@@ -2703,7 +2703,7 @@ contains
         if (size(Xt) /= 3 .or. any(order < 0)) then
             call this%err%set(&
                 code       = 100,&
-                severity   = 1,&
+                severity   = debug_error,&
                 category   = "forcad_nurbs_volume",&
                 message    = "Volume derivative input must contain three parameters and nonnegative orders.",&
                 location   = "derivative_order_scalar",&
@@ -2979,7 +2979,7 @@ contains
 
         if (.not.this%err%ok) return
         if (.not.this%is_valid()) then
-            call this%err%set(code=103,severity=1,category="forcad_nurbs_volume",location="insert_knots", &
+            call this%err%set(code=103,severity=debug_error,category="forcad_nurbs_volume",location="insert_knots", &
                 message="Refinement requires valid geometry and nonnegative counts.", &
                 suggestion="Set complete spline geometry and check the refinement request.")
             return
@@ -3028,7 +3028,7 @@ contains
 
         if (.not.this%err%ok) return
         if (.not.this%is_valid()) then
-            call this%err%set(code=103,severity=1,category="forcad_nurbs_volume",location="elevate_degree", &
+            call this%err%set(code=103,severity=debug_error,category="forcad_nurbs_volume",location="elevate_degree", &
                 message="Refinement requires valid geometry and nonnegative counts.", &
                 suggestion="Set complete spline geometry and check the refinement request.")
             return
@@ -3071,12 +3071,12 @@ contains
         if (present(error_bound)) error_bound=0.0_rk
         if (.not.this%err%ok) return
         if (.not.this%is_valid()) then
-            call this%err%set(code=103,severity=1,category="forcad_nurbs_volume",location="reduce_degree", &
+            call this%err%set(code=103,severity=debug_error,category="forcad_nurbs_volume",location="reduce_degree", &
                 message="Degree reduction requires valid geometry.",suggestion="Initialize valid knots, controls and weights.")
             return
         end if
         if (dir<1 .or. dir>3) then
-            call this%err%set(code=100,severity=1,category="forcad_nurbs_volume",location="reduce_degree", &
+            call this%err%set(code=100,severity=debug_error,category="forcad_nurbs_volume",location="reduce_degree", &
                 message="Invalid reduction direction.",suggestion="Use a parameter direction from 1 to 3.")
             return
         end if
@@ -3331,17 +3331,17 @@ contains
         if (.not. this%err%ok) return
 
         if (.not.allocated(this%Xc)) then
-            call this%err%set(code=102,severity=1,category="forcad_nurbs_volume",location="put_to_nurbs", &
+            call this%err%set(code=102,severity=debug_error,category="forcad_nurbs_volume",location="put_to_nurbs", &
                 message="Control points are not set.",suggestion="Call set(...) before mapping points.")
             return
         end if
         if (.not.allocated(this%knot1) .or. .not.allocated(this%knot2) .or. .not.allocated(this%knot3)) then
-            call this%err%set(code=103,severity=1,category="forcad_nurbs_volume",location="put_to_nurbs", &
+            call this%err%set(code=103,severity=debug_error,category="forcad_nurbs_volume",location="put_to_nurbs", &
                 message="Knot vectors are not set.",suggestion="Call set(...) before mapping points.")
             return
         end if
         if (size(X,1)<1 .or. size(X,2)<3) then
-            call this%err%set(code=101,severity=1,category="forcad_nurbs_volume",location="put_to_nurbs", &
+            call this%err%set(code=101,severity=debug_error,category="forcad_nurbs_volume",location="put_to_nurbs", &
                 message="Input points need at least one row and three coordinates.", &
                 suggestion="Provide X with size(X,1)>=1 and size(X,2)>=3.")
             return
@@ -3352,7 +3352,7 @@ contains
             lo=minval(X(:,d))
             hi=maxval(X(:,d))
             if (hi<=lo) then
-                call this%err%set(code=100,severity=1,category="forcad_nurbs_volume",location="put_to_nurbs", &
+                call this%err%set(code=100,severity=debug_error,category="forcad_nurbs_volume",location="put_to_nurbs", &
                     message="Input points have zero extent in a parameter direction.", &
                     suggestion="Provide distinct coordinates in every parameter direction.")
                 return
@@ -3365,7 +3365,7 @@ contains
         end do
         Xg_new=this%cmp_Xg(Xt)
         if (size(Xg_new,1)/=size(X,1) .or. .not.all(ieee_is_finite(Xg_new))) then
-            call this%err%set(code=108,severity=1,category="forcad_nurbs_volume",location="put_to_nurbs", &
+            call this%err%set(code=108,severity=debug_error,category="forcad_nurbs_volume",location="put_to_nurbs", &
                 message="Mapped geometry is outside the floating-point range.", &
                 suggestion="Rescale the control coordinates or input values.")
             return
@@ -3718,12 +3718,12 @@ contains
         if (present(error_bound)) error_bound=0.0_rk
         if (.not.this%err%ok) return
         if (.not.this%is_valid()) then
-            call this%err%set(code=103,severity=1,category="forcad_nurbs_volume",location="remove_knots", &
+            call this%err%set(code=103,severity=debug_error,category="forcad_nurbs_volume",location="remove_knots", &
                 message="Knot removal requires valid geometry.",suggestion="Initialize valid controls, knots and weights.")
             return
         end if
         if (dir<1 .or. dir>3) then
-            call this%err%set(code=100,severity=1,category="forcad_nurbs_volume",location="remove_knots", &
+            call this%err%set(code=100,severity=debug_error,category="forcad_nurbs_volume",location="remove_knots", &
                 message="Invalid knot removal direction.",suggestion="Use dir from 1 through 3.")
             return
         end if
@@ -4245,7 +4245,7 @@ contains
         call status%reset()
         if (.not.allocated(this%Xc) .or. .not.allocated(this%knot1) .or. &
             .not.allocated(this%knot2) .or. .not.allocated(this%knot3)) then
-            call status%set(code=103,severity=1,category="forcad_nurbs_volume",location="nearest_point2", &
+            call status%set(code=103,severity=debug_error,category="forcad_nurbs_volume",location="nearest_point2", &
                 message="Nearest-point search requires initialized knots and control points.", &
                 suggestion="Set complete volume geometry before searching.")
         else
@@ -4529,7 +4529,7 @@ contains
     !! positively unless `strict` is true. This does not certify injectivity.
     !! Caller-owned `err` is reset and leaves the object diagnostic untouched;
     !! without it an active object diagnostic returns zero. Caches are unchanged.
-    pure subroutine cmp_volume(this, volume, ngauss, strict, err)
+    pure subroutine cmp_volume(this, volume, ngauss, strict, err, warn_reversed)
         class(nurbs_volume), intent(inout) :: this
         real(rk), intent(out) :: volume
             !! Accumulated nonnegative physical volume; partial on quadrature failure.
@@ -4539,8 +4539,19 @@ contains
             !! Omit and diagnose orientation-reversed quadrature points.
         type(debug), intent(out), optional :: err
             !! Caller-owned diagnostic for shared-geometry integration.
+        logical, optional, intent(in) :: warn_reversed
+            !! Report reversed quadrature points as a warning (1301) in caller-owned `err`.
+            !! The unsigned result remains usable. Strict errors always take precedence.
+        logical :: reversed
+
         call tensor_measure(this%Xc,this%degree,this%nc,this%knot1,this%knot2,this%Wc,this%rational, &
-            volume,this%err,err,ngauss,strict,this%knot3)
+            volume,this%err,err,ngauss,strict,this%knot3,reversed)
+        if (.not.reversed.or..not.present(err).or..not.present(warn_reversed)) return
+        if (warn_reversed.and.err%ok) then
+            call err%set(code=1301,category="analysis",location="cmp_volume", &
+                message="Reversed orientation at volume quadrature points. The volume is unsigned.", &
+                suggestion="Check the volume orientation and control points.",severity=debug_warning)
+        end if
     end subroutine cmp_volume
     !===============================================================================
 
@@ -5009,7 +5020,7 @@ contains
         if (this%is_rational()) then
             call this%err%set(&
                 code       = 100,&
-                severity   = 1,&
+                severity   = debug_error,&
                 category   = "forcad_nurbs_volume",&
                 message    = "Polynomial fitting cannot retain nonuniform rational weights.",&
                 location   = "lsq_fit_bspline",&
@@ -5020,7 +5031,7 @@ contains
         if (this%nc(1) > ndata(1)) then
             call this%err%set(&
                 code       = 106,&
-                severity   = 1,&
+                severity   = debug_error,&
                 category   = "forcad_nurbs_volume",&
                 message    = "Invalid number of control points in the first direction.",&
                 location   = "lsq_fit_bspline",&
@@ -5030,7 +5041,7 @@ contains
         if (this%nc(2) > ndata(2)) then
             call this%err%set(&
                 code       = 106,&
-                severity   = 1,&
+                severity   = debug_error,&
                 category   = "forcad_nurbs_volume",&
                 message    = "Invalid number of control points in the second direction.",&
                 location   = "lsq_fit_bspline",&
@@ -5040,7 +5051,7 @@ contains
         if (this%nc(3) > ndata(3)) then
             call this%err%set(&
                 code       = 106,&
-                severity   = 1,&
+                severity   = debug_error,&
                 category   = "forcad_nurbs_volume",&
                 message    = "Invalid number of control points in the third direction.",&
                 location   = "lsq_fit_bspline",&
@@ -5284,7 +5295,7 @@ contains
             if (size(sol1,1) /= this%nc(1) .or. size(sol1,2) /= ndata(2)*ndata(3)*dim_) then
                 call this%err%set(&
                     code       = 108,&
-                    severity   = 1,&
+                    severity   = debug_error,&
                     category   = "forcad_nurbs_volume",&
                     message    = "The first directional design is numerically rank deficient.",&
                     location   = "lsq_fit_bspline",&
@@ -5308,7 +5319,7 @@ contains
             if (size(sol2,1) /= this%nc(2) .or. size(sol2,2) /= this%nc(1)*ndata(3)*dim_) then
                 call this%err%set(&
                     code       = 108,&
-                    severity   = 1,&
+                    severity   = debug_error,&
                     category   = "forcad_nurbs_volume",&
                     message    = "The second directional design is numerically rank deficient.",&
                     location   = "lsq_fit_bspline",&
@@ -5332,7 +5343,7 @@ contains
             if (size(sol3,1) /= this%nc(3) .or. size(sol3,2) /= this%nc(1)*this%nc(2)*dim_) then
                 call this%err%set(&
                     code       = 108,&
-                    severity   = 1,&
+                    severity   = debug_error,&
                     category   = "forcad_nurbs_volume",&
                     message    = "The third directional design is numerically rank deficient.",&
                     location   = "lsq_fit_bspline",&
@@ -5425,7 +5436,7 @@ contains
         if (size(Xsol,1) /= ncp .or. size(Xsol,2) /= dim_) then
             call this%err%set(&
                 code       = 108,&
-                severity   = 1,&
+                severity   = debug_error,&
                 category   = "forcad_nurbs_volume",&
                 message    = "The tensor-product design is numerically rank deficient.",&
                 location   = "lsq_fit_bspline",&
@@ -5539,7 +5550,7 @@ contains
             .not. ieee_is_finite(regw) .or. regw < 0.0_rk) then
             call this%err%set(&
                 code       = 107,&
-                severity   = 1,&
+                severity   = debug_error,&
                 category   = "forcad_nurbs_volume",&
                 message    = "Invalid nonlinear fitting controls.",&
                 location   = "lsq_fit_nurbs",&
@@ -5552,7 +5563,7 @@ contains
         if (this%nc(1) > ndata(1)) then
             call this%err%set(&
                 code       = 106,&
-                severity   = 1,&
+                severity   = debug_error,&
                 category   = "forcad_nurbs_volume",&
                 message    = "Too few samples in dir-1.",&
                 location   = "lsq_fit_nurbs",&
@@ -5562,7 +5573,7 @@ contains
         if (this%nc(2) > ndata(2)) then
             call this%err%set(&
                 code       = 106,&
-                severity   = 1,&
+                severity   = debug_error,&
                 category   = "forcad_nurbs_volume",&
                 message    = "Too few samples in dir-2.",&
                 location   = "lsq_fit_nurbs",&
@@ -5572,7 +5583,7 @@ contains
         if (this%nc(3) > ndata(3)) then
             call this%err%set(&
                 code       = 106,&
-                severity   = 1,&
+                severity   = debug_error,&
                 category   = "forcad_nurbs_volume",&
                 message    = "Too few samples in dir-3.",&
                 location   = "lsq_fit_nurbs",&
@@ -5582,7 +5593,7 @@ contains
         if (n <= 0 .or. ncp < 2) then
             call this%err%set(&
                 code       = 106,&
-                severity   = 1,&
+                severity   = debug_error,&
                 category   = "forcad_nurbs_volume",&
                 message    = "Invalid sizes for LSQ fitting.",&
                 location   = "lsq_fit_nurbs",&
@@ -5652,7 +5663,7 @@ contains
                 end if
                 call this%err%set(&
                     code       = 108,&
-                    severity   = 1,&
+                    severity   = debug_error,&
                     category   = "forcad_nurbs_volume",&
                     message    = "Banded rational control-point solve failed.",&
                     location   = "lsq_fit_nurbs",&
@@ -5715,7 +5726,7 @@ contains
                 if (.not. ieee_is_finite(cost_now)) then
                     call this%err%set(&
                         code       = 108,&
-                        severity   = 1,&
+                        severity   = debug_error,&
                         category   = "forcad_nurbs_volume",&
                         message    = "Nonlinear fitting produced a nonfinite residual.",&
                         location   = "lsq_fit_nurbs",&
@@ -5741,7 +5752,7 @@ contains
                 any(.not. ieee_is_finite(delta_u))) then
                 call this%err%set(&
                     code       = 108,&
-                    severity   = 1,&
+                    severity   = debug_error,&
                     category   = "forcad_nurbs_volume",&
                     message    = "Sparse rational weight solve failed.",&
                     location   = "lsq_fit_nurbs",&
@@ -5771,7 +5782,7 @@ contains
             this%rational = nonuniform_weights(this%Wc)
             call this%err%set(&
                 code       = 109,&
-                severity   = 1,&
+                severity   = debug_error,&
                 category   = "forcad_nurbs_volume",&
                 message    = "Nonlinear NURBS fitting did not converge.",&
                 location   = "lsq_fit_nurbs",&

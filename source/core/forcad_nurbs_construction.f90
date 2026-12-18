@@ -70,7 +70,7 @@
 module forcad_nurbs_construction
 
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
-    use fordebug, only: debug
+    use fordebug, only: debug, debug_error
     use forcad_kinds, only: rk
     use forcad_utils, only: axis_rotation,plane_reflection
     use forcad_multipatch, only: opposite_side
@@ -392,7 +392,7 @@ contains
         if (.not. curve%err%ok) then
             call surface%err%set(&
                 code       = 102,&
-                severity   = 1,&
+                severity   = debug_error,&
                 category   = "forcad_nurbs_construction",&
                 message    = "Cannot extrude an invalid NURBS curve.",&
                 location   = "extrude_curve",&
@@ -405,7 +405,7 @@ contains
             .not. all(ieee_is_finite(vector)) .or. all(abs(vector) <= 0.0_rk)) then
             call surface%err%set(&
                 code       = 100,&
-                severity   = 1,&
+                severity   = debug_error,&
                 category   = "forcad_nurbs_construction",&
                 message    = "The extrusion vector is invalid or has insufficient dimension.",&
                 location   = "extrude_curve",&
@@ -470,7 +470,7 @@ contains
         if (.not. surface%err%ok) then
             call volume%err%set(&
                 code       = 102,&
-                severity   = 1,&
+                severity   = debug_error,&
                 category   = "forcad_nurbs_construction",&
                 message    = "Cannot extrude an invalid NURBS surface.",&
                 location   = "extrude_surface",&
@@ -483,7 +483,7 @@ contains
             .not. all(ieee_is_finite(vector)) .or. all(abs(vector) <= 0.0_rk)) then
             call volume%err%set(&
                 code       = 100,&
-                severity   = 1,&
+                severity   = debug_error,&
                 category   = "forcad_nurbs_construction",&
                 message    = "The extrusion vector is invalid or has insufficient dimension.",&
                 location   = "extrude_surface",&
@@ -561,7 +561,7 @@ contains
         if (.not. curve%err%ok) then
             call surface%err%set(&
                 code       = 102,&
-                severity   = 1,&
+                severity   = debug_error,&
                 category   = "forcad_nurbs_construction",&
                 message    = "Cannot revolve an invalid NURBS curve.",&
                 location   = "revolve_curve",&
@@ -573,7 +573,7 @@ contains
         if (.not. valid_revolution(Xc, axis_point, axis_direction, angle)) then
             call surface%err%set(&
                 code       = 100,&
-                severity   = 1,&
+                severity   = debug_error,&
                 category   = "forcad_nurbs_construction",&
                 message    = "The revolution axis, angle, or source coordinate dimension is invalid.",&
                 location   = "revolve_curve",&
@@ -637,7 +637,7 @@ contains
         if (.not. surface%err%ok) then
             call volume%err%set(&
                 code       = 102,&
-                severity   = 1,&
+                severity   = debug_error,&
                 category   = "forcad_nurbs_construction",&
                 message    = "Cannot revolve an invalid NURBS surface.",&
                 location   = "revolve_surface",&
@@ -649,7 +649,7 @@ contains
         if (.not. valid_revolution(Xc, axis_point, axis_direction, angle)) then
             call volume%err%set(&
                 code       = 100,&
-                severity   = 1,&
+                severity   = debug_error,&
                 category   = "forcad_nurbs_construction",&
                 message    = "The revolution axis, angle, or source coordinate dimension is invalid.",&
                 location   = "revolve_surface",&
@@ -857,7 +857,7 @@ contains
         if (.not. profile%err%ok .or. .not. spine%err%ok) then
             call surface%err%set(&
                 code       = 102,&
-                severity   = 1,&
+                severity   = debug_error,&
                 category   = "forcad_nurbs_construction",&
                 message    = "Cannot sweep an invalid NURBS profile or spine.",&
                 location   = "sweep_curve",&
@@ -871,7 +871,7 @@ contains
         if (ndim < 1 .or. ndim > 3) then
             call surface%err%set(&
                 code       = 100,&
-                severity   = 1,&
+                severity   = debug_error,&
                 category   = "forcad_nurbs_construction",&
                 message    = "The sweep coordinate dimension or spine origin is invalid.",&
                 location   = "sweep_curve",&
@@ -944,7 +944,7 @@ contains
         if (.not. profile%err%ok .or. .not. spine%err%ok) then
             call volume%err%set(&
                 code       = 102,&
-                severity   = 1,&
+                severity   = debug_error,&
                 category   = "forcad_nurbs_construction",&
                 message    = "Cannot sweep an invalid NURBS profile or spine.",&
                 location   = "sweep_surface",&
@@ -958,7 +958,7 @@ contains
         if (ndim < 1 .or. ndim > 3) then
             call volume%err%set(&
                 code       = 100,&
-                severity   = 1,&
+                severity   = debug_error,&
                 category   = "forcad_nurbs_construction",&
                 message    = "The sweep coordinate dimension or spine origin is invalid.",&
                 location   = "sweep_surface",&
@@ -2025,7 +2025,7 @@ contains
         if(present(code))number=code
         advice='Check the operation inputs and try again.'
         if(present(suggestion))advice=suggestion
-        call err%set(code=number,severity=1,category='forcad_nurbs_construction',location=location,message=message,suggestion=advice)
+        call err%set(code=number,severity=debug_error,category='forcad_nurbs_construction',location=location,message=message,suggestion=advice)
         if(present(detail))detail=message
     end subroutine
 
