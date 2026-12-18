@@ -138,6 +138,7 @@ module forcad_multipatch
     public plan_member_split, rebuild_split_interfaces
     public multipatch_connection, opposite_side, connection_side
     public check_constraint_residuals, store_constraint_points, finish_constraint_block, finish_constraint_matrix
+    public check_assembly, check_stored_connection, check_candidate_connection
     public valid_multipatch, record_connection, resolve_patch_interface, interface_sampling, structured_mesh_fits
     public check_new_patch, check_patch_transform, require_patches, sampling_bounds, sample_count
     public requested, constraint_rows, storage_weights, interface_quadrature
@@ -1290,18 +1291,23 @@ contains
         character(len=*), intent(in) :: label_a, label_b
         integer, intent(out) :: sa, sb
         type(debug), intent(inout) :: err
-        character(len=7), parameter :: names(3) = [character(len=7) :: "curve", "surface", "volume"]
-        character(len=*), parameter :: category = "forcad_multipatch_"
 
         sa = connection_side(label_a, ndim)
         sb = connection_side(label_b, ndim)
-        if (min(pa,pb) < 1 .or. max(pa,pb) > npatch) then
-            call err%set(code=201, severity=debug_error, category=category//trim(names(ndim)), location="connect", &
-                message=merge("Invalid first patch id. ", "Invalid second patch id.", pa<1 .or. pa>npatch), &
+        call check_connection_sides(npatch,ndim,pa,sa,pb,sb,err)
+    end subroutine
+
+    pure subroutine check_connection_sides(npatch,ndim,pa,sa,pb,sb,err)
+        integer, intent(in) :: npatch,ndim,pa,sa,pb,sb
+        type(debug), intent(inout) :: err
+
+        if (min(pa,pb)<1.or.max(pa,pb)>npatch) then
+            call err%set(code=1417,category="multipatch",location="connect",severity=debug_error, &
+                message=merge("Invalid first patch id. ", "Invalid second patch id.",pa<1.or.pa>npatch), &
                 suggestion="Use a patch id from add_patch's optional id argument.")
-        else if (min(sa,sb) == 0) then
-            call err%set(code=202, severity=debug_error, category=category//trim(names(ndim)), location="connect", &
-                message="Invalid "//trim(names(ndim))//" side label.", &
+        else if (min(sa,sb)<1.or.max(sa,sb)>2*ndim) then
+            call err%set(code=1418,category="multipatch",location="connect",severity=debug_error, &
+                message="The selected boundary does not exist on this patch.", &
                 suggestion="Use left/right for curves or a patch axis with min/max, such as u_min, for surfaces and volumes.")
         end if
     end subroutine
@@ -1319,8 +1325,16 @@ contains
         if (.not.err%ok) return
         order=0
         if (present(continuity)) order=continuity
+        call check_normal_order(patches,pa,sa,pb,sb,order,err)
+    end subroutine
+
+    pure subroutine check_normal_order(patches,pa,sa,pb,sb,order,err)
+        class(*), intent(in) :: patches(:)
+        integer, intent(in) :: pa,sa,pb,sb,order
+        type(debug), intent(inout) :: err
+
         if (order < -1 .or. order > normal_degree(patches,pa,sa,pb,sb)) then
-            call err%set(code=203,severity=debug_error,category=patch_category(ndim),location="connect", &
+            call err%set(code=1419,category="multipatch",location="connect",severity=debug_error, &
                 message="Invalid interface continuity order.", &
                 suggestion="Use -1 for independent patches, or an order up to the lower of the two normal degrees.")
         end if
@@ -1343,9 +1357,20 @@ contains
         integer, intent(inout) :: nconnection
         type(multipatch_connection), intent(inout) :: conn
         type(debug), intent(inout) :: err
+        call prepare_connection(patches,npatch,ndim,conn,err)
+        if (err%ok) call append_connection(connections,nconnection,conn)
+    end subroutine
+
+    pure subroutine prepare_connection(patches,npatch,ndim,conn,err)
+        class(*), intent(in) :: patches(:)
+        integer, intent(in) :: npatch,ndim
+        type(multipatch_connection), intent(inout) :: conn
+        type(debug), intent(inout) :: err
+
+        if (.not.err%ok) return
         if (allocated(conn%prolongation)) deallocate(conn%prolongation)
         if (.not.valid_connection_metadata(conn,npatch,ndim)) then
-            call err%set(code=203,severity=debug_error,category=patch_category(ndim),location="connect", &
+            call err%set(code=1420,category="multipatch",location="connect",severity=debug_error, &
                 message="Invalid continuity reparameterization.", &
                 suggestion="Check the jet dimensions, finite derivatives and the side-consistent normal sign.")
             return
@@ -1354,14 +1379,17 @@ contains
             if (.not.matching_trace_space(patches,conn,ndim,sqrt(epsilon(1.0_rk)))) then
                 if (conn%continuity==0 .and. .not.conn%has_projective_jet()) call set_nested_trace(patches,conn,ndim)
                 if (.not.allocated(conn%prolongation)) then
-                    call err%set(code=204,severity=debug_error,category=patch_category(ndim),location="connect", &
-                        message="The connected sides have incompatible tangential trace spaces.", &
-                        suggestion="Use matching spaces, or clamped nested edges or faces for order zero.")
-                    return
+                    call incompatible_trace(err)
                 end if
             end if
         end if
-        call append_connection(connections,nconnection,conn)
+    end subroutine
+
+    pure subroutine incompatible_trace(err)
+        type(debug), intent(out) :: err
+        call err%set(code=1421,category="multipatch",location="connect",severity=debug_error, &
+            message="The connected sides have incompatible tangential trace spaces.", &
+            suggestion="Use matching spaces, or clamped nested edges or faces for order zero.")
     end subroutine
 
     !> Form the knot-insertion factors in side A's tangential axis order. Each factor
@@ -1552,66 +1580,255 @@ contains
         type(multipatch_connection), optional, intent(in) :: connections(:)
         integer, intent(in) :: npatch,nconnection,ndim
         real(rk), optional, intent(in) :: rtol,atol
-        real(rk) :: relative,absolute
-        real(rk), allocatable :: values(:),points(:,:),weights(:)
-        integer, allocatable :: offsets(:),rowptr(:),col(:),powers(:)
-        integer :: i,ncoord
-        logical :: homogeneous
         type(debug) :: status
 
-        ok=.false.
-        if (npatch<1 .or. .not.present(patches) .or. nconnection<0) return
-        if (npatch>size(patches)) return
-        if (nconnection>0) then
-            if (.not.present(connections)) return
-            if (nconnection>size(connections)) return
+        call check_assembly(patches,npatch,connections,nconnection,ndim,status,rtol,atol)
+        ok=status%ok
+    end function
+
+    !> Check a stored join in isolation, using the first side's origin even in a larger assembly.
+    pure subroutine check_stored_connection(patches,npatch,connections,nconnection,ndim,index,err,rtol,atol)
+        class(*), optional, intent(in) :: patches(:)
+        type(multipatch_connection), optional, intent(in) :: connections(:)
+        integer, intent(in) :: npatch,nconnection,ndim,index
+        type(debug), intent(out) :: err
+        real(rk), optional, intent(in) :: rtol,atol
+
+        if (index<1.or.index>nconnection.or..not.present(connections)) then
+            call invalid_connection_index(err)
+            return
         end if
-        do i=1,npatch
-            if (.not.patch_is_valid(patches(i))) return
-        end do
+        if (index>size(connections)) then
+            call invalid_connection_index(err)
+            return
+        end if
+        call check_assembly(patches,npatch,connections(index:index),1,ndim,err,rtol,atol,isolated=.true.)
+    end subroutine
+
+    pure subroutine invalid_connection_index(err)
+        type(debug), intent(out) :: err
+        call err%set(code=1425,category="multipatch",location="check_connection",severity=debug_error, &
+            message="The connection index is outside the assembly.", &
+            suggestion="Choose an index between 1 and the number of stored connections.")
+    end subroutine
+
+    !> Check a proposed connection without recording it or changing the assembly error state.
+    pure subroutine check_candidate_connection(patches,npatch,ndim,candidate,err,rtol,atol)
+        class(*), optional, intent(in) :: patches(:)
+        integer, intent(in) :: npatch,ndim
+        type(multipatch_connection), intent(in) :: candidate
+        type(debug), intent(out) :: err
+        real(rk), optional, intent(in) :: rtol,atol
+        type(multipatch_connection) :: proposed(1)
+
+        call check_connection_sides(npatch,ndim,candidate%patch_a,candidate%side_a,candidate%patch_b,candidate%side_b,err)
+        if (.not.err%ok) return
+        if (ndim<3.and.(candidate%swap.or.any(candidate%flip))) then
+            call err%set(code=1430,category="multipatch",location="connect",severity=debug_error, &
+                message="Face orientation flags require volume patches.",suggestion="Omit swap and flip for curves and surfaces.")
+            return
+        end if
+        call check_normal_order(patches,candidate%patch_a,candidate%side_a,candidate%patch_b,candidate%side_b, &
+            candidate%continuity,err)
+        if (.not.err%ok) return
+        proposed(1)=candidate
+        call prepare_connection(patches,npatch,ndim,proposed(1),err)
+        if (.not.err%ok) return
+        call check_assembly(patches,npatch,proposed,1,ndim,err,rtol,atol,isolated=.true.)
+    end subroutine
+
+    !> Check a whole assembly, a subset in assembly coordinates or one independent connection.
+    !! Selected rows retain the assembly's origin and denominator convention.
+    pure subroutine check_assembly(patches,npatch,connections,nconnection,ndim,err,rtol,atol,isolated,selected)
+        class(*), optional, intent(in) :: patches(:)
+        type(multipatch_connection), optional, intent(in) :: connections(:)
+        integer, intent(in) :: npatch,nconnection,ndim
+        type(debug), intent(out) :: err
+        real(rk), optional, intent(in) :: rtol,atol
+        logical, optional, intent(in) :: isolated
+        integer, optional, intent(in) :: selected(:)
+        real(rk) :: relative,absolute
+        integer :: i,j,n
+        logical :: single,ok,homogeneous
+
+        single=requested(isolated)
+        if (npatch<1.or..not.present(patches).or.nconnection<0) then
+            call invalid_assembly(err)
+            return
+        end if
+        if (npatch>size(patches).or.(nconnection>0.and..not.present(connections))) then
+            call invalid_assembly(err)
+            return
+        end if
+        if (present(connections)) then
+            if (nconnection>size(connections)) then
+                call invalid_assembly(err)
+                return
+            end if
+        end if
         call continuity_tolerances(rtol,atol,relative,absolute,ok)
-        if (.not.ok) return
-        if (nconnection==0) return
+        if (.not.ok) then
+            call err%set(code=1426,category="multipatch",location="check_connection",severity=debug_error, &
+                message="Invalid continuity tolerance.",suggestion="Use finite nonnegative relative and absolute tolerances.")
+            return
+        end if
+        n=nconnection
+        if (present(selected)) then
+            if (any(selected<1.or.selected>nconnection)) then
+                call invalid_connection_index(err)
+                return
+            end if
+            n=size(selected)
+        end if
         homogeneous=.false.
-        do i=1,nconnection
-            associate(conn=>connections(i))
-                ok=valid_connection_metadata(conn,npatch,ndim)
-                if (.not.ok) return
-                if (conn%continuity<0) cycle
+        if (.not.single) then
+            do i=1,npatch
+                if (.not.present(selected)) then
+                    if (.not.patch_is_valid(patches(i))) then
+                        call invalid_assembly(err)
+                        return
+                    end if
+                end if
+                homogeneous=homogeneous.or.patch_is_rational(patches(i))
+            end do
+            if (present(selected).and.nconnection>0) homogeneous=homogeneous.or.any(connections(:nconnection)%has_projective_jet())
+        end if
+        if (n==0) return
+        if (single.and.n/=1) then
+            call invalid_assembly(err)
+            return
+        end if
+        do i=1,n
+            j=i
+            if (present(selected)) j=selected(i)
+            associate(conn=>connections(j))
+                if (.not.valid_connection_metadata(conn,npatch,ndim)) then
+                    call invalid_assembly(err)
+                    return
+                end if
                 associate(a=>patches(conn%patch_a),b=>patches(conn%patch_b))
-                    ok=conn%continuity<=normal_degree(patches,conn%patch_a,conn%side_a,conn%patch_b,conn%side_b) .and. &
-                        patch_ncoord(a)==patch_ncoord(b)
+                    if (single) homogeneous=patch_is_rational(a).or.patch_is_rational(b)
+                    if (conn%continuity<0) cycle
+                    if (.not.single) then
+                        call check_normal_order(patches,conn%patch_a,conn%side_a,conn%patch_b,conn%side_b,conn%continuity,err)
+                        if (.not.err%ok) return
+                    end if
+                    if (patch_ncoord(a)/=patch_ncoord(b)) then
+                        call err%set(code=1427,category="multipatch",location="check_connection",severity=debug_error, &
+                            message="The two patches have different coordinate dimensions.", &
+                            suggestion="Embed both patches in the same physical space.")
+                        return
+                    end if
                 end associate
-                if (.not.ok) return
-                ok=matching_trace_space(patches,conn,ndim,relative)
-                if (.not.ok) return
+                ! A stored or freshly prepared connection already passed the default trace-space test.
+                if (.not.single.or.present(rtol)) then
+                    if (.not.matching_trace_space(patches,conn,ndim,relative)) then
+                        call incompatible_trace(err)
+                        return
+                    end if
+                end if
                 homogeneous=homogeneous.or.conn%has_projective_jet()
             end associate
         end do
-        offsets=multipatch_dof_offsets(patches,npatch)
-        call constraint_rows(patches,connections,nconnection,offsets,rowptr,col,values,err=status,powers=powers,rtol=relative)
-        ok=status%ok
-        if (.not.ok .or. size(col)==0) return
-        ncoord=0
-        do i=1,npatch
-            homogeneous=homogeneous.or.patch_is_rational(patches(i))
-            ncoord=max(ncoord,patch_ncoord(patches(i)))
-        end do
-        allocate(points(offsets(npatch+1),ncoord),weights(0))
+        if (present(selected)) then
+            call check_rows(patches,npatch,connections(selected),n,relative,absolute,homogeneous,single,.true.,err)
+        else
+            call check_rows(patches,npatch,connections,n,relative,absolute,homogeneous,single,.false.,err)
+        end if
+    end subroutine
+
+    pure subroutine invalid_assembly(err)
+        type(debug), intent(out) :: err
+        call err%set(code=1428,category="multipatch",location="check_connection",severity=debug_error, &
+            message="The assembly contains missing or invalid data.", &
+            suggestion="Check the patch data and connection indices before checking continuity.")
+    end subroutine
+
+    pure subroutine check_rows(patches,npatch,connections,n,relative,absolute,homogeneous,single,subset,err)
+        class(*), intent(in) :: patches(:)
+        type(multipatch_connection), intent(in) :: connections(:)
+        integer, intent(in) :: npatch,n
+        real(rk), intent(in) :: relative,absolute
+        logical, intent(in) :: homogeneous,single,subset
+        logical, allocatable :: needed(:)
+        type(debug), intent(out) :: err
+        real(rk), allocatable :: values(:),points(:,:),weights(:)
+        integer, allocatable :: offsets(:),rowptr(:),col(:),powers(:)
+        integer :: i,ncoord,a,b,na,total
+        logical :: ok
+
+        if (single) then
+            a=connections(1)%patch_a
+            b=connections(1)%patch_b
+            allocate(offsets(max(a,b)))
+            na=product(patch_control_counts(patches(a)))
+            offsets(a)=0
+            total=na
+            if (b/=a) then
+                offsets(b)=na
+                total=na+product(patch_control_counts(patches(b)))
+            end if
+            ncoord=patch_ncoord(patches(a))
+        else
+            if (subset) then
+                allocate(needed(npatch),source=.false.)
+                needed(1)=.true.
+                do i=1,n
+                    needed(connections(i)%patch_a)=.true.
+                    needed(connections(i)%patch_b)=.true.
+                end do
+                allocate(offsets(npatch+1))
+                offsets(1)=0
+                do i=1,npatch
+                    offsets(i+1)=offsets(i)
+                    if (needed(i)) offsets(i+1)=offsets(i)+product(patch_control_counts(patches(i)))
+                end do
+            else
+                offsets=multipatch_dof_offsets(patches,npatch)
+            end if
+            total=offsets(npatch+1)
+            ncoord=0
+            do i=1,npatch
+                if (offsets(i+1)>offsets(i)) ncoord=max(ncoord,patch_ncoord(patches(i)))
+            end do
+        end if
+        call constraint_rows(patches,connections,n,offsets,rowptr,col,values,err=err,powers=powers,rtol=relative)
+        if (.not.err%ok.or.size(col)==0) return
+        allocate(points(total,ncoord),weights(merge(total,0,homogeneous)))
         points(1,:)=0.0_rk
-        if (homogeneous) weights=storage_weights(patches,offsets)
-        do i=1,npatch
-            select type (patch=>patches(i))
-            type is (nurbs_curve)
-                call store_constraint_points(points,offsets(i),patch%get_Xc())
-            type is (nurbs_surface)
-                call store_constraint_points(points,offsets(i),patch%get_Xc())
-            type is (nurbs_volume)
-                call store_constraint_points(points,offsets(i),patch%get_Xc())
-            end select
-        end do
+        if (single) then
+            call collect_controls(points,weights,patches(a),0,na)
+            if (b/=a) call collect_controls(points,weights,patches(b),na,total)
+        else
+            do i=1,npatch
+                if (offsets(i+1)>offsets(i)) call collect_controls(points,weights,patches(i),offsets(i),offsets(i+1))
+            end do
+        end if
         call check_constraint_residuals(rowptr,col,values,powers,points,weights,relative,absolute,ok)
-    end function
+        if (.not.ok) call err%set(code=1429,category="multipatch",location="check_connection",severity=debug_error, &
+            message="The boundary geometry fails the requested continuity.", &
+            suggestion="Match the oriented boundary controls and weights, then check derivatives for higher continuity.")
+    contains
+        pure subroutine collect_controls(points,weights,patch,first,last)
+            real(rk), intent(inout) :: points(:,:),weights(:)
+            class(*), intent(in) :: patch
+            integer, intent(in) :: first,last
+            logical :: rational
+            rational=homogeneous.and.patch_is_rational(patch)
+            if (homogeneous.and..not.rational) weights(first+1:last)=1.0_rk
+            select type (patch)
+            type is (nurbs_curve)
+                call store_constraint_points(points,first,patch%get_Xc())
+                if (rational) weights(first+1:last)=patch%get_Wc()
+            type is (nurbs_surface)
+                call store_constraint_points(points,first,patch%get_Xc())
+                if (rational) weights(first+1:last)=patch%get_Wc()
+            type is (nurbs_volume)
+                call store_constraint_points(points,first,patch%get_Xc())
+                if (rational) weights(first+1:last)=patch%get_Wc()
+            end select
+        end subroutine
+    end subroutine
 
     !> Select connections with continuity equations and the requested optional kind.
     pure logical function include_constraint(conn, geometric) result(selected)
@@ -2041,16 +2258,22 @@ contains
         if (present(powers)) powers = [integer ::]
         if (.not. present(err)) return
         if (.not. samples_ok) then
-            call err%set(code=204,severity=debug_error,category="forcad_multipatch",location="cmp_dof_constraint", &
+            call err%set(code=1422,category="multipatch",location="cmp_dof_constraint",severity=debug_error, &
                 message="The element-local Bernstein evaluation of the interface jet is unrepresentable.", &
                 suggestion="Check the knot scaling, interface jets and requested derivative order.")
             return
         else if (.not. compatible) then
-            message = "Boundary denominator coefficients are not proportional."
+            call err%set(code=1423,category="multipatch",location="cmp_dof_constraint",severity=debug_error, &
+                message="Boundary denominator coefficients are not proportional.", &
+                suggestion="Match the oriented boundary weights up to one common scale or supply a projective jet.")
+            return
         else if (field) then
             message = "The ordinary-field row is unrepresentable or its denominator fails continuity."
         else
-            message = "A homogeneous constraint coefficient is outside the working real range."
+            call err%set(code=1424,category="multipatch",location="cmp_dof_constraint",severity=debug_error, &
+                message="A homogeneous constraint coefficient is outside the working real range.", &
+                suggestion="Rescale the knot intervals or reduce the continuity order.")
+            return
         end if
         call err%set(code=204,severity=debug_error,category="forcad_multipatch",message=message,location="cmp_dof_constraint", &
             suggestion="Check interface weights and jets. Use field=.true. for ordinary scalar coefficients.")

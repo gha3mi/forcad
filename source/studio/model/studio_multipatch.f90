@@ -1,5 +1,6 @@
 ! Bridge the scene catalog to the native ForCAD multipatch containers.
 module studio_multipatch
+    use fordebug, only: debug
     use studio_forcad, only: multipatch_join, multipatch_side_label, initialize_assembly, &
         append_assembly_patch, append_assembly_join, inspect_native_assembly
     use studio_single_patch, only: copy_single_patch_geometry, single_patch_name, studio_native_patch, studio_patch_catalog
@@ -18,12 +19,15 @@ module studio_multipatch
 
     type :: multipatch_join_result
         logical :: recorded=.false., valid=.false.
+        type(debug), allocatable :: diagnostic
         character(:), allocatable :: message
     end type multipatch_join_result
 
     type :: multipatch_result
         logical :: valid=.false., rational=.false.
-        integer :: patches=0, connections=0, controls=0, shared_controls=0
+        integer :: kind=0, patches=0, connections=0, controls=0, shared_controls=0, checked_joins=0
+        integer, allocatable :: members(:)
+        type(debug) :: diagnostic
         character(:), allocatable :: message
         type(multipatch_join_result), allocatable :: joins(:)
     end type multipatch_result
@@ -45,7 +49,8 @@ contains
         same=.true.
     end function same_join
 
-    subroutine inspect_multipatch(draft,result,native,patches,catalog,patch_ids)
+    subroutine inspect_multipatch(draft,result,native,patches,catalog,patch_ids,recheck,previous_rational)
+        logical, optional, intent(in) :: recheck(:),previous_rational
         type(multipatch_draft), intent(in) :: draft
         type(multipatch_result), intent(out) :: result
         class(*), allocatable, intent(out), optional :: native
@@ -54,9 +59,14 @@ contains
         type(studio_patch_catalog), intent(in), optional :: catalog
         class(*), allocatable :: group,geometry
         integer :: member,variant,id,i,a,b,join_count,override
+        type(debug) :: issue
+        logical :: partial,verify
+        integer, allocatable :: selected(:)
 
         join_count=0
         if(allocated(draft%joins))join_count=size(draft%joins)
+        partial=present(recheck).and.present(previous_rational)
+        if(partial)partial=size(recheck)==join_count
         allocate(result%joins(join_count))
         do i=1,join_count
             result%joins(i)%message='Check the group members first.'
@@ -99,27 +109,36 @@ contains
                 b=findloc(draft%members,spec%patch_b,dim=1)
                 check%message='Both sides must reference members of this group.'
                 if(min(a,b)==0)cycle
-                check%message='Choose a valid boundary on each member.'
-                ! Supply valid array indices even in ForCAD builds with diagnostic logging disabled.
-                if(min(spec%side_a,spec%side_b)<1.or.max(spec%side_a,spec%side_b)>2*draft%kind)cycle
-                check%message='This patch dimension has no face orientation controls.'
-                if(draft%kind<3.and.(spec%swap.or.any(spec%flip)))cycle
-                call append_assembly_join(group,draft%kind,spec,a,b,check%recorded,check%valid)
-                check%message='The kernel rejected the continuity settings or boundary bases.'
-                if(.not.check%recorded)cycle
-                result%connections=result%connections+1
-                check%message='The boundary geometry fails the requested continuity.'
-                if(.not.check%valid)cycle
+                verify=.true.
+                if(partial)verify=recheck(i)
+                if(verify)result%checked_joins=result%checked_joins+1
+                call append_assembly_join(group,draft%kind,spec,a,b,check%recorded,check%valid,issue,verify)
+                if(check%recorded)result%connections=result%connections+1
+                if(.not.check%valid)then
+                    check%message=trim(issue%get_message())
+                    check%diagnostic=issue
+                    if(result%diagnostic%ok)result%diagnostic=issue
+                    cycle
+                end if
                 check%message='Continuity verified.'
                 if(spec%continuity<0)check%message='Registered without continuity constraints.'
             end associate
         end do
 
         result%message='Review the interface checks and correct rejected joins.'
-        if(.not.all(result%joins%valid))return
-        result%message='The kernel rejected the combined multipatch model.'
-        call inspect_native_assembly(group,result%valid,result%rational,result%controls,result%shared_controls)
-        if(.not.result%valid)return
+        if(.not.all(result%joins%valid))then
+            if(.not.result%diagnostic%ok)result%message=trim(result%diagnostic%get_message())
+            return
+        end if
+        if(partial)selected=pack([(i,i=1,join_count)],recheck)
+        call inspect_native_assembly(group,result%valid,result%rational,result%controls,result%shared_controls, &
+            result%diagnostic,selected,previous_rational)
+        if(.not.result%valid)then
+            result%message=trim(result%diagnostic%get_message())
+            return
+        end if
+        result%kind=draft%kind
+        result%members=draft%members
         result%message='Multipatch validated.'
         if(join_count==0)result%message='Members validated. No interfaces defined.'
         if(present(native))call move_alloc(group,native)

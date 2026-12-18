@@ -10,8 +10,7 @@ module studio_mcp_bridge
     use studio_storage_paths, only: studio_work_directory
     use studio_mcp_refinement, only: patch_approval_summary
     use studio_presentation_text, only: integer_text
-    use studio_mcp_interfaces, only: reviewed_assembly
-    use studio_multipatch, only: multipatch_draft
+    use studio_mcp_interfaces, only: assembly_approval_summary
     use studio_mcp_effects, only: studio_tool_effect,studio_tool_result_effect,review_studio_change
     use studio_mcp_paths, only: checked_export_path
     use studio_mcp_mesh, only: mesh_approval_summary,mesh_finding_revision
@@ -399,7 +398,6 @@ contains
         character(:),allocatable :: name,summary,formula
         integer(c_int) :: marker,status
         integer :: id
-        type(multipatch_draft) :: draft
 
         queued=.false.
         rejection=''
@@ -434,11 +432,7 @@ contains
                 end associate
             end if
         end if
-        if(name=='assemble'.and.args%contains('preview_revision'))then
-            call reviewed_assembly(workspace,args,id,draft,rejection)
-            if(len(rejection)==0)summary='Apply reviewed multipatch '//draft%name//' with '//integer_text(size(draft%members))// &
-                ' members and '//integer_text(size(draft%joins))//' joins?'
-        end if
+        if(name=='assemble')call assembly_approval_summary(workspace,args,summary,rejection,diagnostic)
         if(name=='mesh')call mesh_approval_summary(workspace,args,summary,rejection,diagnostic)
         if(len(rejection)>0)then
             call args%delete()

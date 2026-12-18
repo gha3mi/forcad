@@ -362,7 +362,8 @@ contains
                 call result%insert('changed',.false.)
             end if
         else
-            call apply_deformation_edit(s%document,edit,changed,error)
+            call apply_deformation_edit(s%document,edit,changed,error,diagnostic=issue)
+            if(.not.issue%ok)call describe_diagnostic(result,issue,error)
             if(len(error)>0)return
             if(opened)call close_deformation_controls(s)
             if(changed)call refresh_rotated_scene(s)

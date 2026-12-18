@@ -168,6 +168,7 @@ contains
         call check_picked_fill()
         call check_construction_preview()
         call check_partial_join_edit()
+        call check_independent_joins()
         call check_deformation_ranks()
         call check_planar_deformation_source()
 
@@ -2077,6 +2078,132 @@ contains
                 call apply_deformation_edit(model,edit,changed,error)
                 call check('Reject broken tangent continuity', .not.changed .and. len(error)/=0)
             end do
+        end subroutine
+
+        subroutine check_independent_joins()
+            use studio_mcp_interfaces, only: assembly_approval_summary
+            use studio_multipatch_collection, only: commit_multipatch_patch_edits,refresh_multipatch,validate_multipatch_patch_edits
+            type(studio_t),target :: state
+            type(studio_native_patch) :: candidate(1)
+            type(multipatch_draft) :: draft
+            type(debug) :: issue
+            type(QJsonDocument) :: json
+            type(QJsonObject) :: args,result,row,reported
+            type(QJsonArray) :: page
+            character(:),allocatable :: fields,summary,ticket,joins
+            integer :: ids(3),i,rank,id
+            integer(int64) :: before
+            real(rk) :: start(3),width(3)
+            logical :: changed,ok
+
+            call initialize_state(state)
+            call build_ui(state,empty_document=.true.)
+            call new_studio_project(state,output_dir)
+            start=[0.0_rk,1.0_rk,3.0_rk]
+            width=[1.0_rk,2.0_rk,1.0_rk]
+            do i=1,3
+                call construct_studio_primitive(box_shape,'Member '//integer_text(i),[start(i),0.0_rk,0.0_rk], &
+                    [width(i),1.0_rk,1.0_rk],rank,ids(i),error,catalog=state%document%patches)
+                call check_error()
+            end do
+            before=document_undo_stamp(state%document)
+            fields='"kind":"volume","members":['//integer_text(ids(1))//','//integer_text(ids(2))//']'
+            joins='"joins":[{"patch_a":'//integer_text(ids(1))//',"side_a":2,"patch_b":'//integer_text(ids(2))// &
+                ',"side_b":1,"continuity":1}]'
+            json=QJsonDocument_fromJson('{'//fields//','//joins//'}')
+            args=json%object()
+            result=QJsonObject()
+            call preview_interfaces(state,args,result,error)
+            call check_error()
+            page=result%arrayValue('items')
+            row=page%objectAt(0)
+            reported=row%objectValue('diagnostic')
+            ticket=result%stringValue('preview_revision')
+            call check('A C1 mismatch reports the core cause during interface inspection', &
+                .not.result%boolValue('can_apply').and.row%stringValue('status')=='continuity_mismatch'.and. &
+                reported%intValue('code')==1429.and.reported%stringValue('location')=='check_connection')
+            call reported%delete()
+            call page%delete()
+            call row%delete()
+            call result%delete()
+            call args%delete()
+            call json%delete()
+
+            do i=1,2
+                if(i==1)then
+                    json=QJsonDocument_fromJson('{"name":"Chain",'//fields//','//joins//'}')
+                else
+                    json=QJsonDocument_fromJson('{"name":"Chain","preview_revision":"'//ticket//'"}')
+                end if
+                args=json%object()
+                call assembly_approval_summary(state,args,summary,error,issue)
+                ok=issue%get_code()==1429.and.len(error)>0.and.len(summary)==0
+                call execute_operation(state,'assemble',args,result)
+                reported=result%objectValue('diagnostic')
+                call check('Approval and execution preserve the same seam failure '//integer_text(i), &
+                    ok.and..not.result%boolValue('ok').and.reported%intValue('code')==issue%get_code().and. &
+                    reported%stringValue('category')==issue%get_category().and.reported%stringValue('severity')=='error'.and. &
+                    reported%stringValue('message')==issue%get_message().and.reported%stringValue('location')==issue%get_location().and. &
+                    reported%stringValue('suggestion')==issue%get_suggestion().and.document_undo_stamp(state%document)==before)
+                call reported%delete()
+                call result%delete()
+                call args%delete()
+                call json%delete()
+            end do
+
+            draft%name='Chain'
+            draft%kind=rank
+            draft%members=ids
+            draft%joins=[multipatch_join(ids(1),2,ids(2),1),multipatch_join(ids(2),2,ids(3),1)]
+            id=0
+            call save_multipatch(state%document%multipatches,id,draft,error,catalog=state%document%patches,diagnostic=issue)
+            call check_error()
+            call check('A C0 retry validates both connections',issue%ok.and.state%document%multipatches%groups(id)%validation%checked_joins==2)
+            json=QJsonDocument_fromJson('{"name":"Chain","preview_revision":"'//ticket//'"}')
+            args=json%object()
+            call assembly_approval_summary(state,args,summary,error,issue)
+            call check('A changed revision takes priority over an old diagnostic',issue%ok.and.index(error,'changed')>0)
+            call args%delete()
+            call json%delete()
+
+            before=document_undo_stamp(state%document)
+            call copy_single_patch_geometry(rank,ids(3),candidate(1)%geometry,catalog=state%document%patches)
+            select type(g=>candidate(1)%geometry)
+            type is(nurbs_volume)
+                call g%modify_Xc(3.1_rk,1,1)
+            end select
+            call commit_multipatch_patch_edits(state%document%multipatches,id,rank,ids(3:),candidate, &
+                'control edit',state%document%patches,changed,error,diagnostic=issue)
+            call check('A rejected member edit keeps the prior native assembly and history', &
+                .not.changed.and.issue%get_code()==1429.and.index(error,'Join 2')>0.and. &
+                state%document%multipatches%groups(id)%validation%valid.and.document_undo_stamp(state%document)==before)
+            call copy_single_patch_geometry(rank,ids(3),candidate(1)%geometry,catalog=state%document%patches)
+            select type(g=>candidate(1)%geometry)
+            type is(nurbs_volume)
+                call g%modify_Xc(4.1_rk,2,1)
+            end select
+            state%document%multipatches%groups(id)%definition%joins(1)%continuity=1
+            call validate_multipatch_patch_edits(state%document%multipatches,id,rank,ids(3:),candidate, &
+                state%document%patches,error,diagnostic=issue)
+            call check('A changed continuity order invalidates the reuse of an unrelated seam', &
+                issue%get_code()==1429.and.index(error,'Join 1')>0)
+            call refresh_multipatch(state%document%multipatches,id,.false.,state%document%patches)
+            call check('A new join order is checked even when the member revisions match', &
+                .not.state%document%multipatches%groups(id)%validation%valid.and. &
+                state%document%multipatches%groups(id)%validation%diagnostic%get_code()==1429)
+            state%document%multipatches%groups(id)%definition%joins(1)%continuity=0
+            call refresh_multipatch(state%document%multipatches,id,.false.,state%document%patches)
+            call check('Restoring the join clears the cached failure',state%document%multipatches%groups(id)%validation%valid)
+            call commit_multipatch_patch_edits(state%document%multipatches,id,rank,ids(3:),candidate, &
+                'control edit',state%document%patches,changed,error,diagnostic=issue)
+            call check('An exterior edit rechecks only the incident seam',changed.and.issue%ok.and. &
+                state%document%multipatches%groups(id)%validation%checked_joins==1)
+            call refresh_multipatch(state%document%multipatches,id,.true.,state%document%patches)
+            call check('Forced revalidation checks both seams',state%document%multipatches%groups(id)%validation%valid.and. &
+                state%document%multipatches%groups(id)%validation%checked_joins==2)
+            call undo_document_edit(state%document,undone)
+            call check('One Undo restores the previous validated chain',undone%changed.and.document_undo_stamp(state%document)==before)
+            call state%window%delete()
         end subroutine
 
         subroutine check_partial_join_edit()

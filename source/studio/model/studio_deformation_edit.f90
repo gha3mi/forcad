@@ -231,7 +231,8 @@ contains
         edit%samples_current=.true.
     end subroutine
 
-    subroutine apply_deformation_edit(document,edit,changed,error,evaluated,continue_edit)
+    subroutine apply_deformation_edit(document,edit,changed,error,evaluated,continue_edit,diagnostic)
+        type(debug),optional,intent(out) :: diagnostic
         type(studio_document_t), intent(inout) :: document
         type(deformation_edit), intent(inout) :: edit
         logical, intent(out) :: changed
@@ -254,7 +255,7 @@ contains
         if(all(edit%mapped==edit%original))return
         if(has_unchanged_handles(edit))return
         call commit_multipatch_patch_edits(document%multipatches,edit%assembly,edit%kind,edit%ids, &
-            edit%candidates,'free-form deformation',document%patches,changed,error)
+            edit%candidates,'free-form deformation',document%patches,changed,error,diagnostic=diagnostic)
         if(.not.changed.or..not.present(continue_edit))return
         if(.not.continue_edit)return
         call edit%lattice%rebase(edit%mapped,error)

@@ -5,7 +5,7 @@ module studio_mcp_inspection
     use studio_diagnostics, only: studio_diagnostic_summary
     use studio_edit_history, only: document_undo_stamp, document_can_redo
     use studio_mcp_arguments, only: only_fields, bounded_integer, vector_arg,mcp_coordinates,read_coordinates,describe_coordinates,describe_point,describe_frame,insert_numbers,unit_name
-    use studio_multipatch_collection, only: count_multipatches
+    use studio_multipatch_collection, only: count_multipatches,refresh_multipatch
     use studio_multipatch_controls, only: multipatch_controls_t, read_document_multipatch_controls
     use studio_geometry_operations, only: read_geometry_target
     use studio_measurements, only: closest_in_frame, probe_in_frame, vertex_pair, measure_vertices, measure_document_selection, measurement_t, measurement_label, measurement_unit, measurement_warning, measurement_issue
@@ -341,7 +341,7 @@ contains
     end function assembly_identity
 
     subroutine inspect_assembly(s,args,result,error)
-        type(studio_t),intent(in) :: s
+        type(studio_t),intent(inout) :: s
         type(QJsonObject),intent(in) :: args
         type(QJsonObject),intent(inout) :: result
         character(:),allocatable,intent(out) :: error
@@ -350,7 +350,7 @@ contains
         type(QJsonArray) :: joins,flip,derivatives
         integer :: id,offset,limit,total,last,i,control_offset,control_limit
 
-        character(:),allocatable :: detail
+        character(:),allocatable :: detail,diagnostic_text
         logical :: list_members,list_joins,list_controls
 
         error='Supply an assembly ID with summary, members, joins, controls or full detail.'
@@ -378,6 +378,7 @@ contains
         call read_coordinates(args,s%document%frames,s%document%model_unit,coordinates,error)
         if(len(error)>0)return
         call describe_coordinates(args,coordinates,result)
+        if(list_joins)call refresh_multipatch(s%document%multipatches,id,.false.,s%document%patches)
         item=assembly_identity(s,id,summary=.not.list_members)
         call result%insert('assembly',item)
         call item%delete()
@@ -411,6 +412,11 @@ contains
                         call join%insert('reparameterization',derivatives)
                         call derivatives%delete()
                     end if
+                    associate(check=>s%document%multipatches%groups(id)%validation%joins(i))
+                        call join%insert('valid',check%valid)
+                        call join%insert('recorded',check%recorded)
+                        if(allocated(check%diagnostic))call describe_diagnostic(join,check%diagnostic,diagnostic_text)
+                    end associate
                     call joins%append(join)
                     call flip%delete()
                     call join%delete()

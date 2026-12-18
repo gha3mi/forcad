@@ -44,6 +44,7 @@ module forcad_multipatch_curve
     use forcad_kinds, only: rk
     use forcad_multipatch, only: mesh_axis_conflict, resolve_mesh_cells
     use forcad_multipatch, only: multipatch_connection, multipatch_growth_capacity, check_new_patch, check_patch_transform
+    use forcad_multipatch, only: check_assembly, check_stored_connection, check_candidate_connection
     use forcad_multipatch, only: constraint_rows, valid_multipatch, sample_count
     use forcad_multipatch, only: plan_member_split, rebuild_split_interfaces
     use forcad_multipatch, only: resolve_patch_interface, record_connection, require_patches
@@ -101,6 +102,9 @@ module forcad_multipatch_curve
         procedure :: get_nconnection => get_nconnection_curve !!> Return the active connection count.
         procedure :: get_patch => get_patch_curve !!> Return a copy of one patch.
         procedure :: get_connection => get_connection_curve !!> Return a copy of one connection.
+        procedure, private :: check_stored, check_candidate
+        generic :: check_connection => check_stored, check_candidate !!> Check a stored index or a proposed connection in isolation.
+        procedure :: check_interfaces !!> Check all or selected connections in assembly coordinates.
         procedure :: is_valid => is_valid_curve !!> Validate patch states, interfaces, orientations, and requested continuity.
         procedure :: is_rational => is_rational_curve !!> Report whether any patch has nonuniform rational weights.
         procedure :: cmp_dof_offsets => cmp_dof_offsets_curve !!> Return prefix offsets for unmerged patch control variables.
@@ -696,6 +700,37 @@ contains
 
     !===============================================================================
 
+
+    !> Check a single connection independently of other interfaces.
+    pure subroutine check_stored(this,index,err,rtol,atol)
+        class(nurbs_multipatch_curve), intent(in) :: this
+        integer, intent(in) :: index
+        type(debug), intent(out) :: err
+        real(rk), optional, intent(in) :: rtol,atol
+        call check_stored_connection(this%patches,this%npatch,this%connections,this%nconnection,1,index,err,rtol,atol)
+    end subroutine
+
+    !> Test a proposed mapping without adding it to the assembly.
+    pure subroutine check_candidate(this,candidate,err,rtol,atol)
+        class(nurbs_multipatch_curve), intent(in) :: this
+        type(multipatch_connection), intent(in) :: candidate
+        type(debug), intent(out) :: err
+        real(rk), optional, intent(in) :: rtol,atol
+        call check_candidate_connection(this%patches,this%npatch,1,candidate,err,rtol,atol)
+    end subroutine
+
+    !> Check the specified rows against the same physical origin and tolerances as is_valid.
+    pure subroutine check_interfaces(this,err,selected,rtol,atol)
+        class(nurbs_multipatch_curve), intent(in) :: this
+        type(debug), intent(out) :: err
+        integer, optional, intent(in) :: selected(:)
+        real(rk), optional, intent(in) :: rtol,atol
+        if (.not.this%err%ok) then
+            err=this%err
+            return
+        end if
+        call check_assembly(this%patches,this%npatch,this%connections,this%nconnection,1,err,rtol,atol,selected=selected)
+    end subroutine
 
     !===============================================================================
     !> author: Seyed Ali Ghasemi

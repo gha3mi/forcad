@@ -161,7 +161,7 @@ contains
             call stage_control_candidates(document,controls,current,edit,targets,candidates,error,diagnostic)
             if(len(error)>0)return
             if(.not.live.and.allocated(targets))then
-                call validate_multipatch_patch_edits(document%multipatches,id,current%kind,targets,candidates,document%patches,error)
+                call validate_multipatch_patch_edits(document%multipatches,id,current%kind,targets,candidates,document%patches,error,diagnostic=diagnostic)
                 if(len(error)>0)return
             end if
             if(present(affected))call move_alloc(targets,affected)
@@ -189,7 +189,7 @@ contains
         call stage_control_candidates(document,controls,current,edit,targets,candidates,error,diagnostic)
         if(len(error)>0.or..not.allocated(targets))return
         call commit_multipatch_patch_edits(document%multipatches,id,current%kind,targets,candidates, &
-            'multipatch control edit',document%patches,changed,error)
+            'multipatch control edit',document%patches,changed,error,diagnostic=diagnostic)
     end subroutine commit_document_multipatch_controls
 
     subroutine prepare_control_edit(document,id,controls,current,edit,error,diagnostic)

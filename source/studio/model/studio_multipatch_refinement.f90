@@ -48,7 +48,7 @@ contains
         else if(remove)then
             call stage_single_patch_knot(kind,axis,knot,count,.true.,accepted,candidate(1),error,document%patches,id,diagnostic)
             if(accepted==0)return
-            call commit_multipatch_patch_edits(document%multipatches,group,kind,[id],candidate,'knot removal',document%patches,changed,error)
+            call commit_multipatch_patch_edits(document%multipatches,group,kind,[id],candidate,'knot removal',document%patches,changed,error,diagnostic=diagnostic)
             if(.not.changed)accepted=0
         else
             call commit_multipatch_refinement(document,group,id,axis,count,error,changed,knot,diagnostic)
@@ -73,7 +73,7 @@ contains
             changed=.false.
             call stage_single_patch_knot_values(kind,axis,knots,candidate(1),error,document%patches,id,diagnostic)
             if(.not.allocated(candidate(1)%geometry))return
-            call commit_multipatch_patch_edits(document%multipatches,group,kind,[id],candidate,'knot value edit',document%patches,changed,error)
+            call commit_multipatch_patch_edits(document%multipatches,group,kind,[id],candidate,'knot value edit',document%patches,changed,error,diagnostic=diagnostic)
         end if
     end subroutine
 
@@ -108,7 +108,7 @@ contains
 
         call stage_multipatch_refinement(document,assembly,member,axis,steps,staged,targets,candidates,error,knot,diagnostic)
         if(len(error)>0)return
-        call validate_multipatch_patch_edits(document%multipatches,assembly,staged%kind,targets,candidates,document%patches,error)
+        call validate_multipatch_patch_edits(document%multipatches,assembly,staged%kind,targets,candidates,document%patches,error,diagnostic=diagnostic)
         if(len(error)==0)plan=staged
     end subroutine plan_multipatch_refinement
 
@@ -128,7 +128,7 @@ contains
         if(len(error)>0)return
         call commit_multipatch_patch_edits(document%multipatches,assembly,plan%kind,targets,candidates, &
             trim(merge('multipatch knot insertion  ','multipatch degree elevation',plan%inserting)), &
-            document%patches,changed,error,preserve_mesh=.true.)
+            document%patches,changed,error,preserve_mesh=.true.,diagnostic=diagnostic)
     end subroutine commit_multipatch_refinement
 
     subroutine stage_multipatch_refinement(document,assembly,member,axis,steps,plan,targets,candidates,error,knot,diagnostic)

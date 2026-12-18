@@ -614,6 +614,7 @@ contains
                 label='Failed'
             end if
             if(allocated(report%message))detail=report%message
+            if(allocated(report%diagnostic))detail=detail//' '//trim(report%diagnostic%get_suggestion())
         end associate
     end subroutine interface_status
 

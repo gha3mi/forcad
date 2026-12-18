@@ -19,7 +19,7 @@ module studio_mcp_geometry_edits
         apply_patch_range, rebuild_project_tree, delete_project_patch, delete_project_assembly, &
         delete_project_mesh, delete_project_selection
     use studio_selection, only: selection_target_t,selection_patch,selection_assembly,selection_mesh
-    use studio_mcp_arguments, only: only_fields, bounded_integer, number_arg, vector_arg, integer_array_arg
+    use studio_mcp_arguments, only: only_fields, bounded_integer, number_arg, vector_arg
     use studio_mcp_inspection, only: describe_diagnostic, describe_selection, patch_identity, assembly_identity, mesh_identity, active_rank, patch_kind
     use studio_presentation_text, only: integer_text
     use studio_mcp_design, only: change_dimension
@@ -385,41 +385,20 @@ contains
     end subroutine delete_one_object
 
     subroutine assemble_patches(s,args,result,error)
-        use studio_mcp_interfaces, only: reviewed_assembly,read_expected
-        use studio_single_patch, only: single_patch_count
+        use studio_mcp_interfaces, only: read_assembly
         type(studio_t),intent(inout),target :: s
         type(QJsonObject),intent(in) :: args
         type(QJsonObject),intent(inout) :: result
         character(:),allocatable,intent(out) :: error
         type(multipatch_draft) :: draft
         type(QJsonObject) :: summary
-        integer :: i,id,available
-        logical,allocatable :: oriented(:)
+        integer :: id
+        type(debug) :: issue
 
-        error='Supply a name, one patch kind, member IDs, and explicit joins.'
-        if(.not.only_fields(args,'|id|name|kind|members|joins|preview_revision|'))return
-        if(args%contains('preview_revision'))then
-            call reviewed_assembly(s,args,id,draft,error)
-            if(len(error)>0)return
-        else
-            draft%name=trim(args%stringValue('name'))
-            if(len(draft%name)==0.or.index(draft%name,achar(0))/=0)return
-            draft%kind=patch_kind(args%stringValue('kind'))
-            if(draft%kind==0)return
-            available=single_patch_count(draft%kind,catalog=s%document%patches)
-            if(.not.integer_array_arg(args,'members',draft%members,2,available,available))return
-            do i=1,size(draft%members)
-                if(.not.project_patch_exists(s%document%show_templates,draft%kind,draft%members(i),patches=s%document%patches))return
-            end do
-            if(args%valueType('joins')/=QJsonValue_Array)return
-            if(.not.read_expected(args,draft%kind,draft%joins,oriented,error,'joins'))return
-            id=bounded_integer(args,'id',1,count_multipatches(s%document%multipatches),fallback=0)
-            if(id<0)then
-                error='The assembly ID is unavailable.'
-                return
-            end if
-        end if
-        call save_multipatch(s%document%multipatches,id,draft,error,catalog=s%document%patches,meshes=s%document%meshes)
+        call read_assembly(s,args,id,draft,error,issue)
+        if(len(error)==0)call save_multipatch(s%document%multipatches,id,draft,error,catalog=s%document%patches, &
+            meshes=s%document%meshes,diagnostic=issue)
+        if(.not.issue%ok)call describe_diagnostic(result,issue,error)
         if(len(error)>0)return
         if(allocated(s%interfaces))deallocate(s%interfaces)
         call on_assistant_model_created(s,id,draft%kind,0,0)

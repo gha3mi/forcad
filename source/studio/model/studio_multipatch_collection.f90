@@ -9,6 +9,7 @@ module studio_multipatch_collection
         studio_patch_replay,redo_single_patch,release_patch_replay,commit_native_patch_edits,patch_history_project
     use studio_presentation_text, only: integer_text
     use studio_forcad, only: joined_cells_match,native_patch_kind
+    use studio_forcad_assembly, only: stored_join_matches
     use studio_mesh, only: studio_mesh_t, build_planned_volume_mesh
     use studio_history_storage, only: empty_history_blob,history_blob,release_history_blob
     use studio_multipatch_stream, only: save_group_history,load_group_history
@@ -54,7 +55,8 @@ module studio_multipatch_collection
     public :: erase_multipatch_definitions,insert_multipatch_definitions
     public :: commit_multipatch_patch_edits, validate_multipatch_patch_edits
 contains
-    subroutine commit_multipatch_patch_edits(collection,id,kind,targets,candidates,operation,catalog,changed,error,preserve_mesh)
+    subroutine commit_multipatch_patch_edits(collection,id,kind,targets,candidates,operation,catalog,changed,error,preserve_mesh,diagnostic)
+        type(debug), optional, intent(out) :: diagnostic
         type(multipatch_collection), intent(inout) :: collection
         integer, intent(in) :: id,kind,targets(:)
         type(studio_native_patch), intent(inout) :: candidates(:)
@@ -67,7 +69,7 @@ contains
         integer :: group,i
 
         changed=.false.
-        call validate_multipatch_patch_edits(collection,id,kind,targets,candidates,catalog,error,staged)
+        call validate_multipatch_patch_edits(collection,id,kind,targets,candidates,catalog,error,staged,diagnostic)
         if(len(error)>0)return
         call commit_native_patch_edits(kind,targets,candidates,id,changed,error,catalog,operation,preserve_mesh)
         if(.not.changed)return
@@ -80,7 +82,8 @@ contains
         end do
     end subroutine commit_multipatch_patch_edits
 
-    subroutine validate_multipatch_patch_edits(collection,id,kind,targets,candidates,catalog,error,staged)
+    subroutine validate_multipatch_patch_edits(collection,id,kind,targets,candidates,catalog,error,staged,diagnostic)
+        type(debug), optional, intent(out) :: diagnostic
         type(multipatch_collection), intent(in) :: collection
         integer, intent(in) :: id,kind,targets(:)
         type(studio_native_patch), intent(in) :: candidates(:)
@@ -90,6 +93,9 @@ contains
         type(multipatch_result) :: checked
         class(*), allocatable :: native
         integer :: group,join
+        logical, allocatable :: recheck(:)
+        integer(int64), allocatable :: revisions(:)
+        integer :: i
 
         if(present(staged))allocate(staged(count_multipatches(collection)))
         do group=1,count_multipatches(collection)
@@ -99,8 +105,12 @@ contains
                     if(.not.allocated(definition%joins))cycle
                     if(.not.any([(touches_join(definition%joins(join),targets),join=1,size(definition%joins))]))cycle
                 end if
-                call inspect_multipatch(definition,checked,native,patches=candidates,catalog=catalog,patch_ids=targets)
+                revisions=[(single_patch_revision(kind,definition%members(i),catalog),i=1,size(definition%members))]
+                call affected_joins(collection%groups(group),revisions,recheck,targets)
+                call inspect_multipatch(definition,checked,native,candidates,catalog,targets,recheck, &
+                    collection%groups(group)%validation%rational)
                 if(.not.checked%valid)then
+                    if(present(diagnostic))diagnostic=checked%diagnostic
                     error='The edit would violate a join in '//definition%name//'.'
                     do join=1,size(checked%joins)
                         if(checked%joins(join)%valid)cycle
@@ -119,6 +129,48 @@ contains
 
         error=''
     end subroutine validate_multipatch_patch_edits
+
+    ! An absent mask requests a complete validation. Never reuse a previous failure.
+    subroutine affected_joins(entry,revisions,recheck,targets)
+        type(multipatch_entry), intent(in) :: entry
+        integer(int64), intent(in) :: revisions(:)
+        logical, allocatable, intent(out) :: recheck(:)
+        integer, optional, intent(in) :: targets(:)
+        logical, allocatable :: changed(:)
+        integer :: i,a,b
+
+        if(.not.entry%validation%valid.or..not.allocated(entry%native))return
+        if(.not.allocated(entry%revisions).or..not.allocated(entry%validation%members))return
+        if(size(revisions)/=size(entry%revisions).or.any(revisions<0_int64))return
+        associate(definition=>entry%definition)
+            if(definition%kind/=entry%validation%kind.or.size(revisions)==0)return
+            if(allocated(definition%joins))then
+                if(size(definition%joins)/=entry%validation%connections)return
+            else if(entry%validation%connections/=0)then
+                return
+            end if
+            if(size(definition%members)/=size(entry%validation%members))return
+            if(any(definition%members/=entry%validation%members))return
+            changed=revisions/=entry%revisions
+            if(present(targets))then
+                do i=1,size(changed)
+                    if(any(targets==definition%members(i)))changed(i)=.true.
+                end do
+            end if
+            ! All combined equations share the first member's physical origin.
+            if(changed(1))return
+            allocate(recheck(entry%validation%connections))
+            do i=1,size(recheck)
+                associate(join=>definition%joins(i))
+                    if(.not.stored_join_matches(entry%native,i,join,definition%members,a,b))then
+                        deallocate(recheck)
+                        return
+                    end if
+                    recheck(i)=changed(a).or.changed(b)
+                end associate
+            end do
+        end associate
+    end subroutine
 
     logical function touches_join(join,targets) result(touches)
         type(multipatch_join), intent(in) :: join
@@ -173,23 +225,26 @@ contains
         type(studio_patch_catalog), intent(in), optional :: catalog
         integer(int64), allocatable :: revisions(:)
         integer :: i
+        logical, allocatable :: recheck(:)
+        logical :: rational
 
         associate(definition=>entry%definition)
             revisions=[(single_patch_revision(definition%kind,definition%members(i),catalog=catalog),i=1,size(definition%members))]
-            if(allocated(entry%revisions).and..not.force)then
-                if(size(entry%revisions)==size(revisions))then
-                    if(all(entry%revisions==revisions))return
-                end if
-            end if
-            call move_alloc(revisions,entry%revisions)
             if(present(staged))then
                 if(allocated(staged%native))then
+                    call move_alloc(revisions,entry%revisions)
                     entry%validation=staged%validation
                     call move_alloc(staged%native,entry%native)
                     return
                 end if
             end if
-            call inspect_multipatch(definition,entry%validation,entry%native,catalog=catalog)
+            if(.not.force)call affected_joins(entry,revisions,recheck)
+            if(allocated(recheck))then
+                if(all(entry%revisions==revisions))return
+            end if
+            rational=entry%validation%rational
+            call move_alloc(revisions,entry%revisions)
+            call inspect_multipatch(definition,entry%validation,entry%native,catalog=catalog,recheck=recheck,previous_rational=rational)
         end associate
     end subroutine update_entry
 
@@ -210,7 +265,8 @@ contains
         collection%history=[collection%history,edit]
     end subroutine remember
 
-    subroutine save_multipatch(collection,id,definition,error,catalog,meshes)
+    subroutine save_multipatch(collection,id,definition,error,catalog,meshes,diagnostic)
+        type(debug), optional, intent(out) :: diagnostic
         type(multipatch_collection), intent(inout) :: collection
         type(studio_mesh_t), intent(inout), optional :: meshes(:)
         integer, intent(inout) :: id
@@ -238,6 +294,7 @@ contains
         call update_entry(entry,.true.,catalog)
         if(.not.entry%validation%valid)then
             error=entry%validation%message
+            if(present(diagnostic))diagnostic=entry%validation%diagnostic
             return
         end if
         call store_entry(collection,id,entry,edit,error,catalog,meshes)
@@ -307,6 +364,7 @@ contains
         if(len(error)>0)return
         first=last-size(patches)+1
         entry%definition%members=entry%definition%members+first-1
+        entry%validation%members=entry%definition%members
         entry%definition%joins%patch_a=entry%definition%joins%patch_a+first-1
         entry%definition%joins%patch_b=entry%definition%joins%patch_b+first-1
         entry%revisions=[(single_patch_revision(kind,i,catalog=catalog),i=first,last)]

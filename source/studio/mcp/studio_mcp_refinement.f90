@@ -194,7 +194,7 @@ contains
             return
         end select
         if(len(error)>0.or.group==0.or..not.allocated(candidate(1)%geometry))return
-        call validate_multipatch_patch_edits(s%document%multipatches,group,kind,[id],candidate,s%document%patches,error)
+        call validate_multipatch_patch_edits(s%document%multipatches,group,kind,[id],candidate,s%document%patches,error,diagnostic=diagnostic)
     end subroutine patch_approval_summary
 
     subroutine read_mcp_refinement(args,op,member,axis,steps,knot,error,paginated)

@@ -1,7 +1,7 @@
 module studio_forcad_assembly
     use, intrinsic :: iso_c_binding, only: c_double
     use fordebug, only: debug
-    use forcad, only: continuity_control_correction
+    use forcad, only: continuity_control_correction,multipatch_connection
     use studio_system_memory, only: mesh_memory_budget
     use forcad, only: rk, nurbs_curve, nurbs_surface, nurbs_volume, &
         nurbs_multipatch_curve, nurbs_multipatch_surface, nurbs_multipatch_volume
@@ -11,7 +11,7 @@ module studio_forcad_assembly
 
     public :: multipatch_join, multipatch_side_label, multipatch_join_directions
     public :: initialize_assembly, append_assembly_patch, append_assembly_join, inspect_native_assembly
-    public :: native_boundary_match
+    public :: native_boundary_match,stored_join_matches
     public :: native_assembly_control_map, native_assembly_control_correction
 
     type :: multipatch_join
@@ -36,28 +36,20 @@ contains
         end if
     end subroutine multipatch_join_directions
 
-    subroutine append_assembly_join(group,kind,spec,a,b,recorded,valid)
-        class(*), intent(inout) :: group
-        integer, intent(in) :: kind,a,b
-        type(multipatch_join), intent(in) :: spec
-        logical, intent(out) :: recorded,valid
-
-        call connect_assembly_join(group,kind,spec,a,b,recorded)
-        valid=.false.
-        if(recorded)valid=validate_join(group,kind,spec,a,b)
-    end subroutine append_assembly_join
-
-    subroutine inspect_native_assembly(group,valid,rational,controls,shared_controls)
+    subroutine inspect_native_assembly(group,valid,rational,controls,shared_controls,issue,selected,previous_rational)
         class(*), intent(in) :: group
         logical, intent(out) :: valid,rational
         integer, intent(out) :: controls,shared_controls
+        type(debug), intent(out) :: issue
+        integer, optional, intent(in) :: selected(:)
+        logical, optional, intent(in) :: previous_rational
         integer, allocatable :: map(:)
+        logical :: partial
 
-        valid=native_is_valid(group)
         rational=.false.
+        valid=.false.
         controls=0
         shared_controls=0
-        if(.not.valid)return
         select type(group)
         type is(nurbs_multipatch_curve)
             rational=group%is_rational()
@@ -65,7 +57,34 @@ contains
             rational=group%is_rational()
         type is(nurbs_multipatch_volume)
             rational=group%is_rational()
+        class default
+            return
         end select
+        ! Switching between ordinary and rational equations changes every denominator check.
+        partial=present(selected).and.present(previous_rational)
+        if(partial)partial=previous_rational.eqv.rational
+        select type(group)
+        type is(nurbs_multipatch_curve)
+            if(partial)then
+                call group%check_interfaces(issue,selected)
+            else
+                call group%check_interfaces(issue)
+            end if
+        type is(nurbs_multipatch_surface)
+            if(partial)then
+                call group%check_interfaces(issue,selected)
+            else
+                call group%check_interfaces(issue)
+            end if
+        type is(nurbs_multipatch_volume)
+            if(partial)then
+                call group%check_interfaces(issue,selected)
+            else
+                call group%check_interfaces(issue)
+            end if
+        end select
+        valid=issue%ok
+        if(.not.valid)return
         call native_assembly_control_map(group,map)
         if(allocated(map))then
             controls=size(map)
@@ -180,107 +199,122 @@ contains
         end select
     end subroutine append_assembly_patch
 
-    subroutine connect_assembly_join(group,kind,spec,a,b,recorded)
+    subroutine append_assembly_join(group,kind,spec,a,b,recorded,valid,issue,recheck)
         class(*), intent(inout) :: group
         integer, intent(in) :: kind,a,b
         type(multipatch_join), intent(in) :: spec
-        logical, intent(out) :: recorded
+        logical, intent(out) :: recorded,valid
+        type(debug), intent(out) :: issue
+        logical, intent(in) :: recheck
         character(:), allocatable :: sa,sb
         real(rk), allocatable :: jet(:)
-        integer :: existing
 
         recorded=.false.
+        valid=.false.
+        if(kind<3.and.(spec%swap.or.any(spec%flip)))then
+            valid=native_boundary_match(group,a,b,spec,issue)
+            return
+        end if
         sa=multipatch_side_label(kind,spec%side_a)
         sb=multipatch_side_label(kind,spec%side_b)
         if(allocated(spec%reparameterization))jet=real(spec%reparameterization,rk)
         select type(group)
         type is(nurbs_multipatch_curve)
-            existing=group%get_nconnection()
             call group%connect(a,sa,b,sb,spec%continuity,reverse=spec%reverse, &
                 geometric=spec%geometric,reparameterization=jet)
-            recorded=group%err%ok.and.group%get_nconnection()==existing+1
-            if(.not.recorded)call group%err%reset()
+            recorded=group%err%ok
+            if(recorded)then
+                if(recheck)call group%check_connection(group%get_nconnection(),issue)
+            else
+                issue=group%err
+                call group%err%reset()
+            end if
         type is(nurbs_multipatch_surface)
-            existing=group%get_nconnection()
             call group%connect(a,sa,b,sb,spec%continuity,reverse=spec%reverse, &
                 geometric=spec%geometric,reparameterization=jet)
-            recorded=group%err%ok.and.group%get_nconnection()==existing+1
-            if(.not.recorded)call group%err%reset()
+            recorded=group%err%ok
+            if(recorded)then
+                if(recheck)call group%check_connection(group%get_nconnection(),issue)
+            else
+                issue=group%err
+                call group%err%reset()
+            end if
         type is(nurbs_multipatch_volume)
-            existing=group%get_nconnection()
             call group%connect(a,sa,b,sb,spec%continuity,reverse=spec%reverse,swap=spec%swap,flip=spec%flip, &
                 geometric=spec%geometric,reparameterization=jet)
-            recorded=group%err%ok.and.group%get_nconnection()==existing+1
-            if(.not.recorded)call group%err%reset()
+            recorded=group%err%ok
+            if(recorded)then
+                if(recheck)call group%check_connection(group%get_nconnection(),issue)
+            else
+                issue=group%err
+                call group%err%reset()
+            end if
         end select
-    end subroutine connect_assembly_join
+        valid=recorded.and.issue%ok
+    end subroutine
 
-    logical function native_boundary_match(kind,first,second,join) result(matches)
-        integer,intent(in) :: kind
-        class(*),intent(in) :: first,second
-        type(multipatch_join),intent(in) :: join
-        class(*),allocatable :: pair
-        integer :: a,b
-        logical :: recorded
+    ! Compare the exact mapping before using a successful check from the same topology.
+    logical function stored_join_matches(group,index,spec,members,a,b) result(matches)
+        class(*), intent(in) :: group
+        integer, intent(in) :: index,members(:)
+        integer, intent(out) :: a,b
+        type(multipatch_join), intent(in) :: spec
+        type(multipatch_connection) :: join
+        real(rk), allocatable :: jet(:)
 
         matches=.false.
-        call initialize_assembly(kind,pair)
-        call append_assembly_patch(pair,first,a)
-        b=a
-        if(join%patch_a/=join%patch_b)call append_assembly_patch(pair,second,b)
-        if(min(a,b)<1)return
-        call connect_assembly_join(pair,kind,join,a,b,recorded)
-        if(recorded)matches=native_is_valid(pair)
-    end function native_boundary_match
+        select type(group)
+        type is(nurbs_multipatch_curve)
+            join=group%get_connection(index)
+        type is(nurbs_multipatch_surface)
+            join=group%get_connection(index)
+        type is(nurbs_multipatch_volume)
+            join=group%get_connection(index)
+        class default
+            return
+        end select
+        a=join%get_patch_a()
+        b=join%get_patch_b()
+        if(min(a,b)<1.or.max(a,b)>size(members))return
+        if(members(a)/=spec%patch_a.or.members(b)/=spec%patch_b)return
+        if(join%get_side_a()/=spec%side_a.or.join%get_side_b()/=spec%side_b)return
+        if(join%get_continuity()/=spec%continuity)return
+        if(join%is_reversed().neqv.spec%reverse)return
+        if(join%is_swapped().neqv.spec%swap)return
+        if(any(join%is_flipped([1,2]).neqv.spec%flip))return
+        if(join%is_geometric().neqv.spec%geometric)return
+        if(spec%geometric.and.spec%continuity>0)then
+            if(.not.allocated(spec%reparameterization))return
+            jet=join%get_reparameterization()
+            if(size(jet)/=size(spec%reparameterization))return
+            if(any(jet/=real(spec%reparameterization,rk)))return
+        end if
+        matches=.true.
+    end function
 
-    logical function validate_join(group,kind,spec,a,b) result(valid)
+    logical function native_boundary_match(group,a,b,spec,issue) result(matches)
         class(*), intent(in) :: group
-        integer, intent(in) :: kind,a,b
+        integer, intent(in) :: a,b
         type(multipatch_join), intent(in) :: spec
-        class(*), allocatable :: pair
-        integer :: local_a,local_b
-        logical :: recorded
+        type(debug), intent(out) :: issue
+        type(multipatch_connection) :: candidate
+        real(rk), allocatable :: jet(:)
 
-        ! Validate this join in isolation so an unrelated failed seam does not alter its status.
-        call initialize_assembly(kind,pair)
-        call copy_member(group,a,pair,local_a)
-        local_b=local_a
-        if(b/=a)call copy_member(group,b,pair,local_b)
-        valid=.false.
-        if(min(local_a,local_b)<1)return
-        call connect_assembly_join(pair,kind,spec,local_a,local_b,recorded)
-        if(recorded)valid=native_is_valid(pair)
-    end function validate_join
-
-    subroutine copy_member(group,index,pair,id)
-        class(*), intent(in) :: group
-        integer, intent(in) :: index
-        class(*), intent(inout) :: pair
-        integer, intent(out) :: id
-
-        id=0
+        if(allocated(spec%reparameterization))jet=real(spec%reparameterization,rk)
+        call candidate%set(a,spec%side_a,b,spec%side_b,spec%continuity,reverse=spec%reverse, &
+            swap=spec%swap,flip=spec%flip,geometric=spec%geometric,reparameterization=jet)
         select type(group)
         type is(nurbs_multipatch_curve)
-            call append_assembly_patch(pair,group%get_patch(index),id)
+            call group%check_connection(candidate,issue)
         type is(nurbs_multipatch_surface)
-            call append_assembly_patch(pair,group%get_patch(index),id)
+            call group%check_connection(candidate,issue)
         type is(nurbs_multipatch_volume)
-            call append_assembly_patch(pair,group%get_patch(index),id)
+            call group%check_connection(candidate,issue)
+        class default
+            matches=.false.
+            return
         end select
-    end subroutine copy_member
-
-    logical function native_is_valid(group) result(valid)
-        class(*), intent(in) :: group
-
-        valid=.false.
-        select type(group)
-        type is(nurbs_multipatch_curve)
-            valid=group%is_valid()
-        type is(nurbs_multipatch_surface)
-            valid=group%is_valid()
-        type is(nurbs_multipatch_volume)
-            valid=group%is_valid()
-        end select
-    end function native_is_valid
+        matches=issue%ok
+    end function
 
 end module studio_forcad_assembly

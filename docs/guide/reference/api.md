@@ -142,6 +142,30 @@ Declare `knots` as `real(rk), allocatable :: knots(:)` and `changed` as `logical
 | 1119–1120 | Unavailable removal or invalid tolerance | Use exact stored interior values, available counts and a finite nonnegative tolerance. |
 | 1121 | Invalid knot direction | Choose an axis present on the patch. |
 
+### Multipatch interfaces
+
+Use `check_connection` on a curve, surface or volume assembly to test one join in isolation. A gap elsewhere does not invalidate this result. The call leaves the connections and `group%err` unchanged.
+
+For example, after adding two patches to `group`, test the U maximum of the first against the U minimum of the second. Declare `proposed` as `type(multipatch_connection)` from `forcad` and `issue` as `type(debug)` from `fordebug`.
+
+```fortran
+call proposed%set(1, 2, 2, 1, 0)  ! Patch, side, patch, side, continuity order
+call group%check_connection(proposed, issue)
+if (issue%has_error()) print *, issue%format()
+```
+
+To check an existing join, pass its one-based index instead of `proposed`. Use `call group%check_interfaces(issue)` to check the whole assembly. With `selected=[1, 3]` only those two joins are checked, using the assembly’s common origin and weight convention. Both methods accept optional nonnegative `rtol` and `atol`.
+
+| Code | Cause | How to correct it |
+| --- | --- | --- |
+| 1417–1419 | Invalid patch, side or continuity order | Use the IDs returned by `add_patch` and an order supported by both normal degrees. |
+| 1420–1421 | Invalid reparameterization or incompatible trace spaces | Check the derivative mapping and match tangential degrees and knots. Order zero also allows clamped nested traces. |
+| 1422–1424 | Interface scaling, weight or coefficient error | Check knot scaling and boundary weights. Read the diagnostic for the failing constraint. |
+| 1425–1426 | Invalid connection index or tolerance | Select an existing join and use finite, nonnegative tolerances. |
+| 1427–1428 | Inconsistent coordinate dimensions or invalid assembly data | Check each member and its dimension before connecting it. |
+| 1429 | Geometry fails continuity | Match the oriented boundary controls and weights, then check derivatives for higher orders. |
+| 1430 | Orientation does not apply to this patch kind | Reverse surface edges or swap and flip volume face axes. |
+
 ### Mesh sizing
 
 [Check cell counts before sampling](../fortran/sample-a-multipatch.html) with `resolve_mesh_cells`. Each entry in `conflicts` identifies the interface, both members and the corresponding axes. With synchronization off, unequal counts are allowed for separate grids.
