@@ -571,6 +571,96 @@ contains
         end select
     end subroutine evaluate
 
+    subroutine check_degree_edits(ut,ti)
+        type(unit_tests), intent(inout) :: ut
+        integer, intent(inout) :: ti
+        type(nurbs_curve) :: edge
+        type(nurbs_surface) :: face
+        type(nurbs_volume) :: solid
+        type(debug) :: issue
+        real(rk), allocatable :: map(:,:),point(:)
+        real(rk) :: xyz(8,3),weights(8),bound,nearby
+        real(rk), parameter :: xi(3)=[0.17_rk,0.42_rk,0.89_rk], tol=1.0e-11_rk
+        integer :: i,accepted
+        logical :: ok
+
+        do i=0,7
+            xyz(i+1,:)=real([ibits(i,0,1),ibits(i,1,1),ibits(i,2,1)],rk)
+            weights(i+1)=1.0_rk+real(i,rk)/8
+        end do
+        call edge%set(Xc=xyz(:2,:))
+        call face%set(nc=[2,2],Xc=xyz(:4,:),Wc=weights(:4))
+        call solid%set(nc=[2,2,2],Xc=xyz,Wc=weights)
+        call edge%elevate_degree(-1)
+        call face%elevate_degree(1,-1)
+        call solid%elevate_degree(2,-1)
+        call ut%test(ti)%check(name='All ranks report the same negative degree increment', &
+            res=edge%err%get_code()==1126.and.face%err%get_code()==1126.and.solid%err%get_code()==1126, &
+            expected=.true.,group='forcad')
+        ti=ti+1
+        call edge%err%reset()
+        call face%err%reset()
+        call solid%err%reset()
+        call face%refine(3,2)
+        call solid%reduce_degree(0,1,tol,diagnostic=issue)
+        call ut%test(ti)%check(name='Invalid axes fail before knot access', &
+            res=face%err%get_code()==1121.and.issue%get_code()==1121.and.issue%get_location()=='reduce_degree', &
+            expected=.true.,group='forcad')
+        ti=ti+1
+        call face%err%reset()
+        call solid%err%reset()
+        call edge%elevate_degree(huge(1))
+        call face%refine(1,huge(1))
+        call solid%refine(3,shiftr(huge(1),1)+1)
+        call ut%test(ti)%check(name='Refinement checks knot and tensor sizes before allocation', &
+            res=edge%err%get_code()==1123.and.face%err%get_code()==1123.and.solid%err%get_code()==1123, &
+            expected=.true.,group='forcad')
+        ti=ti+1
+        call edge%err%reset()
+        call face%err%reset()
+        call solid%err%reset()
+        point=solid%cmp_Xg(xi)
+        call solid%refine(3,3,1,Bs=map)
+        ok=solid%err%ok.and.all(solid%get_nc()==[2,2,5]).and.all(solid%get_degree()==[1,1,2])
+        if (ok) ok=maxval(abs(solid%cmp_Xg(xi)-point))<tol.and.maxval(abs(solid%get_Xc()-matmul(map,xyz)))<tol
+        call ut%test(ti)%check(name='Rational volume refinement composes elevation and span maps', &
+            res=ok,expected=.true.,group='forcad')
+        ti=ti+1
+        point=face%cmp_Xg(xi(:2))
+        call face%refine(2,2)
+        call face%refine(2,1,1)
+        call ut%test(ti)%check(name='Subdivide and then elevate a rational surface without changing its shape', &
+            res=face%err%ok.and.face%get_nc(2)==5.and.maxval(abs(face%cmp_Xg(xi(:2))-point))<tol,expected=.true.,group='forcad')
+        ti=ti+1
+        call edge%elevate_degree(1)
+        call edge%reduce_degree(2,tol,accepted,bound,issue)
+        call ut%test(ti)%check(name='Reduction reports the accepted prefix and a separate tolerance warning', &
+            res=edge%err%ok.and.accepted==1.and.bound<=tol.and.issue%has_warning().and.issue%get_code()==1136.and. &
+            edge%get_degree()==1,expected=.true.,group='forcad')
+        ti=ti+1
+        call edge%reduce_degree(1,0.0_rk,accepted,bound,issue)
+        ok=accepted==0.and.bound==0.0_rk.and.edge%err%ok.and.issue%get_code()==1136
+        call edge%reduce_degree(0,tol,accepted,bound,issue)
+        call ut%test(ti)%check(name='Rejected reduction keeps the control net and clears the notice on retry', &
+            res=ok.and.issue%ok.and.maxval(abs(edge%get_Xc()-xyz(:2,:)))<tol,expected=.true.,group='forcad')
+        ti=ti+1
+        call edge%reduce_degree(2,tol,diagnostic=issue)
+        ok=issue%get_code()==1132.and.issue%has_error()
+        call face%reduce_degree(1,1,-1.0_rk,diagnostic=issue)
+        call ut%test(ti)%check(name='Excessive decrements and negative budgets have distinct causes', &
+            res=ok.and.issue%get_code()==1133.and.issue%has_error(),expected=.true.,group='forcad')
+        ti=ti+1
+        call edge%err%reset()
+        nearby=nearest(mid,1.0_rk)
+        call edge%set(knot=[0.0_rk,0.0_rk,mid,nearby,1.0_rk,1.0_rk],Xc=xyz(:4,:),degree=1)
+        call edge%refine(2,1)
+        ok=edge%err%get_code()==1125
+        call edge%err%reset()
+        call ut%test(ti)%check(name='An unrepresentable midpoint leaves the initial degree and knots intact', &
+            res=ok.and.edge%get_degree()==1.and.edge%get_nc()==4,expected=.true.,group='forcad')
+        ti=ti+1
+    end subroutine check_degree_edits
+
     subroutine check_knot_edits(ut,ti)
         use forcad_utils, only: valid_knot_vector,check_knot_vector
         use, intrinsic :: ieee_arithmetic, only: ieee_value, ieee_quiet_nan
@@ -856,6 +946,7 @@ contains
         call run_trace_tests(ut,ti)
         call check_control_edits(ut,ti)
         call check_knot_edits(ut,ti)
+        call check_degree_edits(ut,ti)
     end subroutine run_facade_tests
 
     pure logical function agrees(actual, reference)

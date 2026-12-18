@@ -33,10 +33,10 @@ contains
     subroutine describe_diagnostic(result,diagnostic,error)
         type(QJsonObject),intent(inout) :: result
         type(debug),intent(in) :: diagnostic
-        character(:),allocatable,intent(out) :: error
+        character(:),allocatable,optional,intent(out) :: error
         type(QJsonObject) :: item
 
-        error=''
+        if(present(error))error=''
         if(diagnostic%ok)return
         item=QJsonObject()
         call item%insert('code',diagnostic%get_code())
@@ -46,7 +46,7 @@ contains
         call item%insert('suggestion',trim(diagnostic%get_suggestion()))
         if(diagnostic%has_error())then
             call item%insert('severity','error')
-            error=trim(diagnostic%get_message())
+            if(present(error))error=trim(diagnostic%get_message())
         else if(diagnostic%has_warning())then
             call item%insert('severity','warning')
         else

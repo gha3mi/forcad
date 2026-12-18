@@ -6,7 +6,7 @@ submodule(studio_ui) studio_ui_patch_tools
     use studio_status_hints, only: register_status_menu
     use studio_state, only: sync_tool_row,refinement_current,clear_refinement_marks,scene_patch_drawn
     use studio_multipatch_refinement, only: multipatch_refinement_bounds,multipatch_refinement_plan_t, &
-        plan_multipatch_refinement,commit_multipatch_refinement
+        plan_multipatch_refinement,commit_multipatch_refinement,edit_document_degree
     use qt, only: QTimer,QSizePolicy_Fixed
     use studio_tool_style, only: tool_row,tool_field,tool_shortcuts,exit_refinement
     use qt, only: QButtonGroup,QCursor_pos,Qt_Key_Return,Qt_Key_Enter
@@ -797,7 +797,8 @@ contains
                 call s%status%showMessage('Multipatch refined · Ctrl+Z to undo',5000)
                 return
             else if(r%command==refine_command)then
-                call commit_single_patch_refinement(r%kind,axis,r%divisions%value(),steps,changed,error,s%document%patches,r%patch)
+                call edit_document_degree(s%document,r%kind,r%patch,axis,'refine',steps,r%divisions%value(),0.0_dp, &
+                    accepted,bound,changed,error,issue)
                 if(.not.changed.and.len(error)==0)error='Increase the divisions or degree to refine the patch.'
                 message='Patch refined'
             else
@@ -805,20 +806,22 @@ contains
                 tolerance=0.0_dp
                 if(reducing)then
                     valid=parse_parameter_number(s%widgets%interval_validator,r%value%text(),tolerance)
-                    if(.not.valid.or.tolerance<0.0_dp)then
+                    if(.not.valid)then
                         call s%status%showMessage('Enter a finite, nonnegative tolerance in model units.',5500,warning=.true.)
                         call focus_exact_input(r%value)
                         return
                     end if
                 end if
                 degree=s%live_scene%degree(axis)
-                call commit_single_patch_degree(r%kind,axis,steps,reducing,tolerance,accepted,bound,error,s%document%patches,r%patch)
-                if(accepted==0.and.len(error)==0)error='ForCAD could not apply this degree change.'
+                call edit_document_degree(s%document,r%kind,r%patch,axis,trim(merge('reduce_degree ','elevate_degree',reducing)), &
+                    steps,1,tolerance,accepted,bound,changed,error,issue)
                 message=parameter_directions(axis:axis)//' degree '//integer_text(degree)//' → '// &
                     integer_text(degree+merge(-accepted,accepted,reducing))
                 if(accepted<steps)message=message//' · '//integer_text(accepted)//' of '//integer_text(steps)//' steps'
                 if(reducing)message=message//' · Error bound '//compact_scalar(bound)//' model units'
             end if
+            call show_studio_diagnostic(s,issue,5500,'edit_patch')
+            if(issue%has_error().or.(issue%has_warning().and..not.changed))return
             if(len(error)>0)then
                 call show_patch_issue(s,error,5500)
                 return

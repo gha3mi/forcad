@@ -119,11 +119,12 @@ module forcad_utils
         ieee_value
     use, intrinsic :: iso_fortran_env, only: file_storage_size, int8, int32, int64, real64
     use forcad_kinds, only: rk
-    use fordebug, only: debug, debug_error
+    use fordebug, only: debug, debug_error, debug_warning
 
     implicit none
 
     private
+    public :: refinement_growth, refinement_fits, refinement_overflow, check_refinement_source
     public :: check_knot_vector, update_knot_values, check_interior_parameter, check_parameter_range, invalid_knot_direction
     public :: ndgrid, hexahedron_Xc, rotation, solve
     public :: place_frame_controls
@@ -2370,11 +2371,96 @@ contains
     end subroutine get_integer_matrix
 
 
+    pure subroutine check_refinement_source(valid,dir,rank,operation,err)
+        logical, intent(in) :: valid
+        integer, intent(in) :: dir,rank
+        character(*), intent(in) :: operation
+        type(debug), intent(inout) :: err
+
+        if (dir<1.or.dir>rank) then
+            call invalid_knot_direction(err,operation)
+        else if (.not.valid) then
+            call err%set(code=1122,category="parameterization",location=operation,severity=debug_error, &
+                message="Refinement requires valid spline geometry.",suggestion="Initialize the knots, controls and weights first.")
+        end if
+    end subroutine
+
+    !> Number of additional controls per subdivision and degree increment.
+    !! Reserve one extra strip for periodic elevation on unclamped inputs.
+    pure function refinement_growth(knot,nc,p) result(growth)
+        real(rk), intent(in) :: knot(:)
+        integer, intent(in) :: nc,p
+        integer :: growth(2)
+
+        growth=count(knot(p+1:nc)<knot(p+2:nc+1))
+        if (any(knot(:p+1)/=knot(p+1)).or.any(knot(nc+1:)/=knot(nc+1))) growth(2)=growth(2)+1
+    end function
+
+    !> Consume the index budget for one tensor direction. The caller supplies valid patch sizes.
+    pure subroutine refinement_fits(nc,p,growth,divisions,increase,remaining)
+        integer, intent(in) :: nc,p,growth(2),divisions,increase
+        integer, intent(inout) :: remaining
+        integer(int64) :: projected
+
+        if (divisions<1.or.increase<0.or.nc<1) then
+            remaining=0
+            return
+        end if
+        projected=nc+int(growth(1),int64)*(divisions-1)+int(growth(2),int64)*increase
+        if (projected>remaining.or.projected+p+1_int64+increase>huge(nc)) then
+            remaining=0
+        else
+            remaining=remaining/int(projected)
+        end if
+    end subroutine
+
+    pure subroutine refinement_overflow(err,operation)
+        type(debug), intent(out) :: err
+        character(*), intent(in) :: operation
+        call err%set(code=1123,category="parameterization",location=operation,severity=debug_error, &
+            message="The refined control net or knot vector exceeds the supported index range.", &
+            suggestion="Use fewer subdivisions or a smaller degree increase.")
+    end subroutine
+
+    !> Calculate all interior insertions on the active interval before changing the control net.
+    pure subroutine span_insertions(knot,nc,p,parts,spans,values,err)
+        real(rk), intent(in) :: knot(:)
+        integer, intent(in) :: nc,p,parts,spans
+        real(rk), allocatable, intent(out) :: values(:)
+        type(debug), intent(inout) :: err
+        integer :: i,j,m,stat
+        real(rk) :: t,previous
+
+        allocate(values(spans*(parts-1)),stat=stat)
+        if (stat/=0) then
+            call err%set(code=1124,category="parameterization",location="refine",severity=debug_error, &
+                message="The span subdivision workspace could not be allocated.",suggestion="Reduce the number of subdivisions.")
+            return
+        end if
+        m=0
+        do i=p+1,nc
+            if (knot(i)==knot(i+1)) cycle
+            previous=knot(i)
+            do j=1,parts-1
+                t=real(j,rk)/parts
+                m=m+1
+                values(m)=(1.0_rk-t)*knot(i)+t*knot(i+1)
+                if (.not.ieee_is_finite(values(m)).or.values(m)<=previous.or.values(m)>=knot(i+1)) then
+                    call err%set(code=1125,category="parameterization",location="refine",severity=debug_error, &
+                        message="A subdivision cannot be represented inside its knot span.", &
+                        suggestion="Use fewer divisions or rescale the parameter interval.")
+                    return
+                end if
+                previous=values(m)
+            end do
+        end do
+    end subroutine
+
     !> Share homogeneous insertion/elevation, decoding and optional fixed-weight maps.
     !! Valid source geometry and direction are preconditions. Supply either t,
     !! or matching Xth/r arrays. Only requested maps allocate; identity requests
     !! leave Xout unallocated so callers retain their sampling caches.
-    pure subroutine refine_control_net(knot,degree,Xc,Wc,nc,dir,knots,Xout,Wout,err,B,Bs,Xth,r,t)
+    pure subroutine refine_control_net(knot,degree,Xc,Wc,nc,dir,knots,Xout,Wout,err,B,Bs,Xth,r,t,divisions)
         real(rk), intent(in), contiguous :: knot(:), Xc(:,:)
         real(rk), allocatable, intent(in) :: Wc(:)
         integer, intent(in) :: degree, nc(:), dir
@@ -2382,8 +2468,9 @@ contains
         type(debug), intent(inout) :: err
         real(rk), allocatable, optional, intent(out) :: B(:,:), Bs(:,:)
         real(rk), optional, intent(in) :: Xth(:)
-        integer, optional, intent(in) :: r(:), t
-        real(rk), allocatable :: controls(:,:), elevated(:,:), A(:,:)
+        integer, optional, intent(in) :: r(:), t, divisions
+        integer :: parts,remaining,growth(2)
+        real(rk), allocatable :: controls(:,:), elevated(:,:), A(:,:), values(:), step(:,:), composed(:,:)
         integer :: counts(size(nc)), new_degree, new_count, weight_exponent
         character(len=14) :: operation
         logical :: need_map, identity, success, cyclic
@@ -2391,24 +2478,42 @@ contains
         if (.not.err%ok) return
         operation="insert_knots"
         new_degree=degree
+        parts=1
+        if (present(t)) operation="elevate_degree"
+        if (present(divisions)) then
+            operation="refine"
+            parts=divisions
+        end if
+        if (dir<1.or.dir>size(nc)) then
+            call invalid_knot_direction(err,trim(operation))
+            return
+        end if
         if (present(t)) then
-            operation="elevate_degree"
-            if (t<0) then
-                call err%set(code=100,severity=debug_error,category="forcad_utils",location=trim(operation), &
-                    message="Invalid degree elevation request.",suggestion="Use a nonnegative degree increment.")
+            if (t<0.or.parts<1) then
+                call err%set(code=1126,category="parameterization",location=trim(operation),severity=debug_error, &
+                    message="Invalid degree increase or subdivision count.", &
+                    suggestion="Use a nonnegative increase and at least one division per span.")
                 return
             end if
+            identity=t==0.and.parts==1
+            if (.not.identity) then
+                growth=refinement_growth(knot,nc(dir),degree)
+                remaining=huge(remaining)/(product(nc)/nc(dir))
+                call refinement_fits(nc(dir),degree,growth,parts,t,remaining)
+                if (remaining==0) then
+                    call refinement_overflow(err,trim(operation))
+                    return
+                end if
+                if (parts>1) then
+                    call span_insertions(knot,nc(dir),degree,parts,growth(1),values,err)
+                    if (.not.err%ok) return
+                end if
+            end if
             new_degree=degree+t
-            identity=t==0
         else
             call check_knot_requests(Xth,r,trim(operation),err)
             if (.not.err%ok) return
             identity=.not.any(r>0)
-        end if
-        if (dir<1 .or. dir>size(nc)) then
-            call err%set(code=100,severity=debug_error,category="forcad_utils",location=trim(operation), &
-                message="Invalid refinement direction.",suggestion="Use a parameter direction of the patch.")
-            return
         end if
         need_map=present(B).or.present(Bs)
         if (identity) then
@@ -2418,7 +2523,7 @@ contains
         cyclic=periodic_topology(knot,degree,Xc,Wc,nc,dir)
         call pack_refinement_controls(Xc,Wc,nc,dir,controls,weight_exponent,err)
         if (.not.err%ok) return
-        if (present(t)) then
+        if (new_degree>degree) then
             if (need_map) then
                 if (cyclic) then
                     call elevate_degree_periodic_A_5_9(t,knot,degree,controls,new_count,knots,elevated,A,success)
@@ -2433,7 +2538,7 @@ contains
                 end if
             end if
             if (.not.success) then
-                call err%set(code=108,severity=debug_error,category="forcad_utils",location=trim(operation), &
+                call err%set(code=1127,severity=debug_error,category="parameterization",location=trim(operation), &
                     message="Degree elevation failed to construct a valid directional transformation.", &
                     suggestion="Check the knot vector, degree and active interval.")
                 return
@@ -2441,6 +2546,22 @@ contains
             call move_alloc(elevated,controls)
         else
             knots=knot
+        end if
+        if (parts>1) then
+            if (need_map) then
+                call refine_control_lines(knots,new_degree,controls,values,spread(1,1,size(values)),err,step,bounded=.not.cyclic)
+                if (.not.err%ok) return
+                if (allocated(A)) then
+                    call sparse_left_matmul(step,A,composed)
+                    call move_alloc(composed,A)
+                else
+                    call move_alloc(step,A)
+                end if
+            else
+                call refine_control_lines(knots,new_degree,controls,values,spread(1,1,size(values)),err,bounded=.not.cyclic)
+            end if
+            if (.not.err%ok) return
+        else if (.not.present(t)) then
             if (need_map) then
                 call refine_control_lines(knots,degree,controls,Xth,r,err,A,bounded=.not.cyclic)
             else
@@ -2454,7 +2575,7 @@ contains
         success=valid_knot_vector(knots,counts(dir),new_degree).and.all(ieee_is_finite(Xout))
         if (allocated(Wout)) success=success.and.valid_weights(Wout)
         if (.not.success) then
-            call err%set(code=100,severity=debug_error,category="forcad_utils",location=trim(operation), &
+            call err%set(code=1128,severity=debug_error,category="parameterization",location=trim(operation), &
                 message="Refinement produced invalid knots, coordinates or weights.", &
                 suggestion="Rescale coordinates or relative weights before refinement.")
             return
@@ -2521,7 +2642,7 @@ contains
                 end if
             end if
             if (nq<0) then
-                call err%set(code=108,severity=debug_error,category="forcad_utils",location="insert_knots", &
+                call err%set(code=1131,severity=debug_error,category="parameterization",location="insert_knots", &
                     message="Knot insertion failed to preserve spline topology.", &
                     suggestion="Check the knot value, multiplicity and periodic representation.")
                 return
@@ -2697,7 +2818,7 @@ contains
     !> Degree reduction with one physical budget against the call-entry geometry.
     !! Local inverse elevation and candidate-only knot removal construct proposals;
     !! re-elevation on a common basis bounds their complete Euclidean deviation.
-    pure subroutine reduce_control_lines(knot,degree,Xc,Wc,nc,dir,t,tol,err,controls,weight_exponent,reduced,error_bound)
+    pure subroutine reduce_control_lines(knot,degree,Xc,Wc,nc,dir,t,tol,err,controls,weight_exponent,reduced,error_bound,notice)
         real(rk), allocatable, intent(inout) :: knot(:)
         integer, intent(in) :: degree,nc(:),dir,t
         real(rk), contiguous, intent(in) :: Xc(:,:)
@@ -2707,6 +2828,7 @@ contains
         real(rk), allocatable, intent(out) :: controls(:,:)
         integer, intent(out) :: weight_exponent,reduced
         real(rk), intent(out) :: error_bound
+        type(debug), optional, intent(out) :: notice
         real(rk), allocatable :: reference(:,:), entry_knots(:), entry(:,:), candidate(:,:), knots(:)
         real(rk), allocatable :: common(:,:), common_knots(:), breaks(:)
         integer, allocatable :: missing(:)
@@ -2717,9 +2839,15 @@ contains
         reduced=0
         error_bound=0.0_rk
         if (.not.err%ok) return
-        if (t<0 .or. t>degree .or. .not.ieee_is_finite(tol) .or. tol<0.0_rk) then
-            call err%set(code=100,severity=debug_error,category="forcad_utils",location="reduce_degree", &
-                message="Invalid degree reduction request.",suggestion="Use 0 <= t <= degree and finite physical tol >= 0.")
+        if (t<0.or.t>degree) then
+            call err%set(code=1132,category="parameterization",location="reduce_degree",severity=debug_error, &
+                message="The requested reduction is outside the available degree range.", &
+                suggestion="Use a decrement from zero to the current degree in this direction.")
+            return
+        end if
+        if (.not.ieee_is_finite(tol).or.tol<0.0_rk) then
+            call err%set(code=1133,category="parameterization",location="reduce_degree",severity=debug_error, &
+                message="Invalid degree reduction tolerance.",suggestion="Use a finite nonnegative tolerance in model units.")
             return
         end if
         if (t==0) return
@@ -2733,13 +2861,20 @@ contains
         breaks=active_knots(entry_knots,size(entry,1),degree)
         do p=degree,degree-t+1,-1
             if (cyclic) then
-                if (p==1) exit
+                if (p==1) then
+                    if (present(notice)) call notice%set(code=1134,category="parameterization",location="reduce_degree", &
+                        severity=debug_warning,message="A periodic direction cannot be reduced below degree one.", &
+                        suggestion="Keep at least degree one in the periodic direction.")
+                    exit
+                end if
                 call reduce_degree_periodic(knot,p,controls,knots,candidate,success)
             else
                 call reduce_degree_bounded(knot,p,controls,knots,candidate,success)
             end if
             if (.not.success) then
-                call geometry_bound_error(err)
+                call err%set(code=1135,category="parameterization",location="reduce_degree",severity=debug_error, &
+                    message="The reduced control lines could not be constructed.", &
+                    suggestion="Check the active knot intervals and try a smaller reduction.")
                 exit
             end if
             if (.not.all(ieee_is_finite(candidate))) then
@@ -2747,7 +2882,10 @@ contains
                 exit
             end if
             if (size(candidate,2)>ncoord*nline) then
-                if (any(candidate(:,ncoord*nline+1:)<=0.0_rk)) exit
+                if (any(candidate(:,ncoord*nline+1:)<=0.0_rk)) then
+                    call rejected_weights(notice)
+                    exit
+                end if
             end if
             call roundtrip_control_lines(candidate,ncoord,nline,weight_exponent)
             if (.not.all(ieee_is_finite(candidate))) then
@@ -2755,14 +2893,18 @@ contains
                 exit
             end if
             if (size(candidate,2)>ncoord*nline) then
-                if (any(candidate(:,ncoord*nline+1:)<=0.0_rk)) exit
+                if (any(candidate(:,ncoord*nline+1:)<=0.0_rk)) then
+                    call rejected_weights(notice)
+                    exit
+                end if
             end if
             reference=evaluated_control_lines(candidate,ncoord,nline)
             call elevate_degree_bounded_A_5_9(degree-p+1,knots,p-1,reference,n,common_knots,common,success=success)
             if (success) then
                 missing=[(count(entry_knots==breaks(i))-count(common_knots==breaks(i)),i=1,size(breaks))]
                 call refine_control_lines(common_knots,degree,common,breaks,missing,err,bounded=.true.)
-                success=err%ok .and. size(common_knots)==size(entry_knots)
+                if (.not.err%ok) exit
+                success=size(common_knots)==size(entry_knots)
             end if
             if (success) success=all(common_knots==entry_knots)
             if (.not.success) then
@@ -2774,7 +2916,12 @@ contains
                 call geometry_bound_error(err)
                 exit
             end if
-            if (trial_bound>tol) exit
+            if (trial_bound>tol) then
+                if (present(notice)) call notice%set(code=1136,category="parameterization",location="reduce_degree", &
+                    severity=debug_warning,message="The next degree reduction exceeds the geometry error tolerance.", &
+                    suggestion="Keep the current degree or increase the tolerance in model units.")
+                exit
+            end if
             call move_alloc(knots,knot)
             call move_alloc(candidate,controls)
             reduced=reduced+1
@@ -2784,6 +2931,13 @@ contains
             reduced=0
             error_bound=0.0_rk
         end if
+    contains
+        pure subroutine rejected_weights(issue)
+            type(debug), optional, intent(out) :: issue
+            if (present(issue)) call issue%set(code=1137,category="parameterization",location="reduce_degree", &
+                severity=debug_warning,message="The next degree reduction would produce nonpositive weights.", &
+                suggestion="Keep the current degree or adjust the relative weights.")
+        end subroutine
     end subroutine reduce_control_lines
 
     !> Prepare the common bounded reference for physical coarsening error control.
@@ -2805,7 +2959,7 @@ contains
 
     pure subroutine geometry_bound_error(err)
         type(debug), intent(inout) :: err
-        call err%set(code=108,severity=debug_error,category="forcad_utils",location="control_geometry_bound", &
+        call err%set(code=1129,severity=debug_error,category="parameterization",location="control_geometry_bound", &
             message="The physical geometry-error workspace is not representable.", &
             suggestion="Rescale coordinates, relative weights or the knot parameter domain.")
     end subroutine geometry_bound_error
@@ -3714,7 +3868,7 @@ contains
         end block packing
         if (allocated(Xdir)) deallocate(Xdir)
         allocate(Xdir(0,0))
-        if (present(err)) call err%set(code=108,severity=debug_error,category="forcad_utils",location="pack_refinement_controls", &
+        if (present(err)) call err%set(code=1130,severity=debug_error,category="parameterization",location="pack_refinement_controls", &
             message="The homogeneous refinement workspace is outside the floating-point range.", &
             suggestion="Rescale coordinates or reduce the relative weight range before refinement.")
     end subroutine pack_refinement_controls
@@ -6656,10 +6810,15 @@ contains
             message="A knot value is not finite.",suggestion="Supply finite knot values.")
     end subroutine nonfinite_knot
 
-    pure subroutine invalid_knot_direction(err)
+    pure subroutine invalid_knot_direction(err,operation)
         type(debug), intent(inout) :: err
 
-        call err%set(code=1121,severity=debug_error,category="parameterization",location="modify_knots", &
+        character(*), optional, intent(in) :: operation
+        character(32) :: location
+
+        location="modify_knots"
+        if (present(operation)) location=operation
+        call err%set(code=1121,severity=debug_error,category="parameterization",location=trim(location), &
             message="The patch has no such parameter direction.",suggestion="Choose a direction present on the patch.")
     end subroutine invalid_knot_direction
 

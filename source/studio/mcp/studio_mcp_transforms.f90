@@ -326,7 +326,8 @@ contains
                 else
                     item=steps%objectAt(i-1)
                     call apply_lattice_step(edit,item,coordinates,error,issue)
-                    if(.not.issue%ok)call describe_diagnostic(result,issue,error)
+                    ! Later handles depend on the requested topology. Keep a rejected step's failure even for a core warning.
+                    if(.not.issue%ok)call describe_diagnostic(result,issue)
                     if(.not.inspect.and.i==steps%size().and.len(error)==0.and.item%contains('handle'))then
                         point=edit%lattice%handle_position(item%intValue('handle'))
                         call insert_numbers(result,'handle_position',point)

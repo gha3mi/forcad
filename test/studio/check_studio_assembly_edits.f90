@@ -533,6 +533,8 @@ contains
             call check_error()
             target='"target":{"kind":"volume","id":'//integer_text(id)//'},"axis":"U",'
             before=document_undo_stamp(state%document)
+            call check_parameter_request(state,target//'"op":"reduce_degree","count":2',1132,'reduce_degree')
+            call check_degree_requests(state,target)
             call check_parameter_request(state,target//'"op":"split","value":0',1113,'split')
             call check_parameter_request(state,target//'"op":"extract","lower":-1,"upper":1',1115,'restrict')
             call check_parameter_request(state,target//'"op":"set_interval","lower":1,"upper":1',1114,'reparameterize')
@@ -565,6 +567,81 @@ contains
             call check('One Undo restores the original patch',undone%changed.and.document_undo_stamp(state%document)==before)
             call state%window%delete()
         end subroutine check_parameter_edits
+
+        subroutine check_degree_requests(state,target)
+            use studio_mcp_refinement, only: patch_approval_summary
+            type(studio_t),intent(inout),target :: state
+            character(*),intent(in) :: target
+            type(debug) :: issue
+            type(QJsonDocument) :: json
+            type(QJsonObject) :: args,result,reported
+            character(:),allocatable :: summary
+            integer(int64) :: before,elevated
+            logical :: ok
+
+            before=document_undo_stamp(state%document)
+            json=QJsonDocument_fromJson('{'//target//'"op":"reduce_degree","tolerance":-1}')
+            args=json%object()
+            call execute_operation(state,'edit_patch',args,result)
+            call check('A negative tolerance fails at the schema boundary before geometry validation', &
+                .not.result%boolValue('ok').and.index(result%stringValue('error'),'tolerance')>0.and. &
+                .not.result%contains('diagnostic').and.document_undo_stamp(state%document)==before)
+            call result%delete()
+            call args%delete()
+            call json%delete()
+
+            json=QJsonDocument_fromJson('{'//target//'"op":"reduce_degree","tolerance":0}')
+            args=json%object()
+            call patch_approval_summary(state,args,summary,error,issue)
+            ok=len(error)==0.and.issue%get_code()==1136.and.len(summary)>0
+            call execute_operation(state,'edit_patch',args,result)
+            reported=result%objectValue('diagnostic')
+            call check('A reduction outside tolerance reports the same warning and leaves no history', &
+                ok.and.result%boolValue('ok').and..not.result%boolValue('changed').and.result%intValue('applied')==0.and. &
+                reported%intValue('code')==1136.and.reported%stringValue('severity')=='warning'.and. &
+                reported%stringValue('suggestion')==issue%get_suggestion().and.document_undo_stamp(state%document)==before)
+            call reported%delete()
+            call result%delete()
+            call args%delete()
+            call json%delete()
+
+            json=QJsonDocument_fromJson('{'//target//'"op":"refine","divisions":1,"degree_steps":0}')
+            args=json%object()
+            call patch_approval_summary(state,args,summary,error,issue)
+            call execute_operation(state,'edit_patch',args,result)
+            call check('Identity refinement skips publication and Undo',issue%ok.and.len(error)==0.and.len(summary)>0.and. &
+                result%boolValue('ok').and..not.result%boolValue('changed').and.document_undo_stamp(state%document)==before)
+            call result%delete()
+            call args%delete()
+            call json%delete()
+
+            json=QJsonDocument_fromJson('{'//target//'"op":"elevate_degree","count":1}')
+            args=json%object()
+            call execute_operation(state,'edit_patch',args,result)
+            ok=result%boolValue('ok').and.result%boolValue('changed').and.result%intValue('applied')==1
+            call result%delete()
+            call args%delete()
+            call json%delete()
+            elevated=document_undo_stamp(state%document)
+            json=QJsonDocument_fromJson('{'//target//'"op":"reduce_degree","count":2,"tolerance":1e-8}')
+            args=json%object()
+            call patch_approval_summary(state,args,summary,error,issue)
+            ok=ok.and.len(error)==0.and.issue%has_warning().and.index(summary,'1 of 2')>0.and.document_undo_stamp(state%document)==elevated
+            call execute_operation(state,'edit_patch',args,result)
+            reported=result%objectValue('diagnostic')
+            call check('Partial reduction commits the accepted step and reports its bound with the original warning', &
+                ok.and.result%boolValue('ok').and.result%boolValue('changed').and.result%intValue('applied')==1.and. &
+                result%contains('error_bound').and.result%doubleValue('error_bound')<=1.0e-8_rk.and.reported%intValue('code')==1136)
+            call reported%delete()
+            call result%delete()
+            call args%delete()
+            call json%delete()
+            call undo_document_edit(state%document,undone)
+            ok=undone%changed.and.elevated/=before.and.document_undo_stamp(state%document)==elevated
+            call undo_document_edit(state%document,undone)
+            call check('One Undo per accepted degree edit restores the original volume',ok.and.undone%changed.and. &
+                document_undo_stamp(state%document)==before)
+        end subroutine check_degree_requests
 
         subroutine check_unchanged_removal(state,target)
             use studio_mcp_refinement, only: patch_approval_summary
@@ -1896,6 +1973,7 @@ contains
         end subroutine
 
         subroutine check_lattice_pages(edit)
+            type(QJsonDocument) :: json
             type(deformation_edit),intent(in) :: edit
             type(studio_t), target :: studio
             type(QJsonObject) :: args,result,item
@@ -1931,6 +2009,20 @@ contains
             call page%delete()
             call result%delete()
             call args%delete()
+
+            json=QJsonDocument_fromJson('{"edits":[{"handle":1,"offset":[0,0,0.2]},'// &
+                '{"op":"reduce","axis":"u","tolerance":0},{"handle":1,"offset":[1,0,0]}]}')
+            args=json%object()
+            result=QJsonObject()
+            call handle_deformation_request(studio,args,result,error,.true.)
+            item=result%objectValue('diagnostic')
+            call check('A rejected lattice reduction stops the batch before later handle edits', &
+                index(error,'edits[1]')>0.and.item%intValue('code')==1136.and.item%stringValue('severity')=='warning'.and. &
+                .not.result%contains('handles').and.all(studio%deformation%draft%lattice%volume%get_Xc()==edit%lattice%volume%get_Xc()))
+            call item%delete()
+            call result%delete()
+            call args%delete()
+            call json%delete()
         end subroutine
 
         subroutine check_planar_deformation_source()

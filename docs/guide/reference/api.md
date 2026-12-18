@@ -142,6 +142,25 @@ Declare `knots` as `real(rk), allocatable :: knots(:)` and `changed` as `logical
 | 1119–1120 | Unavailable removal or invalid tolerance | Use exact stored interior values, available counts and a finite nonnegative tolerance. |
 | 1121 | Invalid knot direction | Choose an axis present on the patch. |
 
+### Degree changes and refinement
+
+Use `refine` to combine exact degree elevation and [span subdivision](../fortran/refine-a-patch.html). For example, `call surface%refine(dir=2, divisions=3, degree_steps=1)` raises the V degree by one and divides each nonempty V span into thirds. Omit `dir` on a curve. The degree increase defaults to zero. A failed operation leaves the original geometry intact.
+
+For [degree reduction](../fortran/reduce-degree.html), check `patch%err` first. Read `reduced` and `error_bound` for the steps accepted within the tolerance. Pass `diagnostic=` with a `type(debug)` variable from `fordebug` to distinguish a warning about the next step from an error. A warning leaves the accepted geometry usable.
+
+| Code | Cause | How to correct it |
+| --- | --- | --- |
+| 1121–1122 | Unknown direction or invalid source | Check the patch and select one of its parameter directions. |
+| 1123–1125 | Index overflow, insufficient workspace or indistinguishable interior knots | Reduce the subdivision count or degree increase. Rescale very narrow intervals. |
+| 1126 | Invalid refinement request | Set at least one division and a nonnegative degree increase. |
+| 1127–1128 | Invalid elevation or refinement result | Check the degree, active knot interval and control data. |
+| 1129–1130 | Error bound or homogeneous coordinates outside the numerical range | Rescale coordinates or reduce the relative weight range. |
+| 1131 | Incompatible insertion topology | Check the knot values and multiplicities against the active interval. |
+| 1132–1133 | Invalid reduction request | Use a decrement from zero to the current degree and a finite, nonnegative tolerance. |
+| 1134 | Periodic degree limit reached | Keep at least degree one in a periodic direction. |
+| 1135 | Reduced control net could not be constructed | Check the knots and control net before retrying. |
+| 1136–1137 | Another step would exceed the error budget or make weights nonpositive | Keep the accepted steps or adjust the tolerance or weights as appropriate. |
+
 ### Multipatch interfaces
 
 Use `check_connection` on a curve, surface or volume assembly to test one join in isolation. A gap elsewhere does not invalidate this result. The call leaves the connections and `group%err` unchanged.

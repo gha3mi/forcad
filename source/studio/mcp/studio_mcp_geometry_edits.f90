@@ -5,12 +5,12 @@ module studio_mcp_geometry_edits
     use studio_state, only: studio_t, dp
     use studio_scene, only: project_patch_exists
     use studio_single_patch, only: active_patch_id, set_active_patch, add_single_patch, &
-        commit_single_patch_degree, commit_single_patch_refinement, commit_single_patch_interval, &
+        commit_single_patch_interval, &
         commit_single_patch_reverse,patch_inspection,read_patch_inspection
     use studio_multipatch, only: multipatch_draft
-    use studio_multipatch_refinement, only: commit_multipatch_refinement,edit_document_knots,move_document_knots
+    use studio_multipatch_refinement, only: commit_multipatch_refinement,edit_document_knots,move_document_knots,edit_document_degree
     use studio_mcp_mesh, only: mesh_plan,prepare_mesh,mesh_change_summary
-    use studio_mcp_refinement, only: read_mcp_refinement,patch_target,read_parameter_edit
+    use studio_mcp_refinement, only: read_mcp_refinement,patch_target,read_parameter_edit,read_degree_edit
     use studio_multipatch_collection, only: count_multipatches, save_multipatch
     use studio_mcp_controls, only: edit_mcp_controls
     use studio_edit_history, only: document_undo_stamp
@@ -87,7 +87,7 @@ contains
         character(:),allocatable :: op,direction
         integer :: kind,id,axis,repeats,applied,divisions,steps,created,face
         real(dp) :: tolerance,error_bound,first,last
-        logical :: changed,reducing,assembly
+        logical :: changed,assembly
 
         op=args%stringValue('op')
         if(op=='dimension')then
@@ -127,36 +127,16 @@ contains
                 return
             end select
             if(.not.issue%ok)call describe_diagnostic(result,issue,error)
-        case('elevate_degree','reduce_degree')
-            if(.not.only_fields(args,'|op|target|axis|count|tolerance|'))return
-            if(axis<1.or.axis>kind)return
-            repeats=bounded_integer(args,'count',1,huge(1),fallback=1)
-            if(repeats<1)return
-            tolerance=0.0_dp
-            reducing=op=='reduce_degree'
-            if(reducing)then
-                if(args%contains('tolerance'))then
-                    if(.not.number_arg(args,'tolerance',tolerance))return
-                    if(tolerance<0.0_dp)return
-                end if
-            else if(args%contains('tolerance'))then
-                return
-            end if
-            call commit_single_patch_degree(kind,axis,repeats,reducing,tolerance,applied,error_bound,error,catalog=s%document%patches,patch_id=id)
+        case('elevate_degree','reduce_degree','refine')
+            call read_degree_edit(args,op,axis,steps,divisions,tolerance,error)
+            if(len(error)>0)return
+            call edit_document_degree(s%document,kind,id,axis,op,steps,divisions,tolerance,applied,error_bound,changed,error,issue)
+            if(.not.issue%ok)call describe_diagnostic(result,issue,error)
             if(len(error)==0)then
                 call result%insert('applied',applied)
                 call result%insert('error_bound',error_bound)
+                if(op=='refine')call result%insert('divisions',divisions)
             end if
-            changed=applied>0
-        case('refine')
-            if(.not.only_fields(args,'|op|target|axis|divisions|degree_steps|'))return
-            if(direction/='all'.and.args%contains('axis'))then
-                if(axis<1.or.axis>kind)return
-            end if
-            divisions=bounded_integer(args,'divisions',1,huge(1),fallback=1)
-            steps=bounded_integer(args,'degree_steps',0,huge(1),fallback=0)
-            if(divisions<1.or.steps<0)return
-            call commit_single_patch_refinement(kind,axis,divisions,steps,changed,error,catalog=s%document%patches,patch_id=id)
         case('extract_section','extract_face')
             error='Choose a surface or volume to extract a section.'
             if(kind<2)return
@@ -220,7 +200,7 @@ contains
         if(op=='insert_knot')then
             call commit_multipatch_refinement(s%document,id,member,axis,steps,error,changed,knot=knot,diagnostic=issue)
         else
-            call commit_multipatch_refinement(s%document,id,member,axis,steps,error,changed)
+            call commit_multipatch_refinement(s%document,id,member,axis,steps,error,changed,diagnostic=issue)
         end if
         if(.not.issue%ok)call describe_diagnostic(result,issue,error)
         if(len(error)>0)return

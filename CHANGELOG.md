@@ -1,5 +1,6 @@
 ## Unreleased
 
+- Elevate the degree and subdivide knot spans in one `refine` call. Studio and the Assistant propagate tangential refinement across joined patches in one Undo step. Degree reduction can now report why it stopped, alongside the accepted count and error bound.
 - Check a proposed or stored multipatch connection with `check_connection`. Studio and the Assistant report the cause for each failed join. A local edit rechecks affected joins when the rest of the assembly is known to be valid.
 - Multipatch `connect` diagnostics now use 1417 for invalid patch IDs (formerly 201), 1418 for sides (202), 1419–1420 for continuity and reparameterization (203) and 1421 for incompatible traces (204). Interface evaluation, weight and homogeneous coefficient failures in `cmp_dof_constraint` now use 1422–1424 (formerly 204).
 - Move interior knot groups on curves, surfaces and volumes with `modify_knots`. Studio and the Assistant share ForCAD’s knot and interval diagnostics. Partial removal reports the accepted count. Unchanged edits leave Undo history intact.

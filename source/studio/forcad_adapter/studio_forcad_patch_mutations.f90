@@ -132,41 +132,57 @@ contains
         end select
     end function insert_native_knots
 
-    logical function edit_native_degree(geometry,axis,steps,reduce,tolerance,applied,bound) result(valid)
+    subroutine edit_native_degree(geometry,axis,steps,applied,bound,issue,divisions,tolerance)
         class(*), intent(inout) :: geometry
         integer, intent(in) :: axis,steps
-        logical, intent(in) :: reduce
-        real(rk), intent(in) :: tolerance
         integer, intent(out) :: applied
         real(rk), intent(out) :: bound
+        type(debug), intent(out) :: issue
+        integer, optional, intent(in) :: divisions
+        real(rk), optional, intent(in) :: tolerance
 
         applied=steps
         bound=0.0_rk
-        valid=.false.
         select type (geometry)
         type is(nurbs_curve)
-            if (reduce) then
-                call geometry%reduce_degree(t=steps,tol=tolerance,reduced=applied,error_bound=bound)
+            if (present(tolerance)) then
+                call geometry%reduce_degree(steps,tolerance,applied,bound,issue)
             else
-                call geometry%elevate_degree(t=steps)
+                if (present(divisions)) then
+                    call geometry%refine(divisions,steps)
+                else
+                    call geometry%elevate_degree(steps)
+                end if
+                issue=geometry%err
             end if
-            valid=geometry%err%ok
         type is(nurbs_surface)
-            if (reduce) then
-                call geometry%reduce_degree(dir=axis,t=steps,tol=tolerance,reduced=applied,error_bound=bound)
+            if (present(tolerance)) then
+                call geometry%reduce_degree(axis,steps,tolerance,applied,bound,issue)
             else
-                call geometry%elevate_degree(dir=axis,t=steps)
+                if (present(divisions)) then
+                    call geometry%refine(axis,divisions,steps)
+                else
+                    call geometry%elevate_degree(axis,steps)
+                end if
+                issue=geometry%err
             end if
-            valid=geometry%err%ok
         type is(nurbs_volume)
-            if (reduce) then
-                call geometry%reduce_degree(dir=axis,t=steps,tol=tolerance,reduced=applied,error_bound=bound)
+            if (present(tolerance)) then
+                call geometry%reduce_degree(axis,steps,tolerance,applied,bound,issue)
             else
-                call geometry%elevate_degree(dir=axis,t=steps)
+                if (present(divisions)) then
+                    call geometry%refine(axis,divisions,steps)
+                else
+                    call geometry%elevate_degree(axis,steps)
+                end if
+                issue=geometry%err
             end if
-            valid=geometry%err%ok
+        class default
+            call issue%set(code=2016,category='workspace',location='refine',severity=debug_error, &
+                message='The selected object has no editable spline.',suggestion='Select a curve, surface or volume.')
         end select
-    end function edit_native_degree
+        if (issue%has_error()) applied=0
+    end subroutine edit_native_degree
 
     subroutine reparameterize_patch(geometry,axis,lower,upper,diagnostic)
         type(debug), optional, intent(out) :: diagnostic

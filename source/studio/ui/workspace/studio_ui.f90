@@ -114,12 +114,11 @@ module studio_ui
         read_single_patch_slice, set_active_patch, active_patch_id, &
         single_patch_count, single_patch_name, single_patch_controls, read_single_patch_controls, commit_single_patch_controls, &
         single_patch_revision, initialize_studio_patch_catalog, &
-        commit_single_patch_interval, commit_single_patch_refinement, single_patch_refinement_limits, single_patch_available, &
+        commit_single_patch_interval, single_patch_refinement_limits, single_patch_available, &
         commit_single_patch_reverse,studio_native_patch,publish_native_patches
     use studio_control_editor, only: edit_single_patch_controls, edit_multipatch_controls, control_index_text=>index_text
     use studio_multipatch_controls, only: multipatch_controls_t,read_document_multipatch_controls, &
         commit_document_multipatch_controls,joined_patch_assembly,assembly_control_id,set_multipatch_control_displacement
-    use studio_single_patch, only: commit_single_patch_degree
     use studio_forcad, only: primitive_names
     use studio_construction, only: construction_names
     use studio_parameter_editor, only: edit_single_patch_knot_values, parse_parameter_number, number_text, parameter_number_pattern

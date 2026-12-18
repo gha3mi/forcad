@@ -571,7 +571,15 @@ contains
             return
         end if
         if (op==refinement) then
-            call refine_shape(source,axis,int(x(1)),int(x(2)),output,error)
+            call copy_shape(source,output)
+            select case(n)
+            case(1)
+                call output%curve%refine(int(x(1)),int(x(2)))
+            case(2)
+                call output%surface%refine(axis,int(x(1)),int(x(2)))
+            case default
+                call output%volume%refine(axis,int(x(1)),int(x(2)))
+            end select
             return
         end if
         if (x(1)<0.or.x(1)>1) then
@@ -628,61 +636,6 @@ contains
         if (allocated(body%curve)) call body%curve%insert_knots(knots,multiplicity)
         if (allocated(body%surface)) call body%surface%insert_knots(axis,knots,multiplicity)
         if (allocated(body%volume)) call body%volume%insert_knots(axis,knots,multiplicity)
-    end subroutine
-
-    ! Count nonempty spans once. Insert all subdivisions in one Core call.
-    subroutine refine_shape(source,axis,parts,increase,output,error)
-        type(geometry), intent(in) :: source
-        integer, intent(in) :: axis,parts,increase
-        type(geometry), intent(inout) :: output
-        character(:), allocatable, intent(inout) :: error
-        real(rk), allocatable :: knots(:),values(:)
-        integer, allocatable :: multiplicity(:)
-        integer :: p,n,i,j,m,spans
-        real(rk) :: t
-
-        if (allocated(source%curve)) then
-            p=source%curve%get_degree()
-            n=source%curve%get_nc()
-            knots=source%curve%get_knot()
-        else if (allocated(source%surface)) then
-            p=source%surface%get_degree(axis)
-            n=source%surface%get_nc(axis)
-            knots=source%surface%get_knot(axis)
-        else
-            p=source%volume%get_degree(axis)
-            n=source%volume%get_nc(axis)
-            knots=source%volume%get_knot(axis)
-        end if
-        spans=count(knots(p+2:n+1)>knots(p+1:n))
-        if (spans<1.or.increase>(huge(p)-size(knots))/(spans+1)) then
-            error='The requested degree elevation is not representable.'
-            return
-        end if
-        if (parts-1>(huge(n)-size(knots)-increase*(spans+1))/spans) then
-            error='The requested refinement is not representable.'
-            return
-        end if
-        call copy_shape(source,output)
-        if (increase>0) then
-            if (allocated(output%curve)) call output%curve%elevate_degree(increase)
-            if (allocated(output%surface)) call output%surface%elevate_degree(axis,increase)
-            if (allocated(output%volume)) call output%volume%elevate_degree(axis,increase)
-        end if
-        if (parts==1) return
-        m=spans*(parts-1)
-        allocate(values(m),multiplicity(m))
-        multiplicity=1
-        m=0
-        do i=p+1,n
-            if (knots(i+1)<=knots(i)) cycle
-            do j=1,parts-1
-                t=real(j,rk)/parts
-                m=m+1
-                values(m)=(1-t)*knots(i)+t*knots(i+1)
-            end do
-        end do
-        call insert(output,axis,values,multiplicity)
     end subroutine
 
     subroutine edit_controls(op,index,x,source,frame,output,error)

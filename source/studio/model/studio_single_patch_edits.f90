@@ -1,6 +1,6 @@
 submodule (studio_single_patch) studio_single_patch_edits
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
-    use forcad_utils, only: check_interior_parameter
+    use forcad_utils, only: check_interior_parameter,refinement_growth,refinement_fits,refinement_overflow
     use studio_forcad, only: parameter_parts, replace_native_controls, replace_native_knot_values, &
         edit_native_knots, insert_native_knots, edit_native_degree, reparameterize_patch, reverse_patch
     implicit none(type, external)
@@ -88,59 +88,6 @@ contains
         error=''
     end subroutine prepare_knot_count
 
-    module procedure commit_single_patch_degree
-        type(patch_entry) :: candidate
-        integer :: applied,expected_degree(3)
-        real(rk) :: tol,bound,bounds(2,3)
-        character(:), allocatable :: operation
-
-        accepted=0
-        error_bound=0.0_c_double
-        error='Choose a parameter direction of the current patch.'
-        if (kind<1.or.kind>3.or.axis<1.or.axis>kind) return
-        error='Enter a positive number of degree steps.'
-        if (steps<1) return
-        error='ForCAD could not load the patch.'
-        if (.not.resolve_patch_snapshot(kind,candidate,patch_id,catalog)) return
-        expected_degree=candidate%degree
-        bounds=candidate%bounds
-
-        tol=0.0_rk
-        if (reduce) then
-            operation='degree reduction'
-            error='The reduction cannot go below degree zero.'
-            if (steps>expected_degree(axis)) return
-            error='Enter a finite, nonnegative tolerance in model units.'
-            if (.not.ieee_is_finite(tolerance).or.tolerance<0.0_c_double) return
-            tol=real(tolerance,rk)
-            if (.not.ieee_is_finite(tol)) return
-        else
-            operation='degree elevation'
-            error='The requested degree is too large.'
-            if (steps>=huge(steps)-expected_degree(axis)) return
-            error='The elevated patch would exceed the supported index range.'
-            if (.not.refinement_fits_indices(candidate,axis,1,steps)) return
-        end if
-
-        error='ForCAD rejected the '//operation//'.'
-        if (.not.edit_native_degree(candidate%geometry,axis,steps,reduce,tol,applied,bound)) return
-        if (reduce.and.applied==0) then
-            error='ForCAD could not reduce the degree within this tolerance.'
-            return
-        end if
-        if (applied<1.or.applied>steps) return
-        if (.not.ieee_is_finite(bound).or.bound<0.0_rk.or.bound>tol) return
-        if (.not.ieee_is_finite(real(bound,c_double))) return
-        if (.not.refresh_patch_metadata(candidate)) return
-        expected_degree(axis)=expected_degree(axis)+merge(-applied,applied,reduce)
-        if (any(candidate%degree/=expected_degree).or.any(candidate%bounds/=bounds)) return
-        error='ForCAD could not sample the edited patch.'
-        if (.not.publish_edit(candidate,operation,axis,catalog,error)) return
-        accepted=applied
-        error_bound=real(bound,c_double)
-        error=''
-    end procedure commit_single_patch_degree
-
     module procedure read_single_patch_bounds
         type(patch_inspection) :: patch
 
@@ -151,29 +98,49 @@ contains
 
     module procedure stage_native_patch_refinement
         type(patch_entry) :: candidate
-        real(rk) :: bounds(2,3)
-        integer :: axis
+        type(debug) :: issue
+        real(rk) :: bound
+        integer :: axis,applied,parts,growth(2,3)
         character(3), parameter :: axes='UVW'
 
+        if (present(accepted)) accepted=0
+        if (present(error_bound)) error_bound=0.0_rk
+        applied=0
         error='ForCAD could not load the member patch.'
-        if(.not.copy_patch_snapshot(kind,variant,candidate,catalog))return
-        bounds=candidate%bounds
-        do axis=1,kind
-            if(.not.directions(axis))cycle
-            if(present(knot_values))then
-                call stage_member_knot(candidate,axis,knot_values(axis),mapped(axis),steps,error,diagnostic)
-            else
-                call stage_member_elevation(candidate,axis,steps,error)
+        if (.not.copy_patch_snapshot(kind,variant,candidate,catalog)) return
+        ! Check the combined tensor size before allocating any of its intermediate nets.
+        if (.not.present(knot_values).and..not.present(tolerance).and.count(directions)>1) then
+            parts=1
+            if (present(divisions)) parts=divisions
+            call patch_growth(candidate,directions,growth)
+            if (.not.fits_patch(candidate,growth,parts,steps)) then
+                call refinement_overflow(issue,'refine')
+                error=trim(issue%get_message())
+                if (present(diagnostic)) diagnostic=issue
+                return
             end if
-            if(len(error)>0)then
+        end if
+        error=''
+        do axis=1,kind
+            if (.not.directions(axis)) cycle
+            if (present(knot_values)) then
+                call stage_member_knot(candidate,axis,knot_values(axis),mapped(axis),steps,error,issue)
+            else
+                call edit_native_degree(candidate%geometry,axis,steps,applied,bound,issue,divisions,tolerance)
+                if (issue%has_error()) error=trim(issue%get_message())
+                if (present(accepted)) accepted=applied
+                if (present(error_bound)) error_bound=bound
+            end if
+            if (present(diagnostic)) diagnostic=issue
+            if (len(error)>0) then
                 error=axes(axis:axis)//' · '//error
                 return
             end if
+            if (present(tolerance)) then
+                if (applied==0) return
+            end if
         end do
-        error='The refinement changed the active parameter interval.'
-        if(any(candidate%bounds/=bounds))return
         call move_alloc(candidate%geometry,staged%geometry)
-        error=''
     end procedure stage_native_patch_refinement
 
     subroutine stage_member_knot(candidate,axis,knot,mapped,steps,error,diagnostic)
@@ -223,91 +190,36 @@ contains
         error=''
     end subroutine stage_member_knot
 
-    subroutine stage_member_elevation(candidate,axis,steps,error)
-        type(patch_entry), intent(inout) :: candidate
-        integer, intent(in) :: axis,steps
-        character(:), allocatable, intent(out) :: error
-        integer :: applied,expected_degree(3)
-        real(rk) :: bound
-
-        error='The elevated patch would exceed the supported index range.'
-        if(.not.refinement_fits_indices(candidate,axis,1,steps))return
-        expected_degree=candidate%degree
-        expected_degree(axis)=expected_degree(axis)+steps
-        error='ForCAD rejected the degree elevation.'
-        if(.not.edit_native_degree(candidate%geometry,axis,steps,.false.,0.0_rk,applied,bound))return
-        if(.not.refresh_patch_metadata(candidate))return
-        if(applied/=steps.or.any(candidate%degree/=expected_degree))return
-        error=''
-    end subroutine stage_member_elevation
-
-    module procedure commit_single_patch_refinement
-        type(patch_entry) :: candidate
-        real(rk), allocatable :: insertions(:)
-        real(rk) :: bounds(2,3),unused_bound
-        integer :: direction,last,old_degree,old_count,applied,expected_degree
-        character(3), parameter :: axes='UVW'
-        character :: name
-
-        changed=.false.
-        error='Choose one direction or all directions of the current patch.'
-        if (kind<1.or.kind>3.or.axis<0.or.axis>kind) return
-        error='Enter a positive span division count and a nonnegative degree increase.'
-        if (subdivisions<1.or.degree_steps<0) return
-        error=''
-        if (subdivisions==1.and.degree_steps==0) return
-        error='ForCAD could not load the patch.'
-        if (.not.resolve_patch_snapshot(kind,candidate,patch_id,catalog)) return
-        error='The refined patch would exceed the supported index range.'
-        if (.not.refinement_fits_indices(candidate,axis,subdivisions,degree_steps)) return
-        bounds=candidate%bounds
-        last=merge(kind,axis,axis==0)
-
-        ! Refine a private copy so all selected directions share one transaction.
-        do direction=max(1,axis),last
-            name=axes(direction:direction)
-            old_degree=candidate%degree(direction)
-            error='The requested '//name//' degree is too large.'
-            if (degree_steps>=huge(old_degree)-old_degree) return
-            expected_degree=old_degree+degree_steps
-            if (degree_steps>0) then
-                error='ForCAD could not elevate degree along '//name//'.'
-                if (.not.edit_native_degree(candidate%geometry,direction,degree_steps,.false.,0.0_rk,applied,unused_bound)) return
-                if (.not.refresh_patch_metadata(candidate)) return
-                if (applied/=degree_steps.or.candidate%degree(direction)/=expected_degree) return
-            end if
-            if (subdivisions>1) then
-                error='The '//name//' spans cannot represent the requested subdivision.'
-                if (.not.span_subdivisions(candidate,direction,subdivisions,insertions)) return
-                error='ForCAD could not subdivide the '//name//' spans.'
-                old_count=candidate%controls(direction)
-                if (.not.insert_native_knots(candidate%geometry,direction,insertions,spread(1,1,size(insertions)))) return
-                if (.not.refresh_patch_metadata(candidate)) return
-                if (candidate%controls(direction)/=old_count+size(insertions)) return
-                if (candidate%degree(direction)/=expected_degree) return
-            end if
-        end do
-        error='The refinement changed the active parameter interval.'
-        if (any(candidate%bounds/=bounds)) return
-        error='ForCAD could not sample the refined patch.'
-        changed=publish_edit(candidate,'refinement',axis,catalog,error)
-        if (changed) error=''
-    end procedure commit_single_patch_refinement
-
     module procedure single_patch_refinement_limits
         type(patch_entry) :: patch
+        integer :: growth(2,3)
+        logical :: directions(3)
 
-        if(present(max_divisions))max_divisions=1
-        if(present(max_steps))max_steps=0
-        if(kind<1.or.kind>3.or.axis<0.or.axis>kind)return
-        if(.not.resolve_patch_snapshot(kind,patch,patch_id,catalog))return
-        if(present(max_divisions))max_divisions=1+refinement_limit(patch,axis,degree_increase=.false.)
-        if(present(max_steps))max_steps=refinement_limit(patch,axis,degree_increase=.true.)
+        if (present(max_divisions)) max_divisions=1
+        if (present(max_steps)) max_steps=0
+        if (kind<1.or.kind>3.or.axis<0.or.axis>kind) return
+        if (.not.resolve_patch_snapshot(kind,patch,patch_id,catalog)) return
+        directions=axis==0.or.[1,2,3]==axis
+        call patch_growth(patch,directions,growth)
+        if (present(max_divisions)) max_divisions=1+refinement_limit(patch,growth,degree_increase=.false.)
+        if (present(max_steps)) max_steps=refinement_limit(patch,growth,degree_increase=.true.)
     end procedure single_patch_refinement_limits
 
-    integer function refinement_limit(patch,axis,degree_increase) result(limit)
+    subroutine patch_growth(patch,directions,growth)
         type(patch_entry), intent(in) :: patch
-        integer, intent(in) :: axis
+        logical, intent(in) :: directions(3)
+        integer, intent(out) :: growth(2,3)
+        integer :: d
+
+        growth=0
+        do d=1,patch%dimension
+            if (directions(d)) growth(:,d)=refinement_growth(patch%axes(d)%knots,patch%controls(d),patch%degree(d))
+        end do
+    end subroutine
+
+    integer function refinement_limit(patch,growth,degree_increase) result(limit)
+        type(patch_entry), intent(in) :: patch
+        integer, intent(in) :: growth(2,3)
         logical, intent(in) :: degree_increase
         integer :: upper,midpoint,divisions,steps
 
@@ -317,7 +229,7 @@ contains
             midpoint=limit+(upper-limit)/2
             divisions=1+merge(0,midpoint,degree_increase)
             steps=merge(midpoint,0,degree_increase)
-            if(refinement_fits_indices(patch,axis,divisions,steps))then
+            if (fits_patch(patch,growth,divisions,steps)) then
                 limit=midpoint
             else
                 upper=midpoint
@@ -325,73 +237,18 @@ contains
         end do
     end function refinement_limit
 
-    logical function refinement_fits_indices(patch,axis,divisions,steps) result(fits)
-
+    logical function fits_patch(patch,growth,divisions,steps) result(fits)
         type(patch_entry), intent(in) :: patch
-        integer, intent(in) :: axis,divisions,steps
-        integer :: direction,remaining,count_,degree,spans,elevation_spans
-        integer(int64) :: projected
+        integer, intent(in) :: growth(2,3),divisions,steps
+        integer :: d,remaining
 
-        fits=.false.
         remaining=huge(remaining)
-        do direction=1,patch%dimension
-            count_=patch%controls(direction)
-            if(count_<1)return
-            degree=patch%degree(direction)
-            projected=count_
-            if (axis==0.or.axis==direction) then
-                associate(knots=>patch%axes(direction)%knots)
-                    spans=count(knots(degree+1:count_)<knots(degree+2:count_+1))
-                    elevation_spans=spans
-                    if (any(knots(1:degree+1)/=knots(degree+1)).or. &
-                        any(knots(count_+1:)/=knots(count_+1))) elevation_spans=spans+1
-                end associate
-                ! Periodic elevation also extends the repeated control rows by the degree increment.
-                projected=projected+int(spans,int64)*(divisions-1)+int(elevation_spans,int64)*steps
-            end if
-            if (projected>remaining) return
-            if (projected+degree+1_int64+merge(steps,0,axis==0.or.axis==direction)>huge(count_))return
-            remaining=remaining/int(projected)
+        do d=1,patch%dimension
+            call refinement_fits(patch%controls(d),patch%degree(d),growth(:,d),divisions,merge(steps,0,growth(1,d)>0),remaining)
+            if (remaining==0) exit
         end do
-        fits=.true.
-    end function refinement_fits_indices
-
-    logical function span_subdivisions(patch,axis,divisions,insertions) result(valid)
-        type(patch_entry), intent(in) :: patch
-        integer, intent(in) :: axis,divisions
-        real(rk), allocatable, intent(out) :: insertions(:)
-        integer :: first,last,span,part,nspan,n,maximum,status
-        real(rk) :: left,right,fraction,previous
-
-        valid=.false.
-        ! Propose evenly spaced values only inside the stored active spans.
-        first=patch%degree(axis)+1
-        last=patch%controls(axis)+1
-        associate(knots=>patch%axes(axis)%knots)
-            nspan=count(knots(first:last-1)<knots(first+1:last))
-            if (nspan==0) return
-            maximum=huge(n)-size(knots)
-            if (divisions-1>maximum/nspan) return
-            allocate(insertions(nspan*(divisions-1)),stat=status)
-            if(status/=0)return
-            n=0
-            do span=first,last-1
-                left=knots(span)
-                right=knots(span+1)
-                if (left==right) cycle
-                previous=left
-                do part=1,divisions-1
-                    fraction=real(part,rk)/real(divisions,rk)
-                    n=n+1
-                    insertions(n)=(1.0_rk-fraction)*left+fraction*right
-                    if (.not.ieee_is_finite(insertions(n))) return
-                    if (insertions(n)<=previous.or.insertions(n)>=right) return
-                    previous=insertions(n)
-                end do
-            end do
-        end associate
-        valid=.true.
-    end function span_subdivisions
+        fits=remaining>0
+    end function fits_patch
 
     module procedure commit_single_patch_interval
         type(patch_entry) :: candidate

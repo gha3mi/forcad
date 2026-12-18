@@ -98,6 +98,7 @@ contains
         character(:), allocatable, intent(out) :: error
         real(rk), optional, intent(in) :: value,tolerance,upper
         type(nurbs_volume) :: candidate,previous
+        type(debug) :: issue
         real(rk), allocatable :: knots(:)
         real(rk) :: tol
         integer :: accepted,d
@@ -133,11 +134,10 @@ contains
         case('elevate')
             call candidate%elevate_degree(axis,1)
         case('reduce')
-            error='The degree is already zero on this axis.'
-            if(candidate%get_degree(axis)==0)return
-            call candidate%reduce_degree(axis,1,tol,accepted)
-            if(candidate%err%ok.and.accepted==0)then
-                error='The degree cannot be reduced within the specified tolerance.'
+            call candidate%reduce_degree(axis,1,tol,accepted,diagnostic=issue)
+            if(accepted==0)then
+                if(present(diagnostic))diagnostic=issue
+                error=trim(issue%get_message())
                 return
             end if
         case('domain')

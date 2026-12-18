@@ -16,8 +16,8 @@ module studio_single_patch
     public :: read_single_patch_scene, read_single_patch_plot, read_single_patch_slice, sample_basis_plot
     public :: studio_native_problem
     public :: single_patch_controls, read_single_patch_controls, commit_single_patch_controls
-    public :: commit_single_patch_knot, stage_single_patch_knot, commit_single_patch_degree
-    public :: commit_single_patch_refinement, single_patch_refinement_limits
+    public :: commit_single_patch_knot, stage_single_patch_knot
+    public :: single_patch_refinement_limits
     public :: commit_single_patch_interval, commit_single_patch_knot_values, stage_single_patch_knot_values
     public :: commit_single_patch_split, commit_single_patch_extract, commit_single_patch_reverse
     public :: set_active_patch, active_patch_id
@@ -458,27 +458,6 @@ module studio_single_patch
             integer, intent(in), optional :: patch_id
         end subroutine stage_single_patch_knot
 
-        module subroutine commit_single_patch_degree(kind,axis,steps,reduce,tolerance,accepted,error_bound,error,catalog,patch_id)
-            implicit none(type, external)
-            integer, intent(in) :: kind,axis,steps
-            logical, intent(in) :: reduce
-            real(c_double), intent(in) :: tolerance
-            integer, intent(out) :: accepted
-            real(c_double), intent(out) :: error_bound
-            character(:), allocatable, intent(out) :: error
-            type(studio_patch_catalog), intent(inout), optional :: catalog
-            integer, intent(in), optional :: patch_id
-        end subroutine commit_single_patch_degree
-
-        module subroutine commit_single_patch_refinement(kind,axis,subdivisions,degree_steps,changed,error,catalog,patch_id)
-            implicit none(type, external)
-            integer, intent(in) :: kind,axis,subdivisions,degree_steps
-            logical, intent(out) :: changed
-            character(:), allocatable, intent(out) :: error
-            type(studio_patch_catalog), intent(inout), optional :: catalog
-            integer, intent(in), optional :: patch_id
-        end subroutine commit_single_patch_refinement
-
         module subroutine single_patch_refinement_limits(kind,axis,max_divisions,max_steps,catalog,patch_id)
             implicit none(type, external)
             integer, intent(in) :: kind,axis
@@ -591,11 +570,16 @@ module studio_single_patch
             real(rk), intent(out) :: bounds(2,3)
         end function read_single_patch_bounds
 
-        module subroutine stage_native_patch_refinement(kind,variant,directions,steps,catalog,staged,error,knot_values,mapped,diagnostic)
+        module subroutine stage_native_patch_refinement(kind,variant,directions,steps,catalog,staged,error,knot_values,mapped,diagnostic, &
+                                                     divisions,tolerance,accepted,error_bound)
             implicit none(type, external)
             type(debug), optional, intent(out) :: diagnostic
             integer, intent(in) :: kind,variant,steps
             logical, intent(in) :: directions(3),mapped(3)
+            integer, optional, intent(in) :: divisions
+            real(rk), optional, intent(in) :: tolerance
+            integer, optional, intent(out) :: accepted
+            real(rk), optional, intent(out) :: error_bound
             type(studio_patch_catalog), intent(in) :: catalog
             type(studio_native_patch), intent(out) :: staged
             character(:), allocatable, intent(out) :: error

@@ -495,7 +495,7 @@ contains
                 end if
                 call edit_lattice_structure(e%draft,operation,e%axis%currentIndex()+1,error,value,tol,upper,issue)
                 call show_studio_diagnostic(s,issue,5000,'deform')
-                if(issue%has_error())return
+                if(.not.issue%ok)return
                 if(len(error)>0)then
                     call s%status%showMessage(error,5000,warning=.true.)
                     return

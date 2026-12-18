@@ -7,7 +7,7 @@ module studio_mcp_refinement
     use studio_single_patch, only: stage_single_patch_knot,stage_single_patch_knot_values,patch_inspection, &
         read_patch_inspection,active_patch_id,single_patch_name
     use studio_multipatch_controls, only: joined_patch_assembly
-    use studio_multipatch_refinement, only: plan_multipatch_refinement,multipatch_refinement_plan_t
+    use studio_multipatch_refinement, only: plan_multipatch_refinement,multipatch_refinement_plan_t,plan_document_degree
     use studio_multipatch_collection, only: validate_multipatch_patch_edits,count_multipatches
     use studio_scene, only: project_patch_exists
     use studio_document, only: document_patch_in_assembly
@@ -17,7 +17,7 @@ module studio_mcp_refinement
     implicit none(type, external)
     private
 
-    public :: read_mcp_refinement, preview_refinement, patch_approval_summary, patch_target, read_parameter_edit
+    public :: read_degree_edit, read_mcp_refinement, preview_refinement, patch_approval_summary, patch_target, read_parameter_edit
 
     character(*), parameter :: axes='UVW'
     integer, parameter :: summary_rows=6, default_page_size=64, max_page_size=128
@@ -123,6 +123,34 @@ contains
         error=''
     end subroutine read_parameter_edit
 
+    subroutine read_degree_edit(args,op,axis,steps,parts,tolerance,error)
+        type(QJsonObject), intent(in) :: args
+        character(*), intent(in) :: op
+        integer, intent(in) :: axis
+        integer, intent(out) :: steps,parts
+        real(dp), intent(out) :: tolerance
+        character(:), allocatable, intent(out) :: error
+
+        tolerance=0.0_dp
+        parts=1
+        error='Supply the fields required by this patch edit.'
+        if (op=='refine') then
+            if (.not.only_fields(args,'|op|target|axis|divisions|degree_steps|')) return
+            parts=bounded_integer(args,'divisions',1,huge(1),fallback=1)
+            steps=bounded_integer(args,'degree_steps',0,huge(1),fallback=0)
+            if (parts<1.or.steps<0) return
+        else
+            if (axis<1.or..not.only_fields(args,'|op|target|axis|count|tolerance|')) return
+            steps=bounded_integer(args,'count',1,huge(1),fallback=1)
+            if (steps<1) return
+            if (args%contains('tolerance')) then
+                if (op/='reduce_degree') return
+                if (.not.number_arg(args,'tolerance',tolerance)) return
+            end if
+        end if
+        error=''
+    end subroutine
+
     subroutine patch_approval_summary(s,args,summary,error,diagnostic)
         type(studio_t),intent(in) :: s
         type(QJsonObject),intent(in) :: args
@@ -132,7 +160,7 @@ contains
         type(multipatch_refinement_plan_t) :: plan
         type(patch_inspection) :: patch
         character(:),allocatable :: op,direction
-        integer :: kind,id,axis,repeats,accepted,group
+        integer :: kind,id,axis,repeats,accepted,group,parts,members
         real(dp),allocatable :: knots(:)
         real(rk),allocatable :: mapped(:)
         real(dp) :: first,last
@@ -142,17 +170,22 @@ contains
         error=''
         op=args%stringValue('op')
         select case(op)
-        case('elevate_degree')
-            call refinement_approval_summary(s,args,summary,error,diagnostic)
-            return
-        case('move_knot','set_knot_values','insert_knot','remove_knot','set_interval','split','extract')
+        case('elevate_degree','reduce_degree','refine','move_knot','set_knot_values','insert_knot','remove_knot','set_interval','split','extract')
             call patch_target(s,args,op,kind,id,assembly,direction,axis,error)
             if(len(error)>0)return
         case default
             return
         end select
         if(assembly)then
-            call refinement_approval_summary(s,args,summary,error,diagnostic)
+            if(op=='insert_knot'.or.op=='elevate_degree')then
+                call refinement_approval_summary(s,args,summary,error,diagnostic)
+            else
+                error='Select a member patch for this edit. Assembly targets support insert_knot and elevate_degree.'
+            end if
+            return
+        end if
+        if(op=='elevate_degree'.or.op=='reduce_degree'.or.op=='refine')then
+            call degree_summary()
             return
         end if
         call read_parameter_edit(s,args,op,kind,id,axis,knots,first,last,repeats,error)
@@ -195,6 +228,32 @@ contains
         end select
         if(len(error)>0.or.group==0.or..not.allocated(candidate(1)%geometry))return
         call validate_multipatch_patch_edits(s%document%multipatches,group,kind,[id],candidate,s%document%patches,error,diagnostic=diagnostic)
+    contains
+        subroutine degree_summary()
+            real(dp) :: tolerance,bound
+
+            call read_degree_edit(args,op,axis,repeats,parts,tolerance,error)
+            if(len(error)>0)return
+            call plan_document_degree(s%document,kind,id,axis,op,repeats,parts,tolerance,accepted,bound,members,error,diagnostic)
+            if(len(error)>0)return
+            if(members==0)then
+                summary='No geometry change'
+                if(.not.diagnostic%ok)summary=trim(diagnostic%get_message())
+                return
+            end if
+            if(axis==0)direction='all directions'
+            summary=single_patch_name(kind,id,catalog=s%document%patches)//' · '//direction
+            select case(op)
+            case('reduce_degree')
+                summary=summary//' · Reduce degree by '//integer_text(accepted)//' of '//integer_text(repeats)// &
+                    ' · Error bound '//number_text(bound)
+            case('refine')
+                summary=summary//' · Divisions '//integer_text(parts)//' · Degree +'//integer_text(accepted)
+            case default
+                summary=summary//' · Degree +'//integer_text(accepted)
+            end select
+            if(members>1)summary=summary//' · '//integer_text(members)//' linked patches'
+        end subroutine
     end subroutine patch_approval_summary
 
     subroutine read_mcp_refinement(args,op,member,axis,steps,knot,error,paginated)

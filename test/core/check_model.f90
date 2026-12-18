@@ -1901,6 +1901,13 @@ contains
         call design%set_parameter('Dz','5 mm')
         call design%box('Raw',20,40,5,frame=base)
         call design%refine('Raised','Raw',1,'Steps',1)
+        before=design%revision()
+        call design%set_value('Steps',1073741824.0_rk)
+        call ut%test(ti)%check(name='Overflow preserves both the refinement cause and the last design',group=group, &
+            res=design%err%get_code()==1123.and.design%err%get_location()=='refine'.and.index(design%message(),'Raised')>0.and. &
+            design%revision()==before,expected=.true.)
+        ti=ti+1
+        call design%err%reset()
         call design%insert_knot('Dense','Raised',2,0.5_rk)
         call design%get_volume('Dense',solid)
         call solid%cmp_volume(measure)

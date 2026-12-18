@@ -90,6 +90,7 @@ module forcad_nurbs_curve
 
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use forcad_kinds, only: rk
+    use forcad_utils, only: check_refinement_source
     use forcad_utils, only: check_knot_vector, update_knot_values, check_interior_parameter
     use forcad_utils, only: coordinate_frame,place_frame_controls,edit_coordinate,edit_coordinates, &
         initialize_weights,edit_weight,edit_weights,check_coordinates
@@ -223,6 +224,7 @@ module forcad_nurbs_curve
         procedure, private :: get_nc_all   !!> Return the control-point count.
         generic :: get_nc => get_nc_all, get_nc_dir !!> Query the control-point count.
         procedure :: insert_knots          !!> Insert knots while preserving active-domain geometry.
+        procedure :: refine                !!> Subdivide active knot spans with an optional degree increase.
         procedure :: elevate_degree        !!> Elevate degree while preserving the active-domain geometry.
         procedure :: reduce_degree         !!> Reduce degree under one physical geometry-error budget.
         procedure, private :: bezier_element, bezier_all
@@ -2216,12 +2218,8 @@ contains
         real(rk), allocatable :: knots(:), Xc(:,:), Wc(:)
 
         if (.not.this%err%ok) return
-        if (.not.this%is_valid()) then
-            call this%err%set(code=103,severity=debug_error,category="forcad_nurbs_curve",location="insert_knots", &
-                message="Refinement requires valid geometry and nonnegative counts.", &
-                suggestion="Set complete spline geometry and check the refinement request.")
-            return
-        end if
+        call check_refinement_source(this%is_valid(),1,1,"insert_knots",this%err)
+        if (.not.this%err%ok) return
         call refine_control_net(this%knot,this%degree,this%Xc,this%Wc,[this%nc],1, &
             knots,Xc,Wc,this%err,B,Bs,Xth=Xth,r=r)
         if (.not.this%err%ok .or. .not.allocated(Xc)) return
@@ -2256,17 +2254,36 @@ contains
             !! Optional coordinate-expanded elevation operator.
         real(rk), allocatable, optional,  intent(out)   :: Bs(:,:)
             !! Optional scalar elevation operator.
+
+        call refine_direction(this, t, B, Bs)
+    end subroutine
+
+    !> Elevate once, then divide each nonempty active span into equal parameter intervals.
+    !! Publish both changes together. An identity request leaves sampled data intact.
+    pure subroutine refine(this, divisions, degree_steps, B, Bs)
+        class(nurbs_curve), intent(inout) :: this
+        integer, intent(in) :: divisions
+        integer, optional, intent(in) :: degree_steps
+        real(rk), allocatable, optional, intent(out) :: B(:,:), Bs(:,:)
+        integer :: steps
+
+        steps=0
+        if (present(degree_steps)) steps=degree_steps
+        call refine_direction(this, steps, B, Bs, divisions)
+    end subroutine
+
+    pure subroutine refine_direction(this, t, B, Bs, divisions)
+        class(nurbs_curve), intent(inout) :: this
+        integer, intent(in) :: t
+        real(rk), allocatable, optional, intent(out) :: B(:,:), Bs(:,:)
+        integer, optional, intent(in) :: divisions
         real(rk), allocatable :: knots(:), Xc(:,:), Wc(:)
 
         if (.not.this%err%ok) return
-        if (.not.this%is_valid() .or. t<0) then
-            call this%err%set(code=merge(100,103,t<0),severity=debug_error,category="forcad_nurbs_curve",location="elevate_degree", &
-                message="Refinement requires valid geometry and nonnegative counts.", &
-                suggestion="Set complete spline geometry and check the refinement request.")
-            return
-        end if
+        call check_refinement_source(this%is_valid(),1,1,trim(merge("refine        ","elevate_degree",present(divisions))),this%err)
+        if (.not.this%err%ok) return
         call refine_control_net(this%knot,this%degree,this%Xc,this%Wc,[this%nc],1, &
-            knots,Xc,Wc,this%err,B,Bs,t=t)
+            knots,Xc,Wc,this%err,B,Bs,t=t,divisions=divisions)
         if (.not.this%err%ok .or. .not.allocated(Xc)) return
         call this%set(knot=knots,Xc=Xc,Wc=Wc,wrap_parameters=this%get_parameter_wrapping())
     end subroutine
@@ -2277,7 +2294,7 @@ contains
     !! Each candidate is compared with the call-entry geometry. Return the longest
     !! accepted prefix in reduced; over-budget proposals are normal rejections.
     !! Commit once, clearing derived caches only when at least one step succeeds.
-    pure subroutine reduce_degree(this, t, tol, reduced, error_bound)
+    pure subroutine reduce_degree(this, t, tol, reduced, error_bound, diagnostic)
         class(nurbs_curve), intent(inout) :: this
         integer, intent(in) :: t
             !! Requested decrement, 0 <= t <= the selected degree.
@@ -2287,6 +2304,22 @@ contains
             !! Number of committed decrements; zero on failure or complete rejection.
         real(rk), optional, intent(out) :: error_bound
             !! Conservative whole-call bound for the committed geometry.
+        type(debug), optional, intent(out) :: diagnostic
+            !! The original failure or a nonfatal explanation when fewer than t steps were accepted.
+
+        call try_reduction(this, t, tol, reduced, error_bound, diagnostic)
+        if (present(diagnostic)) then
+            if (.not.this%err%ok) diagnostic=this%err
+        end if
+    end subroutine reduce_degree
+
+    pure subroutine try_reduction(this, t, tol, reduced, error_bound, notice)
+        class(nurbs_curve), intent(inout) :: this
+        integer, intent(in) :: t
+        real(rk), intent(in) :: tol
+        integer, optional, intent(out) :: reduced
+        real(rk), optional, intent(out) :: error_bound
+        type(debug), optional, intent(out) :: notice
         real(rk), allocatable :: knots(:),controls(:,:)
         real(rk) :: bound
         integer :: accepted,weight_exponent
@@ -2294,20 +2327,17 @@ contains
         if (present(reduced)) reduced=0
         if (present(error_bound)) error_bound=0.0_rk
         if (.not.this%err%ok) return
-        if (.not.this%is_valid()) then
-            call this%err%set(code=103,severity=debug_error,category="forcad_nurbs_curve",location="reduce_degree", &
-                message="Degree reduction requires valid geometry.",suggestion="Initialize valid knots, controls and weights.")
-            return
-        end if
+        call check_refinement_source(this%is_valid(),1,1,"reduce_degree",this%err)
+        if (.not.this%err%ok) return
         knots=this%knot
         call reduce_control_lines(knots,this%degree,this%Xc,this%Wc,[this%nc],1,t,tol, &
-            this%err,controls,weight_exponent,accepted,bound)
+            this%err,controls,weight_exponent,accepted,bound,notice)
         if (.not.this%err%ok .or. accepted==0) return
         call commit_refinement_controls(this,knots,controls,weight_exponent)
         if (.not.this%err%ok) return
         if (present(reduced)) reduced=accepted
         if (present(error_bound)) error_bound=bound
-    end subroutine reduce_degree
+    end subroutine try_reduction
 
     !===============================================================================
     !> author: Seyed Ali Ghasemi

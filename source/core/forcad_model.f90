@@ -2098,7 +2098,15 @@ contains
                     self%numbers(id)=value
                 else
                     call build_output(self,id,output,error)
-                    if (len(error)/=0) exit
+                    if (len(error)/=0) then
+                        if (item%rule%op==refinement.and.allocated(output)) then
+                            if (allocated(output%curve)) self%err=output%curve%err
+                            if (allocated(output%surface)) self%err=output%surface%err
+                            if (allocated(output%volume)) self%err=output%volume%err
+                            if (self%err%has_error()) error=trim(self%err%get_message())
+                        end if
+                        exit
+                    end if
                     if (.not.allocated(output)) cycle
                     if (allocated(item%output).and.item%users%count>0) then
                         if (dimension(item%output)/=dimension(output)) then
