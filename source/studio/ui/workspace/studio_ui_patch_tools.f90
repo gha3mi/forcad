@@ -63,8 +63,11 @@ contains
     end procedure on_control_move
 
     module procedure apply_control_values
+        use fordebug, only: debug
+        use studio_diagnostics, only: show_studio_diagnostic
         use studio_state, only: selected_patch_controls
         use studio_multipatch_controls, only: assembly_control_ids,set_control_displacement
+        type(debug) :: diagnostic
         type(single_patch_controls)::controls
         type(multipatch_controls_t)::shared
         logical::changed
@@ -103,29 +106,32 @@ contains
                 call set_multipatch_control_displacement(shared,global_id,position)
             end if
             if(present(weight))shared%weights(global_id)=weight
-            call commit_document_multipatch_controls(s%document,assembly,shared,changed,error)
-            if(len(error)>0)then
-                call show_patch_issue(s,error,5000)
-            else if(changed)then
-                if(moved==1)then
-                    call refresh_edited_multipatch(s,assembly,global_id,'Multipatch control edited')
-                else
-                    call refresh_edited_multipatch(s,assembly,global_id,integer_text(moved)//' multipatch controls edited',ids)
-                end if
-            end if
-            return
+            call commit_document_multipatch_controls(s%document,assembly,shared,changed,error,diagnostic=diagnostic)
+        else
+            if(.not.s%live_scene%valid)return
+            call read_single_patch_controls(s%entity_kind,controls,variant=s%live_scene%variant,catalog=s%document%patches)
+            if(.not.controls%valid.or.point<1)return
+            if(point>size(controls%weights))return
+            call set_control_displacement(controls%points,point,position,selected)
+            if(present(weight))controls%weights(point)=weight
+            call commit_single_patch_controls(s%entity_kind,controls,changed,error,catalog=s%document%patches, &
+                patch_id=s%live_scene%variant,diagnostic=diagnostic)
         end if
 
-        if(.not.s%live_scene%valid)return
-        call read_single_patch_controls(s%entity_kind,controls,variant=s%live_scene%variant,catalog=s%document%patches)
-        if(.not.controls%valid.or.point<1)return
-        if(point>size(controls%weights))return
-        call set_control_displacement(controls%points,point,position,selected)
-        if(present(weight))controls%weights(point)=weight
-        call commit_single_patch_controls(s%entity_kind,controls,changed,error,catalog=s%document%patches,patch_id=s%live_scene%variant)
-        if(len(error)>0)then
+        call show_studio_diagnostic(s,diagnostic,5000,'edit_controls')
+        if(diagnostic%has_error())then
+            call refresh_studio_diagnostics(s)
+        else if(len(error)>0)then
             call show_patch_issue(s,error,5000)
-        else if(changed)then
+        else if(.not.changed)then
+            return
+        else if(assembly>0)then
+            if(moved==1)then
+                call refresh_edited_multipatch(s,assembly,global_id,'Multipatch control edited')
+            else
+                call refresh_edited_multipatch(s,assembly,global_id,integer_text(moved)//' multipatch controls edited',ids)
+            end if
+        else
             s%live_scene%valid=.false.
             call refresh_inspector(s)
             call repaint_all(s)

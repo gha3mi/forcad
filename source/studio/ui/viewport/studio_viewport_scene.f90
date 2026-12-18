@@ -1229,6 +1229,8 @@ contains
     end subroutine update_live_control_drag
 
     subroutine update_control_dependency_preview(s,origin,weight)
+        use fordebug, only: debug
+        type(debug) :: diagnostic
         type(studio_t), intent(inout) :: s
         real(dp), intent(in) :: origin(3)
         real(dp),optional,intent(in) :: weight
@@ -1269,7 +1271,10 @@ contains
                 call copy_single_patch_geometry(kind,ids(1),candidates(1)%geometry,catalog=s%document%patches)
                 if(.not.allocated(candidates(1)%geometry))return
                 if(.not.replace_native_controls(candidates(1)%geometry,transpose(real(controls%points,rk)), &
-                    real(controls%weights,rk),.true.,present(weight)))return
+                    real(controls%weights,rk),.true.,present(weight),diagnostic))then
+                    source%error=trim(diagnostic%get_message())
+                    return
+                end if
                 source%error=''
             else if(source%member_controls%valid)then
                 edited=source%member_controls

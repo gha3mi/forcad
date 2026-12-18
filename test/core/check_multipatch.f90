@@ -520,6 +520,7 @@ contains
     subroutine check_control_correction(ut,ti)
         type(unit_tests), intent(inout) :: ut
         integer, intent(inout) :: ti
+        type(debug) :: diagnostic
         real(rk) :: points(2,2),target(2,2),origin(2),weight
         real(rk), allocatable :: delta(:,:)
         character(:), allocatable :: message
@@ -542,16 +543,22 @@ contains
             res=ok,expected=.true.,group='forcad_multipatch')
         ti=ti+1
         call continuity_control_correction(rows,cols,vals,map,points,weights,target,weights, &
-            [.true.,.true.],delta,origin,message)
-        ok=len(message)>0.and..not.allocated(delta)
+            [.true.,.true.],delta,origin,message,diagnostic=diagnostic)
+        ok=diagnostic%get_code()==1412.and.message==diagnostic%get_message().and..not.allocated(delta)
         call ut%test(ti)%check(name='Incompatible pinned controls return no correction', &
             res=ok,expected=.true.,group='forcad_multipatch')
         ti=ti+1
         call continuity_control_correction(rows,cols,vals,map,points,weights,target,weights, &
-            [.true.,.false.],delta,origin,message,max_work_bytes=0_int64)
-        ok=index(message,'memory')>0.and..not.allocated(delta)
+            [.true.,.false.],delta,origin,message,max_work_bytes=0_int64,diagnostic=diagnostic)
+        ok=diagnostic%get_code()==1411.and.message==diagnostic%get_message().and..not.allocated(delta)
         call ut%test(ti)%check(name='Control correction respects the caller workspace budget', &
             res=ok,expected=.true.,group='forcad_multipatch')
+        ti=ti+1
+        call continuity_control_correction(rows,cols,vals,map,points,weights,target,[0.0_rk,2.0_rk], &
+            [.true.,.false.],delta,origin,message,diagnostic=diagnostic)
+        call ut%test(ti)%check(name='A bad shared weight uses the same diagnostic as an individual control', &
+            res=diagnostic%get_code()==1003.and.message==diagnostic%get_message().and..not.allocated(delta), &
+            expected=.true.,group='forcad_multipatch')
         ti=ti+1
     end subroutine check_control_correction
 

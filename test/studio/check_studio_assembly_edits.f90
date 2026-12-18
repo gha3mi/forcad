@@ -512,6 +512,77 @@ contains
             call state%window%delete()
         end subroutine
 
+        subroutine check_shared_weights(state,group,mesh_id)
+            use studio_multipatch_controls, only: multipatch_controls_t,multipatch_control_preview_t, &
+                read_document_multipatch_controls,preview_document_multipatch_controls,commit_document_multipatch_controls
+            use studio_mcp_controls, only: control_approval_summary,edit_mcp_controls,preview_mcp_controls
+            type(studio_t),intent(inout) :: state
+            integer,intent(in) :: group,mesh_id
+            type(multipatch_controls_t) :: initial,edited,readback
+            type(multipatch_control_preview_t) :: preview
+            type(debug) :: issue,approval
+            type(QJsonDocument) :: json
+            type(QJsonObject) :: args,result,reported
+            character(:),allocatable :: summary
+            logical :: changed
+            integer(int64) :: stamp
+            integer :: id,kind,active
+
+            call read_document_multipatch_controls(state%document,group,initial)
+            if(.not.initial%valid)error stop initial%message
+            id=findloc(initial%copies>1,.true.,dim=1)
+            if(id<1)error stop 'Expected shared controls'
+            stamp=document_undo_stamp(state%document)
+            call commit_document_multipatch_controls(state%document,group,initial,changed,error,issue)
+            call check('Unchanged shared controls keep the conforming mesh and history',issue%ok.and..not.changed.and. &
+                len(error)==0.and.document_mesh_valid(state%document,mesh_id).and.document_undo_stamp(state%document)==stamp)
+            edited=initial
+            edited%weights(id)=0.0_rk
+            call preview_document_multipatch_controls(state%document,group,edited,preview,error, &
+                interactive=.true.,baseline=initial,diagnostic=issue)
+            call check('Live validation also works without requesting display geometry',issue%get_code()==1003.and. &
+                error==issue%get_message().and..not.allocated(preview%ids).and.document_undo_stamp(state%document)==stamp)
+            call commit_document_multipatch_controls(state%document,group,edited,changed,error,issue)
+            call check('A rejected shared weight keeps the core diagnostic',.not.changed.and.issue%get_code()==1003.and. &
+                error==issue%get_message().and.document_mesh_valid(state%document,mesh_id).and.document_undo_stamp(state%document)==stamp)
+            json=QJsonDocument_fromJson('{"op":"control","target":{"kind":"assembly","id":'//integer_text(group)// &
+                '},"point":'//integer_text(id)//',"weight":0}')
+            args=json%object()
+            call control_approval_summary(state,args,summary,error,approval)
+            call check('Approval reports the same control error',approval%get_code()==issue%get_code().and. &
+                error==issue%get_message().and.len(summary)==0)
+            result=QJsonObject()
+            call preview_mcp_controls(state,args,result,error)
+            reported=result%objectValue('diagnostic')
+            call check('Control inspection preserves the diagnostic fields',reported%intValue('code')==issue%get_code().and. &
+                reported%stringValue('category')==issue%get_category().and.reported%stringValue('location')==issue%get_location().and. &
+                reported%stringValue('severity')=='error'.and.reported%stringValue('message')==issue%get_message().and. &
+                reported%stringValue('suggestion')==issue%get_suggestion())
+            call reported%delete()
+            call result%delete()
+            result=QJsonObject()
+            call edit_mcp_controls(state,args,result,error,kind,active,changed)
+            reported=result%objectValue('diagnostic')
+            call read_document_multipatch_controls(state%document,group,readback)
+            call check('Assistant rejection leaves both sides and mesh intact',.not.changed.and. &
+                reported%intValue('code')==issue%get_code().and.all(readback%weights==initial%weights).and. &
+                document_mesh_valid(state%document,mesh_id).and.document_undo_stamp(state%document)==stamp)
+            call reported%delete()
+            call result%delete()
+            call args%delete()
+            call json%delete()
+
+            edited%weights(id)=1.25_rk*initial%weights(id)
+            call commit_document_multipatch_controls(state%document,group,edited,changed,error,issue)
+            call check('Retrying a shared edit clears the error and invalidates the mesh',changed.and.issue%ok.and. &
+                len(error)==0.and..not.document_mesh_valid(state%document,mesh_id).and.document_undo_stamp(state%document)/=stamp)
+            call undo_document_edit(state%document,undone)
+            call read_document_multipatch_controls(state%document,group,readback)
+            call check('One Undo restores shared weights and the conforming mesh',undone%changed.and. &
+                all(readback%weights==initial%weights).and.document_mesh_valid(state%document,mesh_id).and. &
+                document_undo_stamp(state%document)==stamp)
+        end subroutine check_shared_weights
+
         subroutine check_connected_extension()
             type(studio_t),target :: state
             type(QJsonDocument) :: json
@@ -590,6 +661,7 @@ contains
                 call check('Conforming extension mesh', allocated(mesh%connected_points) .and. size(mesh%parts)==3)
                 call check('Joined faces share mesh nodes', mesh%nodes<sum([(size(mesh%parts(added)%points,1),added=1,3)]))
             end associate
+            call check_shared_weights(state,first,generated%id)
             call undo_document_edit(state%document,undone)
             call check('Undo extension mesh', undone%changed)
             call undo_document_edit(state%document,undone)

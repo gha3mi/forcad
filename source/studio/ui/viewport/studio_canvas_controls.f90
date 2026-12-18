@@ -223,7 +223,6 @@ contains
                 if(.not.parse_parameter_number(c%validator,c%field(i)%text(),values(i)))return
             end do
             weight=values(4)
-            if(weight<=0)return
             position=c%world+c%frame%vector_to_world(model_length(values(:3)-c%values(:3),s%document%model_unit,c%unit))
         end associate
         valid=.true.

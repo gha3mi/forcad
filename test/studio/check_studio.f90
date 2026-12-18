@@ -27,7 +27,7 @@ program check_studio
 
     implicit none
 
-    integer, parameter :: ntests = 1175
+    integer, parameter :: ntests = 1186
 
     type(QTemporaryDir) :: directory
     type(QApplication) :: app

@@ -160,6 +160,9 @@ module forcad_utils
         spline_element, spline_connectivity, spline_span_plan, bezier_element_data, transform_geometry, check_affine_map, resize_buffer, &
         refine_control_net, get_array
 
+    public :: edit_coordinate, edit_coordinates, initialize_weights, edit_weight, edit_weights
+    public :: valid_weight, invalid_weight, invalid_coordinate, check_coordinates
+
     interface valid_trace_side
         module procedure valid_trace_scalar, valid_trace_vector
     end interface
@@ -3337,21 +3340,244 @@ contains
         end do
     end subroutine isoparametric_grid
 
+    !> Apply an exact coordinate change. Rejections and no-ops retain all sampled data.
+    pure subroutine edit_coordinate(points,value,num,dir,changed,err)
+        real(rk), allocatable, intent(inout) :: points(:,:)
+        real(rk), intent(in) :: value
+        integer, intent(in) :: num,dir
+        logical, intent(out) :: changed
+        type(debug), intent(inout) :: err
+
+        changed=.false.
+        if (.not.err%ok) return
+        if (.not.allocated(points)) then
+            call missing_controls(err,"modify_xc")
+        else if (num<1.or.num>size(points,1)) then
+            call err%set(code=1004,category="geometry",location="modify_xc", &
+                message="The control point index is outside the control net.", &
+                suggestion="Choose an existing control point, starting at index 1.",severity=debug_error)
+        else if (dir<1.or.dir>size(points,2)) then
+            call err%set(code=1005,category="geometry",location="modify_xc", &
+                message="The coordinate direction is outside the embedding dimension.", &
+                suggestion="Choose an existing coordinate direction, starting at index 1.",severity=debug_error)
+        else if (.not.ieee_is_finite(value)) then
+            call invalid_coordinate(err,"modify_xc")
+        else if (points(num,dir)/=value) then
+            points(num,dir)=value
+            changed=.true.
+        end if
+    end subroutine edit_coordinate
+
+    pure subroutine check_coordinates(values,location,err)
+        real(rk), intent(in) :: values(:,:)
+        character(*), intent(in) :: location
+        type(debug), intent(inout) :: err
+
+        if (size(values,1)<1.or.size(values,2)<1) then
+            call missing_controls(err,location)
+        else if (.not.all(ieee_is_finite(values))) then
+            call invalid_coordinate(err,location)
+        end if
+    end subroutine check_coordinates
+
+    pure subroutine missing_controls(err,location)
+        type(debug), intent(inout) :: err
+        character(*), intent(in) :: location
+
+        call err%set(code=1006,category="geometry",location=location, &
+            message="The control net has no coordinates.", &
+            suggestion="Provide at least one control point with at least one coordinate.",severity=debug_error)
+    end subroutine missing_controls
+
+    pure subroutine invalid_coordinate(err,location)
+        type(debug), intent(inout) :: err
+        character(*), intent(in) :: location
+
+        call err%set(code=1007,category="geometry",location=location, &
+            message="A control coordinate is not finite.", &
+            suggestion="Replace NaN or infinite coordinates with finite values.",severity=debug_error)
+    end subroutine invalid_coordinate
+
+    pure subroutine edit_coordinates(points,values,spatial,changed,err)
+        real(rk), allocatable, intent(inout) :: points(:,:)
+        real(rk), intent(in) :: values(:,:)
+        logical, optional, intent(in) :: spatial
+        logical, intent(out) :: changed
+        type(debug), intent(inout) :: err
+
+        changed=.false.
+        if (.not.err%ok) return
+        if (.not.allocated(points)) then
+            call missing_controls(err,"modify_xc")
+            return
+        end if
+        call check_control_update(values,shape(points),spatial,err)
+        if (.not.err%ok) return
+        if (size(values,2)==size(points,2)) then
+            if (all(values==points)) return
+        end if
+        points=values
+        changed=.true.
+    end subroutine edit_coordinates
+
     !> A fixed-topology control edit may explicitly promote a 1D or 2D embedding to XYZ.
     pure logical function valid_control_update(Xc,old_shape,spatial) result(ok)
-        real(rk),intent(in) :: Xc(:,:)
-        integer,intent(in) :: old_shape(2)
-        logical,optional,intent(in) :: spatial
-        ok=size(Xc,2)==old_shape(2)
-        if(present(spatial))ok=ok.or.(spatial.and.old_shape(2)<3.and.size(Xc,2)==3)
-        ok=ok.and.size(Xc,1)==old_shape(1).and.all(ieee_is_finite(Xc))
+        real(rk), intent(in) :: Xc(:,:)
+        integer, intent(in) :: old_shape(2)
+        logical, optional, intent(in) :: spatial
+        type(debug) :: err
+
+        call check_control_update(Xc,old_shape,spatial,err)
+        ok=err%ok
     end function valid_control_update
+
+    pure subroutine check_control_update(values,old_shape,spatial,err)
+        real(rk), intent(in) :: values(:,:)
+        integer, intent(in) :: old_shape(2)
+        logical, optional, intent(in) :: spatial
+        type(debug), intent(inout) :: err
+        logical :: promote
+
+        promote=.false.
+        if (present(spatial)) promote=spatial.and.old_shape(2)<3.and.size(values,2)==3
+        if (size(values,1)/=old_shape(1).or.(size(values,2)/=old_shape(2).and..not.promote)) then
+            call err%set(code=1008,category="geometry",location="modify_xc", &
+                message="The replacement coordinates do not match the control net.", &
+                suggestion="Keep the current shape or use spatial=.true. to promote controls to XYZ.",severity=debug_error)
+        else
+            call check_coordinates(values,"modify_xc",err)
+        end if
+    end subroutine check_control_update
+
+    pure elemental logical function valid_weight(value) result(valid)
+        real(rk), intent(in) :: value
+
+        valid=ieee_is_finite(value)
+        if (valid) valid=value>0.0_rk
+    end function valid_weight
 
     !> NURBS weights are nonempty, finite, and strictly positive.
     pure logical function valid_weights(Wc) result(valid)
         real(rk), intent(in) :: Wc(:)
-        valid = size(Wc) > 0 .and. all(ieee_is_finite(Wc) .and. Wc > 0.0_rk)
+
+        valid=size(Wc)>0.and.all(valid_weight(Wc))
     end function valid_weights
+
+    pure subroutine invalid_weight(err,location)
+        type(debug), intent(inout) :: err
+        character(*), intent(in) :: location
+
+        call err%set(code=1003,category="geometry",location=location, &
+            message="A control weight is nonpositive or nonfinite.", &
+            suggestion="Use a finite weight greater than zero for every control point.",severity=debug_error)
+    end subroutine invalid_weight
+
+    pure subroutine check_weight_count(count,n,location,err)
+        integer, intent(in) :: count,n
+        character(*), intent(in) :: location
+        type(debug), intent(inout) :: err
+
+        if (count/=n.or.n<1) then
+            call err%set(code=1002,category="geometry",location=location, &
+                message="The weight count does not match the control net.", &
+                suggestion="Supply one weight for each control point.",severity=debug_error)
+        end if
+    end subroutine check_weight_count
+
+    !> Initialize an explicit vector or restore implicit unit weights after all other set checks.
+    pure subroutine initialize_weights(weights,values,n,rational,err)
+        real(rk), allocatable, intent(inout) :: weights(:)
+        real(rk), optional, intent(in) :: values(:)
+        integer, intent(in) :: n
+        logical, intent(inout) :: rational
+        type(debug), intent(inout) :: err
+
+        if (present(values)) then
+            call check_weight_count(size(values),n,"set",err)
+            if (.not.err%ok) return
+            if (.not.valid_weights(values)) then
+                call invalid_weight(err,"set")
+                return
+            end if
+            weights=values
+            rational=nonuniform_weights(values)
+        else
+            if (allocated(weights)) deallocate(weights)
+            rational=.false.
+        end if
+    end subroutine initialize_weights
+
+    pure subroutine edit_weight(weights,n,value,num,rational,changed,err)
+        real(rk), allocatable, intent(inout) :: weights(:)
+        integer, intent(in) :: n,num
+        real(rk), intent(in) :: value
+        logical, intent(inout) :: rational
+        logical, intent(out) :: changed
+        type(debug), intent(inout) :: err
+
+        changed=.false.
+        if (.not.err%ok) return
+        if (num<1.or.num>n) then
+            call err%set(code=1001,category="geometry",location="modify_wc", &
+                message="The weight index is outside the control net.", &
+                suggestion="Choose an existing control point, starting at index 1.",severity=debug_error)
+            return
+        end if
+        if (.not.valid_weight(value)) then
+            call invalid_weight(err,"modify_wc")
+            return
+        end if
+        if (allocated(weights)) then
+            if (weights(num)==value) return
+        else
+            if (value==1.0_rk) return
+            allocate(weights(n),source=1.0_rk)
+        end if
+        weights(num)=value
+        rational=nonuniform_weights(weights,num)
+        changed=.true.
+    end subroutine edit_weight
+
+    pure subroutine edit_weights(weights,n,values,rational,changed,err)
+        real(rk), allocatable, intent(inout) :: weights(:)
+        integer, intent(in) :: n
+        real(rk), intent(in) :: values(:)
+        logical, intent(inout) :: rational
+        logical, intent(out) :: changed
+        type(debug), intent(inout) :: err
+        integer :: first,last,i
+
+        changed=.false.
+        if (.not.err%ok) return
+        call check_weight_count(size(values),n,"modify_wc",err)
+        if (.not.err%ok) return
+
+        ! Equal entries are already valid. Touch only the range that can differ.
+        if (allocated(weights)) then
+            do first=1,n
+                if (values(first)/=weights(first)) exit
+            end do
+            if (first>n) return
+            do last=n,first+1,-1
+                if (values(last)/=weights(last)) exit
+            end do
+        else
+            if (all(values==1.0_rk)) return
+            first=1
+            last=n
+        end if
+        do i=first,last
+            if (.not.valid_weight(values(i))) exit
+        end do
+        if (i<=last) then
+            call invalid_weight(err,"modify_wc")
+            return
+        end if
+        if (.not.allocated(weights)) allocate(weights(n))
+        weights(first:last)=values(first:last)
+        rational=nonuniform_weights(weights,first)
+        changed=.true.
+    end subroutine edit_weights
 
     !> Only exactly equal weights cancel from the rational basis.
     pure logical function nonuniform_weights(Wc, changed) result(nonuniform)

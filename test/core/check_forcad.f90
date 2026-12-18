@@ -570,6 +570,147 @@ contains
             error stop "Invalid test rank"
         end select
     end subroutine evaluate
+
+    subroutine check_control_edits(ut,ti)
+        use, intrinsic :: ieee_arithmetic, only: ieee_value, ieee_quiet_nan, ieee_positive_inf
+        use forcad, only: extrude
+        type(unit_tests), intent(inout) :: ut
+        integer, intent(inout) :: ti
+        type(nurbs_curve) :: edge
+        type(nurbs_surface) :: face
+        type(nurbs_volume) :: solid
+        real(rk) :: xyz(2,3),weights(8),nan,inf
+        real(rk), allocatable :: samples(:,:),bad(:,:)
+        logical :: ok,changed
+
+        xyz=0.0_rk
+        xyz(2,1)=1.0_rk
+        nan=ieee_value(0.0_rk,ieee_quiet_nan)
+        inf=ieee_value(0.0_rk,ieee_positive_inf)
+        call edge%set(Xc=xyz)
+        face=extrude(edge,[0.0_rk,1.0_rk,0.0_rk])
+        solid=extrude(face,[0.0_rk,0.0_rk,1.0_rk])
+        call edge%create(res=3)
+        call face%create(res1=3,res2=3)
+        call solid%create(res1=3,res2=3,res3=3)
+        samples=solid%get_Xg()
+        weights=1.0_rk
+        call edge%modify_Wc(1.0_rk,1)
+        call face%modify_Wc(weights(:4))
+        call solid%modify_Xc(solid%get_Xc())
+        call solid%modify_Xc(solid%get_Xc(2,1),2,1)
+        call solid%modify_Wc(weights,changed=changed)
+        call ut%test(ti)%check(name='Identical edits retain implicit weights and physical samples', &
+            res=.not.changed.and.size(edge%get_Wc())==0.and.size(edge%get_Xg(),1)==3.and.size(face%get_Xg(),1)==9.and. &
+            size(solid%get_Xg(),1)==27,expected=.true.,group='forcad')
+        ti=ti+1
+
+        call edge%modify_Wc(nan,0)
+        call face%modify_Wc(1.0_rk,5)
+        call solid%modify_Wc(1.0_rk,-1)
+        call check_issue('Invalid indices take precedence over values',1001,'modify_wc')
+        call edge%modify_Wc(weights(:0))
+        call face%modify_Wc(weights)
+        call solid%modify_Wc(weights(:7))
+        call check_issue('A mismatched vector has a distinct weight count diagnostic',1002,'modify_wc')
+        call edge%modify_Xc(1.0_rk,0,1)
+        call face%modify_Xc(1.0_rk,5,1)
+        call solid%modify_Xc(1.0_rk,9,1)
+        call check_issue('A missing control point has its own diagnostic',1004,'modify_xc')
+        call edge%modify_Xc(1.0_rk,1,0)
+        call face%modify_Xc(1.0_rk,1,4)
+        call solid%modify_Xc(1.0_rk,1,4)
+        call check_issue('A missing coordinate direction has its own diagnostic',1005,'modify_xc')
+        call edge%modify_Xc(xyz(:1,:))
+        call face%modify_Xc(xyz)
+        call solid%modify_Xc(xyz)
+        call check_issue('Coordinate replacements must match the control net',1008,'modify_xc')
+        weights(8)=nan
+        call edge%modify_Wc(inf,1)
+        call face%modify_Wc(-1.0_rk,1)
+        call solid%modify_Wc(weights)
+        call check_issue('Scalar and bulk edits reject invalid weights across ranks',1003,'modify_wc')
+        call edge%modify_Xc(nan,1,1)
+        call face%modify_Xc(inf,1,1)
+        bad=solid%get_Xc()
+        bad(8,3)=nan
+        call solid%modify_Xc(bad)
+        call check_issue('Scalar and bulk edits reject invalid coordinates across ranks',1007,'modify_xc')
+        ok=size(solid%get_Xg(),1)==27.and.size(edge%get_Xg(),1)==3.and.size(face%get_Xg(),1)==9
+        if(ok)ok=all(solid%get_Xg()==samples).and.size(edge%get_Wc())==0
+        call ut%test(ti)%check(name='Rejected edits retain the sampled geometry through reset', &
+            res=ok,expected=.true.,group='forcad')
+        ti=ti+1
+
+        weights=2.0_rk
+        call solid%modify_Wc(weights,changed=changed)
+        ok=changed.and.solid%err%ok.and..not.solid%is_rational().and.size(solid%get_Xg())==0
+        call solid%create()
+        call solid%modify_Wc(weights)
+        call solid%modify_Wc(2.0_rk,8)
+        ok=ok.and.size(solid%get_Xg(),1)==27.and.all(solid%get_Wc()==weights)
+        call solid%modify_Wc(nearest(2.0_rk,1.0_rk),8)
+        ok=ok.and.solid%is_rational().and.size(solid%get_Xg())==0
+        call solid%modify_Wc(2.0_rk,8)
+        ok=ok.and..not.solid%is_rational()
+        weights(1)=nearest(2.0_rk,1.0_rk)
+        call solid%modify_Wc(weights)
+        ok=ok.and.solid%is_rational()
+        call solid%modify_Wc(2.0_rk,1)
+        call ut%test(ti)%check(name='Exact weight classification survives edits at both ends of a stored vector', &
+            res=ok.and..not.solid%is_rational().and.solid%is_valid(),expected=.true.,group='forcad')
+        ti=ti+1
+        call solid%create()
+        weights=2.0_rk
+        weights(2)=3.0_rk
+        weights(7)=nan
+        call solid%modify_Wc(weights,changed=changed)
+        ok=.not.changed.and.solid%err%get_code()==1003
+        call solid%err%reset()
+        call ut%test(ti)%check(name='Invalid entries inside a changed range leave all weights and samples intact', &
+            res=ok.and.all(solid%get_Wc()==2.0_rk).and.size(solid%get_Xg(),1)==27,expected=.true.,group='forcad')
+        ti=ti+1
+        call edge%set(Xc=xyz(:0,:))
+        call ut%test(ti)%check(name='Empty coordinates are rejected before replacing the curve', &
+            res=edge%err%get_code()==1006.and.edge%err%get_location()=='set',expected=.true.,group='forcad')
+        ti=ti+1
+        call edge%err%reset()
+        xyz(2,1)=inf
+        call edge%set(Xc=xyz)
+        call ut%test(ti)%check(name='A nonfinite coordinate has the same cause during construction and editing', &
+            res=edge%err%get_code()==1007.and.edge%err%get_location()=='set',expected=.true.,group='forcad')
+        ti=ti+1
+        call edge%err%reset()
+        xyz(2,1)=1.0_rk
+        call edge%set(Xc=xyz,Wc=[1.0_rk,0.0_rk])
+        call ut%test(ti)%check(name='Construction and edits report the same weight cause at their own location', &
+            res=edge%err%get_code()==1003.and.edge%err%get_location()=='set',expected=.true.,group='forcad')
+        ti=ti+1
+
+    contains
+        subroutine check_issue(label,code,location)
+            character(*), intent(in) :: label,location
+            integer, intent(in) :: code
+            type(debug) :: issues(3)
+            integer :: i
+
+            issues=[edge%err,face%err,solid%err]
+            ok=.true.
+            do i=1,3
+                associate(issue=>issues(i))
+                    ok=ok.and.issue%has_error().and.issue%get_code()==code.and.issue%get_category()=='geometry'.and. &
+                        issue%get_location()==location.and.len_trim(issue%get_suggestion())>0.and. &
+                        issue%get_message()==issues(1)%get_message().and.issue%get_suggestion()==issues(1)%get_suggestion()
+                end associate
+            end do
+            call ut%test(ti)%check(name=label,res=ok,expected=.true.,group='forcad')
+            ti=ti+1
+            call edge%err%reset()
+            call face%err%reset()
+            call solid%err%reset()
+        end subroutine check_issue
+    end subroutine check_control_edits
+
     subroutine run_facade_tests(ut,ti)
         use forcad, only: extrude, nurbs_multipatch_volume
         type(unit_tests), intent(inout) :: ut
@@ -601,6 +742,7 @@ contains
         ti = ti + 1
         call run_sensitivity_tests(ut,ti)
         call run_trace_tests(ut,ti)
+        call check_control_edits(ut,ti)
     end subroutine run_facade_tests
 
     pure logical function agrees(actual, reference)

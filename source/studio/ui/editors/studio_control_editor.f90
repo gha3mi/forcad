@@ -18,7 +18,9 @@ module studio_control_editor
     use studio_document, only: studio_document_t
     use studio_multipatch_controls, only: multipatch_controls_t, multipatch_control_preview_t, read_document_multipatch_controls, &
         preview_document_multipatch_controls, commit_document_multipatch_controls
-    use forcad, only: coordinate_frame
+    use forcad, only: coordinate_frame,rk
+    use fordebug, only: debug
+    use forcad_utils, only: valid_weight,invalid_weight
     use studio_units, only: unitless,display_length,model_length,length_caption
     use studio_theme, only: studio_active_edge, studio_selected_fill, studio_style_primary,dialog_layout,size_dialog
     use studio_presentation_text, only: number_text,integer_text,compact_scalar
@@ -434,6 +436,7 @@ contains
         real(c_double) :: value,local(3),desired(3)
         logical :: altered(3),ok,world_axes
         type(coordinate_frame) :: world
+        type(debug) :: diagnostic
 
         world_axes=all(editor%frame%axes==world%axes).and.all(editor%frame%origin==world%origin)
         valid=.false.
@@ -453,8 +456,9 @@ contains
                     return
                 end if
                 if(column==weight_column)then
-                    if(value<=0.0_c_double)then
-                        call mark_invalid(editor,row-1,column,'Enter a weight greater than zero.')
+                    if(.not.valid_weight(real(value,rk)))then
+                        call invalid_weight(diagnostic,'modify_wc')
+                        call mark_invalid(editor,row-1,column,trim(diagnostic%get_message()))
                         return
                     end if
                     candidate%weights(row)=value
@@ -690,7 +694,7 @@ contains
             end if
             if (row==editor%invalid_row.and.column==editor%invalid_column) then
                 if (.not.decimal_value(editor,item%text(),value)) return
-                if (column==weight_column.and.value<=0.0_c_double) return
+                if (column==weight_column.and..not.valid_weight(real(value,rk))) return
                 call clear_error(editor)
             else
                 editor%updating_feedback=.true.

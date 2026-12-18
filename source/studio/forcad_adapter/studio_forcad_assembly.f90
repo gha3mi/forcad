@@ -91,7 +91,7 @@ contains
         end select
     end subroutine native_assembly_control_map
 
-    subroutine native_assembly_control_correction(group,map,points,weights,new_points,new_weights,pinned,delta,origin,error)
+    subroutine native_assembly_control_correction(group,map,points,weights,new_points,new_weights,pinned,delta,origin,error,diagnostic)
         class(*), intent(in) :: group
         integer, intent(in) :: map(:)
         real(rk), intent(in) :: points(:,:),weights(:),new_points(:,:),new_weights(:)
@@ -99,6 +99,7 @@ contains
         real(rk), allocatable, intent(out) :: delta(:,:)
         real(rk), intent(out) :: origin(3)
         character(:), allocatable, intent(out) :: error
+        type(debug), optional, intent(out) :: diagnostic
         type(debug) :: status
         integer, allocatable :: rowptr(:),columns(:)
         real(rk), allocatable :: coefficients(:)
@@ -114,9 +115,13 @@ contains
         class default
             return
         end select
-        if(.not.status%ok) return
+        if(status%has_error())then
+            if(present(diagnostic))diagnostic=status
+            error=trim(status%get_message())
+            return
+        end if
         call continuity_control_correction(rowptr,columns,coefficients,map,points,weights,new_points,new_weights, &
-            pinned,delta,origin,error,max_work_bytes=mesh_memory_budget())
+            pinned,delta,origin,error,max_work_bytes=mesh_memory_budget(),diagnostic=diagnostic)
     end subroutine native_assembly_control_correction
 
     pure function multipatch_side_label(kind,side) result(label)

@@ -1,5 +1,6 @@
 module studio_mcp_controls
-    use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
+    use fordebug, only: debug
+    use forcad_multipatch, only: scale_control_weight
     use qt, only: QJsonArray,QJsonObject,QJsonValue_Array,QJsonValue_Double,QJsonValue_Object
     use studio_state, only: studio_t,dp
     use studio_forcad, only: rk,replace_native_controls
@@ -12,8 +13,8 @@ module studio_mcp_controls
         commit_single_patch_controls,copy_single_patch_geometry
     use studio_multipatch_controls, only: multipatch_controls_t,multipatch_control_preview_t,joined_patch_assembly, &
         assembly_control_id,read_document_multipatch_controls,preview_document_multipatch_controls, &
-        commit_document_multipatch_controls,scale_control_weight
-    use studio_mcp_inspection, only: active_rank,patch_kind,patch_identity,assembly_identity
+        commit_document_multipatch_controls
+    use studio_mcp_inspection, only: describe_diagnostic,active_rank,patch_kind,patch_identity,assembly_identity
     use studio_mcp_arguments, only: bounded_integer,number_arg,only_fields,read_geometry_identity,vector_arg, &
         constraint_keys,mcp_coordinates,read_coordinates,describe_coordinates,insert_numbers,unit_name
     use studio_presentation_text, only: integer_text,number_text
@@ -41,6 +42,7 @@ contains
         integer,intent(out) :: kind,active
         logical,intent(out) :: changed
         type(control_request) :: request
+        type(debug) :: diagnostic
         type(QJsonArray) :: ids
         integer :: i
 
@@ -49,13 +51,14 @@ contains
         kind=request%kind
         active=request%patch
         if(request%assembly>0)then
-            call commit_document_multipatch_controls(s%document,request%assembly,request%shared,changed,error)
+            call commit_document_multipatch_controls(s%document,request%assembly,request%shared,changed,error,diagnostic)
             active=active_patch_id(request%kind,catalog=s%document%patches)
             if(.not.any(request%shared%members==active))active=request%shared%members(1)
         else
             call commit_single_patch_controls(request%kind,request%local,changed,error, &
-                patch_id=request%patch,catalog=s%document%patches)
+                patch_id=request%patch,catalog=s%document%patches,diagnostic=diagnostic)
         end if
+        if(.not.diagnostic%ok)call describe_diagnostic(result,diagnostic,error)
         if(len(error)>0)return
         call describe_target(s,request,result)
         call describe_coordinates(args,request%coordinates,result)
@@ -77,6 +80,7 @@ contains
         character(:),allocatable,intent(out) :: error
         type(control_request) :: request
         type(multipatch_control_preview_t) :: preview
+        type(debug) :: diagnostic
         type(QJsonArray) :: rows
         type(QJsonObject) :: item
         integer :: offset,limit,last,n,i,id
@@ -91,7 +95,8 @@ contains
         if(offset<0.or.limit<1)return
         call read_request(s,args,request,error,paginated=.true.)
         if(len(error)>0)return
-        call plan_request(s,request,preview,error)
+        call plan_request(s,request,preview,error,diagnostic)
+        if(.not.diagnostic%ok)call describe_diagnostic(result,diagnostic,error)
         if(len(error)>0)return
         n=size(preview%ids)
         if(offset>n)then
@@ -125,7 +130,8 @@ contains
         call result%insert('summary',summarize(request,preview,offset+1,last))
     end subroutine preview_mcp_controls
 
-    subroutine control_approval_summary(s,args,summary,error)
+    subroutine control_approval_summary(s,args,summary,error,diagnostic)
+        type(debug),optional,intent(out) :: diagnostic
         type(studio_t),intent(inout) :: s
         type(QJsonObject),intent(in) :: args
         character(:),allocatable,intent(out) :: summary,error
@@ -135,7 +141,7 @@ contains
         summary=''
         call read_request(s,args,request,error)
         if(len(error)>0)return
-        call plan_request(s,request,preview,error)
+        call plan_request(s,request,preview,error,diagnostic)
         if(len(error)==0)summary=summarize(request,preview,1,size(preview%ids))
     end subroutine control_approval_summary
 
@@ -295,14 +301,11 @@ contains
         if(args%contains('weight'))then
             error='Enter a positive finite control weight.'
             if(.not.number_arg(args,'weight',weight))return
-            if(weight<=0.0_dp)return
             if(weight==original)then
                 weight=request%old_weights(id)
             else
                 weight=real(scale_control_weight(real(request%old_weights(id),rk),real(original,rk),real(weight,rk)),dp)
             end if
-            error='That linked weight is outside the representable range.'
-            if(.not.ieee_is_finite(weight).or.weight<=0.0_dp)return
         end if
         if(request%assembly>0)then
             request%shared%points(:,id)=position
@@ -362,7 +365,9 @@ contains
         if(len(error)==0)target=hit%position
     end subroutine
 
-    subroutine plan_request(s,request,preview,error)
+    subroutine plan_request(s,request,preview,error,diagnostic)
+        type(debug),optional,intent(out) :: diagnostic
+        type(debug) :: issue
         type(studio_t),intent(in) :: s
         type(control_request),intent(in) :: request
         type(multipatch_control_preview_t),intent(out) :: preview
@@ -371,17 +376,21 @@ contains
         logical :: moved,reweighted
 
         if(request%assembly>0)then
-            call preview_document_multipatch_controls(s%document,request%assembly,request%shared,preview,error)
+            call preview_document_multipatch_controls(s%document,request%assembly,request%shared,preview,error,diagnostic=diagnostic)
             return
         end if
         moved=any(request%local%points/=request%old_points)
         reweighted=any(request%local%weights/=request%old_weights)
         if(moved.or.reweighted)then
-            error='ForCAD rejected the requested control points or weights.'
+            error='The selected patch is no longer available.'
             call copy_single_patch_geometry(request%kind,request%patch,geometry,catalog=s%document%patches)
             if(.not.allocated(geometry))return
             if(.not.replace_native_controls(geometry,transpose(real(request%local%points,rk)), &
-                real(request%local%weights,rk),moved,reweighted))return
+                real(request%local%weights,rk),moved,reweighted,issue))then
+                error=trim(issue%get_message())
+                if(present(diagnostic))diagnostic=issue
+                return
+            end if
         end if
         allocate(preview%ids(0))
         error=''

@@ -1,6 +1,6 @@
 submodule (studio_single_patch) studio_single_patch_edits
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
-    use studio_forcad, only: parameter_parts, get_native_controls, replace_native_controls, replace_native_knot_values, &
+    use studio_forcad, only: parameter_parts, replace_native_controls, replace_native_knot_values, &
         edit_native_knots, insert_native_knots, edit_native_degree, reparameterize_patch, reverse_patch
     implicit none(type, external)
 
@@ -8,39 +8,29 @@ contains
 
     module procedure commit_single_patch_controls
         type(patch_entry) :: candidate
-        real(rk), allocatable :: points(:,:),weights(:)
-        logical :: points_changed,weights_changed
-        integer :: count,d
+        type(debug) :: issue
+        logical :: edited
+        integer :: count
 
         changed=.false.
         error='The controls do not match the selected patch.'
         if (kind<1.or.kind>3) return
         if (.not.controls%valid.or.controls%dimension/=kind) return
         if (.not.allocated(controls%points).or..not.allocated(controls%weights)) return
-        count=size(controls%weights)
-        if (any(shape(controls%points)/=[3,count])) return
+        count=size(controls%points,2)
+        if (size(controls%points,1)/=3) return
         if (.not.resolve_patch_snapshot(kind,candidate,patch_id,catalog)) return
         if (any(controls%counts/=candidate%controls).or.count/=product(candidate%controls)) return
-        if (.not.get_native_controls(candidate%geometry,count,points,weights)) return
-
-        ! Compare in the native precision and reuse the buffers for changed values only.
-        error='Enter finite coordinates and weights greater than zero.'
-        if (rk/=c_double) then
-            if (.not.all(ieee_is_finite(controls%points)).or..not.all(ieee_is_finite(controls%weights))) return
+        if (.not.replace_native_controls(candidate%geometry,transpose(real(controls%points,rk)), &
+            real(controls%weights,rk),.true.,.true.,issue,edited)) then
+            error=trim(issue%get_message())
+            if (present(diagnostic)) diagnostic=issue
+            return
         end if
-        points_changed=.false.
-        do d=1,3
-            if (all(real(controls%points(d,:),rk)==points(:,d))) cycle
-            points_changed=.true.
-            points(:,d)=real(controls%points(d,:),rk)
-        end do
-        weights_changed=any(real(controls%weights,rk)/=weights)
-        if (weights_changed) weights=real(controls%weights,rk)
-        if (.not.points_changed.and..not.weights_changed) then
+        if (.not.edited) then
             error=''
             return
         end if
-        if (.not.replace_native_controls(candidate%geometry,points,weights,points_changed,weights_changed)) return
         error='ForCAD could not sample the edited patch.'
         changed=publish_edit(candidate,'control edit',0,catalog,error)
     end procedure commit_single_patch_controls

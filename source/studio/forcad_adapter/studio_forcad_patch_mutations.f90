@@ -1,4 +1,5 @@
 module studio_forcad_patch_mutations
+    use fordebug, only: debug,debug_error
     use forcad, only: rk, nurbs_curve, nurbs_surface, nurbs_volume
     use studio_forcad_patch_data, only: native_knot_axis
     implicit none(type, external)
@@ -9,30 +10,39 @@ module studio_forcad_patch_mutations
 
 contains
 
-    ! The candidate is a catalog copy. Core checks the changed arrays and refreshes
-    ! the rational classification. Unchanged knots and controls need no second scan.
-    logical function replace_native_controls(geometry,points,weights,points_changed,weights_changed) result(valid)
+    ! Only a private candidate is edited. Publish it after both core calls succeed.
+    logical function replace_native_controls(geometry,points,weights,points_changed,weights_changed,diagnostic,changed) result(valid)
         class(*), intent(inout) :: geometry
         real(rk), intent(in), contiguous :: points(:,:),weights(:)
         logical, intent(in) :: points_changed,weights_changed
-        valid=.false.
+        type(debug), optional, intent(out) :: diagnostic
+        logical, optional, intent(out) :: changed
+        type(debug) :: issue
+        logical :: moved,reweighted
+
+        moved=.false.
+        reweighted=.false.
         select type (geometry)
         type is(nurbs_curve)
-            if (points_changed) call geometry%modify_Xc(Xc=points)
-            if (weights_changed) call geometry%modify_Wc(Wc=weights)
-            valid=geometry%err%ok
-            if (.not.points_changed.and..not.weights_changed) valid=geometry%is_valid()
+            if (points_changed) call geometry%modify_Xc(Xc=points,changed=moved)
+            if (weights_changed) call geometry%modify_Wc(Wc=weights,changed=reweighted)
+            issue=geometry%err
         type is(nurbs_surface)
-            if (points_changed) call geometry%modify_Xc(Xc=points)
-            if (weights_changed) call geometry%modify_Wc(Wc=weights)
-            valid=geometry%err%ok
-            if (.not.points_changed.and..not.weights_changed) valid=geometry%is_valid()
+            if (points_changed) call geometry%modify_Xc(Xc=points,changed=moved)
+            if (weights_changed) call geometry%modify_Wc(Wc=weights,changed=reweighted)
+            issue=geometry%err
         type is(nurbs_volume)
-            if (points_changed) call geometry%modify_Xc(Xc=points)
-            if (weights_changed) call geometry%modify_Wc(Wc=weights)
-            valid=geometry%err%ok
-            if (.not.points_changed.and..not.weights_changed) valid=geometry%is_valid()
+            if (points_changed) call geometry%modify_Xc(Xc=points,changed=moved)
+            if (weights_changed) call geometry%modify_Wc(Wc=weights,changed=reweighted)
+            issue=geometry%err
+        class default
+            call issue%set(code=2015,category='workspace',location='edit_controls', &
+                message='The selected object has no editable control net.', &
+                suggestion='Select a curve, surface or volume.',severity=debug_error)
         end select
+        valid=.not.issue%has_error()
+        if (present(changed)) changed=valid.and.(moved.or.reweighted)
+        if (present(diagnostic)) diagnostic=issue
     end function replace_native_controls
 
     logical function replace_native_knot_values(geometry,axes,degree) result(valid)

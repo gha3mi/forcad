@@ -114,7 +114,7 @@ module forcad_multipatch
 
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use, intrinsic :: iso_fortran_env, only: int64
-    use forcad_utils, only: minimum_constraint_correction
+    use forcad_utils, only: minimum_constraint_correction, valid_weight, invalid_weight, invalid_coordinate
     use fordebug, only: debug, debug_error
     use forcad_utils, only: bernstein_span, equilibrate_field_row, eval_bernstein_endpoint, &
         prepare_bernstein_pair, eval_bernstein_pair
@@ -131,8 +131,7 @@ module forcad_multipatch
 
     private
     public :: continuity_control_correction, apply_control_correction, solve_control_correction
-    character(*), parameter :: incompatible='The requested controls conflict with the existing continuity constraints.'
-    character(*), parameter :: insufficient_memory='There is not enough available memory to solve the affected continuity constraints.'
+    public :: scale_control_weight
 
     public plan_member_split, rebuild_split_interfaces
     public multipatch_connection, opposite_side, connection_side
@@ -3685,7 +3684,7 @@ contains
     !! CSR columns to shared IDs. The last correction component is the relative
     !! weight change. A failed edit returns a message and no correction array.
     subroutine continuity_control_correction(rowptr,columns,values,map,points,weights,new_points,new_weights, &
-                                             pinned,delta,origin,error,max_work_bytes)
+                                             pinned,delta,origin,error,max_work_bytes,diagnostic)
         integer, intent(in) :: rowptr(:),columns(:),map(:)
         real(rk), intent(in) :: values(:),points(:,:),weights(:),new_points(:,:),new_weights(:)
         logical, intent(in) :: pinned(:)
@@ -3693,36 +3692,85 @@ contains
         real(rk), intent(out) :: origin(size(points,1))
         character(:), allocatable, intent(out) :: error
         integer(int64), optional, intent(in) :: max_work_bytes
+        type(debug), optional, intent(out) :: diagnostic
+        type(debug) :: issue
         real(rk), allocatable :: work(:,:)
-        real(rk) :: relative
-        integer :: i,n,d,first,stat
+        integer :: n,d
 
         n=size(pinned)
         d=size(points,1)
         origin=0.0_rk
-        error='The control arrays or constraint column map have incompatible dimensions.'
-        if (d<1.or.size(points,2)/=n.or.any(shape(new_points)/=shape(points))) return
-        if (size(weights)/=n.or.size(new_weights)/=n.or.any(map<1).or.any(map>n)) return
-        if (any(columns<1).or.any(columns>size(map))) return
-        error='Use finite control positions and positive finite weights.'
-        if (.not.all(ieee_is_finite(points)).or..not.all(ieee_is_finite(new_points))) return
-        if (.not.all(ieee_is_finite(weights)).or..not.all(ieee_is_finite(new_weights))) return
-        if (any(weights<=0.0_rk).or.any(new_weights<=0.0_rk)) return
-        error=insufficient_memory
-        allocate(work(n,d+1),source=0.0_rk,stat=stat)
-        if (stat/=0) return
-        first=findloc(pinned,.true.,dim=1)
-        if (first>0) origin=points(:,first)
-        error='The requested control edit exceeds the representable coordinate or weight range.'
-        do i=1,n
-            if (.not.pinned(i)) cycle
-            relative=new_weights(i)/weights(i)
-            if (.not.ieee_is_finite(relative).or.relative<=0.0_rk) return
-            work(i,d+1)=relative-1.0_rk
-            work(i,:d)=new_points(:,i)-points(:,i)+work(i,d+1)*(new_points(:,i)-origin)
-        end do
-        call solve_control_correction(rowptr,columns,values,map,pinned,work,delta,error,max_work_bytes)
+        if (d<1.or.size(points,2)/=n.or.any(shape(new_points)/=shape(points)).or. &
+            size(weights)/=n.or.size(new_weights)/=n) then
+            call correction_shape_error(issue)
+        else if (.not.all(ieee_is_finite(points)).or..not.all(ieee_is_finite(new_points))) then
+            call invalid_coordinate(issue,"modify_xc")
+        else if (.not.all(valid_weight(weights)).or..not.all(valid_weight(new_weights))) then
+            call invalid_weight(issue,"modify_wc")
+        else
+            call prepare_increments()
+            if (issue%ok) call solve_increments(rowptr,columns,values,map,pinned,work,delta,issue,max_work_bytes)
+        end if
+        error=trim(issue%get_message())
+        if (present(diagnostic)) diagnostic=issue
+    contains
+        subroutine prepare_increments()
+            real(rk) :: relative
+            integer :: i,first,stat
+
+            allocate(work(n,d+1),source=0.0_rk,stat=stat)
+            if (stat/=0) then
+                call correction_memory_error(issue)
+                return
+            end if
+            first=findloc(pinned,.true.,dim=1)
+            if (first>0) origin=points(:,first)
+            do i=1,n
+                if (.not.pinned(i)) cycle
+                if (weights(i)<1.0_rk) then
+                    if (new_weights(i)>huge(relative)*weights(i)) then
+                        call correction_range_error(issue)
+                        return
+                    end if
+                end if
+                relative=new_weights(i)/weights(i)
+                if (.not.valid_weight(relative)) then
+                    call correction_range_error(issue)
+                    return
+                end if
+                work(i,d+1)=relative-1.0_rk
+                work(i,:d)=new_points(:,i)-points(:,i)+work(i,d+1)*(new_points(:,i)-origin)
+            end do
+        end subroutine prepare_increments
     end subroutine continuity_control_correction
+
+    pure subroutine correction_shape_error(issue)
+        type(debug), intent(out) :: issue
+        call issue%set(code=1409,category="multipatch",location="continuity_control_correction", &
+            message="The control arrays or constraint column map have incompatible dimensions.", &
+            suggestion="Use the current assembly control map and one entry per shared control.",severity=debug_error)
+    end subroutine
+
+    pure subroutine correction_range_error(issue)
+        type(debug), intent(out) :: issue
+        call issue%set(code=1410,category="multipatch",location="continuity_control_correction", &
+            message="The requested control edit exceeds the representable coordinate or weight range.", &
+            suggestion="Reduce the displacement or the change in weight.",severity=debug_error)
+    end subroutine
+
+    pure subroutine correction_memory_error(issue)
+        type(debug), intent(out) :: issue
+        call issue%set(code=1411,category="multipatch",location="continuity_control_correction", &
+            message="There is not enough available memory to solve the affected continuity constraints.", &
+            suggestion="Edit fewer shared controls at once or free memory.",severity=debug_error)
+    end subroutine
+
+    pure subroutine correction_conflict(issue)
+        type(debug), intent(out) :: issue
+        call issue%set(code=1412,category="multipatch",location="continuity_control_correction", &
+            message="The requested controls conflict with the existing continuity constraints.", &
+            suggestion="Leave more dependent controls free or adjust the requested changes.",severity=debug_error)
+    end subroutine
 
     !> Complete prescribed homogeneous increments in shared control space.
     !! Single-handle callers can seed the sparse edit without copying both
@@ -3735,22 +3783,65 @@ contains
         real(rk), allocatable, intent(out) :: delta(:,:)
         character(:), allocatable, intent(out) :: error
         integer(int64), optional, intent(in) :: max_work_bytes
+        type(debug) :: issue
+
+        call solve_increments(rowptr,columns,values,map,pinned,work,delta,issue,max_work_bytes)
+        error=trim(issue%get_message())
+    end subroutine solve_control_correction
+
+    subroutine solve_increments(rowptr,columns,values,map,pinned,work,delta,issue,max_work_bytes)
+        integer, intent(in) :: rowptr(:),columns(:),map(:)
+        real(rk), intent(in) :: values(:)
+        logical, intent(in) :: pinned(:)
+        real(rk), allocatable, intent(inout) :: work(:,:)
+        real(rk), allocatable, intent(out) :: delta(:,:)
+        type(debug), intent(out) :: issue
+        integer(int64), optional, intent(in) :: max_work_bytes
         integer :: last
 
-        error='The control arrays or constraint column map have incompatible dimensions.'
-        if (.not.allocated(work)) return
+        if (.not.allocated(work)) then
+            call correction_shape_error(issue)
+            return
+        end if
         last=size(work,2)
-        if (last<2.or.size(work,1)/=size(pinned).or.any(columns<1).or.any(columns>size(map))) return
-        error='The requested control edit exceeds the representable coordinate or weight range.'
-        if (.not.all(ieee_is_finite(work))) return
-        call complete_constraint_edit(rowptr,map(columns),values,pinned,work,error,max_work_bytes)
-        if (len(error)>0) return
+        if (last<2.or.size(work,1)/=size(pinned).or.any(columns<1).or.any(columns>size(map)).or. &
+            any(map<1).or.any(map>size(pinned))) then
+            call correction_shape_error(issue)
+            return
+        end if
+        if (.not.all(ieee_is_finite(work))) then
+            call correction_range_error(issue)
+            return
+        end if
+        call complete_constraint_edit(rowptr,map(columns),values,pinned,work,issue,max_work_bytes)
+        if (issue%has_error()) return
         if (any(1.0_rk+work(:,last)<=0.0_rk)) then
-            error='Keeping the joins continuous would produce a nonpositive dependent weight.'
+            call issue%set(code=1413,category="multipatch",location="continuity_control_correction", &
+                message="Keeping the joins continuous would produce a nonpositive dependent weight.", &
+                suggestion="Reduce the weight change or edit a different control.",severity=debug_error)
             return
         end if
         call move_alloc(work,delta)
-    end subroutine solve_control_correction
+    end subroutine solve_increments
+
+    !> Map an edited shared weight to a member's projective scale without overflowing an intermediate ratio.
+    !! A zero result signals that the updated weight cannot be represented.
+    pure real(rk) function scale_control_weight(local,representative,updated) result(weight)
+        real(rk), intent(in) :: local,representative,updated
+        real(rk) :: ratio
+        integer :: power
+
+        weight=0.0_rk
+        if(.not.valid_weight(representative).or..not.valid_weight(local))return
+        if(local==representative.or..not.valid_weight(updated))then
+            weight=updated
+            return
+        end if
+        ratio=fraction(local)*fraction(updated)/fraction(representative)
+        power=exponent(local)+exponent(updated)-exponent(representative)+exponent(ratio)
+        if(power>maxexponent(weight).or.power<minexponent(weight)-digits(weight))return
+        weight=scale(fraction(ratio),power)
+    end function scale_control_weight
 
     !> Apply one homogeneous correction to a dependent control and its weight.
     pure subroutine apply_control_correction(point,weight,delta,origin)
@@ -3763,54 +3854,53 @@ contains
         weight=weight*factor
     end subroutine apply_control_correction
 
-    subroutine complete_constraint_edit(rowptr,columns,values,pinned,delta,error,max_work_bytes)
+    subroutine complete_constraint_edit(rowptr,columns,values,pinned,delta,issue,max_work_bytes)
         integer(int64), optional, intent(in) :: max_work_bytes
         integer, intent(in) :: rowptr(:),columns(:)
         real(rk), intent(in) :: values(:)
         logical, intent(in) :: pinned(:)
         real(rk), intent(inout) :: delta(:,:)
-        character(:), allocatable, intent(out) :: error
+        type(debug), intent(out) :: issue
         integer, allocatable :: rows(:),indices(:),forest(:),component(:),row_column(:),row_next(:),control_next(:)
         integer, allocatable :: first_row(:),first_control(:)
         real(rk), allocatable :: coefficients(:),scales(:),remaining(:),balance(:)
         logical, allocatable :: active(:),driven(:)
         integer :: ncontrols,nrows,i,k,first,column,group,status
 
-        error='ForCAD returned an invalid continuity system.'
         ncontrols=size(pinned)
         nrows=size(rowptr)-1
-        if(nrows<0.or.ncontrols/=size(delta,1).or.size(delta,2)<1.or.size(columns)/=size(values))return
-        if(rowptr(1)/=1.or.rowptr(nrows+1)<1)return
-        if(rowptr(nrows+1)-1/=size(columns))return
-        if(any(rowptr(2:)<rowptr(:nrows)).or.any(columns<1).or.any(columns>ncontrols))return
-        if(.not.all(ieee_is_finite(values)).or..not.all(ieee_is_finite(delta)))return
-        error=''
+        if(nrows<0.or.size(columns)/=size(values))then
+            call correction_shape_error(issue)
+            return
+        end if
+        if(rowptr(1)/=1.or.rowptr(nrows+1)/=size(columns,kind=int64)+1.or.any(rowptr(2:)<rowptr(:nrows)).or. &
+            .not.all(ieee_is_finite(values)))then
+            call issue%set(code=1414,category="multipatch",location="continuity_control_correction", &
+                message="The continuity equations are invalid.", &
+                suggestion="Check the constraint row offsets and coefficients.",severity=debug_error)
+            return
+        end if
         if(nrows==0)return
 
-        error=insufficient_memory
         allocate(rows(nrows+1),stat=status)
-        if(status/=0)return
-        allocate(indices(size(columns)),stat=status)
-        if(status/=0)return
-        allocate(coefficients(size(values)),stat=status)
-        if(status/=0)return
-        allocate(forest(ncontrols),stat=status)
-        if(status/=0)return
-        allocate(active(ncontrols),stat=status)
-        if(status/=0)return
-        allocate(row_column(nrows),stat=status)
-        if(status/=0)return
-        allocate(row_next(nrows),stat=status)
-        if(status/=0)return
-        allocate(control_next(ncontrols),stat=status)
-        if(status/=0)return
-        allocate(scales(size(delta,2)),stat=status)
-        if(status/=0)return
-        allocate(remaining(size(delta,2)),stat=status)
-        if(status/=0)return
-        allocate(balance(size(delta,2)),stat=status)
-        if(status/=0)return
-        if(.not.coalesce_constraints(rowptr,columns,values,ncontrols,rows,indices,coefficients))return
+        if(status==0)allocate(indices(size(columns)),stat=status)
+        if(status==0)allocate(coefficients(size(values)),stat=status)
+        if(status==0)allocate(forest(ncontrols),stat=status)
+        if(status==0)allocate(active(ncontrols),stat=status)
+        if(status==0)allocate(row_column(nrows),stat=status)
+        if(status==0)allocate(row_next(nrows),stat=status)
+        if(status==0)allocate(control_next(ncontrols),stat=status)
+        if(status==0)allocate(scales(size(delta,2)),stat=status)
+        if(status==0)allocate(remaining(size(delta,2)),stat=status)
+        if(status==0)allocate(balance(size(delta,2)),stat=status)
+        if(status/=0)then
+            call correction_memory_error(issue)
+            return
+        end if
+        if(.not.coalesce_constraints(rowptr,columns,values,ncontrols,rows,indices,coefficients))then
+            call correction_memory_error(issue)
+            return
+        end if
         forest=[(i,i=1,ncontrols)]
         active=.false.
         row_column=0
@@ -3828,11 +3918,12 @@ contains
         call disjoint_set_map(forest,component,active=active)
         group=max(0,maxval(component))
         allocate(first_row(group),stat=status)
-        if(status/=0)return
-        allocate(first_control(group),stat=status)
-        if(status/=0)return
-        allocate(driven(group),stat=status)
-        if(status/=0)return
+        if(status==0)allocate(first_control(group),stat=status)
+        if(status==0)allocate(driven(group),stat=status)
+        if(status/=0)then
+            call correction_memory_error(issue)
+            return
+        end if
         first_row=0
         first_control=0
         driven=.false.
@@ -3857,7 +3948,7 @@ contains
                     balance=balance+abs(coefficients(k))*(abs(delta(indices(k),:))/scales)
                 end do
                 if(any(abs(remaining)>equation_tolerance(rows(i+1)-rows(i))*balance))then
-                    error=incompatible
+                    call correction_conflict(issue)
                     return
                 end if
                 cycle
@@ -3876,10 +3967,9 @@ contains
         do group=1,size(driven)
             if(.not.driven(group))cycle
             call solve_component(rows,indices,coefficients,pinned,delta,first_row(group),row_next, &
-                                 first_control(group),control_next,error,max_work_bytes)
-            if(len(error)>0)return
+                                 first_control(group),control_next,issue,max_work_bytes)
+            if(issue%has_error())return
         end do
-        error=''
     end subroutine complete_constraint_edit
 
     logical function coalesce_constraints(rowptr,columns,values,ncontrols,rows,indices,coefficients) result(ready)
@@ -3894,12 +3984,9 @@ contains
 
         ready=.false.
         allocate(slots(ncontrols),stat=status)
-        if(status/=0)return
-        allocate(terms(ncontrols),stat=status)
-        if(status/=0)return
-        allocate(sums(ncontrols),stat=status)
-        if(status/=0)return
-        allocate(magnitudes(ncontrols),stat=status)
+        if(status==0)allocate(terms(ncontrols),stat=status)
+        if(status==0)allocate(sums(ncontrols),stat=status)
+        if(status==0)allocate(magnitudes(ncontrols),stat=status)
         if(status/=0)return
         slots=0
         out=1
@@ -3942,13 +4029,13 @@ contains
         ready=.true.
     end function coalesce_constraints
 
-    subroutine solve_component(rows,indices,coefficients,pinned,delta,row_head,row_next,control_head,control_next,error,max_work_bytes)
+    subroutine solve_component(rows,indices,coefficients,pinned,delta,row_head,row_next,control_head,control_next,issue,max_work_bytes)
         integer(int64), optional, intent(in) :: max_work_bytes
         integer, intent(in) :: rows(:),indices(:),row_head,row_next(:),control_head,control_next(:)
         real(rk), intent(in) :: coefficients(:)
         logical, intent(in) :: pinned(:)
         real(rk), intent(inout) :: delta(:,:)
-        character(:), allocatable, intent(out) :: error
+        type(debug), intent(out) :: issue
         integer, allocatable :: local(:),members(:)
         real(rk), allocatable :: matrix(:,:),rhs(:,:),scales(:),correction(:,:),residual(:,:),balance(:,:)
         real(rk) :: required,tolerance
@@ -3958,20 +4045,21 @@ contains
         ncontrols=chain_length(control_head,control_next)
         nrhs=size(delta,2)
         required=6.0_rk*real(nrows,rk)*real(ncontrols,rk)+4.0_rk*max(nrows,ncontrols)*real(nrhs,rk)
-        error=insufficient_memory
         if(present(max_work_bytes))then
-            if(required>real(max_work_bytes,rk)/(storage_size(0.0_rk)/8))return
+            if(required>real(max_work_bytes,rk)/(storage_size(0.0_rk)/8))then
+                call correction_memory_error(issue)
+                return
+            end if
         end if
         allocate(local(size(pinned)),stat=status)
-        if(status/=0)return
-        allocate(members(ncontrols),stat=status)
-        if(status/=0)return
-        allocate(matrix(nrows,ncontrols),stat=status)
-        if(status/=0)return
-        allocate(rhs(nrows,nrhs),stat=status)
-        if(status/=0)return
-        allocate(scales(nrhs),stat=status)
-        if(status/=0)return
+        if(status==0)allocate(members(ncontrols),stat=status)
+        if(status==0)allocate(matrix(nrows,ncontrols),stat=status)
+        if(status==0)allocate(rhs(nrows,nrhs),stat=status)
+        if(status==0)allocate(scales(nrhs),stat=status)
+        if(status/=0)then
+            call correction_memory_error(issue)
+            return
+        end if
         column=control_head
         do j=1,ncontrols
             local(column)=j
@@ -4004,16 +4092,24 @@ contains
             row=row_next(row)
         end do
         tolerance=equation_tolerance(max(nrows,ncontrols))
-        error=incompatible
-        if(.not.minimum_constraint_correction(matrix,rhs,tolerance,correction))return
+        if(.not.minimum_constraint_correction(matrix,rhs,tolerance,correction))then
+            call correction_conflict(issue)
+            return
+        end if
         residual=matmul(matrix,correction)-rhs
         balance=matmul(abs(matrix),abs(correction))
-        if(.not.all(ieee_is_finite(residual)).or..not.all(ieee_is_finite(balance)))return
-        if(any(abs(residual)>tolerance*max(1.0_rk,abs(rhs),balance)))return
-        correction=correction*spread(scales,1,ncontrols)
-        if(.not.all(ieee_is_finite(correction)))return
-        delta(members,:)=correction
-        error=''
+        if(.not.all(ieee_is_finite(residual)).or..not.all(ieee_is_finite(balance)))then
+            call correction_range_error(issue)
+        else if(any(abs(residual)>tolerance*max(1.0_rk,abs(rhs),balance)))then
+            call correction_conflict(issue)
+        else
+            correction=correction*spread(scales,1,ncontrols)
+            if(.not.all(ieee_is_finite(correction)))then
+                call correction_range_error(issue)
+                return
+            end if
+            delta(members,:)=correction
+        end if
     end subroutine solve_component
 
     pure integer function chain_length(first,next) result(count)

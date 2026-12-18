@@ -1,6 +1,7 @@
 module studio_single_patch
     use, intrinsic :: iso_c_binding, only: c_double
     use, intrinsic :: iso_fortran_env, only: int64
+    use fordebug, only: debug
     use studio_forcad, only: rk, affine_transform_t, studio_native_patch, native_patch_kind, native_knot_axis, studio_native_problem
     use studio_units, only: unitless
     use studio_dimensions, only: studio_design_t,dimension_edit,apply_design_change, &
@@ -421,7 +422,7 @@ module studio_single_patch
     end interface
 
     interface
-        module subroutine commit_single_patch_controls(kind,controls,changed,error,catalog,patch_id)
+        module subroutine commit_single_patch_controls(kind,controls,changed,error,catalog,patch_id,diagnostic)
             implicit none(type, external)
             integer, intent(in) :: kind
             type(single_patch_controls), intent(in) :: controls
@@ -429,6 +430,7 @@ module studio_single_patch
             character(:), allocatable, intent(out) :: error
             type(studio_patch_catalog), intent(inout), optional :: catalog
             integer, intent(in), optional :: patch_id
+            type(debug), optional, intent(out) :: diagnostic
         end subroutine commit_single_patch_controls
 
         module subroutine commit_single_patch_knot(kind,axis,knot,repeats,remove,accepted,error,catalog,patch_id)

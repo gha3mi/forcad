@@ -76,7 +76,7 @@ For a surface, omit the last term. For example, the volume control \((2,2,2)\) i
 
 A polynomial patch can store its unit weights implicitly. For a valid patch with no stored weights, `get_Wc()` returns an empty array. Studio shows their effective value of one in the control editor.
 
-Use `cmp_Xg` to evaluate positions at specified parameters. Use `create` to retain a sampled grid for `export_Xg`. After `modify_Xc` or `modify_Wc`, call `create()` to refresh the positions on a previously sampled grid.
+Use `cmp_Xg` to evaluate positions at specified parameters. Use `create` to retain a sampled grid for `export_Xg`. Both `modify_Xc` and `modify_Wc` accept the optional logical output `changed=` for a single value or a complete array. Call `create()` to refresh an existing grid only when `changed` is true. Rejected and identical edits keep the previous samples. Check `patch%err%has_error()` to distinguish a rejection from an unchanged value.
 
 See [Evaluate a surface point and its tangents](../fortran/evaluate-a-surface.html) for physical derivatives and [Evaluate the rational basis](../fortran/evaluate-rational-basis.html) for the contribution of each control point.
 
@@ -96,6 +96,23 @@ See [Evaluate a surface point and its tangents](../fortran/evaluate-a-surface.ht
 Check `patch%err%has_error()` before using a result. A warning can accompany a usable result. The ForDebug flag `%ok` is true only when the diagnostic is empty. Use `%has_warning()` or `%has_info()` to distinguish nonfatal notices. [Recover from a rejected edit](../fortran/handle-errors.html) shows how to reset an object before retrying.
 
 Read the cause with `%get_code()`, `%get_category()`, `%get_location()`, `%get_message()`, `%get_suggestion()` and `%get_severity()`. Use `%format()` for plain text. A parametric model's `%message()` also includes the affected sample and feature when available.
+
+### Control edits
+
+Curves, surfaces and volumes use the same `geometry` diagnostics. The location identifies `set`, `modify_xc` or `modify_wc`. Control indices start at one.
+
+| Code | Cause | Correction |
+| --- | --- | --- |
+| 1001 | Weight index out of bounds | Select an existing control point. |
+| 1002 | Weight count mismatch | Supply one weight per control point. |
+| 1003 | Invalid weight | Use a finite value greater than zero. |
+| 1004 | Point index out of bounds | Check the row in the control array. |
+| 1005 | Coordinate direction out of bounds | Choose an existing coordinate column. |
+| 1006 | Missing coordinates | Initialize the control array with at least one point and one coordinate. |
+| 1007 | Nonfinite coordinate | Replace NaN or infinity with a finite coordinate. |
+| 1008 | Replacement shape mismatch | Keep the array shape or pass `spatial=.true.` when promoting coordinates to XYZ. |
+
+A shared control edit can also fail while solving for continuity. The optional `diagnostic=` output of `continuity_control_correction` distinguishes incompatible array dimensions or an invalid control map (1409), numerical range (1410), workspace limits (1411), conflicting constraints (1412), nonpositive dependent weights (1413) and malformed equations (1414).
 
 ### Volume orientation
 

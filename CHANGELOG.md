@@ -1,5 +1,6 @@
 ## Unreleased
 
+- Report control point and weight errors consistently in ForCAD, Studio and the Assistant. Both `modify_Xc` and `modify_Wc` now accept an optional `changed=` output. Identical and rejected edits preserve sampled geometry, meshes and Undo history.
 - Use ForDebug v0.3.0 to report face extension failures consistently in ForCAD, Studio and the Assistant. At `extend_face`, codes 201, 202, 205 and 207 now map to 1403–1405, 1401–1402, 1406 and 1407–1408 respectively.
 - Measure reversed volumes in one pass. Pass `err=` and `warn_reversed=.true.` to `cmp_volume` to receive warning 1301 with the unsigned result. Design sweeps retain the original integration error and identify the failed response.
 

@@ -16,6 +16,8 @@ module studio_mcp_bridge
     use studio_mcp_paths, only: checked_export_path
     use studio_mcp_mesh, only: mesh_approval_summary,mesh_finding_revision
     use studio_mcp_dimension_inputs, only: read_dimension_change
+    use fordebug, only: debug
+    use studio_mcp_inspection, only: describe_diagnostic
     use studio_mcp_controls, only: control_approval_summary
     use studio_mcp_mailbox, only: max_mcp_request_bytes
     use studio_edit_history, only: document_undo_stamp
@@ -324,6 +326,7 @@ contains
         type(file_metadata) :: metadata
         integer :: i,count
         logical :: require_approval
+        type(debug) :: diagnostic
         character(:),allocatable :: name,payload,rejection
 
         if(.not.session_path_current(session))return
@@ -343,12 +346,12 @@ contains
                 end if
                 if(require_approval)then
                     payload=read_request(fd,request_file)
-                    if(queue_approval(fd,payload,rejection))return
+                    if(queue_approval(fd,payload,rejection,diagnostic))return
                 end if
                 status=rename_child(fd,request_file,fd,running_file,0_c_int)
                 if(status==0)then
                     if(require_approval)then
-                        call deliver_request(fd,from_assistant,payload,rejection)
+                        call deliver_request(fd,from_assistant,payload,rejection,diagnostic=diagnostic)
                     else
                         call deliver_request(fd,from_assistant)
                     end if
@@ -387,7 +390,8 @@ contains
         pending%decision=merge(approval_allowed,approval_denied,allowed)
     end subroutine decide_studio_mcp_approval
 
-    logical function queue_approval(directory,payload,rejection) result(queued)
+    logical function queue_approval(directory,payload,rejection,diagnostic) result(queued)
+        type(debug),intent(out) :: diagnostic
         integer(c_int),intent(in) :: directory
         character(*),intent(in) :: payload
         character(:),allocatable,intent(out) :: rejection
@@ -409,7 +413,7 @@ contains
         summary=''
         if(name=='edit_patch')then
             if(args%stringValue('op')=='control')then
-                call control_approval_summary(workspace,args,summary,rejection)
+                call control_approval_summary(workspace,args,summary,rejection,diagnostic)
             else if(args%stringValue('op')=='dimension')then
                 call read_dimension_change(workspace,args,id,formula,rejection,summary)
             else
@@ -565,7 +569,8 @@ contains
         valid=verify(name(5:),allowed)==0
     end function mailbox_name
 
-    subroutine deliver_request(directory,from_assistant,reviewed_payload,rejection,denied)
+    subroutine deliver_request(directory,from_assistant,reviewed_payload,rejection,denied,diagnostic)
+        type(debug),optional,intent(in) :: diagnostic
         integer(c_int),intent(in) :: directory
         logical,intent(in) :: from_assistant
         character(*),intent(in),optional :: reviewed_payload,rejection
@@ -590,6 +595,9 @@ contains
         end if
         if(len(problem)>0)then
             result=failed(problem)
+            if(present(diagnostic).and.present(reviewed_payload))then
+                if(payload==reviewed_payload.and.diagnostic%has_error())call describe_diagnostic(result,diagnostic,problem)
+            end if
             if(present(denied).and.present(reviewed_payload))then
                 if(denied.and.payload==reviewed_payload)then
                     call result%insert('denied',.true.)

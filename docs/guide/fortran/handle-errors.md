@@ -9,22 +9,24 @@ program retry_a_weight
     implicit none
     type(nurbs_curve) :: curve
     real(rk) :: weights(2)
+    logical :: changed
 
     call curve%set(Xc=reshape([0._rk,1._rk,0._rk,0._rk],[2,2]))
     if (.not. curve%err%ok) error stop "Could not build the line"
 
-    call curve%modify_Wc(W=0._rk, num=2)
+    call curve%modify_Wc(W=0._rk, num=2, changed=changed)
     if (curve%err%has_error()) then
+        if (changed .or. curve%err%get_code() /= 1003) error stop "Unexpected result"
         print '(a)', curve%err%format()
         call curve%err%reset()
-        call curve%modify_Wc(W=2._rk, num=2)
+        call curve%modify_Wc(W=2._rk, num=2, changed=changed)
     end if
-    if (.not. curve%err%ok) error stop "Weight edit failed"
+    if (curve%err%has_error() .or. .not. changed) error stop "Weight edit failed"
     weights = curve%get_Wc()
     print '(2f6.2)', weights
 end program
 ```
 
-The diagnostic identifies `modify_Wc` and the positive-weight requirement. The rejected edit preserves the original controls and weights. The successful retry prints `1.00  2.00`.
+Code `1003` at `modify_wc` identifies the invalid weight. The rejected edit preserves the original controls and weights. The successful retry prints `1.00  2.00`.
 
 Check `err%has_error()` immediately after a call that can fail. See [Diagnostics](../reference/api.html#diagnostics) for warnings and error codes. For operations that return a new patch, such as [range extraction](extract-a-subpatch.html), check the returned object’s diagnostic. In an integration loop, check the patch diagnostic after each quadrature call, as in [Integrate a field over a surface](integrate-a-surface-field.html).

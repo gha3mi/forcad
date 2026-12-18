@@ -334,6 +334,7 @@ contains
     end subroutine
 
     subroutine run_studio_edit_history_tests(ut, ti, output_dir)
+        use fordebug, only: debug
         type(unit_tests), intent(inout) :: ut
         integer, intent(inout) :: ti
         character(*), intent(in) :: output_dir
@@ -342,6 +343,7 @@ contains
         type(studio_document_t) :: doc, other
         type(single_patch_controls) :: original, edited, readback
         type(document_undo_result_t) :: undone
+        type(debug) :: diagnostic
         integer(int64) :: before, independent
         integer :: rank, id, other_id
         logical :: changed, redone
@@ -357,33 +359,42 @@ contains
             call read_single_patch_controls(rank, original, id, doc%patches)
             if (.not.original%valid) error stop 'Could not read the edited patch controls'
             before = document_undo_stamp(doc)
-            call commit_single_patch_controls(rank, original, changed, error, catalog=doc%patches, patch_id=id)
+            call commit_single_patch_controls(rank, original, changed, error, catalog=doc%patches, patch_id=id, diagnostic=diagnostic)
             call ut%test(ti)%check(name="An unchanged control net leaves history untouched", group="studio_edit_history", &
-                res=.not.changed .and. len(error)==0 .and. document_undo_stamp(doc)==before, expected=.true.)
+                res=diagnostic%ok .and. .not.changed .and. len(error)==0 .and. document_undo_stamp(doc)==before, expected=.true.)
             ti = ti + 1
             edited = original
             edited%points(3,1) = original%points(3,1) + 0.25_rk
             edited%weights(size(edited%weights)) = 0.0_rk
-            call commit_single_patch_controls(rank, edited, changed, error, catalog=doc%patches, patch_id=id)
+            call commit_single_patch_controls(rank, edited, changed, error, catalog=doc%patches, patch_id=id, diagnostic=diagnostic)
             call read_single_patch_controls(rank, readback, id, doc%patches)
             call ut%test(ti)%check(name="A rejected weight rolls back the coordinate edit", group="studio_edit_history", &
-                res=.not.changed .and. len(error)>0 .and. document_undo_stamp(doc)==before .and. same_controls(readback,original), &
+                res=.not.changed .and. diagnostic%get_code()==1003 .and. error==diagnostic%get_message() .and. &
+                document_undo_stamp(doc)==before .and. same_controls(readback,original), &
                 expected=.true.)
             ti = ti + 1
             edited = original
             edited%points(2,1) = ieee_value(0.0_rk,ieee_quiet_nan)
-            call commit_single_patch_controls(rank, edited, changed, error, catalog=doc%patches, patch_id=id)
+            call commit_single_patch_controls(rank, edited, changed, error, catalog=doc%patches, patch_id=id, diagnostic=diagnostic)
             call read_single_patch_controls(rank, readback, id, doc%patches)
             call ut%test(ti)%check(name="A nonfinite coordinate cannot enter history", group="studio_edit_history", &
-                res=.not.changed .and. len(error)>0 .and. document_undo_stamp(doc)==before .and. same_controls(readback,original), &
+                res=.not.changed .and. diagnostic%get_code()==1007 .and. error==diagnostic%get_message() .and. &
+                document_undo_stamp(doc)==before .and. same_controls(readback,original), &
                 expected=.true.)
+            ti = ti + 1
+            edited = original
+            edited%weights = original%weights(2:)
+            call commit_single_patch_controls(rank, edited, changed, error, catalog=doc%patches, patch_id=id, diagnostic=diagnostic)
+            call ut%test(ti)%check(name="An incomplete weight vector keeps the core count error", group="studio_edit_history", &
+                res=.not.changed .and. diagnostic%get_code()==1002 .and. error==diagnostic%get_message() .and. &
+                document_undo_stamp(doc)==before, expected=.true.)
             ti = ti + 1
             edited = original
             edited%weights(1) = 1.6_rk
             edited%points(3, 1) = original%points(3, 1) + 0.25_rk
-            call commit_single_patch_controls(rank, edited, changed, error, catalog=doc%patches, patch_id=id)
+            call commit_single_patch_controls(rank, edited, changed, error, catalog=doc%patches, patch_id=id, diagnostic=diagnostic)
             call ut%test(ti)%check(name="Control point and weight edit accepted", group="studio_edit_history", &
-                res=changed .and. len(error)==0, expected=.true.)
+                res=diagnostic%ok .and. changed .and. len(error)==0, expected=.true.)
             ti = ti + 1
             call read_single_patch_controls(rank, readback, id, doc%patches)
             call ut%test(ti)%check(name="Applied control net", group="studio_edit_history", &

@@ -79,7 +79,8 @@
 module forcad_nurbs_volume
 
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
-    use forcad_utils, only: coordinate_frame,place_frame_controls,valid_control_update
+    use forcad_utils, only: coordinate_frame,place_frame_controls,edit_coordinate,edit_coordinates, &
+        initialize_weights,edit_weight,edit_weights,check_coordinates
     use forcad_utils, only: fill_side,fill_axis,transfinite_controls,hex_face_perimeters,quad_perimeter
     use forcad_kinds, only: rk
     use forcad_utils, only: basis_bspline_der_all_active, tensor_basis_derivative_local
@@ -598,26 +599,8 @@ contains
 
         if (.not. this%err%ok) return
 
-        if (size(Xc,1) < 1 .or. size(Xc,2) < 1) then
-            call this%err%set(&
-                code       = 101,&
-                severity   = debug_error,&
-                category   = "forcad_nurbs_volume",&
-                message    = "Control points need at least one row and one coordinate.",&
-                location   = "set1",&
-                suggestion = "Provide Xc with shape [product(nc),ncoord], with positive dimensions.")
-            return
-        end if
-        if (.not. all(ieee_is_finite(Xc))) then
-            call this%err%set(&
-                code       = 100,&
-                severity   = debug_error,&
-                category   = "forcad_nurbs_volume",&
-                message    = "Control-point coordinates must all be finite.",&
-                location   = "set1",&
-                suggestion = "Remove NaN and infinite values from Xc before calling set().")
-            return
-        end if
+        call check_coordinates(Xc,"set",this%err)
+        if (.not.this%err%ok) return
 
         wrap_parameters_ = .false.
         if (present(wrap_parameters)) then
@@ -665,27 +648,8 @@ contains
         end if
         ncp = product(nc_)
 
-        if (present(Wc)) then
-            if (size(Wc) /= ncp) then
-                call this%err%set(&
-                    code       = 101,&
-                    severity   = debug_error,&
-                    category   = "forcad_nurbs_volume",&
-                    message    = "Weights length mismatch: size(Wc) must equal number of control points.",&
-                    location   = "set1",&
-                    suggestion = "Provide Wc with size(Wc) == nc(1)*nc(2)*nc(3).")
-                return
-            else if (.not. valid_weights(Wc)) then
-                call this%err%set(&
-                    code       = 105,&
-                    severity   = debug_error,&
-                    category   = "forcad_nurbs_volume",&
-                    message    = "Invalid rational weights: all weights must be finite and positive.",&
-                    location   = "set1",&
-                    suggestion = "Use strictly positive finite Wc values for rational NURBS geometry.")
-                return
-            end if
-        end if
+        call initialize_weights(this%Wc,Wc,ncp,this%rational,this%err)
+        if (.not.this%err%ok) return
 
         call invalidate_samples(this,space_changed=.true.)
         this%knot1 = knot1
@@ -695,13 +659,6 @@ contains
         this%nc = nc_
         this%Xc = Xc
         this%wrap_parameters = wrap_parameters_
-        if (present(Wc)) then
-            this%Wc = Wc
-            this%rational = nonuniform_weights(this%Wc)
-        else
-            if (allocated(this%Wc)) deallocate(this%Wc)
-            this%rational = .false.
-        end if
     end subroutine
     !===============================================================================
 
@@ -780,27 +737,8 @@ contains
             return
         end if
 
-        if (present(Wc)) then
-            if (size(Wc) /= ncp) then
-                call this%err%set(&
-                    code       = 101,&
-                    severity   = debug_error,&
-                    category   = "forcad_nurbs_volume", &
-                    message    = "Weights size mismatch in set2",&
-                    location   = "set2", &
-                    suggestion = "size(Wc) must equal nc(1)*nc(2)*nc(3).")
-                return
-            else if (.not. valid_weights(Wc)) then
-                call this%err%set(&
-                    code       = 105,&
-                    severity   = debug_error,&
-                    category   = "forcad_nurbs_volume",&
-                    message    = "Invalid rational weights: all weights must be finite and positive.",&
-                    location   = "set2",&
-                    suggestion = "Use strictly positive finite Wc values for rational NURBS geometry.")
-                return
-            end if
-        end if
+        call initialize_weights(this%Wc,Wc,ncp,this%rational,this%err)
+        if (.not.this%err%ok) return
 
         call invalidate_samples(this,space_changed=.true.)
         this%knot1 = knot1_
@@ -810,13 +748,6 @@ contains
         this%nc = nc_
         this%wrap_parameters = .false.
         if (allocated(this%Xc)) deallocate(this%Xc)
-        if (present(Wc)) then
-            this%Wc = Wc
-            this%rational = nonuniform_weights(this%Wc)
-        else
-            if (allocated(this%Wc)) deallocate(this%Wc)
-            this%rational = .false.
-        end if
     end subroutine
     !===============================================================================
 
@@ -2104,90 +2035,57 @@ contains
     !> author: Seyed Ali Ghasemi
     !> license: BSD 3-Clause
     !> Edit one finite coordinate without scanning or copying the control lattice.
-    !! Successful edits discard physical samples while retaining their parameters
+    !! A changed coordinate clears physical samples and retains their parameters
     !! for a subsequent `create()` call.
-    pure subroutine modify_Xc_scalar(this,X,num,dir)
+    pure subroutine modify_Xc_scalar(this, X, num, dir, changed)
         class(nurbs_volume), intent(inout) :: this
         real(rk), intent(in) :: X
         integer, intent(in) :: num,dir
-        if (.not. this%err%ok) return
-        if (.not. allocated(this%Xc)) then
-            call this%err%set(code=102,severity=debug_error,category="forcad_nurbs_volume", &
-                message="Control points are not set.",location="modify_Xc",suggestion="Initialize the control lattice first.")
-            return
-        end if
-        if (num<1 .or. num>size(this%Xc,1) .or. dir<1 .or. dir>size(this%Xc,2) .or. .not. ieee_is_finite(X)) then
-            call this%err%set(code=100,severity=debug_error,category="forcad_nurbs_volume", &
-                message="Control indices and the replacement coordinate must be valid.",location="modify_Xc", &
-                suggestion="Use an existing control and coordinate index with a finite value.")
-            return
-        end if
-        this%Xc(num,dir)=X
-        call invalidate_samples(this)
+        logical, optional, intent(out) :: changed !! True only if the stored values changed.
+        logical :: edited
+
+        call edit_coordinate(this%Xc,X,num,dir,edited,this%err)
+        if (edited) call invalidate_samples(this)
+        if (present(changed)) changed=edited
     end subroutine modify_Xc_scalar
 
     !> Replace all finite control coordinates atomically at the current shape.
     !! Set spatial=.true. to replace one- or two-coordinate controls with XYZ.
-    pure subroutine modify_Xc_all(this, Xc, spatial)
+    pure subroutine modify_Xc_all(this, Xc, spatial, changed)
         class(nurbs_volume), intent(inout) :: this
         real(rk), intent(in) :: Xc(:,:)
         logical, optional, intent(in) :: spatial
-        if (.not. this%err%ok) return
-        if (.not. allocated(this%Xc)) then
-            call this%err%set(code=102,severity=debug_error,category="forcad_nurbs_volume", &
-                message="Control points are not set.",location="modify_Xc",suggestion="Initialize the control lattice first.")
-            return
-        end if
-        if (.not. valid_control_update(Xc,shape(this%Xc),spatial)) then
-            call this%err%set(code=101,severity=debug_error,category="forcad_nurbs_volume", &
-                message="Invalid control dimensions or nonfinite replacement coordinates.",location="modify_Xc", &
-                suggestion="Keep the current shape, or use spatial=.true. to promote controls to XYZ.")
-            return
-        end if
-        this%Xc=Xc
-        call invalidate_samples(this)
+        logical, optional, intent(out) :: changed !! True only if the stored values changed.
+        logical :: edited
+
+        call edit_coordinates(this%Xc,Xc,spatial,edited,this%err)
+        if (edited) call invalidate_samples(this)
+        if (present(changed)) changed=edited
     end subroutine modify_Xc_all
 
     !> Replace one positive weight; polynomial volumes begin with implicit unit weights.
-    pure subroutine modify_Wc_scalar(this,W,num)
+    pure subroutine modify_Wc_scalar(this, W, num, changed)
         class(nurbs_volume), intent(inout) :: this
         real(rk), intent(in) :: W
         integer, intent(in) :: num
-        if (.not. this%err%ok) return
-        if (any(this%nc<1) .or. num<1 .or. num>product(this%nc)) then
-            call this%err%set(code=100,severity=debug_error,category="forcad_nurbs_volume", &
-                message="The weight index must belong to an initialized spline space.",location="modify_Wc", &
-                suggestion="Initialize the volume and use 1 <= num <= product(nc).")
-            return
-        end if
-        if (.not. ieee_is_finite(W) .or. W<=0.0_rk) then
-            call this%err%set(code=105,severity=debug_error,category="forcad_nurbs_volume", &
-                message="Replacement weights must be finite and strictly positive.",location="modify_Wc", &
-                suggestion="Use a positive finite weight.")
-            return
-        end if
-        if (.not. allocated(this%Wc)) allocate(this%Wc(product(this%nc)),source=1.0_rk)
-        if (this%Wc(num) /= W) then
-            this%Wc(num) = W
-            this%rational = nonuniform_weights(this%Wc, num)
-        end if
-        call invalidate_samples(this)
+        logical, optional, intent(out) :: changed !! True only if the stored values changed.
+        logical :: edited
+
+        call edit_weight(this%Wc,product(this%nc),W,num,this%rational,edited,this%err)
+        if (edited) call invalidate_samples(this)
+        if (present(changed)) changed=edited
     end subroutine modify_Wc_scalar
 
     !> Replace all weights atomically without changing the control lattice or knots.
-    pure subroutine modify_Wc_all(this,Wc)
+    pure subroutine modify_Wc_all(this, Wc, changed)
         class(nurbs_volume), intent(inout) :: this
         real(rk), intent(in) :: Wc(:)
-        if (.not. this%err%ok) return
-        if (any(this%nc<1) .or. size(Wc)/=product(this%nc) .or. .not. valid_weights(Wc)) then
-            call this%err%set(code=105,severity=debug_error,category="forcad_nurbs_volume", &
-                message="Replacement weights must match the control count and be finite and positive.",location="modify_Wc", &
-                suggestion="Provide one strictly positive weight for every stored control.")
-            return
-        end if
-        this%Wc=Wc
-        this%rational=nonuniform_weights(this%Wc)
-        call invalidate_samples(this)
+        logical, optional, intent(out) :: changed !! True only if the stored values changed.
+        logical :: edited
+
+        call edit_weights(this%Wc,product(this%nc),Wc,this%rational,edited,this%err)
+        if (edited) call invalidate_samples(this)
+        if (present(changed)) changed=edited
     end subroutine modify_Wc_all
 
     !> Drop derived geometry, optionally including topology, while keeping parameters.
