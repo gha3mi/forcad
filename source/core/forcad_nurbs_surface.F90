@@ -81,6 +81,7 @@
 module forcad_nurbs_surface
 
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
+    use forcad_utils, only: check_knot_vector, update_knot_values, check_interior_parameter, invalid_knot_direction
     use forcad_utils, only: coordinate_frame,place_frame_controls,edit_coordinate,edit_coordinates, &
         initialize_weights,edit_weight,edit_weights,check_coordinates
     use forcad_utils, only: basis_bspline_der_all_active, tensor_basis_derivative_local
@@ -224,6 +225,7 @@ module forcad_nurbs_surface
         procedure :: export_iges           !!> Export the surface as IGES entity 128.
         procedure, private :: modify_Xc_scalar, modify_Xc_all
         generic :: modify_Xc => modify_Xc_scalar, modify_Xc_all !!> Replace one coordinate or a fixed-shape control net.
+        procedure :: modify_knots          !!> Move interior knot groups without changing the controls or weights.
         procedure, private :: modify_Wc_scalar, modify_Wc_all
         generic :: modify_Wc => modify_Wc_scalar, modify_Wc_all !!> Replace one weight or all positive control weights.
         procedure :: get_multiplicity      !!> Return multiplicities of all distinct stored knots in one direction.
@@ -781,8 +783,10 @@ contains
             end if
             degree_ = degree(1:2)
             nc_ = [size(knot1) - degree_(1) - 1, size(knot2) - degree_(2) - 1]
-            ok = valid_knot_vector(knot1, nc_(1), degree_(1)) .and. &
-                valid_knot_vector(knot2, nc_(2), degree_(2))
+            call check_knot_vector(knot1,nc_(1),degree_(1),ok,this%err)
+            if (.not.ok) return
+            call check_knot_vector(knot2,nc_(2),degree_(2),ok,this%err)
+            if (.not.ok) return
         else
             call infer_knot_shape(knot1, knot2, size(Xc,1), degree_, nc_, ok)
         end if
@@ -1384,11 +1388,8 @@ contains
         call check_direction(this,dir,"split",left%err)
         if (left%err%ok) then
             knot=this%get_knot(dir)
-            if (.not.ieee_is_finite(Xt) .or. Xt<=knot(this%degree(dir)+1) .or. Xt>=knot(this%nc(dir)+1)) then
-                call left%err%set(code=107,severity=debug_error,category="forcad_nurbs_surface",location="split", &
-                    message="The split parameter must be finite and strictly inside the active interval.", &
-                    suggestion="Use an interior parameter without modulo wrapping.")
-            else
+            call check_interior_parameter(Xt,knot(this%degree(dir)+1),knot(this%nc(dir)+1),"split",left%err)
+            if (left%err%ok) then
                 left=this%restrict(dir,knot(this%degree(dir)+1),Xt)
                 if (left%err%ok) right=this%restrict(dir,Xt,knot(this%nc(dir)+1))
             end if
@@ -2489,6 +2490,29 @@ contains
         call Dlist%delete()
         call Plist%delete()
     end subroutine
+
+    !> Replace the interior knot values, keeping repeated groups and the active domain intact.
+    pure subroutine modify_knots(this,dir,knot,changed)
+        class(nurbs_surface), intent(inout) :: this
+        integer, intent(in) :: dir
+        real(rk), intent(in) :: knot(:)
+        logical, optional, intent(out) :: changed
+        logical :: edited
+
+        if (present(changed)) changed=.false.
+        if (.not.this%err%ok) return
+        select case(dir)
+        case(1)
+            call update_knot_values(this%knot1,this%nc(dir),this%degree(dir),knot,edited,this%err)
+        case(2)
+            call update_knot_values(this%knot2,this%nc(dir),this%degree(dir),knot,edited,this%err)
+        case default
+            call invalid_knot_direction(this%err)
+            return
+        end select
+        if (edited) call invalidate_samples(this,space_changed=.true.)
+        if (present(changed)) changed=edited
+    end subroutine modify_knots
     !===============================================================================
 
 

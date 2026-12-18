@@ -1,5 +1,6 @@
 module studio_forcad_parameter_parts
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
+    use fordebug, only: debug
     use forcad, only: rk, nurbs_curve, nurbs_surface, nurbs_volume
     implicit none(type, external)
     private
@@ -8,7 +9,8 @@ module studio_forcad_parameter_parts
 
 contains
 
-    subroutine parameter_parts(geometry,axis,lo,hi,split,left,right)
+    subroutine parameter_parts(geometry,axis,lo,hi,split,left,right,diagnostic)
+        type(debug), optional, intent(out) :: diagnostic
         class(*), intent(in) :: geometry
         integer,intent(in) :: axis
         real(rk),intent(in) :: lo,hi
@@ -26,6 +28,7 @@ contains
             else
                 upper_curve=geometry%restrict(lo,hi)
             end if
+            if (present(diagnostic)) diagnostic=upper_curve%err
             allocate(right,source=upper_curve)
         type is(nurbs_surface)
             if(split)then
@@ -34,6 +37,7 @@ contains
             else
                 upper_surface=geometry%restrict(axis,lo,hi)
             end if
+            if (present(diagnostic)) diagnostic=upper_surface%err
             allocate(right,source=upper_surface)
         type is(nurbs_volume)
             if(split)then
@@ -42,6 +46,7 @@ contains
             else
                 upper_volume=geometry%restrict(axis,lo,hi)
             end if
+            if (present(diagnostic)) diagnostic=upper_volume%err
             allocate(right,source=upper_volume)
         end select
     end subroutine parameter_parts

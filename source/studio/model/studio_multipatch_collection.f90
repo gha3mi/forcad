@@ -323,9 +323,10 @@ contains
         end if
     end subroutine publish_constructed_assembly
 
-    subroutine split_assembly_member(collection,group,source,axis,value,created,error,catalog,meshes,children)
+    subroutine split_assembly_member(collection,group,source,axis,value,created,error,catalog,meshes,children,diagnostic)
         use forcad, only: nurbs_multipatch_curve,nurbs_multipatch_surface,nurbs_curve,nurbs_surface
         use studio_single_patch, only: single_patch_name,studio_patch_resolution
+        type(debug), optional, intent(out) :: diagnostic
         type(multipatch_collection),intent(inout) :: collection
         integer,intent(in) :: group,source,axis
         real(rk),intent(in) :: value
@@ -362,7 +363,11 @@ contains
                 select type(native)
                 type is(nurbs_multipatch_curve)
                     call original%split_member_copy(member,axis,value,native,upper)
-                    if(.not.native%err%ok)return
+                    if(.not.native%err%ok)then
+                        error=trim(native%err%get_message())
+                        if(present(diagnostic))diagnostic=native%err
+                        return
+                    end if
                     njoin=native%get_nconnection()
                 end select
             type is(nurbs_multipatch_surface)
@@ -370,7 +375,11 @@ contains
                 select type(native)
                 type is(nurbs_multipatch_surface)
                     call original%split_member_copy(member,axis,value,native,upper)
-                    if(.not.native%err%ok)return
+                    if(.not.native%err%ok)then
+                        error=trim(native%err%get_message())
+                        if(present(diagnostic))diagnostic=native%err
+                        return
+                    end if
                     njoin=native%get_nconnection()
                 end select
             type is(nurbs_multipatch_volume)
@@ -378,7 +387,11 @@ contains
                 select type(native)
                 type is(nurbs_multipatch_volume)
                     call original%split_member_copy(member,axis,value,native,upper)
-                    if(.not.native%err%ok)return
+                    if(.not.native%err%ok)then
+                        error=trim(native%err%get_message())
+                        if(present(diagnostic))diagnostic=native%err
+                        return
+                    end if
                     njoin=native%get_nconnection()
                 end select
             class default

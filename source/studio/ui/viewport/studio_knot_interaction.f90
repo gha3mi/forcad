@@ -1,5 +1,7 @@
 ! Native pointer and keyboard knot editing for the parameter canvas.
 module studio_knot_interaction
+    use fordebug, only: debug
+    use studio_diagnostics, only: show_studio_diagnostic
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use, intrinsic :: iso_fortran_env, only: int64
     use, intrinsic :: iso_c_binding, only: c_associated
@@ -599,6 +601,7 @@ contains
     end subroutine update_knot_view
 
     subroutine sample_knot_drag(s)
+        type(debug) :: issue
         type(studio_t),intent(inout) :: s
         type(studio_native_patch) :: patch
         real(dp),allocatable :: knots(:)
@@ -607,7 +610,8 @@ contains
 
         knots=drag%original
         where(knots==drag%knot_at_start) knots=drag%preview
-        call stage_single_patch_knot_values(drag%kind,drag%axis,knots,patch,error,s%document%patches,drag%variant)
+        call stage_single_patch_knot_values(drag%kind,drag%axis,knots,patch,error,s%document%patches,drag%variant,issue)
+        call show_studio_diagnostic(s,issue,3500,'edit_patch')
         if (.not.allocated(patch%geometry)) return
         associate(grid=>s%knot_drag_grid)
             grid%counts=s%live_scene%sample_counts
@@ -631,6 +635,7 @@ contains
     end subroutine finish_drag
 
     subroutine commit_knot_move(s)
+        type(debug) :: issue
         type(studio_t),intent(inout),target :: s
         real(dp), allocatable :: candidate(:)
         real(dp) :: value,original
@@ -648,7 +653,9 @@ contains
         patch_id=drag%variant
         call cancel_knot_edit(s)
         where(candidate==original) candidate=value
-        call move_document_knots(s%document,s%entity_kind,patch_id,s%knot_axis,candidate,changed,error)
+        call move_document_knots(s%document,s%entity_kind,patch_id,s%knot_axis,candidate,changed,error,issue)
+        call show_studio_diagnostic(s,issue,5500,'edit_patch')
+        if(issue%has_error())return
         call report(s,merge(value,original,changed),'Move knot',error,changed)
     end subroutine commit_knot_move
 
@@ -690,6 +697,7 @@ contains
     end subroutine insert_at_pointer
 
     subroutine change_knot_count(s,value,remove,copies)
+        type(debug) :: issue
         type(studio_t), intent(inout), target :: s
         real(dp), intent(in) :: value
         logical, intent(in) :: remove
@@ -700,8 +708,13 @@ contains
         if(s%selected_multipatch>0.or.s%selected_mesh>0.or.s%selection%count()>1)return
         requested=1
         if(present(copies))requested=copies
-        call edit_document_knots(s%document,s%entity_kind,s%live_scene%variant,s%knot_axis,value,requested,remove,accepted,error)
-        if(accepted==0.and.len(error)==0)error='No knot copies could be changed.'
+        call edit_document_knots(s%document,s%entity_kind,s%live_scene%variant,s%knot_axis,value,requested,remove,accepted,error,issue)
+        call show_studio_diagnostic(s,issue,5500,'edit_patch')
+        if(issue%has_error())return
+        if(accepted==0.and.len(error)==0)then
+            call s%status%showMessage('No knot copies removed. The patch is unchanged.',4500)
+            return
+        end if
         operation=merge('Removed ','Inserted',remove)
         operation=trim(operation)//' '//integer_text(accepted)
         if(accepted<requested)operation=operation//' of '//integer_text(requested)

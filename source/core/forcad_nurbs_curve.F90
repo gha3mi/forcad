@@ -90,6 +90,7 @@ module forcad_nurbs_curve
 
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use forcad_kinds, only: rk
+    use forcad_utils, only: check_knot_vector, update_knot_values, check_interior_parameter
     use forcad_utils, only: coordinate_frame,place_frame_controls,edit_coordinate,edit_coordinates, &
         initialize_weights,edit_weight,edit_weights,check_coordinates
     use forcad_utils, only: valid_trace_side, tensor_ansatz, tensor_ansatz_element, curve_frame
@@ -212,6 +213,7 @@ module forcad_nurbs_curve
         procedure :: export_iges           !!> Export the curve as IGES entity 126.
         procedure, private :: modify_Xc_scalar, modify_Xc_all
         generic :: modify_Xc => modify_Xc_scalar, modify_Xc_all !!> Replace finite controls, retaining the sampling parameters.
+        procedure :: modify_knots          !!> Move interior knot groups without changing the controls or weights.
         procedure, private :: modify_Wc_scalar, modify_Wc_all
         generic :: modify_Wc => modify_Wc_scalar, modify_Wc_all !!> Replace positive weights, retaining the sampling parameters.
         procedure :: get_multiplicity      !!> Return multiplicities of all distinct stored knots.
@@ -475,7 +477,7 @@ contains
         logical, intent(in), optional :: wrap_parameters
             !! Enable half-open modulo evaluation on the active interval.
         integer :: degree_, nc_
-        logical :: wrap_parameters_
+        logical :: wrap_parameters_, ok
 
         if (.not. this%err%ok) return
 
@@ -491,16 +493,8 @@ contains
             degree_ = size(knot) - nc_ - 1
         end if
 
-        if (.not. valid_knot_vector(knot, nc_, degree_)) then
-            call this%err%set(&
-                code       = 103,&
-                severity   = debug_error,&
-                category   = "forcad_nurbs_curve",&
-                message    = "Invalid knot vector for the supplied control points.",&
-                location   = "set1",&
-                suggestion = "Use finite nondecreasing knots with size(knot) == nc + degree + 1 and degree < nc.")
-            return
-        end if
+        call check_knot_vector(knot,nc_,degree_,ok,this%err)
+        if (.not.ok) return
         call initialize_weights(this%Wc,Wc,nc_,this%rational,this%err)
         if (.not.this%err%ok) return
 
@@ -1807,6 +1801,20 @@ contains
         if (present(changed)) changed=edited
     end subroutine modify_Wc_all
 
+    !> Replace the interior knot values, keeping repeated groups and the active domain intact.
+    pure subroutine modify_knots(this,knot,changed)
+        class(nurbs_curve), intent(inout) :: this
+        real(rk), intent(in) :: knot(:)
+        logical, optional, intent(out) :: changed
+        logical :: edited
+
+        if (present(changed)) changed=.false.
+        if (.not.this%err%ok) return
+        call update_knot_values(this%knot,this%nc,this%degree,knot,edited,this%err)
+        if (edited) call invalidate_samples(this,space_changed=.true.)
+        if (present(changed)) changed=edited
+    end subroutine modify_knots
+
 
     !> Drop derived geometry, optionally including topology, while keeping parameters.
     pure subroutine invalidate_samples(this,space_changed)
@@ -2058,11 +2066,8 @@ contains
         if (.not.left%err%ok) return
         lo=knot_start(this%knot,this%nc,this%degree)
         hi=knot_end(this%knot,this%nc,this%degree)
-        if (.not.ieee_is_finite(Xt) .or. Xt<=lo .or. Xt>=hi) then
-            call left%err%set(code=107,severity=debug_error,category="forcad_nurbs_curve",location="split", &
-                message="The split parameter must be finite and strictly inside the active interval.", &
-                suggestion="Use an interior parameter without wrapping or snapping.")
-        else
+        call check_interior_parameter(Xt,lo,hi,"split",left%err)
+        if (left%err%ok) then
             left=this%restrict(lo,Xt)
             right=this%restrict(Xt,hi)
         end if

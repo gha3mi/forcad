@@ -571,6 +571,118 @@ contains
         end select
     end subroutine evaluate
 
+    subroutine check_knot_edits(ut,ti)
+        use forcad_utils, only: valid_knot_vector,check_knot_vector
+        use, intrinsic :: ieee_arithmetic, only: ieee_value, ieee_quiet_nan
+        use forcad, only: extrude
+        type(unit_tests), intent(inout) :: ut
+        integer, intent(inout) :: ti
+        type(nurbs_curve) :: edge,part
+        type(nurbs_surface) :: face,first,last
+        type(nurbs_volume) :: solid,a,b
+        real(rk) :: xyz(2,3),values(6)
+        type(debug) :: issue
+        real(rk), allocatable :: controls(:,:),weights(:)
+        logical :: changed,ok
+
+        xyz=0.0_rk
+        xyz(2,1)=1.0_rk
+        values=knots
+        values(3)=0.75_rk
+        call check_knot_vector(values,4,1,ok,issue)
+        call ut%test(ti)%check(name='The Boolean and diagnostic checks reject the same decreasing vector', &
+            res=.not.ok.and..not.valid_knot_vector(values,4,1).and.issue%get_code()==1104.and. &
+            issue%get_location()=='set',expected=.true.,group='forcad')
+        ti=ti+1
+        call issue%reset()
+        values=[-1.0_rk,0.0_rk,0.0_rk,1.0_rk,2.0_rk,3.0_rk]
+        call check_knot_vector(values(:4),2,1,ok,issue)
+        call ut%test(ti)%check(name='A nonclamped vector needs a nonempty active interval', &
+            res=.not.ok.and.issue%get_code()==1106,expected=.true.,group='forcad')
+        ti=ti+1
+        call edge%set(knot=[0.0_rk,0.0_rk,0.0_rk,1.0_rk],Xc=xyz,degree=1)
+        call ut%test(ti)%check(name='The constructor reports excessive knot multiplicity', &
+            res=edge%err%get_code()==1105.and.edge%err%get_category()=='parameterization',expected=.true.,group='forcad')
+        ti=ti+1
+        call edge%err%reset()
+        call edge%set(Xc=xyz,Wc=[1.0_rk,2.0_rk])
+        face=extrude(edge,[0.0_rk,1.0_rk,0.0_rk])
+        solid=extrude(face,[0.0_rk,0.0_rk,1.0_rk])
+        call edge%insert_knots([mid],[huge(1)])
+        call ut%test(ti)%check(name='Insertion rejects a count that would overflow the final multiplicity', &
+            res=edge%err%get_code()==1118.and.edge%err%get_location()=='insert_knots',expected=.true.,group='forcad')
+        ti=ti+1
+        call edge%err%reset()
+        call edge%insert_knots([mid],[2])
+        call face%insert_knots(2,[mid],[2])
+        call solid%insert_knots(3,[mid],[2])
+        call solid%create(res1=3,res2=3,res3=3)
+        controls=solid%get_Xc()
+        weights=solid%get_Wc()
+        call solid%modify_knots(3,knots,changed)
+        part=edge%reparameterize(1.0_rk,nearest(1.0_rk,1.0_rk))
+        call ut%test(ti)%check(name='A collapsed mapped knot span has a distinct range diagnostic', &
+            res=part%err%get_code()==1116.and.part%err%get_location()=='reparameterize'.and. &
+            all(edge%get_knot()==knots),expected=.true.,group='forcad')
+        ti=ti+1
+        call ut%test(ti)%check(name='Unchanged knots preserve the sampled volume', &
+            res=solid%err%ok.and..not.changed.and.size(solid%get_Xg(),1)==27,expected=.true.,group='forcad')
+        ti=ti+1
+        values=knots
+        values(3)=0.25_rk
+        call edge%modify_knots(values)
+        call face%modify_knots(2,values)
+        call solid%modify_knots(3,values,changed)
+        ok=edge%err%get_code()==1110.and.face%err%get_code()==1110.and.solid%err%get_code()==1110
+        call edge%err%reset()
+        call face%err%reset()
+        call solid%err%reset()
+        call ut%test(ti)%check(name='Splitting a repeated group leaves all three ranks unchanged', &
+            res=ok.and..not.changed.and.all(edge%get_knot()==knots).and.all(face%get_knot(2)==knots).and. &
+            all(solid%get_knot(3)==knots).and.size(solid%get_Xg(),1)==27,expected=.true.,group='forcad')
+        ti=ti+1
+        values(4)=0.25_rk
+        call edge%modify_knots(values)
+        call face%modify_knots(2,values)
+        call solid%modify_knots(3,values,changed)
+        call ut%test(ti)%check(name='Retry moves the entire group and preserves rational controls', &
+            res=changed.and.all(edge%get_knot()==values).and.all(face%get_knot(2)==values).and.all(solid%get_knot(3)==values).and. &
+            all(solid%get_Xc()==controls).and.all(solid%get_Wc()==weights).and.size(solid%get_Xg())==0, &
+            expected=.true.,group='forcad')
+        ti=ti+1
+        a=solid%reverse(3)
+        values(3:4)=0.75_rk
+        call ut%test(ti)%check(name='Reversal maps the moved knot group in the selected direction', &
+            res=a%err%ok.and.all(a%get_knot(3)==values),expected=.true.,group='forcad')
+        ti=ti+1
+        values(1)=-1.0_rk
+        call edge%modify_knots(values)
+        values(1)=ieee_value(0.0_rk,ieee_quiet_nan)
+        call face%modify_knots(2,values)
+        call solid%modify_knots(4,values)
+        call ut%test(ti)%check(name='Knot edits distinguish a moved endpoint, a nonfinite knot and an invalid direction', &
+            res=edge%err%get_code()==1109.and.face%err%get_code()==1103.and.solid%err%get_code()==1121, &
+            expected=.true.,group='forcad')
+        ti=ti+1
+        call edge%err%reset()
+        call face%err%reset()
+        call solid%err%reset()
+        call face%split(1,0.0_rk,first,last)
+        call solid%split(3,1.0_rk,a,b)
+        call ut%test(ti)%check(name='Endpoint splits return the same cause on both outputs', &
+            res=first%err%get_code()==1113.and.last%err%get_code()==1113.and.a%err%get_code()==1113.and. &
+            b%err%get_code()==1113.and.b%err%get_location()=='split',expected=.true.,group='forcad')
+        ti=ti+1
+        part=edge%restrict(-mid,mid)
+        first=face%reparameterize(1,1.0_rk,0.0_rk)
+        b=solid%restrict(3,values(1),mid)
+        call ut%test(ti)%check(name='Invalid intervals retain the public operation and an actionable cause', &
+            res=part%err%get_code()==1115.and.first%err%get_code()==1114.and.first%err%get_location()=='reparameterize'.and. &
+            b%err%get_code()==1114.and.b%err%get_category()=='parameterization'.and.len_trim(b%err%get_suggestion())>0, &
+            expected=.true.,group='forcad')
+        ti=ti+1
+    end subroutine check_knot_edits
+
     subroutine check_control_edits(ut,ti)
         use, intrinsic :: ieee_arithmetic, only: ieee_value, ieee_quiet_nan, ieee_positive_inf
         use forcad, only: extrude
@@ -743,6 +855,7 @@ contains
         call run_sensitivity_tests(ut,ti)
         call run_trace_tests(ut,ti)
         call check_control_edits(ut,ti)
+        call check_knot_edits(ut,ti)
     end subroutine run_facade_tests
 
     pure logical function agrees(actual, reference)

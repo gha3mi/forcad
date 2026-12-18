@@ -11,7 +11,9 @@ module studio_parameter_editor
         QLabel, QPushButton, QRegularExpressionValidator, Qt_AlignCenter, Qt_ItemIsEditable, Qt_ItemIsEnabled, &
         Qt_ItemIsSelectable, Qt_ScrollBarAlwaysOff, QTableWidget, QTableWidgetItem, QValidator_Acceptable, &
         QVBoxLayout, QWidget, qt_slot_int
-    use studio_document, only: studio_document_t
+    use fordebug, only: debug
+    use studio_state, only: studio_t
+    use studio_diagnostics, only: record_studio_diagnostic
     use studio_multipatch_refinement, only: move_document_knots
     use studio_single_patch, only: single_patch_info, read_single_patch
     use studio_theme, only: dialog_layout,size_dialog, studio_active_edge, studio_selected_fill, studio_style_primary
@@ -34,7 +36,7 @@ module studio_parameter_editor
         type(QTableWidget) :: table
         type(QRegularExpressionValidator) :: decimal
         type(single_patch_info) :: patch
-        type(studio_document_t), pointer :: document=>null()
+        type(studio_t), pointer :: workspace=>null()
         integer, allocatable :: group_start(:)
         integer :: kind,axis,patch_id
         logical :: changed=.false., loading=.false.
@@ -113,11 +115,10 @@ contains
         call button%setChecked(.true.)
     end subroutine check_parameter_direction
 
-    logical function edit_single_patch_knot_values(parent,kind,axis,document,patch_id) result(changed)
-        class(QWidget), intent(in) :: parent
+    logical function edit_single_patch_knot_values(workspace,kind,axis,patch_id) result(changed)
         integer, intent(in) :: kind,patch_id
         integer, intent(inout) :: axis
-        type(studio_document_t), intent(inout), target :: document
+        type(studio_t), intent(inout), target :: workspace
         type(parameter_editor), target :: editor
         type(QVBoxLayout) :: layout
         type(QFormLayout) :: form
@@ -131,18 +132,18 @@ contains
         if (kind<1.or.kind>3.or.axis<1.or.axis>kind) return
         ! The adapter sets metadata before evaluating the probe and its derivatives.
         call read_single_patch(kind,[0.5_c_double,0.5_c_double,0.5_c_double],axis,editor%patch, &
-            patch_id=patch_id,catalog=document%patches)
+            patch_id=patch_id,catalog=workspace%document%patches)
         if (.not.allocated(editor%patch%knots)) return
         if (editor%patch%dimension/=kind.or.size(editor%patch%knots)<2) return
         editor%kind=kind
         editor%axis=axis
         editor%patch_id=patch_id
-        editor%document=>document
-        editor%dialog=QDialog(parent)
+        editor%workspace=>workspace
+        editor%dialog=QDialog(workspace%window)
         call editor%dialog%setObjectName(prefix//'Editor')
         call editor%dialog%setWindowTitle('Knot values')
         call editor%dialog%setMinimumSize(510,330)
-        call size_dialog(editor%dialog,parent,600,390)
+        call size_dialog(editor%dialog,workspace%window,600,390)
         call editor%dialog%setStyleSheet( &
             'QTableWidget#studioKnotValuesTable { background:#16212a; alternate-background-color:#1b2933;'// &
             'selection-background-color:'//studio_selected_fill//'; selection-color:#f5fafc; gridline-color:#334653; }'// &
@@ -270,7 +271,7 @@ contains
             axis=index_+1
             if (axis<1.or.axis>editor%kind.or.axis==editor%axis) return
             call read_single_patch(editor%kind,[0.5_c_double,0.5_c_double,0.5_c_double],axis,patch, &
-                patch_id=editor%patch_id,catalog=editor%document%patches)
+                patch_id=editor%patch_id,catalog=editor%workspace%document%patches)
             if (allocated(patch%knots)) then
                 if (patch%dimension==editor%kind.and.size(patch%knots)>=2) then
                     editor%axis=axis
@@ -333,9 +334,11 @@ contains
         real(c_double) :: value
         type(QTableWidgetItem) :: item
         character(:), allocatable :: text,error
-        integer :: row,first,last,previous,focus
+        type(debug) :: issue
+        integer :: row,first,last,focus
 
         accepted=.false.
+        focus=-1
         candidate=editor%patch%knots
         do row=1,size(editor%group_start)-1
             first=editor%group_start(row)
@@ -350,26 +353,17 @@ contains
                 call focus_knot(editor,row-1)
                 return
             end if
-            if (.not.interior_knot(editor,value)) then
-                call show_error(editor,'Keep interior knots strictly inside the active interval.')
-                call focus_knot(editor,row-1)
-                return
-            end if
+            if (focus<0) focus=row-1
             candidate(first:last)=value
         end do
-        do row=2,size(editor%group_start)-1
-            previous=editor%group_start(row-1)
-            first=editor%group_start(row)
-            if (candidate(first)>candidate(previous)) cycle
-            call show_error(editor,'Keep consecutive knot groups in strictly ascending order.')
-            focus=row-1
-            if (candidate(first)==editor%patch%knots(first)) focus=row-2
-            call focus_knot(editor,focus)
-            return
-        end do
-        call move_document_knots(editor%document,editor%kind,editor%patch_id,editor%axis,candidate,editor%changed,error)
+        call move_document_knots(editor%workspace%document,editor%kind,editor%patch_id,editor%axis, &
+            candidate,editor%changed,error,issue)
         accepted=len(error)==0
-        if (.not.accepted) call show_error(editor,error)
+        call record_studio_diagnostic(editor%workspace,issue,operation='edit_patch')
+        if (.not.accepted) then
+            call show_error(editor,error)
+            if (focus>=0) call focus_knot(editor,focus)
+        end if
     end function apply_knots
 
     subroutine apply_edit(data)

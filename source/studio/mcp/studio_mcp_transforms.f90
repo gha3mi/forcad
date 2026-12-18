@@ -225,6 +225,8 @@ contains
     end subroutine read_pattern_placement
 
     subroutine handle_deformation_request(s,args,result,error,inspect)
+        use fordebug, only: debug
+        use studio_mcp_inspection, only: describe_diagnostic
         use studio_ui, only: prepare_workspace_deformation,active_length_unit
         use studio_viewport_deformation, only: open_deformation_controls,close_deformation_controls,sync_lattice_preview
         type(studio_t),intent(inout),target :: s
@@ -233,6 +235,7 @@ contains
         character(:),allocatable,intent(out) :: error
         logical,intent(in) :: inspect
         type(deformation_edit),allocatable :: edit
+        type(debug) :: issue
         type(QJsonArray) :: steps
         type(QJsonObject) :: item
         type(mcp_coordinates) :: coordinates
@@ -322,7 +325,8 @@ contains
                     error='Expected a lattice edit object.'
                 else
                     item=steps%objectAt(i-1)
-                    call apply_lattice_step(edit,item,coordinates,error)
+                    call apply_lattice_step(edit,item,coordinates,error,issue)
+                    if(.not.issue%ok)call describe_diagnostic(result,issue,error)
                     if(.not.inspect.and.i==steps%size().and.len(error)==0.and.item%contains('handle'))then
                         point=edit%lattice%handle_position(item%intValue('handle'))
                         call insert_numbers(result,'handle_position',point)
@@ -381,7 +385,9 @@ contains
         call result%insert('lattice_frame',edit%frame_name)
     end subroutine
 
-    subroutine apply_lattice_step(edit,item,coordinates,error)
+    subroutine apply_lattice_step(edit,item,coordinates,error,issue)
+        use fordebug, only: debug
+        type(debug),intent(out) :: issue
         type(deformation_edit),intent(inout) :: edit
         type(QJsonObject),intent(in) :: item
         type(mcp_coordinates),intent(in) :: coordinates
@@ -432,7 +438,7 @@ contains
                 if(tol<0.0_dp)return
                 tol=model_length(tol,coordinates%model_unit,coordinates%unit)
             end if
-            call edit_lattice_structure(edit,op,axis,error,value,tol,upper)
+            call edit_lattice_structure(edit,op,axis,error,value,tol,upper,issue)
             return
         end if
         error='Supply a current handle with a position, offset or positive weight.'

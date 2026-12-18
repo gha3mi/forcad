@@ -957,8 +957,10 @@ module studio_ui
             type(studio_t), intent(inout), target :: s
         end subroutine reverse_patch
 
-        module subroutine apply_patch_range(s,axis,lower,upper,splitting,created,error,split_members)
+        module subroutine apply_patch_range(s,axis,lower,upper,splitting,created,error,split_members,diagnostic)
+            use fordebug, only: debug
             implicit none(type, external)
+            type(debug), optional, intent(out) :: diagnostic
             type(studio_t), intent(inout), target :: s
             integer, intent(in) :: axis
             real(dp), intent(in) :: lower, upper

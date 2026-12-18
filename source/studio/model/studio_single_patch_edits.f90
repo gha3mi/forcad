@@ -1,5 +1,6 @@
 submodule (studio_single_patch) studio_single_patch_edits
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
+    use forcad_utils, only: check_interior_parameter
     use studio_forcad, only: parameter_parts, replace_native_controls, replace_native_knot_values, &
         edit_native_knots, insert_native_knots, edit_native_degree, reparameterize_patch, reverse_patch
     implicit none(type, external)
@@ -38,7 +39,7 @@ contains
     module procedure commit_single_patch_knot
         type(patch_entry) :: candidate
         character(:),allocatable :: operation
-        call prepare_knot_count(kind,axis,knot,repeats,remove,candidate,accepted,operation,error,catalog,patch_id)
+        call prepare_knot_count(kind,axis,knot,repeats,remove,candidate,accepted,operation,error,catalog,patch_id,diagnostic)
         if(accepted==0)return
         error='ForCAD could not sample the edited patch.'
         if(.not.publish_edit(candidate,operation,axis,catalog,error))accepted=0
@@ -47,61 +48,42 @@ contains
     module procedure stage_single_patch_knot
         type(patch_entry) :: candidate
         character(:),allocatable :: operation
-        call prepare_knot_count(kind,axis,knot,repeats,remove,candidate,accepted,operation,error,catalog,patch_id)
+        call prepare_knot_count(kind,axis,knot,repeats,remove,candidate,accepted,operation,error,catalog,patch_id,diagnostic)
         if(accepted>0)call move_alloc(candidate%geometry,patch%geometry)
     end procedure stage_single_patch_knot
 
-    subroutine prepare_knot_count(kind,axis,knot,repeats,remove,candidate,accepted,operation,error,catalog,patch_id)
+    subroutine prepare_knot_count(kind,axis,knot,repeats,remove,candidate,accepted,operation,error,catalog,patch_id,diagnostic)
+        type(debug), optional, intent(out) :: diagnostic
         integer,intent(in) :: kind,axis,repeats
         real(c_double),intent(in) :: knot
         logical,intent(in) :: remove
         type(patch_entry),intent(out) :: candidate
         integer,intent(out) :: accepted
         character(:),allocatable,intent(out) :: operation,error
-        type(studio_patch_catalog),optional,intent(inout) :: catalog
+        type(studio_patch_catalog),optional,intent(in) :: catalog
         integer,optional,intent(in) :: patch_id
-        real(rk) :: value,lo,hi
-        integer :: multiplicity,controls,applied,difference
+        type(debug) :: issue
+        integer :: controls,applied
 
         accepted=0
         error='Choose a parameter direction of the current patch.'
         if (kind<1.or.kind>3.or.axis<1.or.axis>kind) return
-        error='Enter a finite knot value and a positive count.'
-        if (.not.ieee_is_finite(knot).or.repeats<1) return
+        error='Enter a positive knot count.'
+        if (repeats<1) return
         error='ForCAD could not load the patch.'
         if (.not.resolve_patch_snapshot(kind,candidate,patch_id,catalog)) return
-        value=real(knot,rk)
-        lo=candidate%bounds(1,axis)
-        hi=candidate%bounds(2,axis)
-        error='Enter a knot in the active parameter interval.'
-        if (.not.ieee_is_finite(value).or.value<lo.or.value>hi) return
-        multiplicity=count(candidate%axes(axis)%knots==value)
         controls=candidate%controls(axis)
-
-        if (remove) then
-            operation='knot removal'
-            error='Select a stored knot strictly inside the active interval.'
-            if (value<=lo.or.value>=hi.or.multiplicity==0) return
-            error='The removal count must fit the knot multiplicity.'
-            if (repeats>multiplicity) return
-        else
-            operation='knot insertion'
-            error='The requested insertion exceeds the knot multiplicity limit.'
-            if (repeats>candidate%degree(axis)+1-multiplicity) return
-        end if
-
-        error='ForCAD rejected the '//operation//'.'
-        if (.not.edit_native_knots(candidate%geometry,axis,value,repeats,remove,applied)) return
-        if (remove.and.applied==0) then
-            error='ForCAD could not remove this knot while preserving the patch geometry.'
+        operation=trim(merge('knot removal  ','knot insertion',remove))
+        if (.not.edit_native_knots(candidate%geometry,axis,real(knot,rk),repeats,remove,applied,issue)) then
+            error=trim(issue%get_message())
+            if (present(diagnostic)) diagnostic=issue
             return
         end if
-        if (applied<1.or.applied>repeats) return
+        error=''
+        if (applied==0) return
+        error='ForCAD could not read the edited patch.'
         if (.not.refresh_patch_metadata(candidate)) return
-
-        difference=merge(-applied,applied,remove)
-        if (candidate%controls(axis)/=controls+difference) return
-        if (count(candidate%axes(axis)%knots==value)/=multiplicity+difference) return
+        if (candidate%controls(axis)/=controls+merge(-applied,applied,remove)) return
         accepted=applied
         error=''
     end subroutine prepare_knot_count
@@ -160,11 +142,11 @@ contains
     end procedure commit_single_patch_degree
 
     module procedure read_single_patch_bounds
-        type(patch_entry) :: snapshot
+        type(patch_inspection) :: patch
 
-        bounds=0.0_rk
-        valid=copy_patch_snapshot(kind,variant,snapshot,catalog)
-        if(valid)bounds=snapshot%bounds
+        call read_patch_inspection(kind,variant,catalog,patch,0,0,0,0)
+        valid=patch%valid
+        bounds=real(patch%bounds,rk)
     end procedure read_single_patch_bounds
 
     module procedure stage_native_patch_refinement
@@ -179,7 +161,7 @@ contains
         do axis=1,kind
             if(.not.directions(axis))cycle
             if(present(knot_values))then
-                call stage_member_knot(candidate,axis,knot_values(axis),mapped(axis),steps,error)
+                call stage_member_knot(candidate,axis,knot_values(axis),mapped(axis),steps,error,diagnostic)
             else
                 call stage_member_elevation(candidate,axis,steps,error)
             end if
@@ -194,7 +176,8 @@ contains
         error=''
     end procedure stage_native_patch_refinement
 
-    subroutine stage_member_knot(candidate,axis,knot,mapped,steps,error)
+    subroutine stage_member_knot(candidate,axis,knot,mapped,steps,error,diagnostic)
+        type(debug), optional, intent(out) :: diagnostic
         type(patch_entry), intent(inout) :: candidate
         integer, intent(in) :: axis,steps
         real(rk), intent(inout) :: knot
@@ -202,23 +185,24 @@ contains
         character(:), allocatable, intent(out) :: error
         real(rk) :: value,nearest
         integer(int64) :: projected
-        integer :: multiplicity,controls,remaining_count,direction
+        integer :: controls,remaining_count,direction
+        type(debug) :: issue
 
         value=knot
-        error='The mapped knot must be inside the active interval.'
-        if(.not.ieee_is_finite(value))return
-        if(value<=candidate%bounds(1,axis).or.value>=candidate%bounds(2,axis))return
-        associate(knots=>candidate%axes(axis)%knots)
-            if(mapped)then
+        if(mapped)then
+            call check_interior_parameter(value,candidate%bounds(1,axis),candidate%bounds(2,axis),'insert_knots',issue)
+            if(.not.issue%ok)then
+                error=trim(issue%get_message())
+                if(present(diagnostic))diagnostic=issue
+                return
+            end if
+            associate(knots=>candidate%axes(axis)%knots)
                 nearest=knots(minloc(abs(knots-value),dim=1))
                 if(abs(nearest-value)<=2.0_rk*max(spacing(nearest),spacing(value)))then
                     if(nearest>candidate%bounds(1,axis).and.nearest<candidate%bounds(2,axis))value=nearest
                 end if
-            end if
-            multiplicity=count(knots==value)
-        end associate
-        error='The requested insertion exceeds the knot multiplicity limit.'
-        if(steps>candidate%degree(axis)+1-multiplicity)return
+            end associate
+        end if
         controls=candidate%controls(axis)
         error='The refined patch would exceed the supported index range.'
         remaining_count=huge(remaining_count)
@@ -228,10 +212,13 @@ contains
             remaining_count=remaining_count/int(projected)
         end do
         error='ForCAD rejected the knot insertion.'
-        if(.not.insert_native_knots(candidate%geometry,axis,[value],[steps]))return
+        if(.not.insert_native_knots(candidate%geometry,axis,[value],[steps],issue))then
+            error=trim(issue%get_message())
+            if(present(diagnostic))diagnostic=issue
+            return
+        end if
         if(.not.refresh_patch_metadata(candidate))return
         if(candidate%controls(axis)/=controls+steps)return
-        if(count(candidate%axes(axis)%knots==value)/=multiplicity+steps)return
         knot=value
         error=''
     end subroutine stage_member_knot
@@ -408,23 +395,25 @@ contains
 
     module procedure commit_single_patch_interval
         type(patch_entry) :: candidate
+        type(debug) :: issue
         real(rk) :: lo,hi
 
         changed=.false.
         error='Choose a parameter direction of the current patch.'
         if (kind<1.or.kind>3.or.axis<1.or.axis>kind) return
-        error='Enter finite bounds with the lower value below the upper value.'
-        if (.not.all(ieee_is_finite([lower,upper])).or.lower>=upper) return
         lo=real(lower,rk)
         hi=real(upper,rk)
-        if (.not.all(ieee_is_finite([lo,hi])).or.lo>=hi) return
-        if (.not.ieee_is_finite(hi-lo)) return
         error='ForCAD could not load the patch.'
         if (.not.resolve_patch_snapshot(kind,candidate,patch_id,catalog)) return
         error=''
         if (all(candidate%bounds(:,axis)==[lo,hi])) return
 
-        call reparameterize_patch(candidate%geometry,axis,lo,hi)
+        call reparameterize_patch(candidate%geometry,axis,lo,hi,issue)
+        if (.not.issue%ok) then
+            error=trim(issue%get_message())
+            if (present(diagnostic)) diagnostic=issue
+            return
+        end if
         error='ForCAD could not represent this parameter interval.'
         if (.not.refresh_patch_metadata(candidate)) return
         if (any(candidate%bounds(:,axis)/=[lo,hi])) return
@@ -436,7 +425,7 @@ contains
 
     module procedure commit_single_patch_knot_values
         type(patch_entry) :: candidate
-        call prepare_knot_values(kind,axis,knots,candidate,changed,error,catalog,patch_id)
+        call prepare_knot_values(kind,axis,knots,candidate,changed,error,catalog,patch_id,diagnostic)
         if (.not.changed) return
         error='ForCAD could not sample the edited patch.'
         changed=publish_edit(candidate,'knot value edit',axis,catalog,error)
@@ -445,64 +434,67 @@ contains
     module procedure stage_single_patch_knot_values
         type(patch_entry) :: candidate
         logical :: changed
-        call prepare_knot_values(kind,axis,knots,candidate,changed,error,catalog,patch_id)
+        call prepare_knot_values(kind,axis,knots,candidate,changed,error,catalog,patch_id,diagnostic)
         if (changed) call move_alloc(candidate%geometry,patch%geometry)
     end procedure stage_single_patch_knot_values
 
-    subroutine prepare_knot_values(kind,axis,knots,candidate,changed,error,catalog,patch_id)
+    subroutine prepare_knot_values(kind,axis,knots,candidate,changed,error,catalog,patch_id,diagnostic)
+        type(debug), optional, intent(out) :: diagnostic
         integer,intent(in) :: kind,axis
         real(c_double),intent(in) :: knots(:)
         type(patch_entry), intent(out) :: candidate
         logical,intent(out) :: changed
         character(:),allocatable,intent(out) :: error
-        type(studio_patch_catalog),optional,intent(inout) :: catalog
+        type(studio_patch_catalog),optional,intent(in) :: catalog
         integer,optional,intent(in) :: patch_id
-        real(rk), allocatable :: values(:)
-        integer :: n
+        type(debug) :: issue
 
         changed=.false.
         error='Choose a parameter direction of the current patch.'
         if (kind<1.or.kind>3.or.axis<1.or.axis>kind) return
         error='ForCAD could not load the patch.'
+        ! A drag often ends at its starting point. Compare the stored axis before copying a large control net.
+        if (present(catalog).and.present(patch_id)) then
+            if (same_knots(catalog,kind,patch_id,axis,knots)) then
+                error=''
+                return
+            end if
+        end if
         if (.not.resolve_patch_snapshot(kind,candidate,patch_id,catalog)) return
-        error='Supply the complete knot vector with finite values.'
-        n=size(candidate%axes(axis)%knots)
-        if (size(knots)/=n.or..not.all(ieee_is_finite(knots))) return
-        values=real(knots,rk)
-        if (.not.all(ieee_is_finite(values))) return
-
-        associate(old=>candidate%axes(axis)%knots,bounds=>candidate%bounds(:,axis))
-        error='Use the parameter interval editor to change the bounds.'
-        if (any((old<=bounds(1).or.old>=bounds(2)).and.values/=old)) return
-        error='Keep the knot groups in order and preserve their multiplicities.'
-        if (any(values(2:)<values(:n-1))) return
-        if (any((old(2:)==old(:n-1)).neqv.(values(2:)==values(:n-1)))) return
-        error=''
-        if (all(values==old)) return
-        end associate
-
-        candidate%axes(axis)%knots=values
-        error='ForCAD rejected the edited knot vector.'
-        if (.not.replace_native_knot_values(candidate%geometry,candidate%axes,candidate%degree)) return
-        if (.not.refresh_patch_metadata(candidate)) return
-        if (any(candidate%axes(axis)%knots/=values)) return
-        changed=.true.
+        if (.not.replace_native_knot_values(candidate%geometry,axis,real(knots,rk),changed,issue)) then
+            error=trim(issue%get_message())
+            if (present(diagnostic)) diagnostic=issue
+            return
+        end if
+        if (changed) candidate%axes(axis)%knots(:)=real(knots,rk)
         error=''
     end subroutine prepare_knot_values
 
+    logical function same_knots(catalog,kind,id,axis,values) result(same)
+        type(studio_patch_catalog), intent(in) :: catalog
+        integer, intent(in) :: kind,id,axis
+        real(c_double), intent(in) :: values(:)
+
+        same=.false.
+        if (.not.allocated(catalog%catalogs(kind)%entries)) return
+        if (.not.catalog%patch_available(kind,id)) return
+        associate(entry=>catalog%catalogs(kind)%entries(id))
+            if (.not.allocated(entry%axes(axis)%knots)) return
+            if (size(entry%axes(axis)%knots)/=size(values)) return
+            same=all(entry%axes(axis)%knots==values)
+        end associate
+    end function same_knots
+
     module procedure commit_single_patch_split
-
-
-        call publish_parameter_parts(kind,axis,value,value,created,error,split=.true.,catalog=catalog,patch_id=patch_id)
+        call publish_parameter_parts(kind,axis,value,value,created,error,split=.true.,catalog=catalog,patch_id=patch_id,diagnostic=diagnostic)
     end procedure commit_single_patch_split
 
     module procedure commit_single_patch_extract
-
-
-        call publish_parameter_parts(kind,axis,lower,upper,created,error,split=.false.,catalog=catalog,patch_id=patch_id)
+        call publish_parameter_parts(kind,axis,lower,upper,created,error,split=.false.,catalog=catalog,patch_id=patch_id,diagnostic=diagnostic)
     end procedure commit_single_patch_extract
 
-    subroutine publish_parameter_parts(kind,axis,lower,upper,created,error,split,catalog,patch_id)
+    subroutine publish_parameter_parts(kind,axis,lower,upper,created,error,split,catalog,patch_id,diagnostic)
+        type(debug), optional, intent(out) :: diagnostic
         integer,intent(in) :: kind,axis
         real(c_double),intent(in) :: lower,upper
         integer,intent(out) :: created
@@ -513,7 +505,8 @@ contains
         type(patch_entry) :: source,left,right
         type(patch_entry),allocatable :: resized(:)
         type(patch_edit) :: edit
-        real(rk) :: lo,hi,start,finish
+        type(debug) :: issue
+        real(rk) :: lo,hi
         integer :: count,variant
         character(*),parameter :: directions='UVW'
         character(:),allocatable :: suffix
@@ -535,21 +528,21 @@ contains
 
             if(.not.resolve_patch_snapshot(kind,source,patch_id,owner))return
             lo=real(lower,rk); hi=real(upper,rk)
-            start=source%bounds(1,axis); finish=source%bounds(2,axis)
             if(split)then
-                error='Enter a finite split parameter strictly inside the active interval.'
-                if(.not.ieee_is_finite(lo).or.lo<=start.or.lo>=finish)return
                 suffix=' · Upper '//directions(axis:axis)
                 edit%operation='split'
                 error='ForCAD could not split the patch at this parameter.'
             else
-                error='Enter finite increasing bounds inside the active interval.'
-                if(.not.all(ieee_is_finite([lo,hi])).or.lo<start.or.hi>finish.or.lo>=hi)return
                 suffix=' · '//directions(axis:axis)//' extract'
                 edit%operation='parameter extraction'
                 error='ForCAD could not extract geometry in this range.'
             end if
-            call parameter_parts(source%geometry,axis,lo,hi,split,left%geometry,right%geometry)
+            call parameter_parts(source%geometry,axis,lo,hi,split,left%geometry,right%geometry,issue)
+            if(.not.issue%ok)then
+                error=trim(issue%get_message())
+                if(present(diagnostic))diagnostic=issue
+                return
+            end if
             right%dimension=kind
             right%resolution=source%resolution
             if(.not.refresh_patch_metadata(right))return

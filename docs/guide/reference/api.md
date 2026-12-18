@@ -114,6 +114,34 @@ Curves, surfaces and volumes use the same `geometry` diagnostics. The location i
 
 A shared control edit can also fail while solving for continuity. The optional `diagnostic=` output of `continuity_control_correction` distinguishes incompatible array dimensions or an invalid control map (1409), numerical range (1410), workspace limits (1411), conflicting constraints (1412), nonpositive dependent weights (1413) and malformed equations (1414).
 
+### Knot values and parameter intervals
+
+Use `modify_knots` to move whole interior knot groups. The curve form takes the complete vector. For a surface or volume, pass the direction first (1 for U, 2 for V, 3 for W). Moving knots can change the shape. The control points, weights and active endpoints stay fixed.
+
+```fortran
+! Move an existing group at V = 0.5 to 0.4 on a volume.
+knots = volume%get_knot(2)
+where (knots == 0.5_rk) knots = 0.4_rk
+call volume%modify_knots(2, knots, changed)
+if (volume%err%has_error()) error stop volume%err%get_message()
+if (changed) call volume%create()
+```
+
+Declare `knots` as `real(rk), allocatable :: knots(:)` and `changed` as `logical`. An identical vector keeps the current samples. To change the bounds, use `reparameterize`. To change multiplicity, use `insert_knots` or [remove knots](../fortran/remove-a-knot.html). A valid removal can accept fewer copies than requested, including zero. Check `removed` before updating dependent data.
+
+| Code | Cause | Correction |
+| --- | --- | --- |
+| 1101–1102 | Invalid degree or knot count | Use a degree below the control count and provide control count + degree + 1 knots. |
+| 1103–1106 | Nonfinite, decreasing or over-repeated knots, or a zero-length active domain | Use finite nondecreasing groups with at most degree + 1 copies and distinct active endpoints. |
+| 1107–1108 | Missing patch data or a changed knot count | Initialize the patch and start from its complete knot vector. |
+| 1109–1110 | A fixed knot moved or a group split, crossed or merged | Keep the endpoints and exterior knots fixed. Move repeated values together between adjacent groups. |
+| 1111–1112 | Mismatched request lengths or negative counts | Provide one nonnegative count per value. |
+| 1113 | Split or linked insertion outside the open interval | Choose a value strictly between the active endpoints. |
+| 1114–1116 | Invalid bounds, out-of-domain extraction or loss of distinct knots | Use finite increasing bounds. Keep extractions within the active domain and allow enough precision for each span. |
+| 1117–1118 | Insertion outside the domain or above the multiplicity limit | Check the domain and existing copies. Periodic knots allow at most degree copies. |
+| 1119–1120 | Unavailable removal or invalid tolerance | Use exact stored interior values, available counts and a finite nonnegative tolerance. |
+| 1121 | Invalid knot direction | Choose an axis present on the patch. |
+
 ### Mesh sizing
 
 [Check cell counts before sampling](../fortran/sample-a-multipatch.html) with `resolve_mesh_cells`. Each entry in `conflicts` identifies the interface, both members and the corresponding axes. With synchronization off, unequal counts are allowed for separate grids.

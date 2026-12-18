@@ -114,6 +114,7 @@ module forcad_multipatch
 
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use, intrinsic :: iso_fortran_env, only: int64
+    use forcad_utils, only: check_interior_parameter
     use forcad_utils, only: minimum_constraint_correction, valid_weight, invalid_weight, invalid_coordinate
     use fordebug, only: debug, debug_error
     use forcad_utils, only: bernstein_span, equilibrate_field_row, eval_bernstein_endpoint, &
@@ -269,11 +270,8 @@ contains
         knot=patch_axis_knots(patches(member),axis)
         lo=knot(degrees(axis)+1)
         hi=knot(counts(axis)+1)
-        if (.not.(parameter>lo.and.parameter<hi)) then
-            call err%set(code=202,severity=debug_error,category=patch_category(rank),location="split_member", &
-                message="The split parameter must be inside the member's active interval.",suggestion="Choose an interior parameter.")
-            return
-        end if
+        call check_interior_parameter(parameter,lo,hi,"split_member",err)
+        if (.not.err%ok) return
         allocate(ptr(npatch+1),next(npatch),links(2*njoin),queue(npatch),dirs(npatch),fraction(npatch),values(npatch),upper(npatch))
         ptr=0
         do i=1,njoin

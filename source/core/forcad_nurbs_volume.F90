@@ -79,6 +79,7 @@
 module forcad_nurbs_volume
 
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
+    use forcad_utils, only: check_knot_vector, update_knot_values, check_interior_parameter, invalid_knot_direction
     use forcad_utils, only: coordinate_frame,place_frame_controls,edit_coordinate,edit_coordinates, &
         initialize_weights,edit_weight,edit_weights,check_coordinates
     use forcad_utils, only: fill_side,fill_axis,transfinite_controls,hex_face_perimeters,quad_perimeter
@@ -223,6 +224,7 @@ module forcad_nurbs_volume
         procedure :: export_iges           !!> Report that trivariate IGES export is unsupported.
         procedure, private :: modify_Xc_scalar, modify_Xc_all
         generic :: modify_Xc => modify_Xc_scalar, modify_Xc_all !!> Edit one coordinate or the complete control array.
+        procedure :: modify_knots          !!> Move interior knot groups without changing the controls or weights.
         procedure, private :: modify_Wc_scalar, modify_Wc_all
         generic :: modify_Wc => modify_Wc_scalar, modify_Wc_all !!> Edit one weight or the complete weight vector.
         procedure :: get_multiplicity      !!> Return multiplicities of all distinct stored knots in one direction.
@@ -630,9 +632,12 @@ contains
             end if
             degree_ = degree(1:3)
             nc_ = [size(knot1) - degree_(1) - 1, size(knot2) - degree_(2) - 1, size(knot3) - degree_(3) - 1]
-            ok = valid_knot_vector(knot1, nc_(1), degree_(1)) .and. &
-                valid_knot_vector(knot2, nc_(2), degree_(2)) .and. &
-                valid_knot_vector(knot3, nc_(3), degree_(3))
+            call check_knot_vector(knot1,nc_(1),degree_(1),ok,this%err)
+            if (.not.ok) return
+            call check_knot_vector(knot2,nc_(2),degree_(2),ok,this%err)
+            if (.not.ok) return
+            call check_knot_vector(knot3,nc_(3),degree_(3),ok,this%err)
+            if (.not.ok) return
         else
             call infer_knot_shape(knot1, knot2, knot3, size(Xc,1), degree_, nc_, ok)
         end if
@@ -1291,6 +1296,9 @@ contains
         call check_extraction(this,dir,err,"split")
         if (err%ok) then
             knot=this%get_knot(dir)
+            call check_interior_parameter(Xt,knot(this%degree(dir)+1),knot(this%nc(dir)+1),"split",err)
+        end if
+        if (err%ok) then
             left=this%restrict(dir,knot_start(knot,this%nc(dir),this%degree(dir)),Xt)
             right=this%restrict(dir,Xt,knot_end(knot,this%nc(dir),this%degree(dir)))
             if (.not.left%err%ok) err=left%err
@@ -2087,6 +2095,31 @@ contains
         if (edited) call invalidate_samples(this)
         if (present(changed)) changed=edited
     end subroutine modify_Wc_all
+
+    !> Replace the interior knot values, keeping repeated groups and the active domain intact.
+    pure subroutine modify_knots(this,dir,knot,changed)
+        class(nurbs_volume), intent(inout) :: this
+        integer, intent(in) :: dir
+        real(rk), intent(in) :: knot(:)
+        logical, optional, intent(out) :: changed
+        logical :: edited
+
+        if (present(changed)) changed=.false.
+        if (.not.this%err%ok) return
+        select case(dir)
+        case(1)
+            call update_knot_values(this%knot1,this%nc(dir),this%degree(dir),knot,edited,this%err)
+        case(2)
+            call update_knot_values(this%knot2,this%nc(dir),this%degree(dir),knot,edited,this%err)
+        case(3)
+            call update_knot_values(this%knot3,this%nc(dir),this%degree(dir),knot,edited,this%err)
+        case default
+            call invalid_knot_direction(this%err)
+            return
+        end select
+        if (edited) call invalidate_samples(this,space_changed=.true.)
+        if (present(changed)) changed=edited
+    end subroutine modify_knots
 
     !> Drop derived geometry, optionally including topology, while keeping parameters.
     pure subroutine invalidate_samples(this,space_changed)

@@ -101,6 +101,7 @@ contains
         call check_assistant_assembly_inspection()
         call check_assistant_mesh_preview()
         call check_connected_extension()
+        call check_parameter_edits()
         call check_wrapped_volume()
         call check_mesh_split()
 
@@ -512,6 +513,121 @@ contains
             call state%window%delete()
         end subroutine
 
+        subroutine check_parameter_edits()
+            use studio_multipatch_refinement, only: edit_document_knots,move_document_knots
+            use studio_single_patch, only: patch_inspection,read_patch_inspection
+            type(studio_t),target :: state
+            type(patch_inspection) :: data
+            type(debug) :: issue
+            integer :: rank,id,applied
+            integer(int64) :: before,inserted,moved
+            logical :: changed
+            character(:),allocatable :: target
+
+            call initialize_state(state)
+            call build_ui(state,empty_document=.true.)
+            call new_studio_project(state,output_dir)
+            call construct_studio_primitive(box_shape,'Knot edits',[0.0_rk,0.0_rk,0.0_rk],[2.0_rk,1.0_rk,1.0_rk], &
+                rank,id,error,catalog=state%document%patches)
+            call check_error()
+            target='"target":{"kind":"volume","id":'//integer_text(id)//'},"axis":"U",'
+            before=document_undo_stamp(state%document)
+            call check_parameter_request(state,target//'"op":"split","value":0',1113,'split')
+            call check_parameter_request(state,target//'"op":"extract","lower":-1,"upper":1',1115,'restrict')
+            call check_parameter_request(state,target//'"op":"set_interval","lower":1,"upper":1',1114,'reparameterize')
+            call check_parameter_request(state,target//'"op":"insert_knot","value":0.5,"count":3',1118,'insert_knots')
+            call check_parameter_request(state,target//'"op":"remove_knot","value":0.5',1119,'remove_knots')
+            call check_parameter_request(state,target//'"op":"move_knot","value":0,"to":-1',1109,'modify_knots')
+            call edit_document_knots(state%document,rank,id,1,0.5_rk,2,.false.,applied,error,issue)
+            inserted=document_undo_stamp(state%document)
+            call check('Valid insertion after rejection records the accepted count once',issue%ok.and.applied==2.and. &
+                len(error)==0.and.inserted/=before)
+            call check_parameter_request(state,target//'"op":"set_knot_values","values":[0,0,0.2,0.5,1,1]',1110,'modify_knots')
+            call move_document_knots(state%document,rank,id,1,[0.0_rk,0.0_rk,0.5_rk,0.5_rk,1.0_rk,1.0_rk],changed,error,issue)
+            call check('Unchanged knot groups do not create history',issue%ok.and.len(error)==0.and..not.changed.and. &
+                document_undo_stamp(state%document)==inserted)
+            call move_document_knots(state%document,rank,id,1,[0.0_rk,0.0_rk,0.25_rk,0.25_rk,1.0_rk,1.0_rk],changed,error,issue)
+            moved=document_undo_stamp(state%document)
+            call read_patch_inspection(rank,id,state%document%patches,data,0,6,0,0)
+            call check('Retry updates the whole repeated group and cached inspection metadata',issue%ok.and.changed.and. &
+                moved/=inserted.and.all(data%axes(1)%knots(3:4)==0.25_rk))
+            call edit_document_knots(state%document,rank,id,1,0.25_rk,2,.true.,applied,error,issue)
+            call check('Removal accepts just the copies that preserve the patch',issue%ok.and.applied==1.and.len(error)==0)
+            call check_unchanged_removal(state,target)
+            call undo_document_edit(state%document,undone)
+            call check('One Undo restores the moved group before partial removal',undone%changed.and. &
+                document_undo_stamp(state%document)==moved)
+            call undo_document_edit(state%document,undone)
+            call check('One Undo restores the insertion before the move',undone%changed.and. &
+                document_undo_stamp(state%document)==inserted)
+            call undo_document_edit(state%document,undone)
+            call check('One Undo restores the original patch',undone%changed.and.document_undo_stamp(state%document)==before)
+            call state%window%delete()
+        end subroutine check_parameter_edits
+
+        subroutine check_unchanged_removal(state,target)
+            use studio_mcp_refinement, only: patch_approval_summary
+            type(studio_t),intent(inout),target :: state
+            character(*),intent(in) :: target
+            type(debug) :: issue
+            type(QJsonDocument) :: json
+            type(QJsonObject) :: args,result
+            character(:),allocatable :: summary
+            integer(int64) :: before
+
+            before=document_undo_stamp(state%document)
+            json=QJsonDocument_fromJson('{'//target//'"op":"remove_knot","value":0.25}')
+            args=json%object()
+            call patch_approval_summary(state,args,summary,error,issue)
+            call execute_operation(state,'edit_patch',args,result)
+            call check('An unremovable copy is a successful no-op, with no Undo or diagnostic',issue%ok.and. &
+                len(error)==0.and.index(summary,'0 of 1')>0.and.result%boolValue('ok').and.result%intValue('applied')==0.and. &
+                .not.result%boolValue('changed').and..not.result%contains('diagnostic').and.document_undo_stamp(state%document)==before)
+            call result%delete()
+            call args%delete()
+            call json%delete()
+        end subroutine check_unchanged_removal
+
+        subroutine check_parameter_request(state,fields,code,location,inspect)
+            use studio_mcp_refinement, only: patch_approval_summary,preview_refinement
+            type(studio_t),intent(inout),target :: state
+            character(*),intent(in) :: fields,location
+            integer,intent(in) :: code
+            logical,optional,intent(in) :: inspect
+            type(debug) :: issue
+            type(QJsonDocument) :: json
+            type(QJsonObject) :: args,result,reported
+            character(:),allocatable :: summary
+            integer(int64) :: before
+            logical :: ok
+
+            before=document_undo_stamp(state%document)
+            json=QJsonDocument_fromJson('{'//fields//'}')
+            args=json%object()
+            call patch_approval_summary(state,args,summary,error,issue)
+            ok=issue%get_code()==code.and.issue%get_location()==location.and.issue%get_category()=='parameterization'.and. &
+                issue%has_error().and.len_trim(issue%get_suggestion())>0.and.document_undo_stamp(state%document)==before
+            if(present(inspect))then
+                result=QJsonObject()
+                call preview_refinement(state,args,result,error)
+                reported=result%objectValue('diagnostic')
+                ok=ok.and.reported%intValue('code')==code.and.reported%stringValue('location')==location
+                call reported%delete()
+                call result%delete()
+            end if
+            call execute_operation(state,'edit_patch',args,result)
+            reported=result%objectValue('diagnostic')
+            call check('Read-only approval and rejected edit share the cause for '//location,ok.and. &
+                .not.result%boolValue('ok').and.reported%intValue('code')==code.and.reported%stringValue('location')==location.and. &
+                reported%stringValue('category')==issue%get_category().and.reported%stringValue('severity')=='error'.and. &
+                reported%stringValue('message')==issue%get_message().and.reported%stringValue('suggestion')==issue%get_suggestion().and. &
+                document_undo_stamp(state%document)==before)
+            call reported%delete()
+            call result%delete()
+            call args%delete()
+            call json%delete()
+        end subroutine check_parameter_request
+
         subroutine check_shared_weights(state,group,mesh_id)
             use studio_multipatch_controls, only: multipatch_controls_t,multipatch_control_preview_t, &
                 read_document_multipatch_controls,preview_document_multipatch_controls,commit_document_multipatch_controls
@@ -661,6 +777,8 @@ contains
                 call check('Conforming extension mesh', allocated(mesh%connected_points) .and. size(mesh%parts)==3)
                 call check('Joined faces share mesh nodes', mesh%nodes<sum([(size(mesh%parts(added)%points,1),added=1,3)]))
             end associate
+            call check_parameter_request(state,'"op":"insert_knot","target":{"kind":"assembly","id":'//integer_text(first)// &
+                '},"member":'//integer_text(left)//',"axis":"V","value":0',1113,'insert_knots',inspect=.true.)
             call check_shared_weights(state,first,generated%id)
             call undo_document_edit(state%document,undone)
             call check('Undo extension mesh', undone%changed)
@@ -1860,6 +1978,7 @@ contains
         end subroutine
 
         subroutine check_deformation_ranks()
+            type(debug) :: issue
             type(studio_document_t) :: model
             type(deformation_edit) :: edit
             type(multipatch_draft) :: group
@@ -1933,12 +2052,12 @@ contains
                 call edit_lattice_structure(edit,'elevate',axis,error)
                 call check_error()
                 call check('Refinement preserves each bound control of a weighted lattice', maxval(abs(edit%mapped-before))<=1.0e-11_rk)
-                call edit_lattice_structure(edit,'move',axis,error,4.0_rk,upper=8.0_rk)
+                call edit_lattice_structure(edit,'move',axis,error,4.0_rk,upper=8.0_rk,diagnostic=issue)
                 call check('Reject moving a knot outside the domain', &
-                    len(error)>0 .and. all(edit%lattice%volume%get_knot(axis)<=7.0_rk))
-                call edit_lattice_structure(edit,'move',axis,error,4.0_rk,upper=4.5_rk)
+                    issue%get_code()==1110.and.error==issue%get_message().and.all(edit%lattice%volume%get_knot(axis)<=7.0_rk))
+                call edit_lattice_structure(edit,'move',axis,error,4.0_rk,upper=4.5_rk,diagnostic=issue)
                 call check_error()
-                call check('Knot groups preserve multiplicity', count(edit%lattice%volume%get_knot(axis)==4.5_rk)==2)
+                call check('Knot groups preserve multiplicity', issue%ok.and.count(edit%lattice%volume%get_knot(axis)==4.5_rk)==2)
                 call apply_deformation_edit(model,edit,changed,error)
                 call check_error()
                 call check('The deformed multipatch stays valid', changed .and. model%multipatches%groups(g)%validation%valid)

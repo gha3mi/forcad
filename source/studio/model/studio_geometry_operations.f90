@@ -1,4 +1,5 @@
 module studio_geometry_operations
+    use fordebug, only: debug
     use, intrinsic :: iso_c_binding, only: c_double
     use studio_forcad, only: rk, affine_transform_t, extract_native_slice, studio_native_patch
     use studio_document, only: studio_document_t, document_has_patch, document_mesh_count, &
@@ -70,7 +71,8 @@ contains
         end if
     end subroutine commit_document_transform
 
-    subroutine commit_patch_range(document,kind,source,axis,lower,upper,splitting,created,error,split_members)
+    subroutine commit_patch_range(document,kind,source,axis,lower,upper,splitting,created,error,split_members,diagnostic)
+        type(debug), optional, intent(out) :: diagnostic
         type(studio_document_t), intent(inout) :: document
         integer, intent(in) :: kind,source,axis
         real(c_double), intent(in) :: lower,upper
@@ -89,7 +91,7 @@ contains
             do group=1,count_multipatches(document%multipatches)
                 if(.not.multipatch_contains(document%multipatches,group,kind,source))cycle
                 call split_assembly_member(document%multipatches,group,source,axis,real(lower,rk),created,error, &
-                    document%patches,document%meshes,children)
+                    document%patches,document%meshes,children,diagnostic)
                 if(len(error)>0)return
                 call refresh_studio_scene(document%scene,catalog=document%patches)
                 do i=1,size(children,2)
@@ -106,9 +108,9 @@ contains
         source_visible=studio_scene_is_visible(document%scene,kind,source,catalog=document%patches)
         call get_studio_material(document%scene,kind,source,rgb,opacity)
         if(splitting)then
-            call commit_single_patch_split(kind,axis,lower,created,error,catalog=document%patches,patch_id=source)
+            call commit_single_patch_split(kind,axis,lower,created,error,catalog=document%patches,patch_id=source,diagnostic=diagnostic)
         else
-            call commit_single_patch_extract(kind,axis,lower,upper,created,error,catalog=document%patches,patch_id=source)
+            call commit_single_patch_extract(kind,axis,lower,upper,created,error,catalog=document%patches,patch_id=source,diagnostic=diagnostic)
         end if
         if(len(error)>0.or.created==0)return
         call refresh_studio_scene(document%scene,catalog=document%patches)

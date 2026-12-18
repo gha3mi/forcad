@@ -1,4 +1,6 @@
 submodule(studio_ui) studio_ui_patch_tools
+    use fordebug, only: debug
+    use studio_diagnostics, only: show_studio_diagnostic
     use studio_signals, only: connect_notification
     use studio_selection_status, only: knot_status_text
     use studio_status_hints, only: register_status_menu
@@ -63,8 +65,6 @@ contains
     end procedure on_control_move
 
     module procedure apply_control_values
-        use fordebug, only: debug
-        use studio_diagnostics, only: show_studio_diagnostic
         use studio_state, only: selected_patch_controls
         use studio_multipatch_controls, only: assembly_control_ids,set_control_displacement
         type(debug) :: diagnostic
@@ -198,6 +198,7 @@ contains
     end procedure reverse_patch
 
     module procedure apply_patch_range
+        type(debug) :: issue
         integer :: kind,source
         character(:),allocatable :: name,message
 
@@ -208,7 +209,12 @@ contains
         if(axis<1.or.axis>kind)return
         source=s%live_scene%variant
         name=single_patch_name(kind,source,catalog=s%document%patches)
-        call commit_patch_range(s%document,kind,source,axis,lower,upper,splitting,created,error,split_members)
+        call commit_patch_range(s%document,kind,source,axis,lower,upper,splitting,created,error,split_members,issue)
+        if(present(diagnostic))then
+            diagnostic=issue
+        else
+            call show_studio_diagnostic(s,issue,5500,'edit_patch')
+        end if
         if(len(error)>0.or.created==0)return
         if(splitting)then
             message='Split '//name//' at '//parameter_directions(axis:axis)//' = '//number_text(lower)
@@ -354,13 +360,16 @@ contains
     end procedure apply_inline_interval
 
     subroutine apply_parameter_interval(s,axis,lower,upper)
+        type(debug) :: issue
         type(studio_t), intent(inout), target :: s
         integer, intent(in) :: axis
         real(dp), intent(in) :: lower,upper
         character(:), allocatable :: error
         logical :: changed
 
-        call commit_single_patch_interval(s%entity_kind,axis,lower,upper,changed,error,catalog=s%document%patches,patch_id=s%live_scene%variant)
+        call commit_single_patch_interval(s%entity_kind,axis,lower,upper,changed,error,s%document%patches,s%live_scene%variant,issue)
+        call show_studio_diagnostic(s,issue,5500,'edit_patch')
+        if(issue%has_error())return
         if(len(error)>0)then
             call show_patch_issue(s,error,5500)
             return
@@ -652,7 +661,8 @@ contains
     end subroutine
 
     ! Read the same fields for the delayed interface highlight and the final edit.
-    subroutine linked_refinement(s,error,plan,changed)
+    subroutine linked_refinement(s,error,plan,changed,diagnostic)
+        type(debug), optional, intent(out) :: diagnostic
         type(studio_t),intent(inout) :: s
         character(:),allocatable,intent(out) :: error
         type(multipatch_refinement_plan_t),optional,intent(out) :: plan
@@ -670,14 +680,15 @@ contains
             end if
             steps=r%steps%value()
             if(present(plan))then
-                call plan_multipatch_refinement(s%document,r%assembly,r%patch,r%axis,steps,plan,error,knot)
+                call plan_multipatch_refinement(s%document,r%assembly,r%patch,r%axis,steps,plan,error,knot,diagnostic)
             else if(present(changed))then
-                call commit_multipatch_refinement(s%document,r%assembly,r%patch,r%axis,steps,error,changed,knot)
+                call commit_multipatch_refinement(s%document,r%assembly,r%patch,r%axis,steps,error,changed,knot,diagnostic)
             end if
         end associate
     end subroutine
 
     subroutine show_linked_directions(data)
+        type(debug) :: issue
         class(*),intent(inout),optional :: data
         type(studio_t),pointer :: s
         type(multipatch_refinement_plan_t) :: plan
@@ -687,10 +698,14 @@ contains
         s=>callback_workspace(data)
         if(.not.associated(s))return
         if(s%refinement%assembly==0.or..not.refinement_current(s))return
-        call linked_refinement(s,error,plan=plan)
+        call linked_refinement(s,error,plan=plan,diagnostic=issue)
         if(len(error)>0)then
             call s%refinement%action%setEnabled(.false.)
-            call s%status%showMessage(error,4500,warning=.true.)
+            if(issue%has_error())then
+                call show_studio_diagnostic(s,issue,4500,'edit_patch')
+            else
+                call s%status%showMessage(error,4500,warning=.true.)
+            end if
             return
         end if
         s%refinement_preview_kind=plan%kind
@@ -744,6 +759,7 @@ contains
     end subroutine
 
     subroutine commit_refinement(data)
+        type(debug) :: issue
         class(*),optional,intent(inout) :: data
         type(studio_t),pointer :: s
         integer :: axis,accepted,steps,degree
@@ -765,7 +781,9 @@ contains
             axis=r%axis
             steps=r%steps%value()
             if(r%assembly>0)then
-                call linked_refinement(s,error,changed=changed)
+                call linked_refinement(s,error,changed=changed,diagnostic=issue)
+                call show_studio_diagnostic(s,issue,5500,'edit_patch')
+                if(issue%has_error())return
                 if(len(error)>0)then
                     call show_patch_issue(s,error,5500)
                     return
@@ -819,7 +837,7 @@ contains
 
         if(.not.can_remove_knot(s,any_direction=.true.))return
         axis=s%knot_axis
-        if(.not.edit_single_patch_knot_values(s%window,s%entity_kind,axis,document=s%document,patch_id=s%live_scene%variant))return
+        if(.not.edit_single_patch_knot_values(s,s%entity_kind,axis,s%live_scene%variant))return
         s%live_scene%valid=.false.
         call select_entity(s,s%entity_kind)
         direction=parameter_directions(axis:axis)
@@ -827,6 +845,7 @@ contains
     end procedure run_knot_values_editor
 
     module procedure on_knot_interaction
+        type(debug) :: issue
         integer::row,created
         character(:),allocatable :: text
 
@@ -835,8 +854,9 @@ contains
                 call show_patch_issue(s,'Select just one patch to split.',4500)
                 return
             end if
-            call apply_patch_range(s,s%knot_axis,value,value,.true.,created,text)
-            if(len(text)>0)call show_patch_issue(s,text,5500)
+            call apply_patch_range(s,s%knot_axis,value,value,.true.,created,text,diagnostic=issue)
+            call show_studio_diagnostic(s,issue,5500,'edit_patch')
+            if(len(text)>0.and.issue%ok)call show_patch_issue(s,text,5500)
             return
         end if
         if(operation=='Select knot tool')then

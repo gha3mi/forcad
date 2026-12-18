@@ -8,7 +8,7 @@ module studio_mcp_bridge
     use studio_ai_cursor, only: set_studio_ai_tool_cursor, hide_studio_ai_cursor
     use studio_state, only: studio_t,studio_callback_t
     use studio_storage_paths, only: studio_work_directory
-    use studio_mcp_refinement, only: refinement_approval_summary
+    use studio_mcp_refinement, only: patch_approval_summary
     use studio_presentation_text, only: integer_text
     use studio_mcp_interfaces, only: reviewed_assembly
     use studio_multipatch, only: multipatch_draft
@@ -417,7 +417,7 @@ contains
             else if(args%stringValue('op')=='dimension')then
                 call read_dimension_change(workspace,args,id,formula,rejection,summary)
             else
-                call refinement_approval_summary(workspace,args,summary,rejection)
+                call patch_approval_summary(workspace,args,summary,rejection,diagnostic)
             end if
         end if
         if(name=='build_model'.and.args%contains('preview_revision'))then

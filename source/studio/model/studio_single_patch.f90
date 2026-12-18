@@ -433,8 +433,9 @@ module studio_single_patch
             type(debug), optional, intent(out) :: diagnostic
         end subroutine commit_single_patch_controls
 
-        module subroutine commit_single_patch_knot(kind,axis,knot,repeats,remove,accepted,error,catalog,patch_id)
+        module subroutine commit_single_patch_knot(kind,axis,knot,repeats,remove,accepted,error,catalog,patch_id,diagnostic)
             implicit none(type, external)
+            type(debug), optional, intent(out) :: diagnostic
             integer, intent(in) :: kind,axis,repeats
             real(c_double), intent(in) :: knot
             logical, intent(in) :: remove
@@ -444,15 +445,16 @@ module studio_single_patch
             integer, intent(in), optional :: patch_id
         end subroutine commit_single_patch_knot
 
-        module subroutine stage_single_patch_knot(kind,axis,knot,repeats,remove,accepted,patch,error,catalog,patch_id)
+        module subroutine stage_single_patch_knot(kind,axis,knot,repeats,remove,accepted,patch,error,catalog,patch_id,diagnostic)
             implicit none(type, external)
+            type(debug), optional, intent(out) :: diagnostic
             integer, intent(in) :: kind,axis,repeats
             real(c_double), intent(in) :: knot
             logical, intent(in) :: remove
             type(studio_native_patch),intent(out) :: patch
             integer, intent(out) :: accepted
             character(:), allocatable, intent(out) :: error
-            type(studio_patch_catalog), intent(inout), optional :: catalog
+            type(studio_patch_catalog), intent(in), optional :: catalog
             integer, intent(in), optional :: patch_id
         end subroutine stage_single_patch_knot
 
@@ -485,8 +487,9 @@ module studio_single_patch
             integer, intent(in), optional :: patch_id
         end subroutine single_patch_refinement_limits
 
-        module subroutine commit_single_patch_interval(kind,axis,lower,upper,changed,error,catalog,patch_id)
+        module subroutine commit_single_patch_interval(kind,axis,lower,upper,changed,error,catalog,patch_id,diagnostic)
             implicit none(type, external)
+            type(debug), optional, intent(out) :: diagnostic
             integer, intent(in) :: kind,axis
             real(c_double), intent(in) :: lower,upper
             logical, intent(out) :: changed
@@ -495,8 +498,9 @@ module studio_single_patch
             integer, intent(in), optional :: patch_id
         end subroutine commit_single_patch_interval
 
-        module subroutine commit_single_patch_knot_values(kind,axis,knots,changed,error,catalog,patch_id)
+        module subroutine commit_single_patch_knot_values(kind,axis,knots,changed,error,catalog,patch_id,diagnostic)
             implicit none(type, external)
+            type(debug), optional, intent(out) :: diagnostic
             integer, intent(in) :: kind,axis
             real(c_double), intent(in) :: knots(:)
             logical, intent(out) :: changed
@@ -505,18 +509,20 @@ module studio_single_patch
             integer, intent(in), optional :: patch_id
         end subroutine commit_single_patch_knot_values
 
-        module subroutine stage_single_patch_knot_values(kind,axis,knots,patch,error,catalog,patch_id)
+        module subroutine stage_single_patch_knot_values(kind,axis,knots,patch,error,catalog,patch_id,diagnostic)
             implicit none(type, external)
+            type(debug), optional, intent(out) :: diagnostic
             integer, intent(in) :: kind,axis
             real(c_double), intent(in) :: knots(:)
             type(studio_native_patch), intent(out) :: patch
             character(:), allocatable, intent(out) :: error
-            type(studio_patch_catalog), intent(inout), optional :: catalog
+            type(studio_patch_catalog), intent(in), optional :: catalog
             integer, intent(in), optional :: patch_id
         end subroutine stage_single_patch_knot_values
 
-        module subroutine commit_single_patch_split(kind,axis,value,created,error,catalog,patch_id)
+        module subroutine commit_single_patch_split(kind,axis,value,created,error,catalog,patch_id,diagnostic)
             implicit none(type, external)
+            type(debug), optional, intent(out) :: diagnostic
             integer,intent(in) :: kind,axis
             real(c_double),intent(in) :: value
             integer,intent(out) :: created
@@ -525,8 +531,9 @@ module studio_single_patch
             integer, intent(in), optional :: patch_id
         end subroutine commit_single_patch_split
 
-        module subroutine commit_single_patch_extract(kind,axis,lower,upper,created,error,catalog,patch_id)
+        module subroutine commit_single_patch_extract(kind,axis,lower,upper,created,error,catalog,patch_id,diagnostic)
             implicit none(type, external)
+            type(debug), optional, intent(out) :: diagnostic
             integer,intent(in) :: kind,axis
             real(c_double),intent(in) :: lower,upper
             integer,intent(out) :: created
@@ -584,8 +591,9 @@ module studio_single_patch
             real(rk), intent(out) :: bounds(2,3)
         end function read_single_patch_bounds
 
-        module subroutine stage_native_patch_refinement(kind,variant,directions,steps,catalog,staged,error,knot_values,mapped)
+        module subroutine stage_native_patch_refinement(kind,variant,directions,steps,catalog,staged,error,knot_values,mapped,diagnostic)
             implicit none(type, external)
+            type(debug), optional, intent(out) :: diagnostic
             integer, intent(in) :: kind,variant,steps
             logical, intent(in) :: directions(3),mapped(3)
             type(studio_patch_catalog), intent(in) :: catalog

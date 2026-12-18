@@ -1,7 +1,9 @@
 module studio_multipatch_refinement
+    use fordebug, only: debug
     use, intrinsic :: iso_c_binding, only: c_double
     use, intrinsic :: iso_fortran_env, only: int64
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
+    use forcad_utils, only: check_interior_parameter,interval_ratio
     use studio_document, only: studio_document_t
     use studio_multipatch_controls, only: joined_patch_assembly
     use studio_single_patch, only: commit_single_patch_knot,stage_single_patch_knot,commit_single_patch_knot_values,stage_single_patch_knot_values
@@ -28,7 +30,8 @@ module studio_multipatch_refinement
 
 contains
 
-    subroutine edit_document_knots(document,kind,id,axis,knot,count,remove,accepted,error)
+    subroutine edit_document_knots(document,kind,id,axis,knot,count,remove,accepted,error,diagnostic)
+        type(debug), optional, intent(out) :: diagnostic
         type(studio_document_t),intent(inout) :: document
         integer,intent(in) :: kind,id,axis,count
         real(c_double),intent(in) :: knot
@@ -41,19 +44,20 @@ contains
 
         group=joined_patch_assembly(document,kind,id)
         if(group==0)then
-            call commit_single_patch_knot(kind,axis,knot,count,remove,accepted,error,document%patches,id)
+            call commit_single_patch_knot(kind,axis,knot,count,remove,accepted,error,document%patches,id,diagnostic)
         else if(remove)then
-            call stage_single_patch_knot(kind,axis,knot,count,.true.,accepted,candidate(1),error,document%patches,id)
+            call stage_single_patch_knot(kind,axis,knot,count,.true.,accepted,candidate(1),error,document%patches,id,diagnostic)
             if(accepted==0)return
             call commit_multipatch_patch_edits(document%multipatches,group,kind,[id],candidate,'knot removal',document%patches,changed,error)
             if(.not.changed)accepted=0
         else
-            call commit_multipatch_refinement(document,group,id,axis,count,error,changed,knot)
+            call commit_multipatch_refinement(document,group,id,axis,count,error,changed,knot,diagnostic)
             accepted=merge(count,0,changed)
         end if
     end subroutine
 
-    subroutine move_document_knots(document,kind,id,axis,knots,changed,error)
+    subroutine move_document_knots(document,kind,id,axis,knots,changed,error,diagnostic)
+        type(debug), optional, intent(out) :: diagnostic
         type(studio_document_t),intent(inout) :: document
         integer,intent(in) :: kind,id,axis
         real(c_double),intent(in) :: knots(:)
@@ -64,10 +68,10 @@ contains
 
         group=joined_patch_assembly(document,kind,id)
         if(group==0)then
-            call commit_single_patch_knot_values(kind,axis,knots,changed,error,document%patches,id)
+            call commit_single_patch_knot_values(kind,axis,knots,changed,error,document%patches,id,diagnostic)
         else
             changed=.false.
-            call stage_single_patch_knot_values(kind,axis,knots,candidate(1),error,document%patches,id)
+            call stage_single_patch_knot_values(kind,axis,knots,candidate(1),error,document%patches,id,diagnostic)
             if(.not.allocated(candidate(1)%geometry))return
             call commit_multipatch_patch_edits(document%multipatches,group,kind,[id],candidate,'knot value edit',document%patches,changed,error)
         end if
@@ -91,7 +95,8 @@ contains
         valid=all(ieee_is_finite(bounds)).and.bounds(1)<bounds(2)
     end function multipatch_refinement_bounds
 
-    subroutine plan_multipatch_refinement(document,assembly,member,axis,steps,plan,error,knot)
+    subroutine plan_multipatch_refinement(document,assembly,member,axis,steps,plan,error,knot,diagnostic)
+        type(debug), optional, intent(out) :: diagnostic
         type(studio_document_t), intent(in) :: document
         integer, intent(in) :: assembly,member,axis,steps
         type(multipatch_refinement_plan_t), intent(out) :: plan
@@ -101,13 +106,14 @@ contains
         type(studio_native_patch), allocatable :: candidates(:)
         integer, allocatable :: targets(:)
 
-        call stage_multipatch_refinement(document,assembly,member,axis,steps,staged,targets,candidates,error,knot)
+        call stage_multipatch_refinement(document,assembly,member,axis,steps,staged,targets,candidates,error,knot,diagnostic)
         if(len(error)>0)return
         call validate_multipatch_patch_edits(document%multipatches,assembly,staged%kind,targets,candidates,document%patches,error)
         if(len(error)==0)plan=staged
     end subroutine plan_multipatch_refinement
 
-    subroutine commit_multipatch_refinement(document,assembly,member,axis,steps,error,changed,knot)
+    subroutine commit_multipatch_refinement(document,assembly,member,axis,steps,error,changed,knot,diagnostic)
+        type(debug), optional, intent(out) :: diagnostic
         type(studio_document_t), intent(inout) :: document
         integer, intent(in) :: assembly,member,axis,steps
         character(:), allocatable, intent(out) :: error
@@ -118,14 +124,15 @@ contains
         integer, allocatable :: targets(:)
 
         changed=.false.
-        call stage_multipatch_refinement(document,assembly,member,axis,steps,plan,targets,candidates,error,knot)
+        call stage_multipatch_refinement(document,assembly,member,axis,steps,plan,targets,candidates,error,knot,diagnostic)
         if(len(error)>0)return
         call commit_multipatch_patch_edits(document%multipatches,assembly,plan%kind,targets,candidates, &
             trim(merge('multipatch knot insertion  ','multipatch degree elevation',plan%inserting)), &
             document%patches,changed,error,preserve_mesh=.true.)
     end subroutine commit_multipatch_refinement
 
-    subroutine stage_multipatch_refinement(document,assembly,member,axis,steps,plan,targets,candidates,error,knot)
+    subroutine stage_multipatch_refinement(document,assembly,member,axis,steps,plan,targets,candidates,error,knot,diagnostic)
+        type(debug), optional, intent(out) :: diagnostic
         type(studio_document_t), intent(in) :: document
         integer, intent(in) :: assembly,member,axis,steps
         type(multipatch_refinement_plan_t), intent(out) :: plan
@@ -133,9 +140,10 @@ contains
         type(studio_native_patch), allocatable, intent(out) :: candidates(:)
         character(:), allocatable, intent(out) :: error
         real(c_double), intent(in), optional :: knot
+        type(debug) :: issue
         integer, allocatable :: orientations(:,:)
         integer :: kind,i,j,first,index,row
-        real(rk) :: fraction,value,width,bounds(2,3),mapped_fraction,knot_values(3)
+        real(rk) :: fraction,value,bounds(2,3),mapped_fraction,knot_values(3)
         logical :: directions(3),mapped(3),check_orientation
 
         error='Select a multipatch member and one of its parameter directions.'
@@ -154,15 +162,17 @@ contains
         value=0.0_rk
         fraction=0.5_rk
         if(present(knot))then
-            error='Enter a finite knot strictly inside the member parameter interval.'
-            if(.not.ieee_is_finite(knot))return
+            error='ForCAD could not read the parameter interval.'
             if(.not.read_single_patch_bounds(kind,member,document%patches,bounds))return
             value=real(knot,rk)
-            if(.not.ieee_is_finite(value))return
-            if(value<=bounds(1,axis).or.value>=bounds(2,axis))return
-            width=bounds(2,axis)-bounds(1,axis)
-            if(.not.ieee_is_finite(width))return
-            fraction=(value-bounds(1,axis))/width
+            call check_interior_parameter(value,bounds(1,axis),bounds(2,axis),'insert_knots',issue)
+            if(.not.issue%ok)then
+                error=trim(issue%get_message())
+                if(present(diagnostic))diagnostic=issue
+                return
+            end if
+            error='The normalized knot cannot be represented inside this interval.'
+            fraction=interval_ratio(bounds(1,axis),value,bounds(1,axis),bounds(2,axis))
             if(fraction<=0.0_rk.or.fraction>=1.0_rk)return
         end if
         check_orientation=present(knot).and.fraction/=0.5_rk
@@ -188,17 +198,15 @@ contains
                     mapped=directions
                     do j=1,kind
                         if(.not.directions(j))cycle
-                        width=bounds(2,j)-bounds(1,j)
-                        if(.not.ieee_is_finite(width).or.width<=0.0_rk)return
                         mapped_fraction=merge(fraction,1.0_rk-fraction,orientations(j,i)>0)
-                        knot_values(j)=bounds(1,j)+width*mapped_fraction
+                        knot_values(j)=(1.0_rk-mapped_fraction)*bounds(1,j)+mapped_fraction*bounds(2,j)
                     end do
                     if(i==first)then
                         knot_values(axis)=value
                         mapped(axis)=.false.
                     end if
                     call stage_native_patch_refinement(kind,targets(index),directions,steps,document%patches, &
-                        candidates(index),error,knot_values,mapped)
+                        candidates(index),error,knot_values,mapped,diagnostic)
                 else
                     call stage_native_patch_refinement(kind,targets(index),directions,steps,document%patches, &
                         candidates(index),error,mapped=directions)

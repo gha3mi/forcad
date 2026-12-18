@@ -124,6 +124,7 @@ module forcad_utils
     implicit none
 
     private
+    public :: check_knot_vector, update_knot_values, check_interior_parameter, check_parameter_range, invalid_knot_direction
     public :: ndgrid, hexahedron_Xc, rotation, solve
     public :: place_frame_controls
     public :: coordinate_frame, make_coordinate_frame, frame_from_points, align_frames
@@ -2225,11 +2226,8 @@ contains
         integer :: n
         if (.not.err%ok) return
         if (present(category)) then
-            if (.not.all(ieee_is_finite([a,b])) .or. a>=b) then
-                call err%set(code=107,severity=debug_error,category=category,location="reparameterize", &
-                    message="The new parameter interval must be increasing.",suggestion="Provide finite bounds a < b.")
-                return
-            end if
+            call check_parameter_range(a,b,err)
+            if (.not.err%ok) return
         end if
         call map_parameter_values(knot,knot(degree+1),knot(nc+1),a,b,mapped,err)
         if (.not.err%ok) return
@@ -2241,7 +2239,7 @@ contains
         end if
         if (.not.valid_knot_vector(mapped,nc,degree) .or. &
             any(repeated .neqv. (mapped(:n-1)==mapped(2:)))) then
-            call err%set(code=108,severity=debug_error,category="forcad_utils",location="reparameterize_knots", &
+            call err%set(code=1116,severity=debug_error,category="parameterization",location="reparameterize", &
                 message="Affine mapping cannot preserve distinct knots in this interval.", &
                 suggestion="Choose a target interval that preserves every distinct knot.")
         end if
@@ -2403,16 +2401,8 @@ contains
             new_degree=degree+t
             identity=t==0
         else
-            if (size(Xth)/=size(r)) then
-                call err%set(code=101,severity=debug_error,category="forcad_utils",location=trim(operation), &
-                    message="Knot insertion input sizes do not match.",suggestion="Use matching Xth and r arrays.")
-                return
-            end if
-            if (any(.not.ieee_is_finite(Xth)) .or. any(r<0)) then
-                call err%set(code=100,severity=debug_error,category="forcad_utils",location=trim(operation), &
-                    message="Invalid knot insertion request.",suggestion="Use finite knots and nonnegative insertion counts.")
-                return
-            end if
+            call check_knot_requests(Xth,r,trim(operation),err)
+            if (.not.err%ok) return
             identity=.not.any(r>0)
         end if
         if (dir<1 .or. dir>size(nc)) then
@@ -2505,13 +2495,13 @@ contains
             hi = knot_end(knot,nc,degree)
             tol = knot_tolerance(knot,degree+1,nc+1)
             if (Xth(i)<lo-tol .or. Xth(i)>hi+tol) then
-                call err%set(code=100,severity=debug_error,category="forcad_utils",location="insert_knots", &
+                call err%set(code=1117,severity=debug_error,category="parameterization",location="insert_knots", &
                     message="Knot insertion is outside the active interval.",suggestion="Insert inside the active domain.")
                 return
             end if
             s = compute_multiplicity(knot,Xth(i))
-            if (s+r(i)>degree+merge(0,1,periodic)) then
-                call err%set(code=100,severity=debug_error,category="forcad_utils",location="insert_knots", &
+            if (r(i)>degree+merge(0,1,periodic)-s) then
+                call err%set(code=1118,severity=debug_error,category="parameterization",location="insert_knots", &
                     message="Knot insertion exceeds the topology's multiplicity limit.", &
                     suggestion="Use final multiplicity <= degree+1, or <= degree for periodic geometry.")
                 return
@@ -2623,22 +2613,14 @@ contains
         allocate(counts(size(r)),source=0)
         if (present(error_bound)) error_bound=0.0_rk
         if (.not.err%ok) return
-        if (size(Xth)/=size(r)) then
-            call err%set(code=101,severity=debug_error,category="forcad_utils",location="remove_knots", &
-                message="Knot removal input sizes do not match.",suggestion="Use matching Xth and r arrays.")
-            return
-        end if
+        call check_knot_requests(Xth,r,"remove_knots",err)
+        if (.not.err%ok) return
         if (present(tol)) then
             if (.not.ieee_is_finite(tol) .or. tol<0.0_rk) then
-                call err%set(code=100,severity=debug_error,category="forcad_utils",location="remove_knots", &
+                call err%set(code=1120,severity=debug_error,category="parameterization",location="remove_knots", &
                     message="Invalid physical knot removal tolerance.",suggestion="Use finite tol >= 0 in physical units.")
                 return
             end if
-        end if
-        if (any(.not.ieee_is_finite(Xth)) .or. any(r<0)) then
-            call err%set(code=100,severity=debug_error,category="forcad_utils",location="remove_knots", &
-                message="Invalid knot removal request.",suggestion="Use finite knots and nonnegative removal counts.")
-            return
         end if
         if (.not.any(r>0)) return
         cyclic=periodic_topology(knot,degree,Xc,Wc,nc,dir)
@@ -2659,14 +2641,14 @@ contains
             hi=knot_end(knot,ncontrol,degree)
             multiplicity=compute_multiplicity(knot,Xth(i))
             if (Xth(i)<=lo .or. Xth(i)>=hi .or. multiplicity==0 .or. r(i)>multiplicity) then
-                call err%set(code=100,severity=debug_error,category="forcad_utils",location="remove_knots", &
+                call err%set(code=1119,severity=debug_error,category="parameterization",location="remove_knots", &
                     message="Requested interior knot multiplicity is unavailable.", &
                     suggestion="Use exact stored interior knots and r <= their current multiplicity.")
                 return
             end if
             do attempt=1,r(i)
                 k=findspan(size(controls,1)-1,degree,Xth(i),knot)+1
-                multiplicity=compute_multiplicity(knot,Xth(i))
+                if (attempt>1) multiplicity=compute_multiplicity(knot,Xth(i))
                 if (cyclic) then
                     call remove_knots_periodic_A_5_8(degree,knot,controls,Xth(i),k,multiplicity,merge(1,r(i),present(tol)), &
                         accepted,knots,candidate,approximate=present(tol))
@@ -3119,13 +3101,8 @@ contains
         logical :: weighted, success
 
         if (.not.err%ok) return
-        if (.not.ieee_is_finite(a) .or. .not.ieee_is_finite(b) .or. &
-            a<knot(degree+1) .or. b>knot(nc(dir)+1) .or. a>=b) then
-            call err%set(code=107,severity=debug_error,category="forcad_utils",location="restrict", &
-                message="Restriction requires finite bounds and a positive interval inside the active domain.", &
-                suggestion="Use knot_start <= a < b <= knot_end without wrapping.")
-            return
-        end if
+        call check_parameter_range(a,b,err,[knot(degree+1),knot(nc(dir)+1)])
+        if (.not.err%ok) return
         weighted = .false.
         if (allocated(Wc)) weighted = nonuniform_weights(Wc)
         if (weighted) then
@@ -6609,28 +6586,181 @@ contains
         integer, intent(in) :: degree
             !! Candidate polynomial degree, satisfying `0<=degree<nc`.
         logical :: valid
-        integer :: i, run
 
-        valid = .false.
-        if (degree < 0 .or. nc < 1 .or. degree >= nc) return
-        if (size(knot) /= nc + degree + 1) return
-        if (.not. ieee_is_finite(knot(1))) return
+        call check_knot_vector(knot,nc,degree,valid)
+    end function
 
-        run = 1
-        do i = 2, size(knot)
-            if (.not. ieee_is_finite(knot(i))) return
-            if (knot(i) < knot(i-1)) return
-            if (knot(i) == knot(i-1)) then
-                run = run + 1
-                if (run > degree + 1) return
+    !> Validate an explicit knot vector. Boolean queries do not construct diagnostics.
+    pure subroutine check_knot_vector(knot,nc,degree,valid,err)
+        real(rk), intent(in), contiguous :: knot(:)
+        integer, intent(in) :: nc,degree
+        logical, intent(out) :: valid
+        type(debug), optional, intent(inout) :: err
+        integer :: i,run
+
+        valid=.false.
+        if (present(err)) then
+            if (.not.err%ok) return
+        end if
+        if (degree<0 .or. degree>=nc .or. nc<1) then
+            if (present(err)) call err%set(code=1101,severity=debug_error,category="parameterization",location="set", &
+                message="The degree is incompatible with the control count.", &
+                suggestion="Use a nonnegative degree smaller than the number of controls.")
+            return
+        end if
+        if (size(knot)-nc-1/=degree) then
+            if (present(err)) call err%set(code=1102,severity=debug_error,category="parameterization",location="set", &
+                message="The knot count does not match the degree and control count.", &
+                suggestion="Supply one more knot than the sum of the control count and degree.")
+            return
+        end if
+        if (.not.ieee_is_finite(knot(1))) then
+            if (present(err)) call nonfinite_knot(err,"set")
+            return
+        end if
+        run=1
+        do i=2,size(knot)
+            if (.not.ieee_is_finite(knot(i))) then
+                if (present(err)) call nonfinite_knot(err,"set")
+                return
+            end if
+            if (knot(i)<knot(i-1)) then
+                if (present(err)) call err%set(code=1104,severity=debug_error,category="parameterization",location="set", &
+                    message="The knot vector decreases.",suggestion="Supply knots in nondecreasing order.")
+                return
+            end if
+            if (knot(i)==knot(i-1)) then
+                run=run+1
+                if (run>degree+1) then
+                    if (present(err)) call err%set(code=1105,severity=debug_error,category="parameterization",location="set", &
+                        message="A knot occurs more than the degree plus one times.",suggestion="Reduce the knot multiplicity.")
+                    return
+                end if
             else
-                run = 1
+                run=1
             end if
         end do
-        if (knot(nc+1) <= knot(degree+1)) return
+        if (knot(nc+1)<=knot(degree+1)) then
+            if (present(err)) call err%set(code=1106,severity=debug_error,category="parameterization",location="set", &
+                message="The active parameter interval has zero length.",suggestion="Use distinct active endpoints.")
+            return
+        end if
+        valid=.true.
+    end subroutine check_knot_vector
 
-        valid = .true.
-    end function
+    pure subroutine nonfinite_knot(err,operation)
+        type(debug), intent(inout) :: err
+        character(*), intent(in) :: operation
+
+        call err%set(code=1103,severity=debug_error,category="parameterization",location=operation, &
+            message="A knot value is not finite.",suggestion="Supply finite knot values.")
+    end subroutine nonfinite_knot
+
+    pure subroutine invalid_knot_direction(err)
+        type(debug), intent(inout) :: err
+
+        call err%set(code=1121,severity=debug_error,category="parameterization",location="modify_knots", &
+            message="The patch has no such parameter direction.",suggestion="Choose a direction present on the patch.")
+    end subroutine invalid_knot_direction
+
+    !> Move whole interior groups atomically. Preserving every run preserves the degree and topology.
+    pure subroutine update_knot_values(stored,nc,degree,values,changed,err)
+        real(rk), allocatable, intent(inout) :: stored(:)
+        integer, intent(in) :: nc,degree
+        real(rk), intent(in) :: values(:)
+        logical, intent(out) :: changed
+        type(debug), intent(inout) :: err
+        logical :: different
+        integer :: i
+
+        changed=.false.
+        if (.not.err%ok) return
+        if (.not.allocated(stored)) then
+            call err%set(code=1107,severity=debug_error,category="parameterization",location="modify_knots", &
+                message="The patch has no knot vector.",suggestion="Initialize the patch before moving knots.")
+            return
+        end if
+        if (size(values)/=size(stored)) then
+            call err%set(code=1108,severity=debug_error,category="parameterization",location="modify_knots", &
+                message="Moving knots cannot change the knot count.",suggestion="Use knot insertion or removal to change the count.")
+            return
+        end if
+        different=.false.
+        do i=1,size(values)
+            if (.not.ieee_is_finite(values(i))) then
+                call nonfinite_knot(err,"modify_knots")
+                return
+            end if
+            if (values(i)/=stored(i)) then
+                if (stored(i)<=stored(degree+1) .or. stored(i)>=stored(nc+1)) then
+                    call err%set(code=1109,severity=debug_error,category="parameterization",location="modify_knots", &
+                        message="Only interior knots can move.",suggestion="Use reparameterization to change the active endpoints.")
+                    return
+                end if
+                different=.true.
+            end if
+            if (i==1) cycle
+            if (values(i)<values(i-1) .or. ((values(i)==values(i-1)).neqv.(stored(i)==stored(i-1)))) then
+                call err%set(code=1110,severity=debug_error,category="parameterization",location="modify_knots", &
+                    message="The edit changes knot order or multiplicity.",suggestion="Move each repeated group between its neighbors.")
+                return
+            end if
+        end do
+        changed=different
+        if (changed) stored(:)=values
+    end subroutine update_knot_values
+
+    pure subroutine check_knot_requests(values,counts,operation,err)
+        real(rk), intent(in) :: values(:)
+        integer, intent(in) :: counts(:)
+        character(*), intent(in) :: operation
+        type(debug), intent(inout) :: err
+
+        if (size(values)/=size(counts)) then
+            call err%set(code=1111,severity=debug_error,category="parameterization",location=operation, &
+                message="The knot and count arrays have different lengths.",suggestion="Provide one count per knot.")
+        else if (any(.not.ieee_is_finite(values))) then
+            call nonfinite_knot(err,operation)
+        else if (any(counts<0)) then
+            call err%set(code=1112,severity=debug_error,category="parameterization",location=operation, &
+                message="A knot count is negative.",suggestion="Use nonnegative counts.")
+        end if
+    end subroutine check_knot_requests
+
+    pure subroutine check_interior_parameter(value,lo,hi,operation,err)
+        real(rk), intent(in) :: value,lo,hi
+        character(*), intent(in) :: operation
+        type(debug), intent(inout) :: err
+
+        if (.not.err%ok) return
+        if (ieee_is_finite(value)) then
+            if (value>lo .and. value<hi) return
+        end if
+        call err%set(code=1113,severity=debug_error,category="parameterization",location=operation, &
+            message="The parameter must lie strictly inside the active interval.", &
+            suggestion="Choose a finite value between the endpoints.")
+    end subroutine check_interior_parameter
+
+    pure subroutine check_parameter_range(a,b,err,domain)
+        real(rk), intent(in) :: a,b
+        type(debug), intent(inout) :: err
+        real(rk), optional, intent(in) :: domain(2)
+        logical :: valid
+
+        if (.not.err%ok) return
+        valid=ieee_is_finite(a).and.ieee_is_finite(b)
+        if (valid) valid=a<b
+        if (.not.valid) then
+            call err%set(code=1114,severity=debug_error,category="parameterization", &
+                location=trim(merge("restrict      ","reparameterize",present(domain))), &
+                message="The parameter interval is not finite and increasing.",suggestion="Supply finite bounds with lower < upper.")
+        else if (present(domain)) then
+            if (a<domain(1) .or. b>domain(2)) then
+                call err%set(code=1115,severity=debug_error,category="parameterization",location="restrict", &
+                    message="The range extends outside the active interval.",suggestion="Keep both bounds inside the parameter domain.")
+            end if
+        end if
+    end subroutine check_parameter_range
     !===============================================================================
 
 

@@ -1,4 +1,5 @@
 module studio_viewport_deformation
+    use fordebug, only: debug
     use studio_signals, only: connect_notification
     use qt, only: QWidget,QVBoxLayout,QHBoxLayout,QRegularExpressionValidator,QSpinBox,QLineEdit,QComboBox, &
         QLabel,QPushButton,QCheckBox,QTimer_singleShot,QShortcut,Qt_WidgetWithChildrenShortcut, &
@@ -441,6 +442,8 @@ contains
     end subroutine
 
     subroutine change_structure(data,operation)
+        use studio_diagnostics, only: show_studio_diagnostic
+        type(debug) :: issue
         class(*),optional,intent(inout) :: data
         character(*),intent(in) :: operation
         character(:),allocatable :: error
@@ -490,7 +493,9 @@ contains
                     end if
                     tol=model_length(tol,s%document%model_unit,e%unit)
                 end if
-                call edit_lattice_structure(e%draft,operation,e%axis%currentIndex()+1,error,value,tol,upper)
+                call edit_lattice_structure(e%draft,operation,e%axis%currentIndex()+1,error,value,tol,upper,issue)
+                call show_studio_diagnostic(s,issue,5000,'deform')
+                if(issue%has_error())return
                 if(len(error)>0)then
                     call s%status%showMessage(error,5000,warning=.true.)
                     return
