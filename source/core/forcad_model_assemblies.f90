@@ -8,7 +8,7 @@ module forcad_model_assemblies
     use forcad_nurbs_curve, only: nurbs_curve
     use forcad_nurbs_surface, only: nurbs_surface
     use forcad_nurbs_volume, only: nurbs_volume
-    use forcad_multipatch, only: multipatch_connection, interface_sampling, valid_connection_metadata, structured_mesh_fits, &
+    use forcad_multipatch, only: multipatch_connection, resolve_mesh_cells, valid_connection_metadata, &
         solve_control_correction, apply_control_correction
     use forcad_multipatch_curve, only: nurbs_multipatch_curve
     use forcad_multipatch_surface, only: nurbs_multipatch_surface
@@ -283,20 +283,24 @@ contains
             case default
                 call self%volumes%target_samples(x(1),requested,status)
             end select
-            if (.not.status%ok) return
+            if (.not.status%ok) then
+                error=trim(status%get_message())
+                return
+            end if
+            requested=requested-1
         else
             error='Supply one cell count per parameter direction.'
             if (size(x)/=d) return
             error='The cell count exceeds the supported index range.'
-            if (any(int(x)==huge(1))) return
-            requested=spread(int(x)+1,2,n)
+            if (.not.all(x>=1.0_rk.and.x<real(huge(1),rk))) return
+            requested=spread(int(x),2,n)
         end if
-        call interface_sampling(d,n,joins,size(joins),requested,.true.,resolved,status)
-        error='Could not synchronize the oriented interface counts.'
-        if (.not.status%ok) return
-        error='The requested mesh exceeds the supported node range. Increase the target size or reduce the counts.'
-        if (.not.structured_mesh_fits(resolved)) return
-        mesh%counts=resolved-1
+        call resolve_mesh_cells(d,n,joins,size(joins),requested,mesh%counts,status)
+        if (.not.status%ok) then
+            error=trim(status%get_message())
+            return
+        end if
+        resolved=mesh%counts+1
         allocate(parts(n))
         error='Failed to sample a member of the assembly.'
         do i=1,n

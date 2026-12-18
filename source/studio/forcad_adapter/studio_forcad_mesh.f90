@@ -2,21 +2,17 @@ module studio_forcad_mesh
     use, intrinsic :: iso_fortran_env, only: int64
     use forcad, only: rk,nurbs_curve,nurbs_surface,nurbs_volume, &
         nurbs_multipatch_curve,nurbs_multipatch_surface,nurbs_multipatch_volume
-    use forcad, only: structured_mesh_part, check_volume_mesh_joins, join_volume_mesh, volume_mesh_matches
+    use forcad, only: structured_mesh_part, join_volume_mesh, volume_mesh_matches
     use fordebug, only: debug
-    use forcad_multipatch, only: interface_sampling, multipatch_connection, volume_interface_axes
+    use forcad, only: resolve_mesh_cells, check_mesh_conformity, mesh_axis_conflict, multipatch_connection
     use studio_forcad_assembly, only: multipatch_join,initialize_assembly,append_assembly_patch
     implicit none(type, external)
     private
 
     public :: forcad_mesh_samples, sample_forcad_patch, sample_forcad_assembly
-    public :: volume_assembly_size, check_forcad_mesh_joins, join_forcad_volume_mesh, estimate_forcad_mesh_samples
+    public :: volume_assembly_size, join_forcad_volume_mesh, estimate_forcad_mesh_cells
 
-    public :: joined_cells_match, resolve_mesh_interfaces, mesh_axis_conflict
-
-    type :: mesh_axis_conflict
-        integer :: interface_id, member_a, side_a, axis_a, member_b, side_b, axis_b
-    end type
+    public :: joined_cells_match, resolve_mesh_interfaces, mesh_axis_conflict, check_mesh_conformity
 
     type, extends(structured_mesh_part) :: forcad_mesh_samples
         integer :: variant=0
@@ -95,17 +91,17 @@ contains
         valid=.true.
     end function sample_forcad_assembly
 
-    subroutine estimate_forcad_mesh_samples(geometry,kind,target_size,synchronize,samples,error)
+    ! Return the original per-patch requests. Apply the interface policy once,
+    ! alongside explicit cell counts, after the caller has chosen synchronization.
+    subroutine estimate_forcad_mesh_cells(geometry,kind,target_size,cells,error,diagnostic)
         class(*), intent(in) :: geometry
         integer, intent(in) :: kind
         real(rk), intent(in) :: target_size
-        logical, intent(in) :: synchronize
-        integer, allocatable, intent(out) :: samples(:,:)
+        integer, allocatable, intent(out) :: cells(:,:)
         character(:), allocatable, intent(out) :: error
+        type(debug), intent(out) :: diagnostic
         class(*), allocatable :: single
-        integer, allocatable :: resolved(:,:)
         integer :: id
-        type(debug) :: status
 
         error='The source is unavailable for target-size mesh sampling.'
         if(kind<1.or.kind>3)return
@@ -119,10 +115,12 @@ contains
         class default
             call estimate(geometry)
         end select
-        if(.not.status%ok.or..not.allocated(resolved))return
-        allocate(samples(3,size(resolved,2)),source=1)
-        samples(:kind,:)=resolved
-        error=''
+        if(.not.diagnostic%ok)then
+            error=trim(diagnostic%get_message())
+        else if(allocated(cells))then
+            cells=cells-1
+            error=''
+        end if
     contains
         subroutine single_patch()
             call initialize_assembly(kind,single)
@@ -131,82 +129,63 @@ contains
             if(id==1)call estimate(single)
         end subroutine
 
-        ! Query the Core sizing policy once, without building temporary grids.
         subroutine estimate(group)
             class(*), intent(in) :: group
-            integer, allocatable :: segments(:),requested(:,:)
-            integer :: i
+            integer, allocatable :: segments(:)
 
-            error='Could not estimate cell counts for the requested target size.'
             select type(group)
             type is(nurbs_multipatch_curve)
-                if(kind/=1.or..not.group%err%ok)return
-                call group%target_samples(target_size,segments,status)
-                if(status%ok)resolved=reshape(segments,[1,size(segments)])
+                if(kind/=1)return
+                diagnostic=group%err
+                if(.not.diagnostic%ok)return
+                call group%target_samples(target_size,segments,diagnostic)
+                if(diagnostic%ok)cells=reshape(segments,[1,size(segments)])
             type is(nurbs_multipatch_surface)
-                if(kind/=2.or..not.group%err%ok)return
-                call group%target_samples(target_size,requested,status)
-                if(.not.status%ok)return
-                call interface_sampling(2,size(requested,2),[(group%get_connection(i),i=1,group%get_nconnection())], &
-                    group%get_nconnection(),requested,synchronize,resolved,status)
+                if(kind/=2)return
+                diagnostic=group%err
+                if(.not.diagnostic%ok)return
+                call group%target_samples(target_size,cells,diagnostic)
             type is(nurbs_multipatch_volume)
-                if(kind/=3.or..not.group%err%ok)return
-                call group%target_samples(target_size,requested,status)
-                if(.not.status%ok)return
-                call interface_sampling(3,size(requested,2),[(group%get_connection(i),i=1,group%get_nconnection())], &
-                    group%get_nconnection(),requested,synchronize,resolved,status)
+                if(kind/=3)return
+                diagnostic=group%err
+                if(.not.diagnostic%ok)return
+                call group%target_samples(target_size,cells,diagnostic)
             end select
         end subroutine
-    end subroutine estimate_forcad_mesh_samples
+    end subroutine
 
-    subroutine resolve_mesh_interfaces(geometry,requested,resolved,conflicts,error)
-        class(*), intent(in) :: geometry
+    subroutine resolve_mesh_interfaces(geometry,requested,resolved,conflicts,error,synchronize,diagnostic, &
+            total,requested_total,synchronized,conforming)
+        class(*), intent(in), optional :: geometry
         integer, intent(in) :: requested(:,:)
         integer, allocatable, intent(out) :: resolved(:,:)
-        type(mesh_axis_conflict), allocatable, intent(out) :: conflicts(:)
+        type(mesh_axis_conflict), allocatable, optional, intent(out) :: conflicts(:)
         character(:), allocatable, intent(out) :: error
-        type(multipatch_connection), allocatable :: joins(:)
-        type(mesh_axis_conflict), allocatable :: rows(:)
-        type(debug) :: diagnostic
-        integer :: rank,members,i,d,a,b,tangent_a(3),tangent_b(3),n
+        logical, optional, intent(in) :: synchronize,conforming
+        type(debug), optional, intent(out) :: diagnostic
+        integer, optional, intent(out) :: total,requested_total
+        integer, allocatable, optional, intent(out) :: synchronized(:,:)
+        type(debug) :: status
 
-        error='The assembly is unavailable for mesh sizing.'
-        select type(geometry)
-        type is(nurbs_multipatch_curve)
-            members=geometry%get_npatch()
-            rank=1
-            allocate(joins(0))
-        type is(nurbs_multipatch_surface)
-            members=geometry%get_npatch()
-            rank=2
-            joins=[(geometry%get_connection(i),i=1,geometry%get_nconnection())]
-        type is(nurbs_multipatch_volume)
-            members=geometry%get_npatch()
-            rank=3
-            joins=[(geometry%get_connection(i),i=1,geometry%get_nconnection())]
-        class default
-            return
-        end select
-        if(any(shape(requested)/=[rank,members]))return
-        call interface_sampling(rank,members,joins,size(joins),requested+1,.true.,resolved,diagnostic)
-        if(.not.diagnostic%ok)return
-        resolved=resolved-1
-        allocate(rows((rank-1)*size(joins)))
-        n=0
-        do i=1,size(joins)
-            associate(join=>joins(i))
-                a=join%get_patch_a()
-                b=join%get_patch_b()
-                call volume_interface_axes(join,tangent_a,tangent_b)
-                do d=1,rank-1
-                    if(requested(tangent_a(d),a)==requested(tangent_b(d),b))cycle
-                    n=n+1
-                    rows(n)=mesh_axis_conflict(i,a,join%get_side_a(),tangent_a(d),b,join%get_side_b(),tangent_b(d))
-                end do
-            end associate
-        end do
-        conflicts=rows(:n)
-        error=''
+        if(present(geometry))then
+            select type(geometry)
+            type is(nurbs_multipatch_curve)
+                call geometry%resolve_mesh_cells(requested,resolved,status,synchronize,conflicts,total,requested_total,synchronized,conforming)
+            type is(nurbs_multipatch_surface)
+                call geometry%resolve_mesh_cells(requested,resolved,status,synchronize,conflicts,total,requested_total,synchronized,conforming)
+            type is(nurbs_multipatch_volume)
+                call geometry%resolve_mesh_cells(requested,resolved,status,synchronize,conflicts,total,requested_total,synchronized,conforming)
+            class default
+                error='The assembly is unavailable for mesh sizing.'
+                return
+            end select
+        else
+            call resolve_mesh_cells(size(requested,1),1,nconnection=0,requested=requested,resolved=resolved,err=status, &
+                synchronize=synchronize,conflicts=conflicts,total=total,requested_total=requested_total, &
+                synchronized=synchronized,conforming=conforming)
+        end if
+        if(present(diagnostic))diagnostic=status
+        error=trim(status%get_message())
     end subroutine
 
     logical function read_mesh_part(geometry,part) result(valid)
@@ -255,18 +234,6 @@ contains
             end associate
         end do
     end subroutine mesh_connections
-
-    subroutine check_forcad_mesh_joins(samples,part_ids,joins,error)
-        integer, intent(in) :: samples(:,:),part_ids(:)
-        type(multipatch_join), intent(in) :: joins(:)
-        character(:), allocatable, intent(out) :: error
-        type(multipatch_connection), allocatable :: connections(:)
-
-        error='The mesh needs a sampled volume assembly with validated joins.'
-        if (size(part_ids)<2.or.size(part_ids)/=size(samples,2).or.size(joins)==0) return
-        call mesh_connections(part_ids,joins,connections)
-        call check_volume_mesh_joins(samples,connections,error)
-    end subroutine check_forcad_mesh_joins
 
     subroutine join_forcad_volume_mesh(part_ids,parts,joins,connected_points,connected_cells,error)
         integer, intent(in) :: part_ids(:)

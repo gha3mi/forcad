@@ -12,6 +12,7 @@ contains
 
     subroutine run_mesh_update_tests(ut,ti,directory)
         use, intrinsic :: iso_fortran_env, only: int64
+        use fordebug, only: debug
         use qt, only: QApplication_processEvents,QThread_msleep
         use studio_state, only: studio_t,initialize_state
         use studio_ui, only: build_ui,refresh_inspector,rebuild_project_tree
@@ -36,6 +37,7 @@ contains
         type(mesh_source_t) :: source
         type(mesh_publication_t) :: publication
         type(mesh_update_batch) :: batch
+        type(debug) :: diagnostic
         character(:),allocatable :: error
         character(16),parameter :: widths(*)=[character(16)::'Width=20','2*Width','17']
         real(rk) :: values(3)
@@ -146,9 +148,13 @@ contains
             document_undo_stamp(s%document)==edited.and.s%document%mesh_generation==generation.and. &
             .not.document_mesh_valid(s%document,1))
         call prepare_mesh_updates(s%document,.false.,batch)
-        batch%jobs(2)%error='Unavailable sizing'
+        batch%jobs(2)%estimate_target=.true.
+        batch%jobs(2)%sample%mesh%target_size=tiny(1.0_rk)
         call run_mesh_updates(batch)
-        call publish_mesh_updates(s%document,batch,0,.false.,ids,error)
+        call publish_mesh_updates(s%document,batch,0,.false.,ids,error,diagnostic)
+        call check('A background sizing failure retains the name and original index limit', &
+            diagnostic%get_code()==1501.and.diagnostic%get_location()=='resolve_mesh_cells'.and. &
+            error==s%document%meshes(2)%name//' · '//trim(diagnostic%get_message()))
         call check('Only successful results become current',len(error)>0.and.size(ids)==1.and.all(ids==1).and. &
             document_mesh_valid(s%document,1).and..not.document_mesh_valid(s%document,2))
         call undo_document_edit(s%document,undone)

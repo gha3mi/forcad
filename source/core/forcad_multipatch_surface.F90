@@ -30,6 +30,7 @@
 module forcad_multipatch_surface
 
     use forcad_kinds, only: rk
+    use forcad_multipatch, only: mesh_axis_conflict, resolve_mesh_cells
     use forcad_multipatch, only: multipatch_connection, multipatch_growth_capacity, check_new_patch, check_patch_transform
     use forcad_multipatch, only: constraint_rows, valid_multipatch, interface_sampling, sampling_bounds, sample_count
     use forcad_multipatch, only: plan_member_split, rebuild_split_interfaces
@@ -79,6 +80,7 @@ module forcad_multipatch_surface
         procedure, private :: create_common => create_surface
         procedure, private :: create_uniform => create_surface_uniform
         procedure, private :: create_patches => create_surface_patches
+        procedure :: resolve_mesh_cells => mesh_cells
         procedure :: target_samples !!> Directional sample requests before interface synchronization.
         procedure, private :: create_automatic => create_surface_automatic
         generic :: create => create_common, create_uniform, create_patches, create_automatic
@@ -111,6 +113,25 @@ module forcad_multipatch_surface
     !===============================================================================
 
 contains
+
+    !> Size a grid against the active connections without copying patch or trace data.
+    pure subroutine mesh_cells(this,requested,resolved,err,synchronize,conflicts,total,requested_total,synchronized,conforming)
+        class(nurbs_multipatch_surface), intent(in) :: this
+        integer, intent(in) :: requested(:,:)
+        integer, allocatable, intent(out) :: resolved(:,:)
+        type(debug), intent(out) :: err
+        logical, optional, intent(in) :: synchronize,conforming
+        type(mesh_axis_conflict), optional, allocatable, intent(out) :: conflicts(:)
+        integer, optional, intent(out) :: total,requested_total
+        integer, optional, allocatable, intent(out) :: synchronized(:,:)
+
+        if(.not.this%err%ok)then
+            err=this%err
+            return
+        end if
+        call resolve_mesh_cells(2,this%npatch,this%connections,this%nconnection,requested,resolved,err, &
+            synchronize,conflicts,total,requested_total,synchronized,conforming)
+    end subroutine
 
     !> Split one member and propagate its cut across tangentially connected interfaces.
     !! Lower children retain their parent IDs; upper_ids is zero for unaffected members.

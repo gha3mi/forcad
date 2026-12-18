@@ -13,10 +13,11 @@ submodule(studio_ui) studio_ui_model_tools
     use studio_state, only: sync_tool_row,scene_mesh_drawn,scene_patch_drawn,scene_drawn_patch_count
     use qt, only: QThread_create,QTimer,QCheckBox,QShortcut,Qt_WidgetWithChildrenShortcut,QButtonGroup
     use studio_icons,only: icon_mesh_coarser,icon_mesh_finer
-    use studio_forcad,only: resolve_mesh_interfaces,mesh_axis_conflict
-    use studio_mesh,only: mesh_samples_fit
+    use fordebug, only: debug
+    use studio_diagnostics, only: record_studio_diagnostic
     use studio_signals,only: connect_notification
-    use studio_mesh_operations, only: estimate_document_mesh_samples,mesh_source_revisions,document_mesh_job,mesh_target_fits_memory, &
+    use studio_mesh_operations, only: request_document_mesh_cells,resolve_document_mesh_cells,mesh_source_revisions, &
+        document_mesh_job,mesh_target_fits_memory, &
         prepare_document_mesh,sample_document_mesh,publish_document_mesh
     use studio_multipatch_collection, only: publish_constructed_assembly
     use studio_workspace_selection, only: selection_mesh_records
@@ -1313,6 +1314,7 @@ contains
     end procedure change_material
 
     module procedure generate_workspace_mesh
+        type(debug) :: diagnostic
         type(mesh_source_t) :: source
         type(mesh_publication_t) :: published
         character(:),allocatable :: error
@@ -1356,13 +1358,13 @@ contains
         if(present(target_size).or.sizing%target_size>0.0_dp)then
             error=''
             if(.not.allocated(sizing%preview_revisions))then
-                call estimate_document_mesh_samples(s%document,source,sizing%target_size,sizing%synchronize,sizing%cells,error)
+                call request_document_mesh_cells(s%document,source,sizing%target_size,sizing%cells,error,diagnostic)
             else if(.not.mesh_preview_current(s,source,sizing%preview_revisions))then
                 error='The source changed after sizing. Open Generate mesh and try again.'
             end if
             if(len(error)>0)then
                 if(present(failure))failure=error
-                call show_mesh_diagnostic(s,error)
+                call show_mesh_diagnostic(s,error,diagnostic)
                 return
             end if
             sizing%per_patch=source%assembly_id>0
@@ -1378,14 +1380,14 @@ contains
         if(.not.allocated(cells))allocate(cells(0))
         if(present(patch_cells))member_counts=patch_cells
         call generate_document_mesh(s%document,source,cells,connected,s%selected_mesh,s%mesh_only,published,error,member_counts, &
-            sizing%target_size,sizing%synchronize)
+            sizing%target_size,sizing%synchronize,diagnostic)
         if(len(error)>0)then
             if(present(failure))failure=error
             select case(published%failure)
             case(mesh_source_missing)
                 if(s%selected_mesh>0)call s%status%showMessage('Mesh source is unavailable',5000)
             case(mesh_build_failed)
-                call show_mesh_diagnostic(s,error)
+                call show_mesh_diagnostic(s,error,diagnostic)
             case default
                 if(.not.present(failure))call show_mesh_diagnostic(s,error)
             end select
@@ -1591,6 +1593,7 @@ contains
     end subroutine
 
     subroutine collect_mesh_updates(data)
+        type(debug) :: diagnostic
         class(*),optional,intent(inout) :: data
         type(mesh_publication_t) :: published
         integer,allocatable :: updated(:)
@@ -1609,7 +1612,7 @@ contains
                 call q%collect%stop()
                 discard=q%cancelled.or.s%home_active.or.s%mesh_tool%active.or. &
                     any(q%job%revisions/=mesh_update_revisions(s%document))
-                if(.not.discard)call publish_mesh_updates(s%document,q%job,s%selected_mesh,s%mesh_only,updated,error)
+                if(.not.discard)call publish_mesh_updates(s%document,q%job,s%selected_mesh,s%mesh_only,updated,error,diagnostic)
                 deallocate(q%job)
                 if(discard)then
                     call r%update_meshes%setEnabled(size(stale_mesh_ids(s%document))>0)
@@ -1641,7 +1644,7 @@ contains
                 else
                     call r%update_meshes%setEnabled(.true.)
                 end if
-                if(len(error)>0)call show_mesh_diagnostic(s,error)
+                if(len(error)>0)call show_mesh_diagnostic(s,error,diagnostic)
             end associate
         end select
     end subroutine
@@ -1848,20 +1851,20 @@ contains
         end associate
     end subroutine
 
-    subroutine read_mesh_sizing(s,counts,length,error)
+    subroutine read_mesh_sizing(s,counts,length,error,total,diagnostic)
         use,intrinsic :: ieee_arithmetic,only: ieee_is_finite
         type(studio_t),intent(in) :: s
         integer,allocatable,intent(out) :: counts(:,:)
         real(dp),intent(out) :: length
         character(:),allocatable,intent(out) :: error
-        type(mesh_axis_conflict),allocatable :: conflicts(:)
-        integer,allocatable :: resolved(:,:),samples(:,:)
-        integer :: i,rank,n,group,cells
+        integer,optional,intent(out) :: total
+        type(debug),optional,intent(out) :: diagnostic
+        integer,allocatable :: resolved(:,:)
+        integer :: i,rank,n,cells
         associate(t=>s%mesh_tool)
             length=0
             rank=t%source%kind
             n=size(t%source%members)
-            group=t%source%assembly_id
             if(t%physical%isChecked())then
                 error='Enter a positive target cell size.'
                 if(.not.parse_parameter_number(t%validator,t%size%text(),length))return
@@ -1888,23 +1891,15 @@ contains
                         counts(i,:)=cells
                     end if
                 end do
-                if(group>0.and.t%synchronize.and.any(counts/=counts(1,1)))then
-                    call resolve_mesh_interfaces(s%document%multipatches%groups(group)%native,counts,resolved,conflicts,error)
-                    if(len(error)>0)return
-                    call move_alloc(resolved,counts)
-                end if
             end if
-            allocate(samples(3,n),source=1)
-            samples(:rank,:)=counts+1
-            error='Reduce the cell counts to fit the supported mesh index range.'
-            if(.not.mesh_samples_fit(rank,samples))return
-            error=''
+            call resolve_document_mesh_cells(s%document,t%source,counts,resolved,t%synchronize,error,diagnostic,total=total)
+            if(len(error)==0)call move_alloc(resolved,counts)
         end associate
     end subroutine
 
     subroutine mesh_strip_labels(s)
         type(studio_t),intent(inout) :: s
-        integer :: i
+        integer :: i,cell_total
         integer,allocatable :: counts(:,:)
         real(dp) :: length
         logical :: physical
@@ -1919,7 +1914,7 @@ contains
                 call t%axes(i)%setVisible(.not.physical.and.i<=t%source%kind)
                 call t%counts(i)%setVisible(.not.physical.and.i<=t%source%kind)
             end do
-            call read_mesh_sizing(s,counts,length,error)
+            call read_mesh_sizing(s,counts,length,error,cell_total)
             call t%finer%setEnabled(len(error)==0)
             if(physical)then
                 call set_status_hint(t%coarser,'Coarser mesh · Double the target cell size.')
@@ -1939,7 +1934,7 @@ contains
                 if(physical.and..not.allocated(t%target_cells))then
                     total='Sizing…'
                 else
-                    total=integer_text(sum(product(counts,dim=1)))
+                    total=integer_text(cell_total)
                     total=total//trim(merge(' cell ',' cells',total=='1'))
                 end if
             end if
@@ -2147,6 +2142,7 @@ contains
     end subroutine
 
     subroutine start_mesh(s)
+        type(debug) :: diagnostic
         type(studio_t),intent(inout) :: s
         type(mesh_publication_t) :: publication
         real(dp) :: length
@@ -2159,9 +2155,9 @@ contains
             return
         end if
         associate(t=>s%mesh_tool)
-            call read_mesh_sizing(s,counts,length,error)
+            call read_mesh_sizing(s,counts,length,error,diagnostic=diagnostic)
             if(len(error)>0)then
-                call s%status%showMessage(error,3000)
+                call show_mesh_diagnostic(s,error,diagnostic)
                 return
             end if
             joined=t%conforming%isChecked()
@@ -2183,9 +2179,9 @@ contains
             allocate(t%job)
             call prepare_document_mesh(s%document,t%source,counts(:,1),joined,t%job,publication,error,member_counts,length,t%synchronize)
             if(len(error)>0)then
-                deallocate(t%job)
                 call t%counts_label%setText('')
-                call show_mesh_diagnostic(s,error)
+                call show_mesh_diagnostic(s,error,t%job%diagnostic)
+                deallocate(t%job)
                 return
             end if
             t%running=t%serial
@@ -2246,7 +2242,7 @@ contains
                     if(len(error)>0)then
                         t%pending=.false.
                         call t%counts_label%setText('')
-                        call show_mesh_diagnostic(s,error)
+                        call show_mesh_diagnostic(s,error,t%job%diagnostic)
                     else if(t%active)then
                         call mesh_strip_labels(s)
                     end if
@@ -2259,10 +2255,21 @@ contains
         end select
     end subroutine
 
-    subroutine show_mesh_diagnostic(s,message)
+    subroutine show_mesh_diagnostic(s,message,diagnostic)
+        type(debug),optional,intent(in) :: diagnostic
         type(studio_t),intent(inout) :: s
         character(*),intent(in) :: message
 
+        logical :: repeated
+
+        if(present(diagnostic))then
+            if(diagnostic%has_error())then
+                call record_studio_diagnostic(s,diagnostic,message,repeated,'mesh')
+                call refresh_studio_diagnostics(s)
+                call s%status%showMessage(message,7000,warning=.true.,detail=trim(diagnostic%get_suggestion()),record=.not.repeated)
+                return
+            end if
+        end if
         call record_workspace_issue(s,2007,'mesh',message,'')
         call refresh_studio_diagnostics(s)
         call s%status%showMessage(message,7000)

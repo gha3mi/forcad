@@ -114,6 +114,18 @@ Curves, surfaces and volumes use the same `geometry` diagnostics. The location i
 
 A shared control edit can also fail while solving for continuity. The optional `diagnostic=` output of `continuity_control_correction` distinguishes incompatible array dimensions or an invalid control map (1409), numerical range (1410), workspace limits (1411), conflicting constraints (1412), nonpositive dependent weights (1413) and malformed equations (1414).
 
+### Mesh sizing
+
+[Check cell counts before sampling](../fortran/sample-a-multipatch.html) with `resolve_mesh_cells`. Each entry in `conflicts` identifies the interface, both members and the corresponding axes. With synchronization off, unequal counts are allowed for separate grids.
+
+| Code | Cause | Correction |
+| --- | --- | --- |
+| 1415 | Connection count outside the supplied array | Pass the number of active connections. |
+| 1416 | Invalid connection metadata | Check patch IDs, sides and orientation. |
+| 1501 | Node or cell indices would overflow | Reduce the counts or increase the target size. |
+| 1502 | Unequal face counts on a conforming mesh | Enable synchronization or match the mapped directions. |
+| 1503 | Invalid array shape or nonpositive counts | Supply a positive count for each direction and patch. |
+
 ### Volume orientation
 
 Pass a caller-owned diagnostic to keep a warning separate from the volume's own state. The default integral uses the magnitude of the Jacobian. With `warn_reversed=.true.`, code `1301` means at least one sampled Jacobian had negative orientation. Use `strict=.true.` to reject reversed contributions instead. A quadrature check cannot establish that the map is one-to-one.

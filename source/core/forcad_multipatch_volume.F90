@@ -38,6 +38,7 @@ module forcad_multipatch_volume
     use, intrinsic :: iso_fortran_env, only: int64
     use forcad_utils, only: coordinate_frame, disjoint_set_union, disjoint_set_map
     use forcad_kinds, only: rk
+    use forcad_multipatch, only: mesh_axis_conflict, resolve_mesh_cells
     use forcad_multipatch, only: multipatch_connection, multipatch_growth_capacity, check_new_patch, check_patch_transform
     use forcad_multipatch, only: constraint_rows, valid_multipatch, interface_sampling, sampling_bounds, sample_count
     use forcad_utils, only: boundary_index
@@ -132,6 +133,7 @@ module forcad_multipatch_volume
         procedure, private :: create_common => create_volume
         procedure, private :: create_uniform => create_volume_uniform
         procedure, private :: create_patches => create_volume_patches
+        procedure :: resolve_mesh_cells => mesh_cells
         procedure :: target_samples !!> Directional sample requests before interface synchronization.
         procedure, private :: create_automatic => create_volume_automatic
         generic :: create => create_common, create_uniform, create_patches, create_automatic
@@ -165,6 +167,25 @@ module forcad_multipatch_volume
     !===============================================================================
 
 contains
+
+    !> Size a grid against the active connections without copying patch or trace data.
+    pure subroutine mesh_cells(this,requested,resolved,err,synchronize,conflicts,total,requested_total,synchronized,conforming)
+        class(nurbs_multipatch_volume), intent(in) :: this
+        integer, intent(in) :: requested(:,:)
+        integer, allocatable, intent(out) :: resolved(:,:)
+        type(debug), intent(out) :: err
+        logical, optional, intent(in) :: synchronize,conforming
+        type(mesh_axis_conflict), optional, allocatable, intent(out) :: conflicts(:)
+        integer, optional, intent(out) :: total,requested_total
+        integer, optional, allocatable, intent(out) :: synchronized(:,:)
+
+        if(.not.this%err%ok)then
+            err=this%err
+            return
+        end if
+        call resolve_mesh_cells(3,this%npatch,this%connections,this%nconnection,requested,resolved,err, &
+            synchronize,conflicts,total,requested_total,synchronized,conforming)
+    end subroutine
 
     !> Assemble nonoverlapping axis-aligned blocks, subdividing partial contacts
     !! into matching whole faces. lower and upper have shape (3, number of blocks).

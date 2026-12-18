@@ -439,7 +439,7 @@ contains
             if(len(rejection)==0)summary='Apply reviewed multipatch '//draft%name//' with '//integer_text(size(draft%members))// &
                 ' members and '//integer_text(size(draft%joins))//' joins?'
         end if
-        if(name=='mesh')call mesh_approval_summary(workspace,args,summary,rejection)
+        if(name=='mesh')call mesh_approval_summary(workspace,args,summary,rejection,diagnostic)
         if(len(rejection)>0)then
             call args%delete()
             return

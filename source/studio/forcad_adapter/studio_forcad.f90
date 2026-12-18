@@ -20,8 +20,8 @@ module studio_forcad
         append_assembly_patch, append_assembly_join, inspect_native_assembly, native_assembly_control_map, &
         native_assembly_control_correction, multipatch_join_directions
     use studio_forcad_mesh, only: forcad_mesh_samples, sample_forcad_patch, sample_forcad_assembly, &
-        volume_assembly_size, check_forcad_mesh_joins, join_forcad_volume_mesh, joined_cells_match, estimate_forcad_mesh_samples, &
-        resolve_mesh_interfaces, mesh_axis_conflict
+        volume_assembly_size, join_forcad_volume_mesh, joined_cells_match, estimate_forcad_mesh_cells, &
+        resolve_mesh_interfaces, mesh_axis_conflict, check_mesh_conformity
     use studio_forcad_exchange, only: write_iges_worker_output, read_iges_worker_output, write_native_iges, &
         write_iges_units, write_native_vtk, write_native_multipatch_vtk, write_mesh_vtk, native_multipatch_vtk_path_limit
     use studio_forcad_patch_codec, only: native_patch_data, collect_native_patch_data, restore_native_patch_data
@@ -47,8 +47,8 @@ module studio_forcad
     public :: multipatch_join, multipatch_side_label, initialize_assembly, append_assembly_patch, append_assembly_join, inspect_native_assembly
     public :: native_assembly_control_map, native_assembly_control_correction, multipatch_join_directions
     public :: structured_mesh_fits
-    public :: forcad_mesh_samples, sample_forcad_patch, sample_forcad_assembly, volume_assembly_size, check_forcad_mesh_joins, join_forcad_volume_mesh, joined_cells_match, estimate_forcad_mesh_samples, &
-        resolve_mesh_interfaces, mesh_axis_conflict
+    public :: forcad_mesh_samples, sample_forcad_patch, sample_forcad_assembly, volume_assembly_size, join_forcad_volume_mesh, joined_cells_match, estimate_forcad_mesh_cells, &
+        resolve_mesh_interfaces, mesh_axis_conflict, check_mesh_conformity
     public :: write_iges_worker_output, read_iges_worker_output, write_native_iges, write_iges_units
     public :: write_native_vtk, write_native_multipatch_vtk, write_mesh_vtk, native_multipatch_vtk_path_limit
     public :: native_patch_data, collect_native_patch_data, restore_native_patch_data

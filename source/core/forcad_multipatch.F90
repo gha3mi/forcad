@@ -132,6 +132,7 @@ module forcad_multipatch
     private
     public :: continuity_control_correction, apply_control_correction, solve_control_correction
     public :: scale_control_weight
+    public :: mesh_axis_conflict, resolve_mesh_cells, check_mesh_conformity
 
     public plan_member_split, rebuild_split_interfaces
     public multipatch_connection, opposite_side, connection_side
@@ -227,6 +228,11 @@ module forcad_multipatch
         procedure :: is_flipped => get_connection_flip !!> Report a selected tangential-axis flip.
     end type
     !===============================================================================
+
+    !> A pair of tangential directions with unequal counts before synchronization.
+    type :: mesh_axis_conflict
+        integer :: interface_id, member_a, side_a, axis_a, member_b, side_b, axis_b
+    end type
 
 contains
 
@@ -776,63 +782,169 @@ contains
     end function
 
     !> Check the full coordinate and connectivity array sizes before sampling.
-    !! Divide the remaining budget before multiplying to avoid index overflow.
     pure logical function structured_mesh_fits(samples) result(fits)
         integer, intent(in) :: samples(:,:)
-        integer(int64) :: node_budget,cell_budget,nodes,cells
-        integer :: part,axis,kind
+        integer :: total
 
+        call mesh_extent(samples,1,total,fits)
+    end function structured_mesh_fits
+
+    ! Counts are either samples (offset 1) or cells (offset 0). Divide the remaining
+    ! budgets before each product. A successful check also yields the exact total.
+    pure subroutine mesh_extent(counts,offset,total,fits)
+        integer, intent(in) :: counts(:,:),offset
+        integer, intent(out) :: total
+        logical, intent(out) :: fits
+        integer(int64) :: node_budget,cell_budget,nodes,cells,extent,capacity
+        integer :: part,axis,ndim
+
+        total=0
         fits=.false.
-        kind=size(samples,1)
-        if(kind<1.or.kind>3.or.size(samples,2)==0)return
-        if(any(samples<2))return
+        ndim=size(counts,1)
+        if(ndim<1.or.ndim>3.or.size(counts,2)==0)return
         node_budget=(huge(1)-mod(huge(1),3))/3
-        cell_budget=int(huge(1),int64)/(2**kind)
-        do part=1,size(samples,2)
+        capacity=int(huge(1),int64)/(2**ndim)
+        cell_budget=capacity
+        do part=1,size(counts,2)
             nodes=1
             cells=1
-            do axis=1,kind
-                if(samples(axis,part)>node_budget/nodes.or.samples(axis,part)-1>cell_budget/cells)return
-                nodes=nodes*samples(axis,part)
-                cells=cells*(samples(axis,part)-1)
+            do axis=1,ndim
+                if(counts(axis,part)<=offset)return
+                extent=counts(axis,part)-offset
+                if(extent>=node_budget/nodes.or.extent>cell_budget/cells)return
+                nodes=nodes*(extent+1)
+                cells=cells*extent
             end do
             node_budget=node_budget-nodes
             cell_budget=cell_budget-cells
         end do
+        total=int(capacity-cell_budget)
         fits=.true.
-    end function structured_mesh_fits
+    end subroutine
 
-    !> Connected tangential axes share the largest requested sampling count.
-    pure subroutine interface_sampling(ndim,npatch,connections,nconnection,res,synchronize,resolution,err)
+    !> Resolve positive cell counts per direction and patch. The selected counts
+    !! and total follow synchronize (default true). Request synchronized to also
+    !! inspect the alternative without changing the selected counts.
+    pure subroutine resolve_mesh_cells(ndim,npatch,connections,nconnection,requested,resolved,err, &
+            synchronize,conflicts,total,requested_total,synchronized,conforming)
+        integer, intent(in) :: ndim,npatch,nconnection,requested(:,:)
+        type(multipatch_connection), optional, intent(in) :: connections(:)
+        integer, allocatable, intent(out) :: resolved(:,:)
+        type(debug), intent(out) :: err
+        logical, optional, intent(in) :: synchronize,conforming
+        type(mesh_axis_conflict), optional, allocatable, intent(out) :: conflicts(:)
+        integer, optional, intent(out) :: total,requested_total
+        integer, optional, allocatable, intent(out) :: synchronized(:,:)
+        integer, allocatable :: matched(:,:)
+        integer :: initial,selected
+        logical :: sync,fits,different
+
+        if(present(total))total=0
+        if(present(requested_total))requested_total=0
+        sync=.true.
+        if(present(synchronize))sync=synchronize
+        ! Maximum commutes with adding one. Keep counts in cells until both
+        ! the selected node and connectivity sizes have been checked.
+        call interface_sampling(ndim,npatch,connections,nconnection,requested,sync.or.present(synchronized), &
+            matched,err,conflicts,different)
+        if(.not.err%ok)return
+        call mesh_extent(requested,0,initial,fits)
+        selected=initial
+        if(fits.and.sync.and.different)call mesh_extent(matched,0,selected,fits)
+        if(.not.fits)then
+            call err%set(code=1501,category="mesh",location="resolve_mesh_cells",severity=debug_error, &
+                message="The mesh exceeds the supported node or cell index range.", &
+                suggestion="Reduce the cell counts or increase the target size.")
+            return
+        end if
+        if(present(conforming))then
+            if(conforming)call check_mesh_conformity(different.and..not.sync,err)
+            if(.not.err%ok)return
+        end if
+        if(present(total))total=selected
+        if(present(requested_total))requested_total=initial
+        if(present(synchronized))synchronized=matched
+        if(sync.or..not.different)then
+            call move_alloc(matched,resolved)
+        else
+            resolved=requested
+        end if
+    end subroutine
+
+    !> A stitched grid requires equal counts along each mapped face direction.
+    pure subroutine check_mesh_conformity(mismatch,err)
+        logical, intent(in) :: mismatch
+        type(debug), intent(inout) :: err
+
+        if(err%ok.and.mismatch)call err%set(code=1502,category="mesh",location="resolve_mesh_cells", &
+            message="Connected faces need matching cell counts along corresponding directions.", &
+            suggestion="Enable synchronization or adjust the requested counts.",severity=debug_error)
+    end subroutine
+
+    !> Connected tangential axes share the largest requested count. Report
+    !! direct conflicts in input order, before transitive synchronization.
+    pure subroutine interface_sampling(ndim,npatch,connections,nconnection,res,synchronize,resolution,err,conflicts,different)
         integer, intent(in) :: ndim,npatch,nconnection,res(:,:)
         type(multipatch_connection), optional, intent(in) :: connections(:)
         logical, optional, intent(in) :: synchronize
         integer, allocatable, intent(out) :: resolution(:,:)
         type(debug), intent(inout) :: err
+        type(mesh_axis_conflict), optional, allocatable, intent(out) :: conflicts(:)
+        logical, optional, intent(out) :: different
+        type(mesh_axis_conflict), allocatable :: rows(:)
         integer, allocatable :: parent(:),component(:),counts(:)
-        integer :: i,d,a(3),b(3),group
+        integer :: i,d,a(3),b(3),group,available,n
+        logical :: sync
 
-        call require_patches(ndim,npatch,err)
-        if (.not.err%ok) return
-        if (any(shape(res)/=[ndim,npatch]) .or. any(res<1)) then
-            call err%set(code=206,severity=debug_error,category=patch_category(ndim),location="create", &
-                message="Invalid patch resolutions.",suggestion="Use positive counts with shape [ndim,npatch].")
+        if(.not.err%ok)return
+        if(ndim<1.or.ndim>3.or.npatch<1.or.any(shape(res)/=[ndim,npatch]).or. &
+                size(res,kind=int64)>huge(1).or.any(res<1))then
+            call err%set(code=1503,category="mesh",location="interface_sampling",severity=debug_error, &
+                message="The directional counts do not match the patches or contain a nonpositive value.", &
+                suggestion="Supply one positive count per active direction for each patch.")
+            return
         end if
-        if (.not.err%ok) return
-        resolution=res
-        if (nconnection==0) return
-        if (present(synchronize)) then
-            if (.not.synchronize) return
+        available=0
+        if(present(connections))available=size(connections)
+        if(nconnection<0.or.nconnection>available.or.nconnection>huge(1)/max(1,ndim-1))then
+            call err%set(code=1415,category="multipatch",location="interface_sampling",severity=debug_error, &
+                message="The active connection count is outside the available range.", &
+                suggestion="Supply the active connections and their count.")
+            return
         end if
-        parent=[(i,i=1,size(res))]
+        sync=ndim>1.and.nconnection>0
+        if(present(synchronize))sync=sync.and.synchronize
+        if(sync)parent=[(i,i=1,size(res))]
+        if(present(conflicts))allocate(rows((ndim-1)*nconnection))
+        n=0
         do i=1,nconnection
             associate(conn=>connections(i))
+                if(.not.valid_connection_metadata(conn,npatch,ndim).or. &
+                        (conn%patch_a==conn%patch_b.and.conn%side_a==conn%side_b).or. &
+                        (ndim<3.and.(conn%swap.or.any(conn%flip))))then
+                    call err%set(code=1416,category="multipatch",location="interface_sampling",severity=debug_error, &
+                        message="A connection has invalid patch, boundary or orientation data.", &
+                        suggestion="Check the patch IDs, boundary numbers and orientation of the connection.")
+                    return
+                end if
+                if(ndim==1)cycle
                 call volume_interface_axes(conn,a,b)
                 do d=1,ndim-1
-                    call disjoint_set_union(parent,ndim*(conn%patch_a-1)+a(d),ndim*(conn%patch_b-1)+b(d))
+                    if(res(a(d),conn%patch_a)/=res(b(d),conn%patch_b))then
+                        n=n+1
+                        if(present(conflicts))rows(n)=mesh_axis_conflict(i,conn%patch_a,conn%side_a,a(d), &
+                            conn%patch_b,conn%side_b,b(d))
+                    end if
+                    if(sync)call disjoint_set_union(parent,ndim*(conn%patch_a-1)+a(d),ndim*(conn%patch_b-1)+b(d))
                 end do
             end associate
         end do
+        if(present(conflicts))conflicts=rows(:n)
+        if(present(different))different=n>0
+        if(.not.sync.or.n==0)then
+            resolution=res
+            return
+        end if
         call disjoint_set_map(parent,component)
         allocate(counts(maxval(component)),source=0)
         do i=1,npatch
@@ -841,6 +953,7 @@ contains
                 counts(group)=max(counts(group),res(d,i))
             end do
         end do
+        allocate(resolution(ndim,npatch))
         do i=1,npatch
             resolution(:,i)=counts(component(ndim*(i-1)+1:ndim*i))
         end do

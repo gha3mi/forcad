@@ -21,7 +21,7 @@ module studio_mcp_geometry_edits
     use studio_selection, only: selection_target_t,selection_patch,selection_assembly,selection_mesh
     use studio_mcp_arguments, only: only_fields, bounded_integer, number_arg, vector_arg, real_array_arg, integer_array_arg, &
         axis_number, read_geometry_identity
-    use studio_mcp_inspection, only: describe_selection, patch_identity, assembly_identity, mesh_identity, active_rank, patch_kind
+    use studio_mcp_inspection, only: describe_diagnostic, describe_selection, patch_identity, assembly_identity, mesh_identity, active_rank, patch_kind
     use studio_presentation_text, only: integer_text
     use studio_mcp_design, only: change_dimension
     implicit none(type, external)
@@ -479,6 +479,7 @@ contains
         type(QJsonObject) :: item
         integer :: id
         call prepare_mesh(s,args,plan,error,.false.)
+        if(plan%diagnostic%has_error())call describe_diagnostic(result,plan%diagnostic,error)
         if(len(error)>0)return
         error=plan%blocked
         if(len(error)>0)return

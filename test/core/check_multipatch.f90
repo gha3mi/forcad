@@ -514,8 +514,79 @@ contains
         call forcad_multipatch_0022(ut, ti)
 
         call check_control_correction(ut,ti)
+        call check_mesh_sizing(ut,ti)
         call run_multipatch_support_tests(ut, ti)
     end subroutine run_multipatch_tests
+
+    subroutine check_mesh_sizing(ut,ti)
+        use forcad, only: mesh_axis_conflict, resolve_mesh_cells
+        type(unit_tests), intent(inout) :: ut
+        integer, intent(inout) :: ti
+        type(multipatch_connection) :: joins(2)
+        type(mesh_axis_conflict), allocatable :: conflicts(:)
+        type(debug) :: issue
+        integer, allocatable :: counts(:,:),matched(:,:)
+        integer :: request(3,2),total,initial
+        logical :: ok
+
+        request=reshape([2,3,4,5,4,7],[3,2])
+        call joins(1)%set(1,2,2,1,swap=.true.,flip=[.true.,.false.])
+        call resolve_mesh_cells(3,2,joins,1,request,counts,issue,.false.,conflicts,total,initial,matched)
+        ok=issue%ok.and.total==164.and.initial==164
+        if(ok)ok=all(counts==request).and.all(matched(:,1)==[2,7,4]).and.size(conflicts)==1
+        if(ok)ok=conflicts(1)%interface_id==1.and.conflicts(1)%axis_a==2.and.conflicts(1)%axis_b==3
+        call ut%test(ti)%check(name='A swapped and flipped face reports the original conflict without changing the selection', &
+            res=ok,expected=.true.,group='forcad_multipatch')
+        ti=ti+1
+        call resolve_mesh_cells(3,2,joins,1,request,counts,issue,conforming=.true.,synchronize=.false.)
+        call ut%test(ti)%check(name='Stitching rejects unequal counts before generating nodes', &
+            res=issue%get_code()==1502.and..not.allocated(counts),expected=.true.,group='forcad_multipatch')
+        ti=ti+1
+        call resolve_mesh_cells(3,2,joins,1,request,counts,issue,total=total,requested_total=initial)
+        ok=issue%ok.and.total==196.and.initial==164
+        if(ok)ok=all(counts==matched)
+        call ut%test(ti)%check(name='Synchronization uses the maximum on mapped axes and counts cells exactly once', &
+            res=ok,expected=.true.,group='forcad_multipatch')
+        ti=ti+1
+        call joins(1)%set(1,2,2,1,reverse=.true.)
+        call joins(2)%set(2,2,3,1)
+        call resolve_mesh_cells(2,3,joins,2,reshape([1,2,1,2,1,9],[2,3]),counts,issue,conflicts=conflicts)
+        ok=issue%ok
+        if(ok)ok=all(counts(2,:)==9).and.size(conflicts)==1
+        if(ok)ok=conflicts(1)%interface_id==2
+        call ut%test(ti)%check(name='Counts propagate through an initially matching reversed edge', &
+            res=ok,expected=.true.,group='forcad_multipatch')
+        ti=ti+1
+        call resolve_mesh_cells(3,2,joins,2,request,counts,issue,conflicts=conflicts)
+        call ut%test(ti)%check(name='Invalid patch references discard even earlier conflict rows', &
+            res=issue%get_code()==1416.and..not.allocated(conflicts).and..not.allocated(counts), &
+            expected=.true.,group='forcad_multipatch')
+        ti=ti+1
+        call joins(1)%set(1,7,2,1)
+        call resolve_mesh_cells(3,2,joins,1,request,counts,issue,synchronize=.false.)
+        call ut%test(ti)%check(name='Side IDs are checked even without synchronization', &
+            res=issue%get_code()==1416.and..not.allocated(counts),expected=.true.,group='forcad_multipatch')
+        ti=ti+1
+        call resolve_mesh_cells(3,2,nconnection=1,requested=request,resolved=counts,err=issue)
+        ok=issue%get_code()==1415
+        call resolve_mesh_cells(3,2,joins,3,request,counts,issue)
+        call ut%test(ti)%check(name='Missing or undersized connection storage fails without indexing it', &
+            res=ok.and.issue%get_code()==1415,expected=.true.,group='forcad_multipatch')
+        ti=ti+1
+        request(1,1)=huge(1)
+        call resolve_mesh_cells(3,2,joins,0,request,counts,issue,total=total)
+        call ut%test(ti)%check(name='Maximum integer cell count cannot overflow the sample count', &
+            res=issue%get_code()==1501.and.total==0.and..not.allocated(counts),expected=.true.,group='forcad_multipatch')
+        ti=ti+1
+        request=reshape([1,50000,1,1,1,50000],[3,2])
+        call joins(1)%set(1,2,2,1)
+        call resolve_mesh_cells(3,2,joins,1,request,counts,issue,synchronize=.false.,synchronized=matched,total=total)
+        ok=issue%ok.and.total==100000
+        call resolve_mesh_cells(3,2,joins,1,request,counts,issue)
+        call ut%test(ti)%check(name='Only the selected sizing must fit when synchronization would exceed the index range', &
+            res=ok.and.issue%get_code()==1501.and..not.allocated(counts),expected=.true.,group='forcad_multipatch')
+        ti=ti+1
+    end subroutine check_mesh_sizing
 
     subroutine check_control_correction(ut,ti)
         type(unit_tests), intent(inout) :: ut

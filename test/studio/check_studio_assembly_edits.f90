@@ -40,7 +40,7 @@ module test_assembly
     use studio_mcp_paths, only: checked_export_path
     use studio_assistant_results, only: result_history, tool_link
     use studio_mcp_interfaces, only: preview_interfaces, interface_preview_revision, reviewed_assembly
-    use studio_mcp_geometry_edits, only: assemble_patches
+    use studio_mcp_geometry_edits, only: assemble_patches,mesh_selection
     use forcad_test_studio_working_frames, only: verify_assistant_lattice_frames
     use studio_ui, only: build_ui, new_studio_project
     use studio_coordinate_frames, only: frame_collection
@@ -1060,6 +1060,11 @@ contains
             type(QJsonObject) :: args,result,row
             type(QJsonArray) :: page
             character(:),allocatable :: revision,ticket,summary
+            type(debug) :: issue
+            type(mesh_source_t) :: target
+            type(mesh_publication_t) :: built
+            type(document_undo_result_t) :: undo
+            integer :: counts(3,2)
             call open_project_document(studio%document,path,error)
             call check_error()
             revision=interface_preview_revision(studio)
@@ -1071,6 +1076,12 @@ contains
             call check_error()
             call check('Conflicting exact mesh preview', &
                 .not.result%boolValue('can_apply') .and. result%intValue('total_cells')==42)
+            row=result%objectValue('diagnostic')
+            call check('A blocked mesh retains the core reason and corrective action', &
+                row%intValue('code')==1502.and.row%stringValue('category')=='mesh'.and. &
+                row%stringValue('location')=='resolve_mesh_cells'.and.row%stringValue('severity')=='error'.and. &
+                len(row%stringValue('message'))>0.and.len(row%stringValue('suggestion'))>0)
+            call row%delete()
             page=result%arrayValue('conflicts')
             row=page%objectAt(0)
             call check('Preview maps the interface counts', &
@@ -1079,6 +1090,15 @@ contains
             call row%delete()
             call page%delete()
             ticket=result%stringValue('preview_revision')
+            call result%delete()
+            call mesh_approval_summary(studio,args,summary,error,issue)
+            call check('Approval preserves a face count mismatch',issue%get_code()==1502.and.len(error)>0)
+            result=QJsonObject()
+            call mesh_selection(studio,args,result,error)
+            row=result%objectValue('diagnostic')
+            call check('Mesh execution preserves a rejected approval without edits', &
+                row%intValue('code')==1502.and.len(error)>0.and.interface_preview_revision(studio)==revision)
+            call row%delete()
             call result%delete()
             call args%insert('synchronize',.true.)
             call args%insert('preview_revision',ticket)
@@ -1092,7 +1112,7 @@ contains
             call check_error()
             call check('Synchronized mesh preview', &
                 result%boolValue('can_apply') .and. result%intValue('total_cells')==60 .and. &
-                result%intValue('patches_to_synchronize')==1)
+                result%intValue('patches_to_synchronize')==1.and.result%intValue('requested_total_cells')==42)
             call args%insert('preview_revision',result%stringValue('preview_revision'))
             call mesh_approval_summary(studio,args,summary,error)
             call check_error()
@@ -1101,6 +1121,35 @@ contains
             call result%delete()
             call args%delete()
             call json%delete()
+            json=QJsonDocument_fromJson('{"target":{"kind":"assembly","id":'//integer_text(first)//'},"cells":[50000,50000,50000]}')
+            args=json%object()
+            result=QJsonObject()
+            call preview_mesh(studio,args,result,error)
+            row=result%objectValue('diagnostic')
+            call check('Oversized mesh preview returns the core index limit without sampling', &
+                row%intValue('code')==1501.and.len(error)>0.and.interface_preview_revision(studio)==revision)
+            call row%delete()
+            call result%delete()
+            call args%delete()
+            call json%delete()
+
+            target=read_document_mesh_source(studio%document,3,0,first,0)
+            counts=reshape([2,2,3,2,5,3],[3,2])
+            call generate_document_mesh(studio%document,target,[2,2,3],.true.,0,.false.,built,error,counts, &
+                synchronize=.false.,diagnostic=issue)
+            call check('Rejected sizing leaves the assembly and history intact', &
+                issue%get_code()==1502.and.error==issue%get_message().and.document_mesh_count(studio%document)==0.and. &
+                interface_preview_revision(studio)==revision)
+            call generate_document_mesh(studio%document,target,[2,2,3],.true.,0,.false.,built,error,counts, &
+                synchronize=.true.,diagnostic=issue)
+            call check_error()
+            associate(mesh=>studio%document%meshes(built%id))
+                call check('The selected counts stitch a single shared face and clear the previous diagnostic', &
+                    issue%ok.and.built%cells==60.and.mesh%synchronize.and.size(mesh%connected_points)==3*120.and. &
+                    size(mesh%connected_cells)==8*60.and.all(mesh%parts(1)%samples==[3,6,4]))
+            end associate
+            call undo_document_edit(studio%document,undo)
+            call check('One Undo restores the unmeshed assembly',undo%changed.and.document_mesh_count(studio%document)==0)
         end subroutine
 
         subroutine check_profile_construction_previews()

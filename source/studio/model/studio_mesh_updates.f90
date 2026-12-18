@@ -3,11 +3,10 @@
 module studio_mesh_updates
     use, intrinsic :: iso_fortran_env, only: int64
     use, intrinsic :: iso_c_binding, only: c_double
+    use fordebug, only: debug
     use studio_document, only: studio_document_t,document_mesh_count,document_mesh_valid,record_mesh_updates
     use studio_edit_history, only: document_undo_stamp,mesh_update_stamp
     use studio_single_patch, only: next_patch_revision,single_patch_mesh_revision
-    use studio_forcad, only: resolve_mesh_interfaces,mesh_axis_conflict
-    use studio_multipatch_collection, only: refresh_multipatch
     use studio_mesh, only: move_studio_mesh
     use studio_mesh_operations, only: mesh_source_t,mesh_publication_t,document_mesh_job,read_document_mesh_source, &
         prepare_document_mesh,sample_document_mesh,mesh_target_fits_memory
@@ -69,8 +68,7 @@ contains
         type(document_mesh_job),intent(out) :: job
         type(mesh_source_t) :: source
         type(mesh_publication_t) :: publication
-        type(mesh_axis_conflict),allocatable :: conflicts(:)
-        integer,allocatable :: counts(:,:),resolved(:,:)
+        integer,allocatable :: counts(:,:)
         integer :: i,part,rank,group,uniform(3)
         logical :: conforming,match,individual
         real(c_double) :: target
@@ -115,15 +113,6 @@ contains
                 end do
             end if
         end associate
-        if(allocated(counts).and.match)then
-            call refresh_multipatch(document%multipatches,group,.false.,catalog=document%patches)
-            associate(assembly=>document%multipatches%groups(group))
-                if(.not.allocated(assembly%native))return
-                call resolve_mesh_interfaces(assembly%native,counts,resolved,conflicts,job%error)
-                if(len(job%error)/=0)return
-                call move_alloc(resolved,counts)
-            end associate
-        end if
         call prepare_document_mesh(document,source,uniform(:rank),conforming,job,publication,error,counts,target,match)
         job%error=error
         job%estimate_target=target>0
@@ -150,7 +139,8 @@ contains
 
     ! Validate all successful results before saving history or replacing a
     ! single slot. Failed sources remain stale and cannot be drawn or picked.
-    subroutine publish_mesh_updates(document,batch,selection,mesh_only,updated,error)
+    subroutine publish_mesh_updates(document,batch,selection,mesh_only,updated,error,diagnostic)
+        type(debug),optional,intent(out) :: diagnostic
         type(studio_document_t),intent(inout) :: document
         type(mesh_update_batch),intent(inout) :: batch
         integer,intent(in) :: selection
@@ -196,7 +186,10 @@ contains
             id=batch%ids(i)
             associate(job=>batch%jobs(i),previous=>document%meshes(id))
                 if(len(job%error)>0)then
-                    if(len(error)==0)error=previous%name//' · '//job%error
+                    if(len(error)==0)then
+                        error=previous%name//' · '//job%error
+                        if(present(diagnostic))diagnostic=job%diagnostic
+                    end if
                     cycle
                 end if
                 job%sample%mesh%name=previous%name
