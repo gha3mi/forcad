@@ -7,6 +7,7 @@ module studio_forcad_exchange
         MILLIMETERS,CENTIMETERS,METERS,INCHES,FEET,PARAM15,MILES,KILOMETERS,MILS,MICRONS,MICROINCHES, &
         field_separator,record_terminator,FORIGES_VERSION
     use forcad_utils, only: export_vtk_legacy
+    use fordebug, only: debug,debug_error
     use studio_forcad_transforms, only: studio_native_patch
     use studio_forcad_mesh, only: forcad_mesh_samples
     use studio_units, only: unitless,unit_mm,unit_cm,unit_m,unit_in,unit_ft
@@ -23,7 +24,9 @@ module studio_forcad_exchange
 
 contains
 
-    integer function write_iges_worker_output(path,output) result(status)
+    integer function write_iges_worker_output(path,output,diagnostic) result(status)
+        type(debug),intent(out) :: diagnostic
+        type(debug) :: issue
         character(*),intent(in) :: path,output
         type(IGES_t) :: model
         integer :: unit,io,i,count,skipped,entity_type
@@ -53,9 +56,11 @@ contains
             written=.false.
             select type(entity=>model%P%PE(i)%entity)
             type is(entity126_t)
-                call decode_curve(model,entity,unit,io,written)
+                call decode_curve(model,entity,unit,io,written,issue)
+                if(diagnostic%ok.and..not.issue%ok)diagnostic=issue
             type is(entity128_t)
-                call decode_surface(model,entity,unit,io,written)
+                call decode_surface(model,entity,unit,io,written,issue)
+                if(diagnostic%ok.and..not.issue%ok)diagnostic=issue
             end select
             if(written)then
                 count=count+1
@@ -64,7 +69,9 @@ contains
             end if
         end do
         if(io==0)write(unit,pos=1,iostat=io)worker_signature,count,skipped,file_unit_metres,file_scale
-        if(io==0)status=0
+        ! Unsupported entities can coexist with usable ones. Keep a core failure only when nothing could be read.
+        if(count>0)call diagnostic%reset()
+        if(io==0.and.diagnostic%ok)status=0
         close(unit,iostat=io)
         if(io/=0)status=1
     end function write_iges_worker_output
@@ -241,7 +248,8 @@ contains
         end select
     end function iges_metres_per_unit
 
-    subroutine decode_curve(model,entity,unit,io,written)
+    subroutine decode_curve(model,entity,unit,io,written,issue)
+        type(debug),intent(out) :: issue
         type(IGES_t),intent(in) :: model
         type(entity126_t),intent(in) :: entity
         integer,intent(in) :: unit
@@ -260,13 +268,22 @@ contains
         controls=reshape(real([entity%X,entity%Y,entity%Z],rk),[n,3])
         call curve%set(knot=real(entity%T,rk),Xc=controls,Wc=real(entity%W,rk), &
             degree=entity%M,wrap_parameters=entity%PROP4==1)
-        if(curve%get_nc()/=n)return
+        if(.not.curve%err%ok)then
+            issue=curve%err
+            return
+        end if
         limits=real(entity%V,rk)
         if(.not.match_interval(real(entity%T,rk),entity%M,n,limits))then
             curve=curve%restrict(limits(1),limits(2))
-            if(curve%get_nc()==0)return
+            if(.not.curve%err%ok)then
+                issue=curve%err
+                return
+            end if
         end if
-        if(.not.apply_iges_transform(model,entity%tmat,curve))return
+        if(.not.apply_iges_transform(model,entity%tmat,curve))then
+            issue=curve%err
+            return
+        end if
         controls=curve%get_Xc(); weights=curve%get_Wc(); knots=curve%get_knot()
         n=curve%get_nc(); degree=curve%get_degree()
         if(size(controls,1)/=n.or.n<=0)return
@@ -275,7 +292,8 @@ contains
         written=io==0
     end subroutine decode_curve
 
-    subroutine decode_surface(model,entity,unit,io,written)
+    subroutine decode_surface(model,entity,unit,io,written,issue)
+        type(debug),intent(out) :: issue
         type(IGES_t),intent(in) :: model
         type(entity128_t),intent(in) :: entity
         integer,intent(in) :: unit
@@ -295,14 +313,26 @@ contains
         call surface%set(knot1=real(entity%S,rk),knot2=real(entity%T,rk),Xc=controls, &
             Wc=real(reshape(entity%W,[n]),rk),degree=[entity%M1,entity%M2], &
             wrap_parameters=[entity%PROP4==1,entity%PROP5==1])
-        if(any(surface%get_nc()/=nc))return
+        if(.not.surface%err%ok)then
+            issue=surface%err
+            return
+        end if
         limits=real(entity%U,rk)
         if(.not.match_interval(real(entity%S,rk),entity%M1,nc(1),limits))surface=surface%restrict(1,limits(1),limits(2))
-        if(any(surface%get_nc()<=0))return
+        if(.not.surface%err%ok)then
+            issue=surface%err
+            return
+        end if
         limits=real(entity%V,rk)
         if(.not.match_interval(real(entity%T,rk),entity%M2,nc(2),limits))surface=surface%restrict(2,limits(1),limits(2))
-        if(any(surface%get_nc()<=0))return
-        if(.not.apply_iges_transform(model,entity%tmat,surface))return
+        if(.not.surface%err%ok)then
+            issue=surface%err
+            return
+        end if
+        if(.not.apply_iges_transform(model,entity%tmat,surface))then
+            issue=surface%err
+            return
+        end if
         controls=surface%get_Xc(); weights=surface%get_Wc()
         knots_u=surface%get_knot(1); knots_v=surface%get_knot(2)
         nc=surface%get_nc(); degree=surface%get_degree()
@@ -359,7 +389,8 @@ contains
         end do
     end function apply_iges_transform
 
-    subroutine read_iges_worker_output(path,geometries,skipped,error,file_unit_metres,file_scale)
+    subroutine read_iges_worker_output(path,geometries,skipped,error,file_unit_metres,file_scale,diagnostic)
+        type(debug),intent(out) :: diagnostic
         character(*),intent(in) :: path
         type(studio_native_patch),allocatable,intent(out) :: geometries(:)
         integer,intent(out) :: skipped
@@ -373,11 +404,17 @@ contains
 
         skipped=0; count=0; file_size=-1
         file_unit_metres=0.0_rk; file_scale=1.0_rk
-        error='The IGES reader returned incomplete geometry.'
+        error=''
         inquire(file=path,size=file_size,iostat=io)
-        if(io/=0.or.file_size<=0)return
+        if(io/=0.or.file_size<=0)then
+            call incomplete_exchange()
+            return
+        end if
         open(newunit=unit,file=path,status='old',access='stream',form='unformatted',action='read',iostat=io)
-        if(io/=0)return
+        if(io/=0)then
+            call incomplete_exchange()
+            return
+        end if
         read(unit,iostat=io)signature,count,skipped,file_unit_metres,file_scale
         if(io==0)then
             if(signature/=worker_signature.or.count<0.or.count>file_size.or.skipped<0)io=1
@@ -423,18 +460,39 @@ contains
             select type(patch=>geometries(i)%geometry)
             type is(nurbs_curve)
                 call patch%set(knot=ku,Xc=controls,Wc=weights,degree=degree(1),wrap_parameters=wrap(1))
+                if(.not.patch%err%ok)then
+                    diagnostic=patch%err
+                    error=trim(diagnostic%get_message())
+                    exit
+                end if
             type is(nurbs_surface)
                 call patch%set(knot1=ku,knot2=kv,Xc=controls,Wc=weights,degree=degree,wrap_parameters=wrap)
+                if(.not.patch%err%ok)then
+                    diagnostic=patch%err
+                    error=trim(diagnostic%get_message())
+                    exit
+                end if
             end select
             deallocate(ku,kv,controls,weights)
         end do
         close(unit)
-        if(io/=0)return
-        error=''
-        if(count==0)error='No standalone IGES NURBS curves or surfaces were found.'
+        if(io/=0)then
+            call incomplete_exchange()
+        else if(count==0)then
+            error='No standalone IGES NURBS curves or surfaces were found.'
+            call diagnostic%set(code=2071,category='workspace',location='import_iges',message=error, &
+                suggestion='Choose an IGES file with standalone type 126 or 128 entities.',severity=debug_error)
+        end if
+    contains
+        subroutine incomplete_exchange()
+            error='The IGES reader returned incomplete geometry.'
+            call diagnostic%set(code=2070,category='workspace',location='import_iges',message=error, &
+                suggestion='Check the IGES file and available workspace storage.',severity=debug_error)
+        end subroutine
     end subroutine read_iges_worker_output
 
-    logical function write_native_iges(geometry,path) result(written)
+    logical function write_native_iges(geometry,path,diagnostic) result(written)
+        type(debug),intent(out) :: diagnostic
         class(*), intent(inout) :: geometry
         character(*), intent(in) :: path
 
@@ -443,9 +501,11 @@ contains
         type is(nurbs_curve)
             call geometry%export_iges(path)
             written=geometry%err%ok
+            if(.not.written)diagnostic=geometry%err
         type is(nurbs_surface)
             call geometry%export_iges(path)
             written=geometry%err%ok
+            if(.not.written)diagnostic=geometry%err
         end select
     end function write_native_iges
 
@@ -500,7 +560,8 @@ contains
         written=io==0.and.close_status==0
     end function write_iges_units
 
-    logical function write_native_vtk(geometry,path,generate) result(written)
+    logical function write_native_vtk(geometry,path,generate,diagnostic) result(written)
+        type(debug),intent(out) :: diagnostic
         class(*), intent(inout) :: geometry
         character(*), intent(in) :: path
         logical, intent(in) :: generate
@@ -509,20 +570,24 @@ contains
         select type(geometry)
         type is(nurbs_curve)
             if(generate)call geometry%create(res=curve_resolution)
-            call geometry%export_Xg(path,encoding='ASCII')
+            if(geometry%err%ok)call geometry%export_Xg(path,encoding='ASCII')
             written=geometry%err%ok
+            if(.not.written)diagnostic=geometry%err
         type is(nurbs_surface)
             if(generate)call geometry%create(res1=patch_resolution,res2=patch_resolution)
-            call geometry%export_Xg(path,encoding='ASCII')
+            if(geometry%err%ok)call geometry%export_Xg(path,encoding='ASCII')
             written=geometry%err%ok
+            if(.not.written)diagnostic=geometry%err
         type is(nurbs_volume)
             if(generate)call geometry%create(res1=patch_resolution,res2=patch_resolution,res3=patch_resolution)
-            call geometry%export_Xg(path,encoding='ASCII')
+            if(geometry%err%ok)call geometry%export_Xg(path,encoding='ASCII')
             written=geometry%err%ok
+            if(.not.written)diagnostic=geometry%err
         end select
     end function write_native_vtk
 
-    logical function write_native_multipatch_vtk(geometry,prefix,generate) result(written)
+    logical function write_native_multipatch_vtk(geometry,prefix,generate,diagnostic) result(written)
+        type(debug),intent(out) :: diagnostic
         class(*), intent(inout) :: geometry
         character(*), intent(in) :: prefix
         logical, intent(in) :: generate
@@ -531,20 +596,24 @@ contains
         select type(geometry)
         type is(nurbs_multipatch_curve)
             if(generate)call geometry%create(res=curve_resolution)
-            call geometry%export_Xg(prefix,encoding='ASCII',combined=.true.)
+            if(geometry%err%ok)call geometry%export_Xg(prefix,encoding='ASCII',combined=.true.)
             written=geometry%err%ok
+            if(.not.written)diagnostic=geometry%err
         type is(nurbs_multipatch_surface)
             if(generate)call geometry%create(res1=patch_resolution,res2=patch_resolution)
-            call geometry%export_Xg(prefix,encoding='ASCII',combined=.true.)
+            if(geometry%err%ok)call geometry%export_Xg(prefix,encoding='ASCII',combined=.true.)
             written=geometry%err%ok
+            if(.not.written)diagnostic=geometry%err
         type is(nurbs_multipatch_volume)
             if(generate)call geometry%create(res1=patch_resolution,res2=patch_resolution,res3=patch_resolution)
-            call geometry%export_Xg(prefix,encoding='ASCII',combined=.true.)
+            if(geometry%err%ok)call geometry%export_Xg(prefix,encoding='ASCII',combined=.true.)
             written=geometry%err%ok
+            if(.not.written)diagnostic=geometry%err
         end select
     end function write_native_multipatch_vtk
 
-    logical function write_mesh_vtk(path,kind,parts,connected_points,connected_cells) result(written)
+    logical function write_mesh_vtk(path,kind,parts,connected_points,connected_cells,diagnostic) result(written)
+        type(debug),intent(out) :: diagnostic
         character(*), intent(in) :: path
         integer, intent(in) :: kind
         type(forcad_mesh_samples), intent(in) :: parts(:)
@@ -569,7 +638,10 @@ contains
                 coordinates=size(part%points,2)
                 if(node_count==0.or.coordinates<1.or.coordinates>3)return
                 if(size(part%cells,1)==0.or.size(part%cells,2)/=width)return
-                if(any(part%cells<1).or.any(part%cells>node_count))return
+                ! Only unconnected assemblies need local bounds before adding each patch's node offset.
+                if(.not.allocated(connected_points).and.size(parts)>1)then
+                    if(any(part%cells<1.or.part%cells>node_count))return
+                end if
                 patch_cell_counts(i)=size(part%cells,1)
                 total_nodes=total_nodes+node_count
             end associate
@@ -580,10 +652,9 @@ contains
         if(allocated(connected_points))then
             if(kind/=3.or.size(connected_points,2)/=3.or.size(connected_cells,2)/=width)return
             if(size(connected_cells,1)/=total_cells.or.size(connected_points,1)==0)return
-            if(any(connected_cells<1).or.any(connected_cells>size(connected_points,1)))return
-            call write_vtk_with_part_ids(path,connected_points,connected_cells,vtk_cell_types(kind),patch_cell_counts)
+            call write_vtk_with_part_ids(path,connected_points,connected_cells,vtk_cell_types(kind),patch_cell_counts,diagnostic)
         else if(size(parts)==1.and.size(parts(1)%points,2)>=2)then
-            call export_vtk_legacy(path,parts(1)%points,parts(1)%cells,vtk_cell_types(kind),encoding='ASCII')
+            call export_vtk_legacy(path,parts(1)%points,parts(1)%cells,vtk_cell_types(kind),encoding='ASCII',err=diagnostic)
         else
             allocate(points(int(total_nodes),3),cells(int(total_cells),width))
             points=0.0_rk
@@ -601,15 +672,16 @@ contains
                 end associate
             end do
             if(size(parts)==1)then
-                call export_vtk_legacy(path,points,cells,vtk_cell_types(kind),encoding='ASCII')
+                call export_vtk_legacy(path,points,cells,vtk_cell_types(kind),encoding='ASCII',err=diagnostic)
             else
-                call write_vtk_with_part_ids(path,points,cells,vtk_cell_types(kind),patch_cell_counts)
+                call write_vtk_with_part_ids(path,points,cells,vtk_cell_types(kind),patch_cell_counts,diagnostic)
             end if
         end if
-        written=.true.
+        written=diagnostic%ok
     end function write_mesh_vtk
 
-    subroutine write_vtk_with_part_ids(path,points,cells,cell_type,patch_cell_counts)
+    subroutine write_vtk_with_part_ids(path,points,cells,cell_type,patch_cell_counts,diagnostic)
+        type(debug),intent(out) :: diagnostic
         character(*), intent(in) :: path
         real(rk), contiguous, intent(in) :: points(:,:)
         integer, contiguous, intent(in) :: cells(:,:)
@@ -625,7 +697,7 @@ contains
             patch_ids(offset+1:offset+count,1)=real(i,rk)
             offset=offset+count
         end do
-        call export_vtk_legacy(path,points,cells,cell_type,encoding='ASCII',cell_data=patch_ids,cell_field_names=field_names)
+        call export_vtk_legacy(path,points,cells,cell_type,encoding='ASCII',cell_data=patch_ids,cell_field_names=field_names,err=diagnostic)
     end subroutine write_vtk_with_part_ids
 
 end module studio_forcad_exchange

@@ -197,13 +197,15 @@ contains
         logical :: changed
         type(QJsonObject) :: item
         type(QJsonArray) :: patches
+        type(debug) :: issue
 
         call read_dimension_change(s,args,id,text,error)
         if(len(error)>0)return
         action=args%stringValue('action')
         if(len(action)==0)action='set'
         call apply_parameter_edit(s,action,id,args%stringValue('name'),text,args%stringValue('quantity'), &
-            s%document%model_unit,changed,error,outputs)
+            s%document%model_unit,changed,error,outputs,issue)
+        if(.not.issue%ok)call describe_diagnostic(result,issue,error)
         if(len(error)>0)return
         if(action/='set')then
             call result%insert('changed',changed)

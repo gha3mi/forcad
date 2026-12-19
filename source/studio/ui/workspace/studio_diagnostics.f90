@@ -9,19 +9,20 @@ module studio_diagnostics
     private
 
     public :: studio_diagnostic_summary, record_studio_diagnostic, clear_studio_diagnostic
-    public :: show_studio_diagnostic, record_workspace_issue
+    public :: show_studio_diagnostic, current_studio_diagnostic
 
 contains
 
     subroutine clear_studio_diagnostic(s,operation)
         type(studio_t),intent(inout) :: s
         character(*),optional,intent(in) :: operation
+        type(workspace_diagnostic_t) :: empty
 
         if(s%diagnostic%cause%ok)return
         if(present(operation))then
             if(s%diagnostic%operation/=operation)return
         end if
-        s%diagnostic=workspace_diagnostic_t()
+        s%diagnostic=empty
     end subroutine
 
     subroutine record_studio_diagnostic(s,diagnostic,detail,repeated,operation)
@@ -56,44 +57,39 @@ contains
         end associate
     end subroutine
 
-    ! Workspace operations can include extended text such as a list of failed interfaces.
-    subroutine record_workspace_issue(s,code,location,message,suggestion)
-        type(studio_t),intent(inout) :: s
-        integer,intent(in) :: code
-        character(*),intent(in) :: location,message,suggestion
-        type(debug) :: diagnostic
-        integer :: last
-        character(:),allocatable :: summary
-
-        if(len_trim(message)==0)then
-            call clear_studio_diagnostic(s,location)
-            return
-        end if
-        last=index(message,new_line('a'))-1
-        if(last<0)last=len_trim(message)
-        if(last==0.or.last>len(diagnostic%get_message()))then
-            summary='See Messages for the full diagnostic.'
-        else
-            summary=message(:last)
-        end if
-        call diagnostic%set(code=code,category='workspace',location=location,message=summary,suggestion=suggestion,severity=debug_error)
-        call record_studio_diagnostic(s,diagnostic,message)
-    end subroutine
+    logical function current_studio_diagnostic(s) result(current)
+        type(studio_t),intent(in) :: s
+        current=.false.
+        associate(issue=>s%diagnostic)
+            if(issue%cause%ok.or..not.allocated(issue%selection_key))return
+            if(issue%document_revision/=s%document%document_revision)return
+            current=issue%selection_key==workspace_selection_key(s)
+        end associate
+    end function
 
     subroutine show_studio_diagnostic(s,diagnostic,timeout,operation,detail)
         type(studio_t),intent(inout) :: s
         type(debug),intent(in) :: diagnostic
         integer,intent(in) :: timeout
         character(*),optional,intent(in) :: operation,detail
-        character(:),allocatable :: message
+        character(:),allocatable :: message,extra
         logical :: repeated
 
         call record_studio_diagnostic(s,diagnostic,detail,repeated,operation)
         if(diagnostic%ok)return
         message=trim(diagnostic%get_message())
-        if(allocated(s%diagnostic%detail))message=s%diagnostic%detail
-        call s%status%showMessage(message,timeout,warning=.not.diagnostic%has_info(), &
-            detail=trim(diagnostic%get_suggestion()),record=.not.repeated)
+        extra=trim(diagnostic%get_suggestion())
+        if(allocated(s%diagnostic%detail))then
+            associate(context=>s%diagnostic%detail)
+                if(len_trim(context)>0.and.len_trim(context)<=128.and.index(context,new_line('a'))==0)then
+                    message=without_nul(context)
+                else if(len_trim(context)>0)then
+                    if(len(extra)>0)extra=new_line('a')//extra
+                    extra=without_nul(trim(context))//extra
+                end if
+            end associate
+        end if
+        call s%status%showMessage(message,timeout,warning=.not.diagnostic%has_info(),detail=extra,record=.not.repeated)
     end subroutine
 
     function studio_diagnostic_summary(s) result(text)
@@ -121,27 +117,25 @@ contains
             end associate
         else if(s%live_scene%valid)then
             if(allocated(s%live_probe%diagnostic))then
-                call add_issue(s%live_probe%diagnostic)
-            else if(.not.s%live_probe%valid.and.allocated(s%live_probe%message))then
-                call add_issue(s%live_probe%message)
+                call add_issue(s%live_probe%diagnostic%get_message())
+                call add_issue(s%live_probe%diagnostic%get_suggestion())
             end if
         else if(allocated(s%live_scene%diagnostic))then
             if(project_patch_exists(s%document%show_templates,s%entity_kind,active_patch_id(s%entity_kind,catalog=s%document%patches),patches=s%document%patches)) then
-                call add_issue(s%live_scene%diagnostic)
+                call add_issue(s%live_scene%diagnostic%get_message())
+                call add_issue(s%live_scene%diagnostic%get_suggestion())
             end if
         end if
-        associate(issue=>s%diagnostic)
-            if(.not.issue%cause%ok.and.issue%document_revision==s%document%document_revision)then
-                if(issue%selection_key==workspace_selection_key(s))then
-                    if(allocated(issue%detail))then
-                        call add_issue(issue%detail)
-                    else
-                        call add_issue(issue%cause%get_message())
-                    end if
-                    call add_issue(issue%cause%get_suggestion())
+        if(current_studio_diagnostic(s))then
+            associate(issue=>s%diagnostic)
+                if(allocated(issue%detail))then
+                    call add_issue(issue%detail)
+                else
+                    call add_issue(issue%cause%get_message())
                 end if
-            end if
-        end associate
+                call add_issue(issue%cause%get_suggestion())
+            end associate
+        end if
         text=without_nul(text)
     contains
         subroutine add_issue(issue)

@@ -1,5 +1,5 @@
 module studio_deformation_edit
-    use fordebug, only: debug
+    use fordebug, only: debug,debug_error
     use, intrinsic :: iso_fortran_env, only: int64
     use forcad, only: rk,nurbs_control_lattice,nurbs_volume
     use studio_document, only: studio_document_t
@@ -10,7 +10,7 @@ module studio_deformation_edit
     private
     public :: deformation_edit,begin_deformation_edit,preview_deformation_edit,apply_deformation_edit
 
-    public :: edit_lattice_structure,pin_geometry_control
+    public :: edit_lattice_structure,pin_geometry_control,deformation_error
 
     type :: deformation_member
         integer :: first,last
@@ -26,12 +26,25 @@ module studio_deformation_edit
         type(deformation_member), allocatable :: members(:)
         type(studio_native_patch), allocatable :: candidates(:)
         logical :: samples_current=.false.
+        integer(int64) :: document_revision=0
         real(rk), allocatable :: original(:,:),mapped(:,:)
         logical, allocatable :: movable(:),pinned(:)
     end type
 contains
 
-    subroutine begin_deformation_edit(document,kind,ids,assembly,edit,error,controls)
+    subroutine deformation_error(code,message,suggestion,error,diagnostic)
+        integer,intent(in) :: code
+        character(*),intent(in) :: message,suggestion
+        character(:),allocatable,intent(out) :: error
+        type(debug),optional,intent(out) :: diagnostic
+
+        error=message
+        if(present(diagnostic))call diagnostic%set(code=code,category='workspace',location='deform_selection', &
+            message=message,suggestion=suggestion,severity=debug_error)
+    end subroutine
+
+    subroutine begin_deformation_edit(document,kind,ids,assembly,edit,error,controls,diagnostic)
+        type(debug),optional,intent(out) :: diagnostic
         type(studio_document_t), intent(in) :: document
         integer, intent(in) :: kind,ids(:),assembly
         type(deformation_edit), intent(out) :: edit
@@ -43,8 +56,15 @@ contains
         type(member_coordinates),allocatable :: data(:)
         integer :: i,p,total,first,last,k
 
-        error='Select a curve, surface, volume, or multipatch.'
-        if(kind<1.or.kind>3.or.size(ids)==0)return
+        logical,allocatable :: selected(:)
+
+        if(kind<1.or.kind>3.or.size(ids)==0)then
+            call deformation_error(2022,'No geometry is selected for deformation.', &
+                'Select a curve, surface, volume or multipatch.',error,diagnostic)
+            return
+        end if
+        edit%document_revision=document%document_revision
+        allocate(selected(document%patches%patch_count(kind)),source=.false.)
         edit%frame_name=document%frames%name_at(document%frames%active)
         edit%kind=kind
         edit%assembly=assembly
@@ -52,13 +72,27 @@ contains
         allocate(edit%members(size(ids)),edit%candidates(size(ids)),data(size(ids)))
         total=0
         do i=1,size(ids)
-            if(any(ids(:i-1)==ids(i)))return
-            call copy_single_patch_geometry(kind,ids(i),edit%candidates(i)%geometry,catalog=document%patches)
-            if(.not.allocated(edit%candidates(i)%geometry))return
-            if(.not.get_native_controls(edit%candidates(i)%geometry,points=data(i)%points,weights=edit%members(i)%weights))return
+            if(ids(i)>=1.and.ids(i)<=size(selected))then
+                if(.not.selected(ids(i)))call copy_single_patch_geometry(kind,ids(i),edit%candidates(i)%geometry,catalog=document%patches)
+                selected(ids(i))=.true.
+            end if
+            if(.not.allocated(edit%candidates(i)%geometry))then
+                call deformation_error(2023,'A source patch is missing or repeated.', &
+                    'Select each existing source patch once.',error,diagnostic)
+                return
+            end if
+            if(.not.get_native_controls(edit%candidates(i)%geometry,points=data(i)%points,weights=edit%members(i)%weights))then
+                call deformation_error(2024,'The selected control net is unavailable.', &
+                    'Select a patch with an editable control net.',error,diagnostic)
+                return
+            end if
             edit%members(i)%revision=single_patch_revision(kind,ids(i),catalog=document%patches)
+            if(size(edit%members(i)%weights)>huge(total)-total)then
+                call deformation_error(2025,'The combined control count exceeds the supported index range.', &
+                    'Select fewer source patches.',error,diagnostic)
+                return
+            end if
             edit%members(i)%first=total+1
-            if(size(edit%members(i)%weights)>huge(total)-total)return
             total=total+size(edit%members(i)%weights)
             edit%members(i)%last=total
         end do
@@ -72,22 +106,32 @@ contains
             deallocate(data(i)%points)
         end do
         if(present(controls))then
-            error='Select controls belonging to the active geometry.'
-            if(size(controls,1)/=2)return
+            if(size(controls,1)/=2)then
+                call deformation_error(2026,'The control selection needs patch and control IDs.', &
+                    'Supply one patch and control pair per selected control.',error,diagnostic)
+                return
+            end if
             do k=1,size(controls,2)
                 p=findloc(ids,controls(1,k),dim=1)
-                if(p==0)return
-                if(controls(2,k)<1.or.controls(2,k)>size(edit%members(p)%weights))return
+                if(p==0)exit
+                if(controls(2,k)<1.or.controls(2,k)>size(edit%members(p)%weights))exit
                 edit%movable(edit%members(p)%first+controls(2,k)-1)=.true.
             end do
+            if(k<=size(controls,2))then
+                call deformation_error(2027,'A selected control does not belong to the active geometry.', &
+                    'Select the controls again on the current patches.',error,diagnostic)
+                return
+            end if
         end if
         edit%resolution=1
         edit%resolution(:kind)=merge(29,6,kind==1)
-        call edit%lattice%fit(edit%original,error,movable=edit%movable,frame=document%frames%current())
+        call edit%lattice%fit(edit%original,error,movable=edit%movable,frame=document%frames%current(),diagnostic=diagnostic)
         if(len(error)>0)return
         edit%unchanged_handles=edit%lattice%volume%get_Xc()
         edit%unchanged_weights=edit%lattice%volume%get_Wc()
-        call preview_deformation_edit(edit,error)
+        ! A fresh fit binds the undeformed coordinates exactly. Only the wire needs sampling.
+        edit%mapped=edit%original
+        call sample_deformation_members(edit%members,edit%candidates,edit%resolution,edit%original,edit%samples_current,error,diagnostic)
     end subroutine
 
     subroutine edit_lattice_structure(edit,operation,axis,error,value,tolerance,upper,diagnostic)
@@ -155,7 +199,7 @@ contains
         end if
         previous=edit%lattice%volume
         edit%lattice%volume=candidate
-        call preview_deformation_edit(edit,error)
+        call preview_deformation_edit(edit,error,diagnostic)
         if(len(error)>0)then
             edit%lattice%volume=previous
             return
@@ -182,6 +226,8 @@ contains
         integer,intent(in) :: control
         logical,intent(in) :: pinned
         integer :: i
+        if(.not.allocated(edit%pinned))return
+        if(control<1.or.control>size(edit%pinned))return
         do i=1,size(edit%pinned)
             if(all(edit%original(i,:)==edit%original(control,:)))edit%pinned(i)=pinned
         end do
@@ -200,35 +246,60 @@ contains
         unchanged=all(weights==edit%unchanged_weights)
     end function
 
-    subroutine preview_deformation_edit(edit,error)
-        type(deformation_edit), intent(inout) :: edit
-        character(:), allocatable, intent(out) :: error
-        real(rk), allocatable :: points(:,:),samples(:,:)
+    subroutine preview_deformation_edit(edit,error,diagnostic)
+        type(deformation_edit),intent(inout) :: edit
+        character(:),allocatable,intent(out) :: error
+        type(debug),optional,intent(out) :: diagnostic
+        real(rk),allocatable :: points(:,:)
+
+        call edit%lattice%evaluate(points,error,edit%pinned,diagnostic)
+        if(len(error)>0)then
+            edit%samples_current=.false.
+            return
+        end if
+        call sample_deformation_members(edit%members,edit%candidates,edit%resolution,points,edit%samples_current, &
+            error,diagnostic,edit%mapped)
+        if(len(error)==0)call move_alloc(points,edit%mapped)
+    end subroutine
+
+    subroutine sample_deformation_members(members,candidates,resolution,points,current,error,diagnostic,previous)
+        type(deformation_member),intent(inout) :: members(:)
+        type(studio_native_patch),intent(inout) :: candidates(:)
+        integer,intent(in) :: resolution(3)
+        real(rk),intent(in) :: points(:,:)
+        logical,intent(inout) :: current
+        character(:),allocatable,intent(out) :: error
+        type(debug),optional,intent(out) :: diagnostic
+        real(rk),optional,intent(in) :: previous(:,:)
+        type(debug) :: issue
+        real(rk),allocatable :: samples(:,:)
         integer :: i
-        call edit%lattice%evaluate(points,error,edit%pinned)
-        if(len(error)>0)return
-        do i=1,size(edit%ids)
-            associate(member=>edit%members(i),geometry=>edit%candidates(i)%geometry)
-                if(edit%samples_current.and.allocated(edit%mapped).and.allocated(member%wire))then
-                    if(all(points(member%first:member%last,:)==edit%mapped(member%first:member%last,:)))cycle
+        logical :: reuse
+
+        reuse=current.and.present(previous)
+        current=.false.
+        do i=1,size(members)
+            associate(member=>members(i),geometry=>candidates(i)%geometry)
+                if(reuse.and.allocated(member%wire))then
+                    if(all(points(member%first:member%last,:)==previous(member%first:member%last,:)))cycle
                 end if
-                if(.not.replace_native_controls(geometry,points(member%first:member%last,:),member%weights,.true.,.false.))then
-                    edit%samples_current=.false.
-                    error='ForCAD could not update the patch control net.'
+                if(present(previous))then
+                    if(.not.replace_native_controls(geometry,points(member%first:member%last,:),member%weights,.true.,.false.,issue))then
+                        if(present(diagnostic))diagnostic=issue
+                        error=trim(issue%get_message())
+                        return
+                    end if
+                end if
+                if(.not.sample_patch_geometry(geometry,resolution,samples,diagnostic=issue))then
+                    if(present(diagnostic))diagnostic=issue
+                    error=trim(issue%get_message())
                     return
                 end if
-                if(.not.sample_patch_geometry(geometry,edit%resolution,samples))then
-                    edit%samples_current=.false.
-                    error='ForCAD could not sample the deformed patch.'
-                    return
-                end if
-                if(allocated(member%wire))deallocate(member%wire)
-                allocate(member%wire(size(samples,1),3),source=0.0_rk)
-                member%wire(:,:size(samples,2))=samples
+                call move_alloc(samples,member%wire)
             end associate
         end do
-        call move_alloc(points,edit%mapped)
-        edit%samples_current=.true.
+        current=.true.
+        error=''
     end subroutine
 
     subroutine apply_deformation_edit(document,edit,changed,error,evaluated,continue_edit,diagnostic)
@@ -243,14 +314,22 @@ contains
         logical :: ready
 
         changed=.false.
-        error='The source geometry changed. Reopen Model → Deform.'
-        do i=1,size(edit%ids)
-            if(edit%members(i)%revision/=single_patch_revision(edit%kind,edit%ids(i),catalog=document%patches))return
-        end do
+        ready=edit%document_revision==document%document_revision.and.allocated(edit%ids)
+        if(ready)then
+            do i=1,size(edit%ids)
+                ready=edit%members(i)%revision==single_patch_revision(edit%kind,edit%ids(i),catalog=document%patches)
+                if(.not.ready)exit
+            end do
+        end if
+        if(.not.ready)then
+            call deformation_error(2028,'The source geometry changed.', &
+                'Select the current geometry and reopen Model → Deform.',error,diagnostic)
+            return
+        end if
         ready=.false.
-        if(present(evaluated))ready=evaluated.and.allocated(edit%mapped)
+        if(present(evaluated))ready=evaluated.and.edit%samples_current.and.allocated(edit%mapped)
         error=''
-        if(.not.ready)call preview_deformation_edit(edit,error)
+        if(.not.ready)call preview_deformation_edit(edit,error,diagnostic)
         if(len(error)>0)return
         if(all(edit%mapped==edit%original))return
         if(has_unchanged_handles(edit))return
@@ -258,8 +337,9 @@ contains
             edit%candidates,'free-form deformation',document%patches,changed,error,diagnostic=diagnostic)
         if(.not.changed.or..not.present(continue_edit))return
         if(.not.continue_edit)return
-        call edit%lattice%rebase(edit%mapped,error)
+        call edit%lattice%rebase(edit%mapped,error,diagnostic)
         if(len(error)>0)return
+        edit%document_revision=document%document_revision
         edit%original=edit%mapped
         edit%unchanged_handles=edit%lattice%volume%get_Xc()
         edit%unchanged_weights=edit%lattice%volume%get_Wc()

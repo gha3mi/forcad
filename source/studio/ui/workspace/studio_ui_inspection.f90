@@ -234,7 +234,7 @@ contains
         end if
         if(.not.s%live_scene%valid)then
             s%live_probe%valid=.false.
-            s%live_probe%message='Patch data unavailable.'
+            if(allocated(s%live_probe%diagnostic))deallocate(s%live_probe%diagnostic)
             s%live_plot%valid=.false.
             return
         end if
@@ -560,9 +560,7 @@ contains
         call s%inspector%derivative_label%setVisible(info%valid.and.s%inspector%derivative_toggle%isChecked())
         if(.not.info%valid)then
             note='Probe data unavailable.'
-            if(allocated(info%message))then
-                if(len(info%message)>0)note=info%message
-            end if
+            if(allocated(info%diagnostic))note=trim(info%diagnostic%get_message())
             call set_probe_readout(s%probe_label,'Probe unavailable.')
             call set_status_hint(s%probe_label,note)
             return

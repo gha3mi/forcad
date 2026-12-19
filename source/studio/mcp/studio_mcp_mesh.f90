@@ -2,14 +2,14 @@ module studio_mcp_mesh
     use, intrinsic :: iso_fortran_env, only: int64
     use qt, only: QJsonArray,QJsonObject,QJsonValue_Array,QJsonValue_Object
     use studio_state, only: studio_t,dp
-    use fordebug, only: debug
+    use fordebug, only: debug,debug_error
     use studio_forcad, only: check_mesh_conformity,mesh_axis_conflict
     use forcad_utils, only: mesh_cell_quality
     use studio_edit_history, only: document_undo_stamp
     use studio_document, only: document_mesh_valid
     use studio_mesh_operations, only: mesh_source_t,read_document_mesh_source,request_document_mesh_cells, &
         resolve_document_mesh_cells, &
-        mesh_target_fits_memory,mesh_source_revisions
+        mesh_target_fits_memory,mesh_source_revisions,require_mesh_joins
     use studio_multipatch_collection, only: refresh_multipatch
     use studio_workspace_widgets, only: mesh_sizing_t
     use studio_mcp_arguments, only: only_fields,bounded_integer,number_arg,integer_array_arg,optional_boolean,read_geometry_identity
@@ -170,17 +170,10 @@ contains
             sizing%synchronize=args%boolValue('synchronize',args%contains('target_size'))
             if(source%mesh_id>0)sizing%conforming=allocated(s%document%meshes(source%mesh_id)%connected_cells)
             if(args%contains('conforming'))sizing%conforming=args%boolValue('conforming')
-            if(group>0)then
-                call refresh_multipatch(s%document%multipatches,group,.false.,catalog=s%document%patches)
-                associate(entry=>s%document%multipatches%groups(group))
-                    error='Resolve the assembly interfaces before sizing the mesh.'
-                    if(.not.allocated(entry%native).or..not.entry%validation%valid)return
-                end associate
-            end if
+            if(group>0)call refresh_multipatch(s%document%multipatches,group,.false.,catalog=s%document%patches)
             if(args%contains('target_size'))then
                 error='Enter a positive finite target size in model units.'
                 if(.not.number_arg(args,'target_size',sizing%target_size))return
-                if(sizing%target_size<=0.0_dp)return
                 call request_document_mesh_cells(s%document,source,sizing%target_size,plan%requested,error,plan%diagnostic)
                 if(len(error)>0)return
             else if(args%contains('cells'))then
@@ -199,27 +192,28 @@ contains
             if(sizing%target_size>0.0_dp)then
                 allocate(samples(3,n),source=1)
                 samples(:rank,:)=sizing%cells+1
-                error='The proposed mesh exceeds the available memory budget. Increase the target size.'
-                if(.not.mesh_target_fits_memory(rank,samples))return
+                if(.not.mesh_target_fits_memory(rank,samples,plan%diagnostic))then
+                    error=trim(plan%diagnostic%get_message())
+                    return
+                end if
                 sizing%preview_revisions=mesh_source_revisions(s%document,source)
             end if
             plan%blocked=''
             if(sizing%conforming)then
-                if(group==0.or.rank/=3)then
-                    plan%blocked='Select a volume assembly for a stitched hex mesh.'
-                else if(s%document%multipatches%groups(group)%validation%connections==0)then
-                    plan%blocked='The volume assembly needs a validated join for a stitched hex mesh.'
-                else if(size(plan%conflicts)>0.and..not.sizing%synchronize)then
-                    call check_mesh_conformity(.true.,plan%diagnostic)
+                call require_mesh_joins(s%document,source,plan%diagnostic)
+                call check_mesh_conformity(size(plan%conflicts)>0.and..not.sizing%synchronize,plan%diagnostic)
+                if(plan%diagnostic%has_error())then
                     plan%blocked=trim(plan%diagnostic%get_message())//' '//trim(plan%diagnostic%get_suggestion())
                 end if
             end if
             plan%revision=mesh_revision(s,plan,args%contains('cells'))
         end associate
         if(args%contains('preview_revision'))then
-            error='The project, target or sizing changed after the mesh preview. Run preview_mesh again before Apply.'
             if(args%stringValue('preview_revision')/=plan%revision)then
-                call plan%diagnostic%reset()
+                call plan%diagnostic%set(code=2042,category='workspace',location='mesh',severity=debug_error, &
+                    message='The project, target or sizing changed after the mesh preview.', &
+                    suggestion='Run preview_mesh again before Apply.')
+                error=trim(plan%diagnostic%get_message())
                 return
             end if
         end if

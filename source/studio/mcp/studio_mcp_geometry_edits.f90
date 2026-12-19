@@ -154,7 +154,8 @@ contains
                 if(.not.only_fields(args,'|op|target|axis|value|').or.axis<1.or.axis>kind)return
                 if(.not.number_arg(args,'value',first))return
             end if
-            call commit_patch_section(s%document,kind,id,axis,first,created,error)
+            call commit_patch_section(s%document,kind,id,axis,first,created,error,issue)
+            if(.not.issue%ok)call describe_diagnostic(result,issue,error)
             if(len(error)>0)return
             call on_assistant_model_created(s,0,kind-1,created,0)
             item=patch_identity(s,kind-1,created)
@@ -402,7 +403,8 @@ contains
         error=plan%blocked
         if(len(error)>0)return
         summary=mesh_change_summary(s,plan,.true.)
-        call generate_workspace_mesh(s,source_override=plan%source,prepared_sizing=plan%sizing,mesh_id=id,failure=error)
+        call generate_workspace_mesh(s,source_override=plan%source,prepared_sizing=plan%sizing,mesh_id=id,failure=error,issue=plan%diagnostic)
+        if(plan%diagnostic%has_error())call describe_diagnostic(result,plan%diagnostic)
         if(len(error)>0)return
         item=mesh_identity(s,id,summary=.true.)
         call result%insert('mesh',item)

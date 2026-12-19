@@ -3,8 +3,8 @@ module studio_forcad_queries
     use, intrinsic :: iso_fortran_env, only: int64
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use forcad, only: rk, nurbs_curve, nurbs_surface, nurbs_volume
-    use fordebug, only: debug
-    use forcad_utils, only: active_span_count
+    use fordebug, only: debug,debug_error
+    use forcad_utils, only: active_span_count,invalid_spline
     implicit none(type, external)
     private
 
@@ -21,13 +21,14 @@ module studio_forcad_queries
 
 contains
 
-    logical function closest_point_on_patch(geometry,face,bounds,normalized,query,point,native_parameters) result(found)
+    logical function closest_point_on_patch(geometry,face,bounds,normalized,query,point,native_parameters,diagnostic) result(found)
         class(*), intent(inout) :: geometry
         integer, intent(in) :: face
         real(c_double), intent(in) :: bounds(2,3),query(3)
         real(c_double), optional, intent(in) :: normalized(3)
         real(c_double), optional, intent(out) :: native_parameters(3)
         real(c_double), intent(out) :: point(3)
+        type(debug), optional, intent(out) :: diagnostic
         type(nurbs_surface) :: boundary
         real(rk) :: parameters(3),native_point(3),target(3)
         integer :: axis,end_point
@@ -49,8 +50,11 @@ contains
                 axis=(face+1)/2
                 end_point=2-mod(face,2)
                 parameters(axis)=real(bounds(end_point,axis),rk)
-                boundary=geometry%slice(axis,parameters(axis))
-                if(.not.boundary%err%ok)return
+                boundary=geometry%slice(axis,parameters(axis),wrap=.false.)
+                if(boundary%err%has_error())then
+                    if(present(diagnostic))diagnostic=boundary%err
+                    return
+                end if
                 call project(boundary,pack([1,2,3],[1,2,3]/=axis))
             end if
         end select
@@ -76,35 +80,56 @@ contains
                 uv=lower*(1.0_rk-real(normalized(axes),rk))+upper*real(normalized(axes),rk)
                 uv=max(lower,min(upper,uv))
             end if
+            select type(patch)
+            type is(nurbs_curve)
+                status=patch%err
+                ncoord=size(patch%get_Xc(1))
+            type is(nurbs_surface)
+                status=patch%err
+                ncoord=size(patch%get_Xc(1))
+            type is(nurbs_volume)
+                status=patch%err
+                ncoord=size(patch%get_Xc(1))
+            class default
+                ncoord=0
+            end select
+            if(ncoord<1.or.ncoord>3)then
+                if(.not.status%has_error())then
+                    if(ncoord<1)then
+                        call invalid_spline(status,"nearest_point2")
+                    else
+                        call status%set(code=2060,category="workspace",location="closest_point", &
+                            message="The patch has more than three spatial coordinates.", &
+                            suggestion="Select a patch in up to three dimensions.",severity=debug_error)
+                    end if
+                end if
+                if(present(diagnostic))diagnostic=status
+                return
+            end if
             do attempt=1,2
                 select type(patch)
                 type is(nurbs_curve)
-                    ncoord=size(patch%get_Xc(1))
-                    if(ncoord<1.or.ncoord>3)return
                     if(present(normalized).or.attempt==2)curve_seed=uv(1)
                     call patch%nearest_point2(target,tolerance,iterations,uv(1),native_point(:ncoord),curve_seed,status)
                 type is(nurbs_surface)
-                    ncoord=size(patch%get_Xc(1))
-                    if(ncoord<1.or.ncoord>3)return
                     if(present(normalized).or.attempt==2)tensor_seed=uv
                     call patch%nearest_point2(target,tolerance,iterations,uv,native_point(:ncoord),tensor_seed,status)
                 type is(nurbs_volume)
-                    ncoord=size(patch%get_Xc(1))
-                    if(ncoord<1.or.ncoord>3)return
                     if(present(normalized).or.attempt==2)tensor_seed=uv
                     call patch%nearest_point2(target,tolerance,iterations,uv,native_point(:ncoord),tensor_seed,status)
                 class default
                     return
                 end select
-                if(.not.all(ieee_is_finite(uv)).or..not.all(ieee_is_finite(native_point)))return
-                if(status%ok)then
+                if(.not.status%has_error())then
                     parameters(axes)=uv
                     found=.true.
                     return
                 end if
-                if(tolerance>=roundoff_tolerance.or.any(uv<lower).or.any(uv>upper))return
+                if(tolerance>=roundoff_tolerance.or.any(uv<lower).or.any(uv>upper))exit
+                if(.not.all(ieee_is_finite(uv)))exit
                 tolerance=roundoff_tolerance
             end do
+            if(present(diagnostic))diagnostic=status
         end subroutine project
     end function closest_point_on_patch
 

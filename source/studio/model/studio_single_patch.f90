@@ -50,7 +50,8 @@ module studio_single_patch
         real(c_double) :: point(3)=0.0_c_double, jacobian(3,3)=0.0_c_double
         real(c_double) :: cell(2,3)=0.0_c_double, support(2,3)=0.0_c_double
         real(c_double), allocatable :: knots(:)
-        character(:), allocatable :: message,name,diagnostic
+        character(:), allocatable :: name
+        type(debug), allocatable :: diagnostic
     end type single_patch_info
 
     type :: single_patch_axis
@@ -78,7 +79,7 @@ module studio_single_patch
         ! Coordinate rows, with the first parameter direction varying fastest.
         real(c_double), allocatable :: points(:,:), controls(:,:)
         type(single_patch_axis) :: axes(3)=single_patch_axis()
-        character(:), allocatable :: diagnostic
+        type(debug), allocatable :: diagnostic
     end type single_patch_scene
 
     type :: single_patch_plot
@@ -545,7 +546,7 @@ module studio_single_patch
             type(debug), optional, intent(out) :: diagnostic
         end subroutine commit_patch_transform
 
-        module subroutine project_single_patch(kind,id,face,query,catalog,projection,error,vertex,normalized,include_interior)
+        module subroutine project_single_patch(kind,id,face,query,catalog,projection,error,vertex,normalized,include_interior,diagnostic)
             implicit none(type, external)
             integer, intent(in) :: kind,id,face
             real(c_double), intent(in) :: query(3)
@@ -555,6 +556,7 @@ module studio_single_patch
             integer, optional, intent(in) :: vertex
             logical, optional, intent(in) :: include_interior
             real(c_double), optional, intent(in) :: normalized(3)
+            type(debug), optional, intent(out) :: diagnostic
         end subroutine project_single_patch
 
         module subroutine read_patch_inspection(kind,id,catalog,data,knot_offset,knot_limit,control_offset,control_limit)

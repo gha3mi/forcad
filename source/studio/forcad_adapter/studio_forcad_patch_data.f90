@@ -134,7 +134,9 @@ contains
         valid=.true.
     end function describe_patch
 
-    logical function sample_patch_geometry(geometry,counts,points,controls,expected_controls) result(valid)
+    logical function sample_patch_geometry(geometry,counts,points,controls,expected_controls,diagnostic) result(valid)
+        use fordebug, only: debug
+        type(debug), optional, intent(out) :: diagnostic
         class(*), intent(inout) :: geometry
         integer, intent(in) :: counts(3)
         real(rk), allocatable, optional, intent(out) :: points(:,:),controls(:,:)
@@ -144,7 +146,10 @@ contains
         select type (geometry)
         type is(nurbs_curve)
             call geometry%create(res=counts(1))
-            if (.not.geometry%err%ok) return
+            if (.not.geometry%err%ok) then
+                if (present(diagnostic)) diagnostic=geometry%err
+                return
+            end if
             if (present(expected_controls)) then
                 if (geometry%get_ng()/=product(counts).or.geometry%get_nc()/=product(expected_controls)) return
                 if (size(geometry%get_Xc(1))/=3) return
@@ -153,7 +158,10 @@ contains
             if (present(controls)) controls=geometry%get_Xc()
         type is(nurbs_surface)
             call geometry%create(res1=counts(1),res2=counts(2))
-            if (.not.geometry%err%ok) return
+            if (.not.geometry%err%ok) then
+                if (present(diagnostic)) diagnostic=geometry%err
+                return
+            end if
             if (present(expected_controls)) then
                 if (product(geometry%get_ng())/=product(counts).or.product(geometry%get_nc())/=product(expected_controls)) return
                 if (size(geometry%get_Xc(1))/=3) return
@@ -162,7 +170,10 @@ contains
             if (present(controls)) controls=geometry%get_Xc()
         type is(nurbs_volume)
             call geometry%create(res1=counts(1),res2=counts(2),res3=counts(3))
-            if (.not.geometry%err%ok) return
+            if (.not.geometry%err%ok) then
+                if (present(diagnostic)) diagnostic=geometry%err
+                return
+            end if
             if (present(expected_controls)) then
                 if (product(geometry%get_ng())/=product(counts).or.product(geometry%get_nc())/=product(expected_controls)) return
                 if (size(geometry%get_Xc(1))/=3) return

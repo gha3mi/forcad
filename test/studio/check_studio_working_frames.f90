@@ -67,6 +67,12 @@ contains
         original=state%deformation%draft%original
         call pin_geometry_control(state%deformation%draft,1,.true.)
         call state%deformation%mode%setCurrentIndex(1)
+        call state%deformation%field(4)%setText('0')
+        if(state%diagnostic%cause%get_code()/=1003.or.before/=document_undo_stamp(state%document))then
+            error stop 'Rejected handle weight needs its core cause and no Undo'
+        end if
+        call state%deformation%field(4)%setText(number_text(state%deformation%displayed(4)))
+        if(.not.state%diagnostic%cause%ok)error stop 'Retry must clear the rejected handle weight'
         call state%deformation%field(3)%setText(number_text(state%deformation%displayed(3)+5.0_rk))
         native_controls=state%deformation%draft%mapped
         native_pins=state%deformation%draft%pinned

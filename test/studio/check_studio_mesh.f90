@@ -216,6 +216,8 @@ contains
     end subroutine
 
     subroutine run_studio_mesh_tests(ut, ti)
+        use fordebug, only: debug
+        type(debug) :: issue
         type(unit_tests), intent(inout) :: ut
         integer, intent(inout) :: ti
 
@@ -252,9 +254,9 @@ contains
                 res=source_matches, expected=.true.)
             ti = ti + 1
         end do
-        call build_studio_mesh(3, 2, 0, [2], [huge(1), huge(1), huge(1)], mesh, error, catalog=catalog)
+        call build_studio_mesh(3, 2, 0, [2], [huge(1), huge(1), huge(1)], mesh, error, catalog=catalog, diagnostic=issue)
         call ut%test(ti)%check(name="Excessive cell count is rejected before allocation", group="studio_mesh", &
-            res=len(error)>0 .and. .not.allocated(mesh%parts), expected=.true.)
+            res=issue%get_code()==1501.and.error==issue%get_message().and..not.allocated(mesh%parts), expected=.true.)
         ti = ti + 1
 
         call block%set_hexahedron([1.0_rk, 1.0_rk, 1.0_rk], [2, 2, 2])
@@ -263,9 +265,9 @@ contains
         call group%add_patch(block)
         call group%connect(1,'u_max', 2,'u_min', 0)
         joins = [multipatch_join(patch_a=1, side_a=2, patch_b=2, side_b=1)]
-        call build_planned_volume_mesh([2, 3, 4], joins, group, mesh, error)
-        call ut%test(ti)%check(name="Conforming volume mesh generated", group="studio_mesh", &
-            res=len(error), expected=0)
+        call build_planned_volume_mesh([2, 3, 4], joins, group, mesh, error, issue)
+        call ut%test(ti)%check(name="Conforming volume mesh clears a previous failure", group="studio_mesh", &
+            res=issue%ok.and.len(error)==0, expected=.true.)
         ti = ti + 1
         call ut%test(ti)%check(name="Interface nodes counted once", group="studio_mesh", &
             res=mesh%nodes, expected=36)
@@ -285,9 +287,9 @@ contains
             res=shared, expected=.true.)
         ti = ti + 1
         joins(1)%flip(1) = .true.
-        call stitch_studio_volume_mesh(mesh, joins, error)
-        call ut%test(ti)%check(name="Incompatible orientation is rejected", group="studio_mesh", &
-            res=len(error) > 0, expected=.true.)
+        call stitch_studio_volume_mesh(mesh, joins, error, issue)
+        call ut%test(ti)%check(name="An incompatible orientation retains the mesh diagnostic", group="studio_mesh", &
+            res=issue%get_code()==1511.and.issue%get_category()=='mesh'.and.error==issue%get_message(), expected=.true.)
         ti = ti + 1
         shared = .false.
         if (allocated(mesh%connected_cells)) then

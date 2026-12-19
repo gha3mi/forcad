@@ -1,8 +1,8 @@
 module studio_mcp_inspection
-    use fordebug, only: debug
+    use fordebug, only: debug,debug_error
     use, intrinsic :: iso_fortran_env, only: int64
     use qt, only: QJsonObject, QJsonArray, QJsonValue_Array, QJsonValue_Object
-    use studio_diagnostics, only: studio_diagnostic_summary
+    use studio_diagnostics, only: current_studio_diagnostic
     use studio_edit_history, only: document_undo_stamp, document_can_redo
     use studio_mcp_arguments, only: only_fields, bounded_integer, vector_arg,mcp_coordinates,read_coordinates,describe_coordinates,describe_point,describe_frame,insert_numbers,unit_name
     use studio_multipatch_collection, only: count_multipatches,refresh_multipatch
@@ -75,7 +75,6 @@ contains
         type(QJsonArray) :: objects,assemblies,meshes,frames
         integer,allocatable :: targets(:,:)
         integer :: i,kind,id,total,count,last
-        character(:),allocatable :: diagnostic
 
         total=0
         call result%insert('project_open',.not.s%home_active)
@@ -157,8 +156,8 @@ contains
             if(kind>0)call describe_probe(s,kind,result)
             call result%insert('undo_available',document_undo_stamp(s%document)>0_int64)
             call result%insert('redo_available',document_can_redo(s%document))
-            diagnostic=studio_diagnostic_summary(s)
-            if(len(diagnostic)>0)call result%insert('diagnostic',diagnostic)
+            ! Do not attach local Messages text, filenames or the parameter dependency chain.
+            if(current_studio_diagnostic(s))call describe_diagnostic(result,s%diagnostic%cause)
         end if
     end subroutine inspect_scene
 
@@ -301,6 +300,7 @@ contains
         logical,optional,intent(in) :: summary
         type(QJsonObject) :: item
         type(QJsonArray) :: members
+        type(debug) :: issue
         integer :: i,j,visible,count_members
         logical :: include_members
 
@@ -332,11 +332,13 @@ contains
                     j=group%definition%members(i)
                     if(single_patch_revision(group%definition%kind,j,catalog=s%document%patches)==group%revisions(i))cycle
                     call item%insert('valid',.false.)
-                    call item%insert('diagnostic','A member changed since assembly validation.')
+                    call issue%set(code=2056,category='workspace',location='assembly_identity',severity=debug_error, &
+                        message='A member changed since assembly validation.',suggestion='Recheck the assembly interfaces.')
+                    call describe_diagnostic(item,issue)
                     return
                 end do
             end if
-            if(allocated(group%validation%message))call item%insert('diagnostic',group%validation%message)
+            if(.not.group%validation%diagnostic%ok)call describe_diagnostic(item,group%validation%diagnostic)
         end associate
     end function assembly_identity
 
@@ -467,6 +469,7 @@ contains
     subroutine measure_geometry(s,args,result,error)
         type(studio_t),intent(inout) :: s
         type(mcp_coordinates) :: coordinates
+        type(debug) :: diagnostic
         real(dp) :: delta(3),distance
         type(QJsonArray) :: vertices
         type(QJsonObject) :: vertex
@@ -528,7 +531,8 @@ contains
             targets=[(selection_target_t(selection_patch,members(i),rank),i=1,size(members))]
         end if
         if(vertex_pair(targets))then
-            call measure_vertices(s%document,targets,coordinates%frame,coordinates%unit,delta,distance,error)
+            call measure_vertices(s%document,targets,coordinates%frame,coordinates%unit,delta,distance,error,diagnostic=diagnostic)
+            if(.not.diagnostic%ok)call describe_diagnostic(result,diagnostic,error)
             if(len(error)>0)return
             call describe_coordinates(args,coordinates,result)
             call result%insert('quantity','Distance')
@@ -765,6 +769,7 @@ contains
         type(QJsonObject),intent(inout) :: result
         character(:),allocatable,intent(out) :: error
         type(patch_projection) :: hit
+        type(debug) :: diagnostic
         real(dp) :: query(3),position(3),delta(3)
         integer :: kind,id,face
         character(:),allocatable :: search
@@ -793,7 +798,8 @@ contains
             if(search=='include_interior'.and.face/=0)return
         end if
         call closest_in_frame(s%document,kind,id,face,search=='include_interior',coordinates%frame,coordinates%unit,query, &
-            hit,position,delta,error)
+            hit,position,delta,error,diagnostic)
+        if(.not.diagnostic%ok)call describe_diagnostic(result,diagnostic,error)
         if(len(error)>0)return
         call result%insert('kind',trim(rank_names(kind)))
         call result%insert('id',id)
@@ -857,11 +863,7 @@ contains
                 call spans%delete()
                 call support%delete()
             end if
-            if(allocated(probe%diagnostic))then
-                call item%insert('diagnostic',probe%diagnostic)
-            else if(.not.probe%valid.and.allocated(probe%message))then
-                call item%insert('diagnostic',probe%message)
-            end if
+            if(allocated(probe%diagnostic))call describe_diagnostic(item,probe%diagnostic)
         end associate
         call result%insert('probe',item)
         call item%delete()

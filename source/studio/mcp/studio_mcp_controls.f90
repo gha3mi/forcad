@@ -46,7 +46,8 @@ contains
         type(QJsonArray) :: ids
         integer :: i
 
-        call read_request(s,args,request,error)
+        call read_request(s,args,request,error,diagnostic)
+        if(.not.diagnostic%ok)call describe_diagnostic(result,diagnostic)
         if(len(error)>0)return
         kind=request%kind
         active=request%patch
@@ -93,7 +94,8 @@ contains
         end if
         limit=bounded_integer(args,'limit',1,page_limit,fallback=64)
         if(offset<0.or.limit<1)return
-        call read_request(s,args,request,error,paginated=.true.)
+        call read_request(s,args,request,error,diagnostic,paginated=.true.)
+        if(.not.diagnostic%ok)call describe_diagnostic(result,diagnostic)
         if(len(error)>0)return
         call plan_request(s,request,preview,error,diagnostic)
         if(.not.diagnostic%ok)call describe_diagnostic(result,diagnostic,error)
@@ -139,13 +141,14 @@ contains
         type(multipatch_control_preview_t) :: preview
 
         summary=''
-        call read_request(s,args,request,error)
+        call read_request(s,args,request,error,diagnostic)
         if(len(error)>0)return
         call plan_request(s,request,preview,error,diagnostic)
         if(len(error)==0)summary=summarize(request,preview,1,size(preview%ids))
     end subroutine control_approval_summary
 
-    subroutine read_request(s,args,request,error,paginated)
+    subroutine read_request(s,args,request,error,diagnostic,paginated)
+        type(debug),optional,intent(out) :: diagnostic
         type(studio_t),intent(inout) :: s
         type(QJsonObject),intent(in) :: args
         type(control_request),intent(out) :: request
@@ -227,7 +230,7 @@ contains
                 do i=1,batch%size()
                     row=batch%objectAt(i-1)
                     error='Each controls entry accepts point, position or offset, snap and weight.'
-                    if(only_fields(row,'|point|position|offset|snap|weight|'))call read_update(s,row,request,i,n,handled,error)
+                    if(only_fields(row,'|point|position|offset|snap|weight|'))call read_update(s,row,request,i,n,handled,error,diagnostic)
                     call row%delete()
                     if(len(error)>0)then
                         error='arguments.controls['//integer_text(i-1)//']: '//error
@@ -238,11 +241,12 @@ contains
             call batch%delete()
         else
             allocate(request%ids(1))
-            call read_update(s,args,request,1,n,handled,error,page=present(paginated))
+            call read_update(s,args,request,1,n,handled,error,diagnostic,page=present(paginated))
         end if
     end subroutine read_request
 
-    subroutine read_update(s,args,request,row,n,handled,error,page)
+    subroutine read_update(s,args,request,row,n,handled,error,diagnostic,page)
+        type(debug),optional,intent(inout) :: diagnostic
         type(studio_t),intent(inout) :: s
         logical,optional,intent(in) :: page
         type(QJsonObject),intent(in) :: args
@@ -290,7 +294,7 @@ contains
         if(.not.valid)return
         if(args%contains('snap'))then
             query=position
-            call snap_control_target(s,args,request,query,position,error)
+            call snap_control_target(s,args,request,query,position,error,diagnostic)
             if(len(error)>0)return
         end if
         if(.not.all(request%free_axes))then
@@ -319,7 +323,8 @@ contains
         error=''
     end subroutine read_update
 
-    subroutine snap_control_target(s,args,request,query,target,error)
+    subroutine snap_control_target(s,args,request,query,target,error,diagnostic)
+        type(debug),optional,intent(out) :: diagnostic
         type(studio_t),intent(inout) :: s
         type(QJsonObject),intent(in) :: args
         type(control_request),intent(in) :: request
@@ -358,9 +363,9 @@ contains
         error='The snap target is unavailable in this project.'
         if(.not.project_patch_exists(s%document%show_templates,kind,id,s%document%patches))return
         if(vertex>0)then
-            call project_single_patch(kind,id,0,query,s%document%patches,hit,error,vertex=vertex)
+            call project_single_patch(kind,id,0,query,s%document%patches,hit,error,vertex=vertex,diagnostic=diagnostic)
         else
-            call project_single_patch(kind,id,face,query,s%document%patches,hit,error)
+            call project_single_patch(kind,id,face,query,s%document%patches,hit,error,diagnostic=diagnostic)
         end if
         if(len(error)==0)target=hit%position
     end subroutine

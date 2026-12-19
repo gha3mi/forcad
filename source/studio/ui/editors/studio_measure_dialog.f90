@@ -2,6 +2,7 @@ module studio_measure_dialog
     use studio_theme, only: dialog_layout
     use, intrinsic :: iso_c_binding, only: dp=>c_double
     use forcad, only: coordinate_frame
+    use fordebug, only: debug
     use qt, only: QComboBox, QPushButton, QRegularExpressionValidator, QCheckBox
     use studio_edit_history, only: document_undo_stamp
     use studio_parameter_editor, only: parse_parameter_number, parameter_number_pattern
@@ -311,6 +312,7 @@ contains
     subroutine find_closest(data)
         class(*),intent(inout),optional :: data
         type(patch_projection) :: hit
+        type(debug) :: diagnostic
         real(dp) :: query(3),point(3),delta(3)
         integer :: i,mode
         character(:),allocatable :: message
@@ -325,7 +327,8 @@ contains
             mode=0
             if(editor%target%rank==3)mode=editor%mode%currentIndex()
             call closest_in_frame(editor%document,editor%target%rank,editor%target%id,max(0,mode-1),mode==1,editor%frame, &
-                editor%unit,query,hit,point,delta,message)
+                editor%unit,query,hit,point,delta,message,diagnostic)
+            if(diagnostic%has_error())message=message//' '//trim(diagnostic%get_suggestion())
             if(len(message)==0)then
                 message='Closest XYZ   '//format_vector(point)//new_line('a')//'ΔX, ΔY, ΔZ   '//format_vector(delta)//new_line('a')// &
                     'Distance   '//compact_scalar(display_length(hit%distance,editor%document%model_unit,editor%unit))//new_line('a')// &

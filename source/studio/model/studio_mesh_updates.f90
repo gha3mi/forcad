@@ -3,12 +3,13 @@
 module studio_mesh_updates
     use, intrinsic :: iso_fortran_env, only: int64
     use, intrinsic :: iso_c_binding, only: c_double
-    use fordebug, only: debug
+    use fordebug, only: debug,debug_error
     use studio_document, only: studio_document_t,document_mesh_count,document_mesh_valid,record_mesh_updates
     use studio_edit_history, only: document_undo_stamp,mesh_update_stamp
     use studio_single_patch, only: next_patch_revision,single_patch_mesh_revision
     use studio_mesh, only: move_studio_mesh
-    use studio_mesh_operations, only: mesh_source_t,mesh_publication_t,document_mesh_job,read_document_mesh_source, &
+    use studio_mesh_operations, only: mesh_source_t,document_mesh_job,read_document_mesh_source, &
+        missing_mesh_source,stale_mesh_source,mesh_history_failure, &
         prepare_document_mesh,sample_document_mesh,mesh_target_fits_memory
     implicit none(type,external)
     private
@@ -67,7 +68,6 @@ contains
         integer,intent(in) :: id
         type(document_mesh_job),intent(out) :: job
         type(mesh_source_t) :: source
-        type(mesh_publication_t) :: publication
         integer,allocatable :: counts(:,:)
         integer :: i,part,rank,group,uniform(3)
         logical :: conforming,match,individual
@@ -75,7 +75,8 @@ contains
         character(:),allocatable :: error
 
         source=read_document_mesh_source(document,0,0,0,id)
-        job%error='The mesh source is no longer available.'
+        call missing_mesh_source(job%diagnostic)
+        job%error=trim(job%diagnostic%get_message())
         if(size(source%members)==0)return
         rank=source%kind
         group=source%assembly_id
@@ -106,14 +107,17 @@ contains
                     end if
                     if(part==0)part=findloc(mesh%parts%variant,source%members(i),dim=1)
                     if(part==0)then
-                        job%error='Set cell counts for new members in Remesh.'
+                        call job%diagnostic%set(code=2041,category='workspace',location='mesh',severity=debug_error, &
+                            message='A new assembly member has no cell counts.', &
+                            suggestion='Set cell counts for new members in Remesh.')
+                        job%error=trim(job%diagnostic%get_message())
                         return
                     end if
                     counts(:,i)=mesh%parts(part)%samples(:rank)-1
                 end do
             end if
         end associate
-        call prepare_document_mesh(document,source,uniform(:rank),conforming,job,publication,error,counts,target,match)
+        call prepare_document_mesh(document,source,uniform(:rank),conforming,job,error,counts,target,match)
         job%error=error
         job%estimate_target=target>0
     end subroutine
@@ -126,8 +130,8 @@ contains
         do i=1,size(batch%jobs)
             associate(job=>batch%jobs(i))
                 if(len(job%error)/=0)cycle
-                if(.not.mesh_target_fits_memory(job%sample%mesh%kind,job%sample%resolution))then
-                    job%error='Reduce the cell counts to fit available memory.'
+                if(.not.mesh_target_fits_memory(job%sample%mesh%kind,job%sample%resolution,job%diagnostic))then
+                    job%error=trim(job%diagnostic%get_message())
                 else
                     call sample_document_mesh(job)
                 end if
@@ -153,6 +157,7 @@ contains
 
         allocate(updated(0))
         error='The model changed during mesh generation.'
+        if(present(diagnostic))call stale_mesh_source(diagnostic)
         if(.not.batch%ready.or.any(batch%revisions/=mesh_update_revisions(document)))return
         if(batch%parent/=0.and.batch%parent/=mesh_update_stamp(document))return
         batch%ready=.false.
@@ -173,10 +178,11 @@ contains
             ids(n)=id
         end do
         error=''
+        if(present(diagnostic))call diagnostic%reset()
         if(n>0)then
             call record_mesh_updates(document,ids(:n),batch%parent,selection,mesh_only,saved)
             if(.not.saved)then
-                error='Could not write mesh history. No meshes were replaced.'
+                call mesh_history_failure(error,diagnostic)
                 return
             end if
             updated=ids(:n)

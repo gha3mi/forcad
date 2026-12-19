@@ -2,10 +2,10 @@ module studio_mesh_operations
     use, intrinsic :: iso_fortran_env, only: int64
     use studio_system_memory, only: operation_memory_budget
     use, intrinsic :: iso_c_binding, only: c_double
-    use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
+    use forcad_multipatch, only: invalid_counts, sampling_limit
     use studio_document, only: studio_document_t, document_has_patch, document_mesh_count, document_mesh_source_group, &
         append_document_mesh, record_document_mesh_edit, remove_document_mesh
-    use fordebug, only: debug
+    use fordebug, only: debug,debug_error
     use studio_forcad, only: rk, resolve_mesh_interfaces, mesh_axis_conflict, estimate_forcad_mesh_cells
     use studio_geometry_operations, only: read_geometry_target
     use studio_mesh, only: studio_mesh_t, mesh_sample_job, prepare_studio_mesh, sample_studio_mesh, stitch_studio_volume_mesh, move_studio_mesh, mesh_samples_fit
@@ -18,7 +18,7 @@ module studio_mesh_operations
 
     public :: mesh_source_t, mesh_publication_t, read_document_mesh_source, find_document_mesh, generate_document_mesh
     public :: request_document_mesh_cells, resolve_document_mesh_cells, mesh_target_fits_memory, mesh_source_revisions
-    integer, parameter, public :: mesh_source_missing=1, mesh_build_failed=2
+    public :: require_mesh_joins, mesh_history_failure, missing_mesh_source, stale_mesh_source
 
     type :: mesh_source_t
         integer :: kind=0, assembly_id=0, mesh_id=0
@@ -36,7 +36,7 @@ module studio_mesh_operations
     public :: prepare_document_mesh, sample_document_mesh, publish_document_mesh
 
     type :: mesh_publication_t
-        integer :: id=0, cells=0, failure=0
+        integer :: id=0, cells=0
         logical :: remeshed=.false.
         integer, allocatable :: removed_ids(:)
     end type mesh_publication_t
@@ -99,6 +99,64 @@ contains
         end if
     end function mesh_matches_source
 
+    subroutine missing_mesh_source(issue)
+        type(debug),intent(out) :: issue
+        call issue%set(code=2037,category='workspace',location='mesh',severity=debug_error, &
+            message='The selected mesh source is unavailable.', &
+            suggestion='Select one patch, multipatch, or mesh with an available source.')
+    end subroutine
+
+    subroutine stale_mesh_source(issue)
+        type(debug),intent(out) :: issue
+        call issue%set(code=2035,category='workspace',location='mesh',severity=debug_error, &
+            message='The selected mesh source has changed.', &
+            suggestion='Select the source again and repeat the mesh operation.')
+    end subroutine
+
+    subroutine check_mesh_source(document,source,issue)
+        type(studio_document_t),intent(in) :: document
+        type(mesh_source_t),intent(in) :: source
+        type(debug),intent(out) :: issue
+        integer :: group
+
+        group=source%assembly_id
+        if(allocated(source%members).and.source%kind>=1.and.source%kind<=3)then
+            if(group==0.and.size(source%members)==1)then
+                if(document_has_patch(document,source%kind,source%members(1)))return
+            else if(group>0.and.group<=count_multipatches(document%multipatches))then
+                associate(entry=>document%multipatches%groups(group))
+                    if(entry%validation%diagnostic%has_error())then
+                        issue=entry%validation%diagnostic
+                        return
+                    end if
+                    if(allocated(entry%native).and.allocated(entry%definition%members).and.entry%validation%valid)then
+                        if(entry%definition%kind==source%kind.and.size(entry%definition%members)==size(source%members))then
+                            if(all(entry%definition%members==source%members))return
+                        end if
+                        call stale_mesh_source(issue)
+                        return
+                    end if
+                end associate
+            end if
+        end if
+        call missing_mesh_source(issue)
+    end subroutine
+
+    ! Called after resolving the source. Both Studio and the Assistant use the same stitching policy.
+    subroutine require_mesh_joins(document,source,issue)
+        type(studio_document_t),intent(in) :: document
+        type(mesh_source_t),intent(in) :: source
+        type(debug),intent(out) :: issue
+        if(source%kind==3.and.source%assembly_id>0)then
+            associate(entry=>document%multipatches%groups(source%assembly_id))
+                if(entry%validation%connections>0.and.size(source%members)>1)return
+            end associate
+        end if
+        call issue%set(code=2036,category='workspace',location='mesh',severity=debug_error, &
+            message='A stitched hex mesh requires a volume assembly with a validated join.', &
+            suggestion='Select a connected volume assembly or turn off conforming meshing.')
+    end subroutine
+
     subroutine request_document_mesh_cells(document,source,target_size,cells,error,diagnostic)
         type(studio_document_t), intent(in) :: document
         type(mesh_source_t), intent(in) :: source
@@ -109,30 +167,23 @@ contains
         class(*), allocatable :: patch
         integer :: kind,group
 
-        error='Select a patch or assembly with an available mesh source.'
-        if(.not.allocated(source%members))return
-        if(size(source%members)==0)return
+        call check_mesh_source(document,source,diagnostic)
+        if(.not.diagnostic%ok)then
+            error=trim(diagnostic%get_message())
+            return
+        end if
         kind=source%kind
         group=source%assembly_id
-        if(kind<1.or.kind>3.or.group<0)return
-        error='Enter a positive finite target size.'
-        if(.not.ieee_is_finite(target_size).or.target_size<=0.0_c_double)return
-
-        error='Select a patch or assembly with an available mesh source.'
         if(group==0)then
-            if(size(source%members)/=1)return
-            if(.not.document_has_patch(document,kind,source%members(1)))return
             call copy_single_patch_geometry(kind,source%members(1),patch,catalog=document%patches)
-            if(.not.allocated(patch))return
+            if(.not.allocated(patch))then
+                call missing_mesh_source(diagnostic)
+                error=trim(diagnostic%get_message())
+                return
+            end if
             call estimate_forcad_mesh_cells(patch,kind,real(target_size,rk),cells,error,diagnostic)
         else
-            if(group>count_multipatches(document%multipatches))return
-            associate(assembly=>document%multipatches%groups(group))
-                if(.not.allocated(assembly%native))return
-                if(size(assembly%definition%members)/=size(source%members))return
-                if(any(assembly%definition%members/=source%members))return
-                call estimate_forcad_mesh_cells(assembly%native,kind,real(target_size,rk),cells,error,diagnostic)
-            end associate
+            call estimate_forcad_mesh_cells(document%multipatches%groups(group)%native,kind,real(target_size,rk),cells,error,diagnostic)
         end if
     end subroutine request_document_mesh_cells
 
@@ -150,27 +201,26 @@ contains
         integer, optional, intent(out) :: total,requested_total
         integer, optional, allocatable, intent(out) :: synchronized(:,:)
         type(mesh_axis_conflict), optional, allocatable, intent(out) :: conflicts(:)
-        integer :: group
+        type(debug) :: issue
 
-        group=source%assembly_id
-        error='The mesh source changed. Select the patches again.'
-        if(.not.allocated(source%members))return
-        if(group==0)then
-            if(size(source%members)/=1.or.size(requested,1)/=source%kind)return
+        call check_mesh_source(document,source,issue)
+        if(issue%ok.and.size(requested,1)/=source%kind)call invalid_counts(issue)
+        if(present(conforming))then
+            if(issue%ok.and.conforming)call require_mesh_joins(document,source,issue)
+        end if
+        if(.not.issue%ok)then
+            error=trim(issue%get_message())
+            if(present(diagnostic))diagnostic=issue
+            return
+        end if
+        if(source%assembly_id==0)then
             call resolve_mesh_interfaces(requested=requested,resolved=cells,conflicts=conflicts,error=error, &
                 synchronize=synchronize,diagnostic=diagnostic,total=total,requested_total=requested_total, &
                 synchronized=synchronized,conforming=conforming)
-            return
+        else
+            call resolve_mesh_interfaces(document%multipatches%groups(source%assembly_id)%native,requested,cells,conflicts, &
+                error,synchronize,diagnostic,total,requested_total,synchronized,conforming)
         end if
-        if(group<1.or.group>count_multipatches(document%multipatches))return
-        associate(assembly=>document%multipatches%groups(group))
-            if(.not.allocated(assembly%native))return
-            if(assembly%definition%kind/=source%kind)return
-            if(size(assembly%definition%members)/=size(source%members))return
-            if(any(assembly%definition%members/=source%members))return
-            call resolve_mesh_interfaces(assembly%native,requested,cells,conflicts,error,synchronize,diagnostic, &
-                total,requested_total,synchronized,conforming)
-        end associate
     end subroutine
 
     function mesh_source_revisions(document,source) result(revisions)
@@ -201,15 +251,24 @@ contains
         bytes=(4*(3+kind)*storage_size(0.0_rk)+4*2**kind*storage_size(0))/8
     end function mesh_sample_bytes
 
-    logical function mesh_target_fits_memory(kind,samples) result(fits)
+    logical function mesh_target_fits_memory(kind,samples,diagnostic) result(fits)
+        type(debug),optional,intent(out) :: diagnostic
         integer, intent(in) :: kind,samples(:,:)
         integer :: i
         integer(int64) :: total_samples
 
         fits=.false.
-        if(.not.mesh_samples_fit(kind,samples))return
+        if(.not.mesh_samples_fit(kind,samples))then
+            if(present(diagnostic))call sampling_limit(diagnostic)
+            return
+        end if
         total_samples=sum([(product(int(samples(:kind,i),int64)),i=1,size(samples,2))])
         fits=total_samples<=operation_memory_budget()/mesh_sample_bytes(kind)
+        if(.not.fits.and.present(diagnostic))then
+            call diagnostic%set(code=2034,category='workspace',location='mesh',severity=debug_error, &
+                message='The requested mesh exceeds the available memory budget.', &
+                suggestion='Reduce the cell counts or increase the target size.')
+        end if
     end function mesh_target_fits_memory
 
     subroutine generate_document_mesh(document,source,cell_counts,conforming,selected_mesh,mesh_only,published,error,patch_cells, &
@@ -226,16 +285,16 @@ contains
         integer, intent(in), optional :: patch_cells(:,:)
         type(document_mesh_job) :: job
 
-        call prepare_document_mesh(document,source,cell_counts,conforming,job,published,error,patch_cells,target_size,synchronize)
+        call prepare_document_mesh(document,source,cell_counts,conforming,job,error,patch_cells,target_size,synchronize)
         if(len(error)==0)then
             call sample_document_mesh(job)
             error=job%error
         end if
+        if(len(error)==0)call publish_document_mesh(document,source,job%sample%mesh,selected_mesh,mesh_only,published,error,job%diagnostic)
         if(present(diagnostic))diagnostic=job%diagnostic
-        if(len(error)==0)call publish_document_mesh(document,source,job%sample%mesh,selected_mesh,mesh_only,published,error)
     end subroutine generate_document_mesh
 
-    subroutine prepare_document_mesh(document,source,cell_counts,conforming,job,published,error,patch_cells, &
+    subroutine prepare_document_mesh(document,source,cell_counts,conforming,job,error,patch_cells, &
         target_size,synchronize)
         type(studio_document_t), intent(inout) :: document
         type(mesh_source_t), intent(in) :: source
@@ -243,7 +302,6 @@ contains
         type(document_mesh_job), intent(out) :: job
         logical, intent(in), optional :: conforming,synchronize
         real(c_double), intent(in), optional :: target_size
-        type(mesh_publication_t), intent(out) :: published
         character(:), allocatable, intent(out) :: error
         integer, intent(in), optional :: patch_cells(:,:)
         integer, allocatable :: patch_samples(:,:),requested(:,:),resolved(:,:)
@@ -251,45 +309,34 @@ contains
         integer(int64) :: construction_stamp
         logical :: connected,sync
 
-        error='Select a patch, assembly, or mesh with an available source.'
-        published%failure=mesh_source_missing
-        if(.not.allocated(source%members).or..not.allocated(source%name))return
-        if(size(source%members)==0)return
         kind=source%kind
         group=source%assembly_id
-        if(kind<1.or.kind>3.or.group<0)return
         mesh_count=document_mesh_count(document)
-        if(source%mesh_id<0.or.source%mesh_id>mesh_count)return
-
-        published%failure=0
+        if(.not.allocated(source%members).or..not.allocated(source%name).or. &
+            source%mesh_id<0.or.source%mesh_id>mesh_count)then
+            call missing_mesh_source(job%diagnostic)
+            error=trim(job%diagnostic%get_message())
+            return
+        end if
         connected=.false.
         if(source%mesh_id>0)connected=allocated(document%meshes(source%mesh_id)%connected_cells)
         if(present(conforming))connected=conforming
-        error='Select a volume assembly to generate a conforming hex mesh.'
-        if(connected.and.(kind/=3.or.group<=0))return
-        published%failure=mesh_build_failed
         sync=job%sample%mesh%synchronize
         if(source%mesh_id>0)sync=document%meshes(source%mesh_id)%synchronize
         if(present(synchronize))sync=synchronize
-        if(group>0)then
-            error='Resolve the multipatch interfaces before generating a mesh.'
-            if(group>count_multipatches(document%multipatches))return
+        if(group>0.and.group<=count_multipatches(document%multipatches))then
             call refresh_multipatch(document%multipatches,group,.false.,catalog=document%patches)
-            if(connected)then
-                associate(assembly=>document%multipatches%groups(group))
-                    error='The mesh needs a sampled volume assembly with validated joins.'
-                    if(.not.allocated(assembly%definition%joins).or..not.assembly%validation%valid)return
-                    if(size(assembly%definition%joins)==0.or.size(source%members)<2)return
-                end associate
-            end if
         end if
         if(present(patch_cells))then
-            error='Select an assembly for individual patch counts.'
-            if(group==0)return
+            if(group==0)then
+                call job%diagnostic%set(code=2038,category='workspace',location='mesh',severity=debug_error, &
+                    message='Per-patch cell counts require an assembly.', &
+                    suggestion='Select an assembly or specify uniform cell counts.')
+                error=trim(job%diagnostic%get_message())
+                return
+            end if
             requested=patch_cells
         else
-            error='Supply one positive cell count for each active direction.'
-            if(size(cell_counts)/=kind)return
             requested=spread(cell_counts,2,size(source%members))
         end if
         call resolve_document_mesh_cells(document,source,requested,resolved,sync,error,job%diagnostic,connected)
@@ -298,8 +345,10 @@ contains
         patch_samples(:kind,:)=resolved+1
         if(present(target_size))then
             if(target_size>0.0_c_double)then
-                error='The requested mesh exceeds available memory or indices. Preview a larger target size.'
-                if(.not.mesh_target_fits_memory(kind,patch_samples))return
+                if(.not.mesh_target_fits_memory(kind,patch_samples,job%diagnostic))then
+                    error=trim(job%diagnostic%get_message())
+                    return
+                end if
             end if
         end if
         variant=source%members(1)
@@ -313,11 +362,11 @@ contains
         if(group>0)then
             associate(assembly=>document%multipatches%groups(group))
                 call prepare_studio_mesh(kind,0,group,source%members,patch_samples(:,1),job%sample,error, &
-                    assembly%native,catalog=document%patches,patch_samples=patch_samples)
+                    assembly%native,catalog=document%patches,patch_samples=patch_samples,diagnostic=job%diagnostic)
                 job%sample%mesh%source_group=assembly%definition%name
             end associate
         else
-            call prepare_studio_mesh(kind,variant,0,source%members,patch_samples(:,1),job%sample,error,catalog=document%patches)
+            call prepare_studio_mesh(kind,variant,0,source%members,patch_samples(:,1),job%sample,error,catalog=document%patches,diagnostic=job%diagnostic)
         end if
         if(len(error)>0)return
         job%sample%mesh%per_patch_sizing=present(patch_cells).or.any(resolved/=requested)
@@ -346,20 +395,33 @@ contains
                 if(len(job%error)>0)return
                 allocate(samples(3,size(resolved,2)),source=1)
                 samples(:kind,:)=resolved+1
-                if(.not.mesh_target_fits_memory(kind,samples))then
-                    job%error='The estimated mesh exceeds the available memory budget. Increase the target size.'
+                if(.not.mesh_target_fits_memory(kind,samples,job%diagnostic))then
+                    job%error=trim(job%diagnostic%get_message())
                     return
                 end if
                 mesh%samples(:kind)=maxval(samples(:kind,:),dim=2)
                 call move_alloc(samples,job%sample%resolution)
             end associate
         end if
-        call sample_studio_mesh(job%sample,job%error)
+        call sample_studio_mesh(job%sample,job%error,job%diagnostic)
         if(len(job%error)>0)return
-        if(allocated(job%joins))call stitch_studio_volume_mesh(job%sample%mesh,job%joins,job%error)
+        if(allocated(job%joins))call stitch_studio_volume_mesh(job%sample%mesh,job%joins,job%error,job%diagnostic)
     end subroutine sample_document_mesh
 
-    subroutine publish_document_mesh(document,source,candidate,selected_mesh,mesh_only,published,error)
+    subroutine mesh_history_failure(error,diagnostic)
+        character(:),allocatable,intent(out) :: error
+        type(debug),optional,intent(out) :: diagnostic
+        type(debug) :: issue
+
+        call issue%set(code=2039,category='workspace',location='mesh',severity=debug_error, &
+            message='The mesh history could not be saved.', &
+            suggestion='Check free disk space and write access to the project folder.')
+        error=trim(issue%get_message())
+        if(present(diagnostic))diagnostic=issue
+    end subroutine
+
+    subroutine publish_document_mesh(document,source,candidate,selected_mesh,mesh_only,published,error,diagnostic)
+        type(debug),optional,intent(out) :: diagnostic
         type(studio_document_t),intent(inout) :: document
         type(mesh_source_t),intent(in) :: source
         type(studio_mesh_t),intent(inout) :: candidate
@@ -372,23 +434,23 @@ contains
         error=''
         published%cells=candidate%elements
         if(source%mesh_id>0)then
-            call replace_document_mesh(document,source,candidate,selected_mesh,mesh_only,published,error)
+            call replace_document_mesh(document,source,candidate,selected_mesh,mesh_only,published,error,diagnostic)
             if(len(error)>0)return
         else
             candidate%name=next_mesh_name(document,source%name)
             published%id=document_mesh_count(document)+1
             call record_document_mesh_edit(document,[integer::],published%id,selected_mesh,mesh_only,saved)
             if(.not.saved)then
-                error='Could not write the mesh history.'
+                call mesh_history_failure(error,diagnostic)
                 return
             end if
             call append_document_mesh(document,candidate)
         end if
         document%mesh_generation=document%mesh_generation+1
-        published%failure=0
     end subroutine publish_document_mesh
 
-    subroutine replace_document_mesh(document,source,candidate,selected_mesh,mesh_only,published,error)
+    subroutine replace_document_mesh(document,source,candidate,selected_mesh,mesh_only,published,error,diagnostic)
+        type(debug),optional,intent(out) :: diagnostic
         type(studio_document_t), intent(inout) :: document
         type(mesh_source_t), intent(in) :: source
         type(studio_mesh_t), intent(inout) :: candidate
@@ -411,8 +473,10 @@ contains
         published%id=id-count(prior_ids<id)
         published%removed_ids=pack(prior_ids,prior_ids/=id)
         call record_document_mesh_edit(document,prior_ids,published%id,selected_mesh,mesh_only,saved)
-        error='Could not write the mesh history.'
-        if(.not.saved)return
+        if(.not.saved)then
+            call mesh_history_failure(error,diagnostic)
+            return
+        end if
         candidate%content_revision=next_patch_revision()
         call move_studio_mesh(candidate,document%meshes(id))
         do i=size(published%removed_ids),1,-1

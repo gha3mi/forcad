@@ -5,6 +5,9 @@ submodule(studio_ui) studio_ui_project
     use studio_create_patch, only: begin_offset_copy,read_copy_fields,copy_patch_name,cancel_offset_copy
     use studio_single_patch, only: add_single_patch
     use studio_fortran_export, only: export_project_fortran
+    use fordebug, only: debug
+    use studio_exchange, only: missing_export_selection
+    use studio_diagnostics, only: show_studio_diagnostic
     use studio_status_hints, only: register_status_menu
     use qt, only: QFileDialog_ExistingFiles, QHeaderView, QScrollBar, Qt_ControlModifier, Qt_Key_A
     use studio_viewport_scene, only: pick_face, pick_edge, pick_vertex
@@ -2286,6 +2289,7 @@ contains
     end procedure show_scene_multipatch
 
     module procedure run_geometry_import
+        type(debug) :: issue
         character(:),allocatable::path,error
         integer::kind,variant,count,skipped,source
         integer(int64) :: document
@@ -2293,19 +2297,16 @@ contains
 
         path=QFileDialog_getOpenFileName('Import IGES',filter='IGES geometry (*.igs *.iges)',parent=s%window)
         if(len(path)==0)return
-        call import_document_geometry(s,path,kind,variant,count,skipped,error,needs_source_unit=needs_source_unit)
+        call import_document_geometry(s,path,kind,variant,count,skipped,error,needs_source_unit=needs_source_unit,diagnostic=issue)
         if(needs_source_unit)then
             source=s%document%model_unit
             document=s%document%document_revision
             if(.not.choose_iges_unit(s%window,source))return
             if(document/=s%document%document_revision)return
-            call import_document_geometry(s,path,kind,variant,count,skipped,error,source_unit=source)
+            call import_document_geometry(s,path,kind,variant,count,skipped,error,source_unit=source,diagnostic=issue)
         end if
-        if(len(error)>0)then
-            call record_workspace_issue(s,2009,'import_iges',error,'')
-            call refresh_studio_diagnostics(s)
-            call s%status%showMessage('Could not import IGES',6500,warning=.true.,detail=error)
-        end if
+        call show_studio_diagnostic(s,issue,6500,'import_iges')
+        call refresh_studio_diagnostics(s)
     end procedure run_geometry_import
 
     module procedure import_document_geometry
@@ -2315,7 +2316,7 @@ contains
             call reset_document(s,.false.)
             call mark_project_saved(s)
         end if
-        call import_document_iges(s%document,path,kind,variant,count,skipped,error,source_unit,needs_source_unit)
+        call import_document_iges(s%document,path,kind,variant,count,skipped,error,source_unit,needs_source_unit,diagnostic)
         if(len(error)>0)return
 
         if(s%home_active)call enter_workspace(s,.true.)
@@ -2347,6 +2348,7 @@ contains
     end procedure choose_export_path
 
     module procedure run_geometry_export
+        type(debug) :: issue
         character(:),allocatable::path,error,name
         integer,allocatable::variants(:)
         integer::kind,id
@@ -2361,12 +2363,10 @@ contains
             path=choose_export_path(s,'Export IGES','geometry','IGES geometry (*.igs *.iges)','.igs','.iges')
         end if
         if(len(path)==0)return
-        call export_document_geometry(s%document,kind,variants(1),id,path,error)
-        if(len(error)>0)then
-            call s%status%showMessage(error,7000,warning=.true.)
-        else
-            call s%status%showMessage('Exported '//path,6000)
-        end if
+        call export_document_geometry(s%document,kind,variants(1),id,path,error,issue)
+        call show_studio_diagnostic(s,issue,7000,'export_geometry')
+        call refresh_studio_diagnostics(s)
+        if(len(error)==0)call s%status%showMessage('Exported geometry',6000)
     end procedure run_geometry_export
 
     module procedure run_fortran_export
@@ -2392,8 +2392,10 @@ contains
         integer::kind
 
         call selected_geometry(s,kind,variants,name)
-        error='Select a curve, surface, volume or assembly to export.'
-        if(size(variants)==0)return
-        call export_document_geometry(s%document,kind,variants(1),s%selected_multipatch,path,error)
+        if(size(variants)==0)then
+            call missing_export_selection(error,diagnostic)
+            return
+        end if
+        call export_document_geometry(s%document,kind,variants(1),s%selected_multipatch,path,error,diagnostic)
     end procedure export_geometry_selection
 end submodule studio_ui_project

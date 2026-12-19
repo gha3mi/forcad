@@ -126,7 +126,7 @@ contains
             call initialize_assembly(kind,single)
             if(.not.allocated(single))return
             call append_assembly_patch(single,geometry,id)
-            if(id==1)call estimate(single)
+            call estimate(single)
         end subroutine
 
         subroutine estimate(group)
@@ -215,7 +215,9 @@ contains
         end select
         if(size(part%points,2)<1.or.size(part%points,2)>3.or.size(part%cells,2)/=width)return
         if(size(part%cells,1)==0)return
-        valid=all(part%cells>=1).and.all(part%cells<=size(part%points,1))
+        ! Native connectivity comes directly from create. The core validates
+        ! imported or assembled connectivity before it indexes a node map.
+        valid=.true.
     end function read_mesh_part
 
     subroutine mesh_connections(part_ids,joins,connections)
@@ -235,7 +237,8 @@ contains
         end do
     end subroutine mesh_connections
 
-    subroutine join_forcad_volume_mesh(part_ids,parts,joins,connected_points,connected_cells,error)
+    subroutine join_forcad_volume_mesh(part_ids,parts,joins,connected_points,connected_cells,error,diagnostic)
+        type(debug), optional, intent(out) :: diagnostic
         integer, intent(in) :: part_ids(:)
         type(forcad_mesh_samples), intent(in) :: parts(:)
         type(multipatch_join), intent(in) :: joins(:)
@@ -247,7 +250,7 @@ contains
         error='The mesh needs a sampled volume assembly with validated joins.'
         if (size(part_ids)<2.or.size(part_ids)/=size(parts).or.size(joins)==0) return
         call mesh_connections(part_ids,joins,connections)
-        call join_volume_mesh(parts,connections,connected_points,connected_cells,error)
+        call join_volume_mesh(parts,connections,connected_points,connected_cells,error,diagnostic)
     end subroutine join_forcad_volume_mesh
 
     logical function joined_cells_match(parts,joins,cells) result(matches)

@@ -1,5 +1,5 @@
 submodule(studio_ui) studio_ui_patch_tools
-    use fordebug, only: debug
+    use fordebug, only: debug,debug_error
     use studio_diagnostics, only: show_studio_diagnostic
     use studio_signals, only: connect_notification
     use studio_selection_status, only: knot_status_text
@@ -43,7 +43,8 @@ contains
         if(assembly>0)then
             call refresh_multipatch(s%document%multipatches,assembly,.false.,catalog=s%document%patches)
             if(.not.allocated(s%document%multipatches%groups(assembly)%native))then
-                call show_patch_issue(s,'Resolve the multipatch interfaces before editing controls.',5000)
+                call show_patch_issue(s,2047,'Resolve the multipatch interfaces before editing controls.',5000, &
+                    'Check the interfaces and reconnect inconsistent members.')
                 return
             end if
             if(edit_multipatch_controls(s%window,s%document,assembly,point,active_length_unit(s)))then
@@ -89,7 +90,8 @@ contains
         end if
         if(assembly>0)then
             if(.not.shared%valid)then
-                call show_patch_issue(s,'Resolve the multipatch interfaces before moving controls.',5000)
+                call show_patch_issue(s,2047,'Resolve the multipatch interfaces before editing controls.',5000, &
+                    'Check the interfaces and reconnect inconsistent members.')
                 return
             end if
             if(global_id<1.or.global_id>size(shared%points,2))return
@@ -122,7 +124,7 @@ contains
         if(diagnostic%has_error())then
             call refresh_studio_diagnostics(s)
         else if(len(error)>0)then
-            call show_patch_issue(s,error,5000)
+            call show_patch_issue(s,2049,error,5000,'Select an editable control and check its assembly membership.')
         else if(.not.changed)then
             return
         else if(assembly>0)then
@@ -191,7 +193,7 @@ contains
         if(axis==0)return
         call commit_single_patch_reverse(kind,axis,changed,error,catalog=s%document%patches,patch_id=source)
         if(len(error)>0)then
-            call show_patch_issue(s,error,6500)
+            call show_patch_issue(s,2050,error,6500,'Select one independent patch and a direction to reverse.')
             return
         end if
         if(changed)call finish_patch_tool(s,kind,axis,'Reversed '//parameter_directions(axis:axis)//' direction · '//name)
@@ -225,6 +227,7 @@ contains
     end procedure apply_patch_range
 
     module procedure run_extract_face
+        type(debug) :: issue
         character(:),allocatable :: error
         integer :: source,axis,side,created
         real(dp) :: parameter
@@ -239,8 +242,9 @@ contains
         end if
         axis=(side+1)/2
         parameter=s%live_scene%bounds(2-mod(side,2),axis)
-        call apply_patch_section(s,axis,parameter,created,error)
-        if(len(error)>0)call show_patch_issue(s,error,6500)
+        call apply_patch_section(s,axis,parameter,created,error,issue)
+        call show_studio_diagnostic(s,issue,6500,'edit_patch')
+        if(len(error)>0.and.issue%ok)call show_patch_issue(s,2051,error,6500,'Select an active surface or volume and choose a section in its domain.')
     end procedure run_extract_face
 
     integer function choose_patch_direction(s,kind,source,name,command) result(choice)
@@ -294,6 +298,7 @@ contains
     end function choose_patch_direction
 
     module procedure apply_patch_section
+        type(debug) :: issue
         integer :: kind,source
         character(:), allocatable :: name,message
 
@@ -303,20 +308,30 @@ contains
         kind=s%entity_kind
         source=s%live_scene%variant
         name=single_patch_name(kind,source,catalog=s%document%patches)
-        call commit_patch_section(s%document,kind,source,axis,parameter,created,error)
+        call commit_patch_section(s%document,kind,source,axis,parameter,created,error,issue)
+        if(present(diagnostic))then
+            diagnostic=issue
+        else
+            call show_studio_diagnostic(s,issue,5500,'edit_patch')
+        end if
         if(len(error)>0.or.created==0)return
         message='Extracted '//parameter_directions(axis:axis)//' = '//number_text(parameter)//' from '//name
         call finish_patch_tool(s,kind-1,1,message)
     end procedure apply_patch_section
 
-    subroutine show_patch_issue(s,error,duration)
+    subroutine show_patch_issue(s,code,error,duration,suggestion)
         type(studio_t), intent(inout) :: s
-        character(*), intent(in) :: error
-        integer, intent(in) :: duration
+        integer, intent(in) :: code,duration
+        character(*), intent(in) :: error,suggestion
+        type(debug) :: issue
+        character(128) :: summary
 
-        call record_workspace_issue(s,2008,'edit_patch',error,'')
+        summary='The selected patch cannot be edited in the current workspace.'
+        if(len_trim(error)<=len(summary).and.index(error,new_line('a'))==0)summary=error
+        call issue%set(code=code,category='workspace',location='edit_patch',message=summary, &
+            suggestion=suggestion,severity=debug_error)
+        call show_studio_diagnostic(s,issue,duration,'edit_patch',error)
         call refresh_studio_diagnostics(s)
-        call s%status%showMessage(error,duration,warning=.true.)
     end subroutine show_patch_issue
 
     subroutine finish_patch_tool(s,kind,axis,message)
@@ -371,7 +386,7 @@ contains
         call show_studio_diagnostic(s,issue,5500,'edit_patch')
         if(issue%has_error())return
         if(len(error)>0)then
-            call show_patch_issue(s,error,5500)
+            call show_patch_issue(s,2052,error,5500,'Choose an active patch and edit the interval in its current direction.')
             return
         end if
         if(.not.changed)return
@@ -785,7 +800,7 @@ contains
                 call show_studio_diagnostic(s,issue,5500,'edit_patch')
                 if(issue%has_error())return
                 if(len(error)>0)then
-                    call show_patch_issue(s,error,5500)
+                    call show_patch_issue(s,2053,error,5500,'Check the connected members and choose a compatible refinement.')
                     return
                 end if
                 call cancel_refinement(data)
@@ -823,7 +838,7 @@ contains
             call show_studio_diagnostic(s,issue,5500,'edit_patch')
             if(issue%has_error().or.(issue%has_warning().and..not.changed))return
             if(len(error)>0)then
-                call show_patch_issue(s,error,5500)
+                call show_patch_issue(s,2054,error,5500,'Check the active patch and the requested refinement.')
                 return
             end if
             call cancel_refinement(data)
@@ -854,12 +869,12 @@ contains
 
         if(operation=='Split at ruler')then
             if(s%selection%count()>1)then
-                call show_patch_issue(s,'Select just one patch to split.',4500)
+                call show_patch_issue(s,2048,'Select just one patch to split.',4500,'Clear the selection and pick the patch again.')
                 return
             end if
             call apply_patch_range(s,s%knot_axis,value,value,.true.,created,text,diagnostic=issue)
             call show_studio_diagnostic(s,issue,5500,'edit_patch')
-            if(len(text)>0.and.issue%ok)call show_patch_issue(s,text,5500)
+            if(len(text)>0.and.issue%ok)call show_patch_issue(s,2048,text,5500,'Clear the selection and pick the patch again.')
             return
         end if
         if(operation=='Select knot tool')then
@@ -869,7 +884,7 @@ contains
             return
         end if
         if(len(error)>0)then
-            call show_patch_issue(s,error,5500)
+            call show_patch_issue(s,2055,error,5500,'Check the selected knot and its permitted range.')
             return
         end if
         if(changed)then

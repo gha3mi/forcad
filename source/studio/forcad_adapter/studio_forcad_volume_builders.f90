@@ -1,6 +1,7 @@
 module studio_forcad_volume_builders
     use forcad, only: coordinate_frame, radial_volume_station, radial_sector_count, &
         radial_core_count, build_radial_volume, nurbs_multipatch_volume, multipatch_connection
+    use fordebug, only: debug,debug_error
     use studio_forcad_assembly, only: multipatch_join
     use studio_forcad_transforms, only: studio_native_patch
     implicit none(type, external)
@@ -9,7 +10,8 @@ module studio_forcad_volume_builders
 
 contains
 
-    subroutine stage_radial_volume(levels,patches,names,joins,error,frame)
+    subroutine stage_radial_volume(levels,patches,names,joins,error,frame,diagnostic)
+        type(debug),optional,intent(out) :: diagnostic
         type(coordinate_frame),optional,intent(in) :: frame
         type(radial_volume_station), intent(in) :: levels(:)
         type(studio_native_patch), allocatable, intent(out) :: patches(:)
@@ -22,11 +24,14 @@ contains
         integer :: i,span,section,id
 
         call build_radial_volume(levels,solid,ids,error,frame)
-        if (.not.solid%err%ok) return
-        if (solid%get_npatch()<2) then
-            error='A curved multipatch needs at least two volume patches.'
-            return
+        if (solid%err%ok.and.solid%get_npatch()<2) then
+            call solid%err%set(code=2032,category='workspace',location='build_curved_volume',severity=debug_error, &
+                message='A curved multipatch needs at least two volume patches.', &
+                suggestion='Add a span or select a second adjacent sector.')
+            error=trim(solid%err%get_message())
         end if
+        if (present(diagnostic)) diagnostic=solid%err
+        if (.not.solid%err%ok) return
         allocate(patches(solid%get_npatch()),names(solid%get_npatch()),joins(solid%get_nconnection()))
         do span=1,size(ids,2)
             do section=1,size(ids,1)

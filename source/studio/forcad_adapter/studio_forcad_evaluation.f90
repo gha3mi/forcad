@@ -96,22 +96,30 @@ contains
         call jacobian_frame(jacobian,frame,measure,inverted,regular)
     end subroutine check_patch_jacobian
 
-    logical function studio_native_problem(geometry) result(reported)
+    logical function studio_native_problem(geometry,diagnostic) result(reported)
+        use fordebug, only: debug
         class(*), intent(in) :: geometry
+        type(debug), optional, intent(out) :: diagnostic
 
         select type(geometry)
         type is(nurbs_curve)
             reported=.not.geometry%err%ok
+            if(present(diagnostic))diagnostic=geometry%err
         type is(nurbs_surface)
             reported=.not.geometry%err%ok
+            if(present(diagnostic))diagnostic=geometry%err
         type is(nurbs_volume)
             reported=.not.geometry%err%ok
+            if(present(diagnostic))diagnostic=geometry%err
         type is(nurbs_multipatch_curve)
             reported=.not.geometry%err%ok
+            if(present(diagnostic))diagnostic=geometry%err
         type is(nurbs_multipatch_surface)
             reported=.not.geometry%err%ok
+            if(present(diagnostic))diagnostic=geometry%err
         type is(nurbs_multipatch_volume)
             reported=.not.geometry%err%ok
+            if(present(diagnostic))diagnostic=geometry%err
         class default
             reported=.false.
         end select

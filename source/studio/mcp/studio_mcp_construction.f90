@@ -449,7 +449,9 @@ contains
             call result%insert('assembly',item)
             call item%delete()
         else if(len(d%assembly)>0)then
-            call publish_constructed_assembly(s%document%multipatches,d%assembly,d%patches,d%names,d%joins,group,error,catalog=s%document%patches)
+            call publish_constructed_assembly(s%document%multipatches,d%assembly,d%patches,d%names,d%joins,group,error, &
+                catalog=s%document%patches,diagnostic=diagnostic)
+            if(.not.diagnostic%ok)call describe_diagnostic(result,diagnostic)
             if(len(error)>0)return
             kind=d%kind
             id=0
@@ -850,6 +852,7 @@ contains
         character(:),allocatable,intent(out) :: error
         character(:),allocatable :: name
         type(radial_volume_station),allocatable :: levels(:)
+        type(debug) :: issue
         type(studio_native_patch),allocatable :: patches(:)
         character(96),allocatable :: names(:)
         type(multipatch_join),allocatable :: joins(:)
@@ -874,11 +877,6 @@ contains
             if(.not.integer_array_arg(args,'mesh_cells',cells,3,3,huge(1)-1))return
         end if
         list=args%arrayValue('levels')
-        if(list%size()<2)then
-            call list%delete()
-            error='A curved volume requires at least two axial levels.'
-            return
-        end if
         allocate(levels(list%size()))
         do i=1,size(levels)
             valid=list%typeAt(i-1)==QJsonValue_Object
@@ -894,12 +892,15 @@ contains
             return
         end do
         call list%delete()
-        call stage_radial_volume(levels,patches,names,joins,error,frame)
+        call stage_radial_volume(levels,patches,names,joins,error,frame,issue)
+        if(.not.issue%ok)call describe_diagnostic(result,issue)
         if(len(error)>0)return
 
         mesh_id=0
         if(allocated(cells))then
-            call publish_constructed_assembly(s%document%multipatches,name,patches,names,joins,group,error,cells+1,mesh,catalog=s%document%patches)
+            call publish_constructed_assembly(s%document%multipatches,name,patches,names,joins,group,error,cells+1,mesh, &
+                catalog=s%document%patches,diagnostic=issue)
+            if(.not.issue%ok)call describe_diagnostic(result,issue)
             if(len(error)>0)return
             call append_studio_mesh(s,mesh)
             mesh_id=studio_mesh_count(s)
@@ -907,7 +908,9 @@ contains
             call result%insert('mesh',item)
             call item%delete()
         else
-            call publish_constructed_assembly(s%document%multipatches,name,patches,names,joins,group,error,catalog=s%document%patches)
+            call publish_constructed_assembly(s%document%multipatches,name,patches,names,joins,group,error, &
+                catalog=s%document%patches,diagnostic=issue)
+            if(.not.issue%ok)call describe_diagnostic(result,issue)
             if(len(error)>0)return
         end if
         call on_assistant_model_created(s,group,3,0,mesh_id)

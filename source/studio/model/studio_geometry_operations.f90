@@ -122,12 +122,13 @@ contains
         end if
     end subroutine commit_patch_range
 
-    subroutine commit_patch_section(document,kind,source,axis,parameter,created,error)
+    subroutine commit_patch_section(document,kind,source,axis,parameter,created,error,diagnostic)
         type(studio_document_t), intent(inout) :: document
         integer, intent(in) :: kind,source,axis
         real(c_double), intent(in) :: parameter
         integer, intent(out) :: created
         character(:), allocatable, intent(out) :: error
+        type(debug), optional, intent(out) :: diagnostic
         type(studio_native_patch) :: sections(1)
         class(*), allocatable :: geometry
         character(*), parameter :: axes='UVW'
@@ -140,7 +141,7 @@ contains
         if(.not.document_has_patch(document,kind,source))return
         call copy_single_patch_geometry(kind,source,geometry,catalog=document%patches)
         if(.not.allocated(geometry))return
-        call extract_native_slice(geometry,axis,real(parameter,rk),sections(1)%geometry,error)
+        call extract_native_slice(geometry,axis,real(parameter,rk),sections(1)%geometry,error,diagnostic)
         if(len(error)>0)return
         name=single_patch_name(kind,source,catalog=document%patches)//' · '//axes(axis:axis)//' = '//number_text(parameter)
         call publish_native_patches(sections,[name],result_kind,created,error,operation='section extraction',catalog=document%patches)

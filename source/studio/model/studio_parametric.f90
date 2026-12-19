@@ -1,6 +1,6 @@
 ! Publish only changed Core outputs into a document's native patch catalog.
 module studio_parametric
-    use fordebug, only: debug
+    use fordebug, only: debug,debug_error
     use forcad, only: rk,coordinate_frame
     use studio_forcad, only: point_shape,line_shape,circle_shape,arc_shape,rectangle_shape,box_shape,cylinder_shape, &
         tube_shape,revolve_operation
@@ -219,7 +219,7 @@ contains
 
     ! Project-wide parameter operations share the same history as patch edits.
     ! IDs are local to the active design. Copies retain their formula and unit.
-    subroutine manage_parameter(document,action,id,name,expression,quantity,display,changed,error,outputs)
+    subroutine manage_parameter(document,action,id,name,expression,quantity,display,changed,error,outputs,diagnostic)
         type(studio_document_t),intent(inout) :: document
         character(*),intent(in) :: action,name,expression,quantity
         integer,intent(inout) :: id
@@ -227,6 +227,7 @@ contains
         logical,intent(out) :: changed
         character(:),allocatable,intent(out) :: error
         integer,allocatable,optional,intent(out) :: outputs(:)
+        type(debug),optional,intent(out) :: diagnostic
         type(dimension_edit) :: edit
         character(:),allocatable :: detail
         integer :: powers(2)
@@ -234,7 +235,7 @@ contains
 
         changed=.false.
         if(action=='set')then
-            call edit_dimension(document,id,expression,display,changed,error,outputs)
+            call edit_dimension(document,id,expression,display,changed,error,outputs,diagnostic)
             return
         end if
         if(.not.allocated(document%patches%design))allocate(document%patches%design)
@@ -243,7 +244,7 @@ contains
             if(edit%keep==0)then
                 d%unit=document%model_unit
                 call d%model%set_length_unit(trim(model_units(d%unit)))
-                call take_design_error(d,error)
+                call take_design_error(d,error,diagnostic)
                 if(len(error)>0)return
             end if
             error='Restore the original model units before editing parameters.'
@@ -285,11 +286,11 @@ contains
                 error='Choose create, set, rename, duplicate or delete.'
                 return
             end select
-            call apply_design_change(d,edit,.true.,error)
+            call apply_design_change(d,edit,.true.,error,diagnostic=diagnostic)
             if(len(error)>0)return
             if(edit%management==add_parameter)then
                 call d%model%get_parameter(edit%parameter,value,powers=powers)
-                error=unit_error(powers,edit%angle,edit%number)
+                error=unit_error(powers,edit%angle,edit%number,diagnostic)
             end if
         end associate
         if(len(error)==0)call publish_changes(document,edit,error)
@@ -302,7 +303,8 @@ contains
         changed=.true.
     end subroutine
 
-    function unit_error(powers,angle,number) result(error)
+    function unit_error(powers,angle,number,diagnostic) result(error)
+        type(debug),optional,intent(out) :: diagnostic
         integer,intent(in) :: powers(2)
         logical,intent(in) :: angle,number
         character(:),allocatable :: error
@@ -315,15 +317,18 @@ contains
         else
             if(any(powers/=[1,0]))error='Expected a length.'
         end if
+        if(len(error)>0.and.present(diagnostic))call diagnostic%set(code=2045,category='workspace', &
+            location='edit_dimension',message=error,suggestion='Use an expression with the same units as the dimension.',severity=debug_error)
     end function
 
-    subroutine edit_dimension(document,id,expression,display,changed,error,outputs)
+    subroutine edit_dimension(document,id,expression,display,changed,error,outputs,diagnostic)
         type(studio_document_t),intent(inout) :: document
         integer,intent(in) :: id,display
         character(*),intent(in) :: expression
         logical,intent(out) :: changed
         character(:),allocatable,intent(out) :: error
         integer,allocatable,optional,intent(out) :: outputs(:)
+        type(debug),optional,intent(out) :: diagnostic
         type(dimension_edit) :: edit
         integer,allocatable :: nodes(:)
         real(rk) :: original,current
@@ -345,17 +350,17 @@ contains
             edit%after=field_expression(expression,merge(unitless,display,d%links(id)%number),d%links(id)%angle)
             error=''
             if(edit%before==edit%after)return
-            call apply_design_change(d,edit,.true.,error,nodes)
+            call apply_design_change(d,edit,.true.,error,nodes,diagnostic)
             if(len(error)>0)return
             edit%outputs=pack(nodes,d%links(nodes)%kind>0.and.d%links(nodes)%variant>0)
             call d%model%get_parameter(edit%parameter,current,powers=powers,editable=literal)
-            error=unit_error(powers,d%links(id)%angle,d%links(id)%number)
+            error=unit_error(powers,d%links(id)%angle,d%links(id)%number,diagnostic)
             if(len(error)>0)then
                 call apply_design_change(d,edit,.false.,detail)
                 return
             end if
             if(size(edit%outputs)==0.and.literal.and.was_literal.and.original==current)then
-                call apply_design_change(d,edit,.false.,error)
+                call apply_design_change(d,edit,.false.,error,diagnostic=diagnostic)
                 return
             end if
         end associate

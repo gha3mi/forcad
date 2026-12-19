@@ -2153,6 +2153,7 @@ contains
         subroutine check_deformation_edit()
             type(deformation_edit) :: edit
             type(single_patch_controls) :: controls
+            type(debug) :: issue
             integer(int64) :: stamp
             real(rk),allocatable :: net(:,:)
             integer :: i,last
@@ -2165,6 +2166,11 @@ contains
             call check_error()
             call check('An unchanged lattice adds no Undo entry', .not.changed .and. stamp==document_undo_stamp(document))
             call check_lattice_pages(edit)
+            edit%document_revision=edit%document_revision+1
+            call apply_deformation_edit(document,edit,changed,error,evaluated=.true.,diagnostic=issue)
+            call check('A stale deformation cannot replace geometry or invalidate its mesh', &
+                issue%get_code()==2028.and..not.changed.and.stamp==document_undo_stamp(document).and.document_mesh_valid(document,1))
+            edit%document_revision=document%document_revision
             net=edit%lattice%volume%get_Xc()
             net(:,3)=net(:,3)+0.25_rk*net(:,1)
             call edit%lattice%volume%modify_Xc(net)
@@ -2244,6 +2250,20 @@ contains
             call check('A rejected lattice reduction stops the batch before later handle edits', &
                 index(error,'edits[1]')>0.and.item%intValue('code')==1136.and.item%stringValue('severity')=='warning'.and. &
                 .not.result%contains('handles').and.all(studio%deformation%draft%lattice%volume%get_Xc()==edit%lattice%volume%get_Xc()))
+            call item%delete()
+            call result%delete()
+            call args%delete()
+            call json%delete()
+
+            json=QJsonDocument_fromJson('{"edits":[{"handle":1,"offset":[0,0,1]},{"handle":1,"row":"u","weight":0}]}')
+            args=json%object()
+            result=QJsonObject()
+            call handle_deformation_request(studio,args,result,error,.true.)
+            item=result%objectValue('diagnostic')
+            call check('A failed row edit retains its core cause and reports the handle outside the record', &
+                item%intValue('code')==1003.and.item%stringValue('location')=='edit_handle'.and. &
+                result%intValue('edit_index')==1.and.result%intValue('handle')==1.and.result%stringValue('row')=='u'.and. &
+                all(studio%deformation%draft%lattice%volume%get_Xc()==edit%lattice%volume%get_Xc()))
             call item%delete()
             call result%delete()
             call args%delete()

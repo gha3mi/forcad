@@ -13,11 +13,11 @@ submodule(studio_ui) studio_ui_model_tools
     use studio_state, only: sync_tool_row,scene_mesh_drawn,scene_patch_drawn,scene_drawn_patch_count
     use qt, only: QThread_create,QTimer,QCheckBox,QShortcut,Qt_WidgetWithChildrenShortcut,QButtonGroup
     use studio_icons,only: icon_mesh_coarser,icon_mesh_finer
-    use fordebug, only: debug
-    use studio_diagnostics, only: record_studio_diagnostic, show_studio_diagnostic
+    use fordebug, only: debug,debug_error
+    use studio_diagnostics, only: show_studio_diagnostic
     use studio_signals,only: connect_notification
     use studio_mesh_operations, only: request_document_mesh_cells,resolve_document_mesh_cells,mesh_source_revisions, &
-        document_mesh_job,mesh_target_fits_memory, &
+        document_mesh_job,mesh_target_fits_memory,missing_mesh_source,stale_mesh_source, &
         prepare_document_mesh,sample_document_mesh,publish_document_mesh
     use studio_multipatch_collection, only: publish_constructed_assembly
     use studio_workspace_selection, only: selection_mesh_records
@@ -949,7 +949,7 @@ contains
     end procedure run_multipatch_editor
 
     module procedure prepare_workspace_deformation
-        use studio_deformation_edit, only: begin_deformation_edit
+        use studio_deformation_edit, only: begin_deformation_edit,deformation_error
         integer :: kind,id,i,n,j,member
         type(multipatch_controls_t) :: shared
         integer, allocatable :: ids(:),controls(:,:),shared_ids(:)
@@ -961,7 +961,8 @@ contains
                 id=0
                 kind=s%selection%items(1)%rank
                 if(any(s%selection%items%rank/=kind))then
-                    error='Select patches of the same kind for one control lattice.'
+                    call deformation_error(2029,'One lattice cannot combine different patch kinds.', &
+                        'Select only curves, only surfaces or only volumes.',error,diagnostic)
                     return
                 end if
                 deallocate(ids)
@@ -978,7 +979,8 @@ contains
                     name='Selected geometry controls'
                 end if
             else if(s%selection%count()/=1.or.s%selection%items(1)%category/=selection_assembly)then
-                error='Select geometry, geometry controls, or one multipatch.'
+                call deformation_error(2030,'The selected items cannot share a lattice.', &
+                    'Select geometry, geometry controls or one multipatch.',error,diagnostic)
                 return
             end if
         end if
@@ -991,9 +993,12 @@ contains
             if(allocated(shared_ids))then
                 if(size(shared_ids)>0)then
                     call read_document_multipatch_controls(s%document,id,shared)
-                    error='The shared controls changed. Select them again.'
-                    if(.not.shared%valid)return
-                    if(any(shared_ids<1).or.any(shared_ids>size(shared%weights)))return
+                    if(shared%valid)shared%valid=all(shared_ids>=1.and.shared_ids<=size(shared%weights))
+                    if(.not.shared%valid)then
+                        call deformation_error(2031,'The shared controls changed.', &
+                            'Select the controls again on the current multipatch.',error,diagnostic)
+                        return
+                    end if
                     allocate(controls(2,sum(shared%copies(shared_ids))))
                     n=0
                     do member=1,size(shared%members)
@@ -1007,22 +1012,24 @@ contains
                 end if
             end if
         end if
-        call begin_deformation_edit(s%document,kind,ids,id,edit,error,controls)
+        call begin_deformation_edit(s%document,kind,ids,id,edit,error,controls,diagnostic)
     end procedure
 
     module procedure run_deformation_editor
         use studio_viewport_deformation, only: open_deformation_controls
         character(:),allocatable :: name,error
+        type(debug) :: issue
         if(allocated(s%deformation%draft))then
             call close_deformation_controls(s)
             call s%surface%setFocus()
             return
         end if
         allocate(s%deformation%draft)
-        call prepare_workspace_deformation(s,s%deformation%draft,name,error)
+        call prepare_workspace_deformation(s,s%deformation%draft,name,error,issue)
+        call show_studio_diagnostic(s,issue,5000,'deform')
         if(len(error)>0)then
             deallocate(s%deformation%draft)
-            call s%status%showMessage(error,5000,warning=.true.)
+            if(issue%ok)call s%status%showMessage(error,5000,warning=.true.)
             return
         end if
         call open_deformation_controls(s,name,active_length_unit(s))
@@ -1033,6 +1040,7 @@ contains
         use studio_deformation_edit, only: apply_deformation_edit
         character(:),allocatable :: error
         integer :: assembly,kind,id
+        type(debug) :: issue
         logical :: changed
         type(studio_t),pointer :: s
 
@@ -1043,11 +1051,13 @@ contains
             assembly=edit%assembly
             kind=edit%kind
             id=edit%ids(1)
-            call apply_deformation_edit(s%document,edit,changed,error,evaluated=s%deformation%evaluated,continue_edit=.true.)
+            call apply_deformation_edit(s%document,edit,changed,error,evaluated=s%deformation%evaluated, &
+                continue_edit=.true.,diagnostic=issue)
         end associate
+        if(len(error)>0)call cancel_lattice_drag(s)
+        call show_studio_diagnostic(s,issue,6000,'deform')
         if(len(error)>0)then
-            call cancel_lattice_drag(s)
-            call s%status%showMessage(error,6000,warning=.true.)
+            if(issue%ok)call s%status%showMessage(error,6000,warning=.true.)
             return
         end if
         if(.not.changed)return
@@ -1343,9 +1353,11 @@ contains
         else if(default_sizing)then
             if(allocated(s%selection%items))then
                 if(s%selection%count()/=1)then
-                    error='Select one patch, multipatch, or mesh to generate.'
+                    call missing_mesh_source(diagnostic)
+                    error=trim(diagnostic%get_message())
                     if(present(failure))failure=error
-                    call show_mesh_diagnostic(s,error)
+                    if(present(issue))issue=diagnostic
+                    call show_mesh_diagnostic(s,error,diagnostic)
                     return
                 end if
             end if
@@ -1360,10 +1372,12 @@ contains
             if(.not.allocated(sizing%preview_revisions))then
                 call request_document_mesh_cells(s%document,source,sizing%target_size,sizing%cells,error,diagnostic)
             else if(.not.mesh_preview_current(s,source,sizing%preview_revisions))then
-                error='The source changed after sizing. Open Generate mesh and try again.'
+                call stale_mesh_source(diagnostic)
+                error=trim(diagnostic%get_message())
             end if
             if(len(error)>0)then
                 if(present(failure))failure=error
+                if(present(issue))issue=diagnostic
                 call show_mesh_diagnostic(s,error,diagnostic)
                 return
             end if
@@ -1383,14 +1397,8 @@ contains
             sizing%target_size,sizing%synchronize,diagnostic)
         if(len(error)>0)then
             if(present(failure))failure=error
-            select case(published%failure)
-            case(mesh_source_missing)
-                if(s%selected_mesh>0)call s%status%showMessage('Mesh source is unavailable',5000)
-            case(mesh_build_failed)
-                call show_mesh_diagnostic(s,error,diagnostic)
-            case default
-                if(.not.present(failure))call show_mesh_diagnostic(s,error)
-            end select
+            if(present(issue))issue=diagnostic
+            call show_mesh_diagnostic(s,error,diagnostic)
             return
         end if
 
@@ -1455,6 +1463,7 @@ contains
     end subroutine reconcile_remeshed_selection
 
     module procedure begin_mesh_sizing
+        type(debug) :: issue
         type(mesh_source_t) :: source
         type(mesh_sizing_t) :: settings
         integer :: group
@@ -1467,7 +1476,8 @@ contains
         if(.not.mesh_source_available(s,source))return
         if(allocated(s%selection%items))then
             if(s%selection%count()/=1)then
-                call show_mesh_diagnostic(s,'Select one patch, multipatch, or mesh to edit the sizing.')
+                call missing_mesh_source(issue)
+                call show_mesh_diagnostic(s,trim(issue%get_message()),issue)
                 return
             end if
         end if
@@ -1573,7 +1583,7 @@ contains
                 q%worker=QThread_create(rebuild_meshes_offscreen,q%job)
                 if(q%worker%isNull())then
                     deallocate(q%job)
-                    call show_mesh_diagnostic(s,'The mesh worker could not start.')
+                    call report_mesh_worker_failure(s)
                     return
                 end if
                 call r%update_meshes%setEnabled(.false.)
@@ -2144,7 +2154,6 @@ contains
     subroutine start_mesh(s)
         type(debug) :: diagnostic
         type(studio_t),intent(inout) :: s
-        type(mesh_publication_t) :: publication
         real(dp) :: length
         logical :: joined
         integer,allocatable :: counts(:,:),member_counts(:,:)
@@ -2177,7 +2186,7 @@ contains
                 if(length>0.or.any(counts/=spread(counts(:,1),2,size(counts,2))))member_counts=counts
             end if
             allocate(t%job)
-            call prepare_document_mesh(s%document,t%source,counts(:,1),joined,t%job,publication,error,member_counts,length,t%synchronize)
+            call prepare_document_mesh(s%document,t%source,counts(:,1),joined,t%job,error,member_counts,length,t%synchronize)
             if(len(error)>0)then
                 call t%counts_label%setText('')
                 call show_mesh_diagnostic(s,error,t%job%diagnostic)
@@ -2190,7 +2199,7 @@ contains
             t%worker=QThread_create(build_mesh_offscreen,t%job)
             if(t%worker%isNull())then
                 deallocate(t%job)
-                call show_mesh_diagnostic(s,'The mesh worker could not start.')
+                call report_mesh_worker_failure(s)
                 return
             end if
             call t%worker%start()
@@ -2226,7 +2235,7 @@ contains
                     source=t%source
                     if(len(error)==0.and.t%physical%isChecked())t%target_cells=t%job%sample%resolution(:source%kind,:)-1
                     if(len(error)==0)then
-                        call publish_document_mesh(s%document,source,t%job%sample%mesh,s%selected_mesh,s%mesh_only,published,error)
+                        call publish_document_mesh(s%document,source,t%job%sample%mesh,s%selected_mesh,s%mesh_only,published,error,t%job%diagnostic)
                         if(len(error)==0)then
                             t%source%mesh_id=published%id
                             t%stamp=document_undo_stamp(s%document)
@@ -2255,24 +2264,28 @@ contains
         end select
     end subroutine
 
+    subroutine report_mesh_worker_failure(s)
+        type(studio_t),intent(inout) :: s
+        type(debug) :: issue
+
+        call issue%set(code=2040,category='workspace',location='mesh',severity=debug_error, &
+            message='The mesh worker could not start.',suggestion='Close unused projects and retry meshing.')
+        call show_mesh_diagnostic(s,trim(issue%get_message()),issue)
+    end subroutine
+
     subroutine show_mesh_diagnostic(s,message,diagnostic)
-        type(debug),optional,intent(in) :: diagnostic
         type(studio_t),intent(inout) :: s
         character(*),intent(in) :: message
+        type(debug),intent(in) :: diagnostic
+        type(debug) :: issue
 
-        logical :: repeated
-
-        if(present(diagnostic))then
-            if(diagnostic%has_error())then
-                call record_studio_diagnostic(s,diagnostic,message,repeated,'mesh')
-                call refresh_studio_diagnostics(s)
-                call s%status%showMessage(message,7000,warning=.true.,detail=trim(diagnostic%get_suggestion()),record=.not.repeated)
-                return
-            end if
+        issue=diagnostic
+        if(issue%ok)then
+            call issue%set(code=2007,category='workspace',location='mesh',severity=debug_error, &
+                message='The mesh settings are incomplete.',suggestion='Review the selected source and sizing values.')
         end if
-        call record_workspace_issue(s,2007,'mesh',message,'')
+        call show_studio_diagnostic(s,issue,7000,'mesh',message)
         call refresh_studio_diagnostics(s)
-        call s%status%showMessage(message,7000)
     end subroutine show_mesh_diagnostic
 
     module procedure clamp_mesh_layer
@@ -2283,6 +2296,7 @@ contains
 
     module procedure save_selected_mesh
         character(:),allocatable::path,error
+        type(debug) :: issue
         integer::id
         integer(int64)::tree_stamp
 
@@ -2292,15 +2306,15 @@ contains
         path=choose_export_path(s,'Save generated mesh','mesh','VTK mesh (*.vtk)','.vtk')
         if(len(path)==0)return
         if(tree_stamp/=s%widgets%project_browser%stamp.or..not.studio_mesh_valid(s,id))then
-            call s%status%showMessage('The model changed. Generate a new mesh before exporting.',6000)
+            call stale_mesh_source(issue)
+            call show_studio_diagnostic(s,issue,6000,'export_mesh')
+            call refresh_studio_diagnostics(s)
             return
         end if
-        call export_studio_mesh(s%document%meshes(id),path,error)
-        if(len(error)>0)then
-            call s%status%showMessage(error,7000,warning=.true.)
-        else
-            call s%status%showMessage('Exported mesh · '//path,6000)
-        end if
+        call export_studio_mesh(s%document%meshes(id),path,error,issue)
+        call show_studio_diagnostic(s,issue,7000,'export_mesh')
+        call refresh_studio_diagnostics(s)
+        if(len(error)==0)call s%status%showMessage('Exported mesh',6000)
     end procedure save_selected_mesh
 
     module procedure toggle_selected_mesh_visibility

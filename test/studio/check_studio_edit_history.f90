@@ -25,10 +25,12 @@ contains
         use studio_project_merge, only: merge_studio_document
         use studio_selection, only: selection_target_t,selection_patch
         use forcad, only: coordinate_frame
+        use fordebug, only: debug
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
         character(*),intent(in) :: output_dir
         character(*),parameter :: group='studio_edit_history'
+        type(debug) :: issue
         type(studio_document_t) :: doc,clip
         type(dimension_edit) :: sheet,extrusion
         type(coordinate_frame) :: base
@@ -77,9 +79,14 @@ contains
             call mark_document_saved(doc)
             stamp=document_undo_stamp(doc)
             revision=c%patch_revision(3,solid)
-            call edit_dimension(doc,height,'Width+Width',unit_mm,changed,error)
+            call edit_dimension(doc,height,'Width/0',unit_mm,changed,error,diagnostic=issue)
+            call ut%test(ti)%check(name='Rejected formula keeps the evaluation cause, native revision and Undo',group=group, &
+                res=issue%get_code()==1615.and.issue%get_location()=='evaluate_expression'.and..not.changed.and. &
+                c%patch_revision(3,solid)==revision.and.document_undo_stamp(doc)==stamp,expected=.true.)
+            ti=ti+1
+            call edit_dimension(doc,height,'Width+Width',unit_mm,changed,error,diagnostic=issue)
             call ut%test(ti)%check(name='A formula-only edit dirties the design without touching the solid',group=group, &
-                res=changed.and.document_has_changes(doc).and.c%patch_revision(3,solid)==revision,expected=.true.)
+                res=issue%ok.and.changed.and.document_has_changes(doc).and.c%patch_revision(3,solid)==revision,expected=.true.)
             ti=ti+1
             call undo_document_edit(doc,undo)
             call ut%test(ti)%check(name='Formula Undo returns exactly to the saved state',group=group, &

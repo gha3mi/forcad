@@ -320,7 +320,8 @@ contains
             name=s%deformation%target
             error=''
         else
-            call prepare_workspace_deformation(s,edit,name,error)
+            call prepare_workspace_deformation(s,edit,name,error,issue)
+            if(.not.issue%ok)call describe_diagnostic(result,issue)
             if(len(error)>0)return
         end if
         call resolve_lattice_coordinates(s,args,edit,coordinates,result,error)
@@ -335,7 +336,12 @@ contains
                     item=steps%objectAt(i-1)
                     call apply_lattice_step(edit,item,coordinates,error,issue)
                     ! Later handles depend on the requested topology. Keep a rejected step's failure even for a core warning.
-                    if(.not.issue%ok)call describe_diagnostic(result,issue)
+                    if(.not.issue%ok)then
+                        call describe_diagnostic(result,issue)
+                        call result%insert('edit_index',i-1)
+                        if(item%contains('handle'))call result%insert('handle',item%intValue('handle'))
+                        if(item%contains('row'))call result%insert('row',item%stringValue('row'))
+                    end if
                     if(.not.inspect.and.i==steps%size().and.len(error)==0.and.item%contains('handle'))then
                         point=edit%lattice%handle_position(item%intValue('handle'))
                         call insert_numbers(result,'handle_position',point)
@@ -356,7 +362,8 @@ contains
         call result%insert('target',name)
         if(inspect.or.mode=='preview')then
             if(args%contains('edits'))then
-                call preview_deformation_edit(edit,error)
+                call preview_deformation_edit(edit,error,issue)
+                if(.not.issue%ok)call describe_diagnostic(result,issue)
                 if(len(error)>0)return
             end if
             if(inspect)then
@@ -455,11 +462,8 @@ contains
         if(.not.only_fields(item,'|handle|offset|position|weight|row|'))return
         if(item%contains('offset').and.item%contains('position'))return
         if(.not.(item%contains('offset').or.item%contains('position').or.item%contains('weight')))return
-        id=bounded_integer(item,'handle',1,product(edit%lattice%volume%get_nc()))
-        if(id<=0)then
-            error='Choose a handle between 1 and '//integer_text(product(edit%lattice%volume%get_nc()))//'. Use inspect_lattice for current IDs.'
-            return
-        end if
+        id=bounded_integer(item,'handle',1,huge(1))
+        if(id<=0)return
         axis=0
         if(item%contains('row'))then
             axis=axis_number(item%stringValue('row'),'uvw')
@@ -476,7 +480,8 @@ contains
             if(.not.number_arg(item,'weight',value))return
             weight=value
         end if
-        call edit%lattice%edit_handle(id,error,row=axis,offset=offset,position=position,weight=weight,frame=coordinates%frame)
+        call edit%lattice%edit_handle(id,error,row=axis,offset=offset,position=position,weight=weight, &
+            frame=coordinates%frame,diagnostic=issue)
     end subroutine
 
     subroutine describe_lattice(edit,coordinates,result,offset,control_limit,handle_offset,handle_limit)

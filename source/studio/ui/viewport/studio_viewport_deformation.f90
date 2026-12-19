@@ -1,5 +1,6 @@
 module studio_viewport_deformation
     use fordebug, only: debug
+    use studio_diagnostics, only: show_studio_diagnostic,clear_studio_diagnostic
     use studio_signals, only: connect_notification
     use qt, only: QWidget,QVBoxLayout,QHBoxLayout,QRegularExpressionValidator,QSpinBox,QLineEdit,QComboBox, &
         QLabel,QPushButton,QCheckBox,QTimer_singleShot,QShortcut,Qt_WidgetWithChildrenShortcut, &
@@ -286,6 +287,7 @@ contains
         type(studio_t),intent(inout) :: s
         associate(e=>s%deformation)
             if(.not.allocated(e%draft))return
+            call clear_studio_diagnostic(s,'deform')
             e%sync=.true.
             e%drag=.false.
             e%revision=e%revision+1
@@ -442,7 +444,6 @@ contains
     end subroutine
 
     subroutine change_structure(data,operation)
-        use studio_diagnostics, only: show_studio_diagnostic
         type(debug) :: issue
         class(*),optional,intent(inout) :: data
         character(*),intent(in) :: operation
@@ -582,12 +583,14 @@ contains
         type(coordinate_frame),intent(in) :: frame
         real(rk),intent(in) :: delta(3)
         real(rk),optional,intent(in) :: weight
+        type(debug) :: issue
         character(:),allocatable :: error
         associate(e=>s%deformation)
-            call e%draft%lattice%edit_handle(e%active,error,row=e%mode%currentIndex(),offset=delta,weight=weight,frame=frame)
+            call e%draft%lattice%edit_handle(e%active,error,row=e%mode%currentIndex(),offset=delta,weight=weight, &
+                frame=frame,diagnostic=issue)
             if(len(error)>0)then
                 e%ready=.false.
-                call s%status%showMessage(error,5000,warning=.true.)
+                call show_studio_diagnostic(s,issue,5000,'deform')
                 return
             end if
             if(any(delta/=0.0_rk))then
@@ -605,13 +608,14 @@ contains
 
     subroutine refresh(s)
         type(studio_t),intent(inout) :: s
+        type(debug) :: issue
         character(:),allocatable :: error
         associate(e=>s%deformation)
             e%revision=e%revision+1
-            call preview_deformation_edit(e%draft,error)
+            call preview_deformation_edit(e%draft,error,issue)
             e%evaluated=len(error)==0
             e%ready=e%evaluated
-            if(len(error)>0)call s%status%showMessage(error,5000,warning=.true.)
+            call show_studio_diagnostic(s,issue,5000,'deform')
             call s%surface%update()
         end associate
     end subroutine
@@ -633,11 +637,6 @@ contains
                     end if
                 end do
                 weight=values(4)
-                if(weight<=0.0_rk)then
-                    call s%status%showMessage('Enter a positive lattice weight.')
-                    e%ready=.false.
-                    return
-                end if
                 frame=handle_frame(e)
                 xyz=e%draft%lattice%handle_position(e%active,frame)
                 delta=0.0_rk
@@ -647,6 +646,7 @@ contains
                 end do
                 changed_weight=weight/=e%displayed(4)
                 if(.not.changed_weight.and.all(delta==0.0_rk))then
+                    call clear_studio_diagnostic(s,'deform')
                     e%ready=.true.
                     return
                 end if

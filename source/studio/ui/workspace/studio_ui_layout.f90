@@ -2390,7 +2390,9 @@ contains
         end if
     end subroutine bind_command
 
-    subroutine extract_from_ruler(s,axis,lower,upper,section,error)
+    subroutine extract_from_ruler(s,axis,lower,upper,section,error,diagnostic)
+        use fordebug, only: debug
+        type(debug),intent(out) :: diagnostic
         type(studio_t),intent(inout),target :: s
         integer,intent(in) :: axis
         real(dp),intent(in) :: lower,upper
@@ -2398,9 +2400,9 @@ contains
         character(:),allocatable,intent(out) :: error
         integer :: created
         if(section)then
-            call apply_patch_section(s,axis,lower,created,error)
+            call apply_patch_section(s,axis,lower,created,error,diagnostic)
         else
-            call apply_patch_range(s,axis,lower,upper,.false.,created,error)
+            call apply_patch_range(s,axis,lower,upper,.false.,created,error,diagnostic=diagnostic)
         end if
     end subroutine
 

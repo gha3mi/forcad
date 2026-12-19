@@ -123,6 +123,8 @@ contains
     end subroutine run_studio_patch_tests
 
     subroutine check_assistant_queries(ut,ti)
+        use, intrinsic :: ieee_arithmetic, only: ieee_value,ieee_quiet_nan
+        use fordebug, only: debug
         use studio_construction, only: construct_studio_primitive
         use studio_forcad, only: line_shape,rectangle_shape,box_shape,cylinder_shape
         use studio_single_patch, only: patch_projection,project_single_patch
@@ -134,7 +136,8 @@ contains
         real(rk),parameter :: origin(3)=[0.0_rk,0.0_rk,0.0_rk],extent(3)=[2.0_rk,3.0_rk,4.0_rk]
         type(studio_t) :: studio
         type(patch_projection) :: hit
-        type(QJsonObject) :: args,result,probe,derivatives
+        type(debug) :: issue
+        type(QJsonObject) :: args,result,probe,derivatives,reported
         type(QJsonArray) :: values
         real(rk) :: normalized(3),query(3),parameters(3),position(3),partials(3,3)
         integer :: i,kind,id,axis
@@ -189,6 +192,18 @@ contains
             call args%delete()
             call result%delete()
 
+            call read_single_patch(kind,normalized,kind+1,studio%live_probe,patch_id=id,catalog=studio%document%patches)
+            result=QJsonObject()
+            call describe_probe(studio,kind,result)
+            probe=result%objectValue('probe')
+            reported=probe%objectValue('diagnostic')
+            valid=.not.probe%boolValue('valid').and.reported%intValue('code')==2090.and.reported%stringValue('severity')=='error'.and. &
+                reported%stringValue('category')=='workspace'.and.reported%stringValue('location')=='read_single_patch'.and. &
+                len(reported%stringValue('message'))>0.and.len(reported%stringValue('suggestion'))>0
+            call reported%delete()
+            call probe%delete()
+            call result%delete()
+
             call read_single_patch(kind,normalized,1,studio%live_probe,patch_id=id,catalog=studio%document%patches)
             studio%u=normalized(1)
             studio%v=normalized(2)
@@ -197,19 +212,25 @@ contains
             call describe_probe(studio,kind,result)
             probe=result%objectValue('probe')
             derivatives=probe%objectValue('derivatives')
-            valid=probe%boolValue('valid').and.derivatives%size()==kind.and.matches(probe,'parameters',parameters(:kind))
+            valid=valid.and.probe%boolValue('valid').and..not.probe%contains('diagnostic').and. &
+                derivatives%size()==kind.and.matches(probe,'parameters',parameters(:kind))
             do axis=1,kind
                 valid=valid.and.matches(derivatives,axes(axis:axis),partials(:,axis))
             end do
-            call ut%test(ti)%check(name='Assistant returns XYZ derivatives with respect to native parameters',group='studio_patch',res=valid,expected=.true.)
+            call ut%test(ti)%check(name='Assistant clears the failed probe and returns derivatives in native parameters',group='studio_patch',res=valid,expected=.true.)
             ti=ti+1
             call derivatives%delete()
             call probe%delete()
             call result%delete()
         end do
 
-        call project_single_patch(kind,id,0,[0.1_rk,1.5_rk,2.0_rk],studio%document%patches,hit,error)
-        valid=len(error)==0.and.hit%face==1.and.abs(hit%distance-0.1_rk)<1.0e-9_rk
+        query=[ieee_value(0.0_rk,ieee_quiet_nan),1.5_rk,2.0_rk]
+        call project_single_patch(kind,id,0,query,studio%document%patches,hit,error,diagnostic=issue)
+        valid=issue%has_error().and.issue%get_code()==1307.and.issue%get_location()=='nearest_point2'.and. &
+            issue%get_category()=='analysis'.and.issue%get_message()==error.and. &
+            issue%get_suggestion()=='Use only finite coordinates for the query point.'
+        call project_single_patch(kind,id,0,[0.1_rk,1.5_rk,2.0_rk],studio%document%patches,hit,error,diagnostic=issue)
+        valid=valid.and.issue%ok.and.len(error)==0.and.hit%face==1.and.abs(hit%distance-0.1_rk)<1.0e-9_rk
         call ut%test(ti)%check(name='An interior query projects onto the nearest volume face',group='studio_patch',res=valid,expected=.true.)
         ti=ti+1
         call construct_studio_primitive(cylinder_shape,'Cylinder',origin,[2.0_rk,4.0_rk,0.0_rk],kind,id,error,catalog=studio%document%patches)

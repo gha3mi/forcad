@@ -33,7 +33,7 @@ contains
         integer :: id, last, count_rows, child, accepted
         integer(int64) :: stamp
         character(:), allocatable :: error
-        logical :: changed, redone
+        logical :: changed, redone, rejected
         real(rk), parameter :: probe(3) = 0.25_rk
 
         call surface%set_tetragon([1.0_rk, 1.0_rk], [2, 2])
@@ -46,9 +46,13 @@ contains
         assembly%members = [last-1, last]
         assembly%joins = [multipatch_join(patch_a=last-1, side_a=2, patch_b=last, side_b=1, continuity=1, reverse=.true.)]
         id = 0
-        call save_multipatch(doc%multipatches, id, assembly, error, catalog=doc%patches)
-        call ut%test(ti)%check(name="Joined surfaces with reversed coordinates", group="studio_multipatch_refinement", &
-            res=len(error), expected=0)
+        assembly%joins(1)%patch_b = last+1
+        call save_multipatch(doc%multipatches, id, assembly, error, catalog=doc%patches, diagnostic=issue)
+        rejected = id==0.and.issue%get_code()==2069.and.error==issue%get_message()
+        assembly%joins(1)%patch_b = last
+        call save_multipatch(doc%multipatches, id, assembly, error, catalog=doc%patches, diagnostic=issue)
+        call ut%test(ti)%check(name="An invalid member leaves no group and a corrected reversed join succeeds", &
+            group="studio_multipatch_refinement", res=rejected.and.issue%ok.and.len(error)==0.and.id==1, expected=.true.)
         ti = ti + 1
         stamp = document_undo_stamp(doc)
         call commit_multipatch_refinement(doc, id, last-1, 2, huge(1), error, changed, diagnostic=issue)

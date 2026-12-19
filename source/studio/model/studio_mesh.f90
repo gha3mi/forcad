@@ -1,6 +1,8 @@
 ! Keep the sampled mesh returned by ForCAD separate from editable patch geometry.
 module studio_mesh
     use, intrinsic :: iso_fortran_env, only: int64
+    use fordebug, only: debug,debug_error
+    use forcad_multipatch, only: sampling_limit
     use studio_forcad, only: rk, studio_mesh_part=>forcad_mesh_samples,sample_forcad_patch,sample_forcad_assembly, &
         volume_assembly_size,join_forcad_volume_mesh,studio_native_problem,structured_mesh_fits
     use studio_single_patch, only: studio_patch_catalog,copy_single_patch_geometry,single_patch_available,single_patch_mesh_revision
@@ -72,7 +74,8 @@ contains
         call move_alloc(source%connected_cells,destination%connected_cells)
     end subroutine move_studio_mesh
 
-    subroutine build_studio_mesh(kind,variant,group,members,samples,mesh,error,native_group,catalog,patch_samples)
+    subroutine build_studio_mesh(kind,variant,group,members,samples,mesh,error,native_group,catalog,patch_samples,diagnostic)
+        type(debug),optional,intent(out) :: diagnostic
         integer,intent(in) :: kind,variant,group,members(:),samples(3)
         type(studio_mesh_t),intent(out) :: mesh
         character(:),allocatable,intent(out) :: error
@@ -81,13 +84,14 @@ contains
         integer, intent(in), optional :: patch_samples(:,:)
         type(mesh_sample_job) :: job
 
-        call prepare_studio_mesh(kind,variant,group,members,samples,job,error,native_group,catalog,patch_samples)
+        call prepare_studio_mesh(kind,variant,group,members,samples,job,error,native_group,catalog,patch_samples,diagnostic)
         if(len(error)>0)return
-        call sample_studio_mesh(job,error)
+        call sample_studio_mesh(job,error,diagnostic)
         if(len(error)==0)call move_studio_mesh(job%mesh,mesh)
     end subroutine build_studio_mesh
 
-    subroutine prepare_studio_mesh(kind,variant,group,members,samples,job,error,native_group,catalog,patch_samples)
+    subroutine prepare_studio_mesh(kind,variant,group,members,samples,job,error,native_group,catalog,patch_samples,diagnostic)
+        type(debug),optional,intent(out) :: diagnostic
         integer,intent(in) :: kind,variant,group,members(:),samples(3)
         type(mesh_sample_job),intent(out) :: job
         character(:),allocatable,intent(out) :: error
@@ -114,8 +118,10 @@ contains
         end if
         if(any(resolution(:kind,:)<2))return
         resolution(kind+1:,:)=1
-        error='The mesh exceeds the supported node or cell index range. Reduce the cell counts.'
-        if(.not.mesh_samples_fit(kind,resolution))return
+        if (.not.mesh_samples_fit(kind,resolution)) then
+            call mesh_limit(error,diagnostic)
+            return
+        end if
 
         associate(mesh=>job%mesh)
             mesh%kind=kind
@@ -139,7 +145,8 @@ contains
         error=''
     end subroutine prepare_studio_mesh
 
-    subroutine sample_studio_mesh(job,error)
+    subroutine sample_studio_mesh(job,error,diagnostic)
+        type(debug),optional,intent(out) :: diagnostic
         type(mesh_sample_job),intent(inout) :: job
         character(:),allocatable,intent(out) :: error
         logical :: sampled
@@ -152,8 +159,7 @@ contains
                 sampled=sample_forcad_assembly(job%geometry,mesh%kind,job%resolution,mesh%parts)
             end if
             if(.not.sampled)then
-                error='ForCAD returned unusable sample or connectivity data. Check the geometry and sample counts.'
-                if(studio_native_problem(job%geometry))error='ForCAD reported a native mesh sampling problem. Review the source geometry and sample counts.'
+                call sampling_failure(job%geometry,error,diagnostic)
                 return
             end if
             do i=1,size(mesh%parts)
@@ -164,7 +170,32 @@ contains
         error=''
     end subroutine sample_studio_mesh
 
-    subroutine build_planned_volume_mesh(samples,joins,native_group,mesh,error)
+    subroutine mesh_limit(error,diagnostic)
+        character(:),allocatable,intent(out) :: error
+        type(debug),optional,intent(out) :: diagnostic
+        type(debug) :: issue
+        call sampling_limit(issue)
+        error=trim(issue%get_message())
+        if(present(diagnostic))diagnostic=issue
+    end subroutine
+
+    subroutine sampling_failure(geometry,error,diagnostic)
+        class(*),intent(in) :: geometry
+        character(:),allocatable,intent(out) :: error
+        type(debug),optional,intent(out) :: diagnostic
+        type(debug) :: issue
+
+        if(.not.studio_native_problem(geometry,issue))then
+            call issue%set(code=2033,category='workspace',location='mesh',severity=debug_error, &
+                message='The selected geometry is unavailable for mesh sampling.', &
+                suggestion='Select the source again and check its assembly members.')
+        end if
+        error=trim(issue%get_message())
+        if(present(diagnostic))diagnostic=issue
+    end subroutine
+
+    subroutine build_planned_volume_mesh(samples,joins,native_group,mesh,error,diagnostic)
+        type(debug),optional,intent(out) :: diagnostic
         integer,intent(in) :: samples(3)
         type(multipatch_join),intent(in) :: joins(:)
         class(*),intent(in) :: native_group
@@ -179,8 +210,10 @@ contains
         if(count==0)return
         error='Enter at least two samples along each direction.'
         if(any(samples<2))return
-        error='The mesh exceeds the supported node or cell index range. Reduce the cell counts.'
-        if(.not.mesh_samples_fit(3,spread(samples,2,count)))return
+        if (.not.mesh_samples_fit(3,spread(samples,2,count))) then
+            call mesh_limit(error,diagnostic)
+            return
+        end if
 
         candidate%kind=3
         candidate%samples=samples
@@ -190,18 +223,16 @@ contains
             candidate%parts(i)%variant=i
         end do
         if(.not.sample_forcad_assembly(geometry,3,spread(samples,2,count),candidate%parts))then
-            error='ForCAD returned unusable sample or connectivity data for the planned volume assembly.'
-            if(studio_native_problem(geometry))then
-                error='ForCAD reported a native sampling problem while meshing the planned volume assembly.'
-            end if
+            call sampling_failure(geometry,error,diagnostic)
             return
         end if
-        call stitch_studio_volume_mesh(candidate,joins,error)
+        call stitch_studio_volume_mesh(candidate,joins,error,diagnostic)
         if(len(error)>0)return
         call move_studio_mesh(candidate,mesh)
     end subroutine build_planned_volume_mesh
 
-    subroutine stitch_studio_volume_mesh(mesh,joins,error)
+    subroutine stitch_studio_volume_mesh(mesh,joins,error,diagnostic)
+        type(debug),optional,intent(out) :: diagnostic
         type(studio_mesh_t),intent(inout) :: mesh
         type(multipatch_join),intent(in) :: joins(:)
         character(:),allocatable,intent(out) :: error
@@ -212,7 +243,7 @@ contains
         if(mesh%kind/=3.or..not.allocated(mesh%parts).or.size(joins)==0)return
         if(size(mesh%parts)<2)return
 
-        call join_forcad_volume_mesh(mesh%parts%variant,mesh%parts,joins,points,cells,error)
+        call join_forcad_volume_mesh(mesh%parts%variant,mesh%parts,joins,points,cells,error,diagnostic)
         if(len(error)>0)return
         mesh%nodes=size(points,1)
         mesh%elements=size(cells,1)

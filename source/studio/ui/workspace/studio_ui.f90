@@ -107,7 +107,7 @@ module studio_ui
     use studio_assistant, only: show_studio_assistant, sync_studio_assistant, sync_result_history, &
         studio_assistant_is_docked, studio_assistant_is_visible, hide_studio_assistant, &
         ask_studio_diagnostic
-    use studio_diagnostics, only: studio_diagnostic_summary, record_workspace_issue, clear_studio_diagnostic
+    use studio_diagnostics, only: studio_diagnostic_summary, clear_studio_diagnostic
     use studio_command_registry, only: command_context
 
     use studio_single_patch, only: read_single_patch, read_single_patch_scene, read_single_patch_plot, &
@@ -139,7 +139,7 @@ module studio_ui
     use studio_mesh, only: mesh_axis_cell_limit
     use studio_workspace_widgets, only: mesh_sizing_t
     use studio_mesh_operations, only: mesh_source_t, mesh_publication_t, read_document_mesh_source, find_document_mesh, &
-        generate_document_mesh, mesh_source_missing, mesh_build_failed
+        generate_document_mesh
     use studio_exchange, only: studio_exchange_suffix,export_studio_mesh
     use studio_document_exchange, only: import_document_iges,export_document_geometry
     implicit none(type, external)
@@ -744,8 +744,10 @@ module studio_ui
             type(studio_t), intent(inout), target :: s
         end subroutine run_geometry_import
 
-        module subroutine import_document_geometry(s,path,kind,variant,count,skipped,error,source_unit,needs_source_unit)
+        module subroutine import_document_geometry(s,path,kind,variant,count,skipped,error,source_unit,needs_source_unit,diagnostic)
+            use fordebug, only: debug
             implicit none(type, external)
+            type(debug),optional,intent(out) :: diagnostic
             type(studio_t), intent(inout), target :: s
             character(*), intent(in) :: path
             integer, intent(out) :: kind, variant, count, skipped
@@ -773,8 +775,10 @@ module studio_ui
             type(studio_t), intent(inout), target :: s
         end subroutine run_fortran_export
 
-        module subroutine export_geometry_selection(s,path,error)
+        module subroutine export_geometry_selection(s,path,error,diagnostic)
+            use fordebug, only: debug
             implicit none(type, external)
+            type(debug),optional,intent(out) :: diagnostic
             type(studio_t), intent(inout) :: s
             character(*), intent(in) :: path
             character(:), allocatable, intent(out) :: error
@@ -810,7 +814,8 @@ module studio_ui
             type(QVBoxLayout),intent(out) :: body
         end subroutine
 
-        module subroutine apply_parameter_edit(s,action,id,name,expression,quantity,unit,changed,error,outputs)
+        module subroutine apply_parameter_edit(s,action,id,name,expression,quantity,unit,changed,error,outputs,diagnostic)
+            use fordebug, only: debug
             implicit none(type,external)
             type(studio_t),intent(inout) :: s
             character(*),intent(in) :: action,name,expression,quantity
@@ -819,6 +824,7 @@ module studio_ui
             logical,intent(out) :: changed
             character(:),allocatable,intent(out) :: error
             integer,allocatable,optional,intent(out) :: outputs(:)
+            type(debug),optional,intent(out) :: diagnostic
         end subroutine
 
         module subroutine show_parameters(s,visible,feature)
@@ -974,8 +980,10 @@ module studio_ui
             type(studio_t), intent(inout), target :: s
         end subroutine run_extract_face
 
-        module subroutine apply_patch_section(s,axis,parameter,created,error)
+        module subroutine apply_patch_section(s,axis,parameter,created,error,diagnostic)
+            use fordebug, only: debug
             implicit none(type, external)
+            type(debug), optional, intent(out) :: diagnostic
             type(studio_t), intent(inout), target :: s
             integer, intent(in) :: axis
             real(dp), intent(in) :: parameter
@@ -1181,9 +1189,11 @@ module studio_ui
             integer, intent(in) :: id
         end subroutine run_multipatch_editor
 
-        module subroutine prepare_workspace_deformation(s,edit,name,error)
+        module subroutine prepare_workspace_deformation(s,edit,name,error,diagnostic)
+            use fordebug, only: debug
             implicit none(type,external)
             type(studio_t), intent(in) :: s
+            type(debug), optional, intent(out) :: diagnostic
             type(deformation_edit), intent(out) :: edit
             character(:), allocatable, intent(out) :: name,error
         end subroutine
@@ -1262,8 +1272,10 @@ module studio_ui
             logical, intent(in) :: change_color
         end subroutine change_material
 
-        module subroutine generate_workspace_mesh(s,requested_cells,mesh_id,failure,conforming,patch_cells,source_override,target_size,synchronize,prepared_sizing)
+        module subroutine generate_workspace_mesh(s,requested_cells,mesh_id,failure,conforming,patch_cells,source_override,target_size,synchronize,prepared_sizing,issue)
+            use fordebug, only: debug
             implicit none(type, external)
+            type(debug), optional, intent(out) :: issue
             type(studio_t), intent(inout) :: s
             integer, intent(in), optional :: requested_cells(:)
             integer, intent(out), optional :: mesh_id

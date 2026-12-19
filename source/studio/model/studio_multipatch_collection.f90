@@ -300,7 +300,8 @@ contains
         call store_entry(collection,id,entry,edit,error,catalog,meshes)
     end subroutine save_multipatch
 
-    subroutine publish_constructed_assembly(collection,name,patches,names,joins,id,error,mesh_samples,mesh,catalog)
+    subroutine publish_constructed_assembly(collection,name,patches,names,joins,id,error,mesh_samples,mesh,catalog,diagnostic)
+        type(debug), optional, intent(out) :: diagnostic
         type(multipatch_collection), intent(inout) :: collection
         character(*), intent(in) :: name,names(:)
         type(studio_native_patch), intent(in) :: patches(:)
@@ -349,13 +350,14 @@ contains
         call inspect_multipatch(entry%definition,entry%validation,entry%native,patches)
         if(.not.entry%validation%valid)then
             error=entry%validation%message
+            if(present(diagnostic))diagnostic=entry%validation%diagnostic
             return
         end if
 
         ! Sample the approved mesh before either object enters the project.
         resolution=4
         if(present(mesh_samples).and.present(mesh))then
-            call build_planned_volume_mesh(mesh_samples,joins,entry%native,mesh,error)
+            call build_planned_volume_mesh(mesh_samples,joins,entry%native,mesh,error,diagnostic)
             if(len(error)>0)return
             resolution=7
         end if

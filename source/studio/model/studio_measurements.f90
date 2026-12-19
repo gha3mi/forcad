@@ -64,7 +64,7 @@ contains
         vertex_pair=all(targets%category==selection_patch).and.all(targets%feature==pick_vertex)
     end function
 
-    subroutine measure_vertices(document,targets,frame,unit,components,distance,error,points)
+    subroutine measure_vertices(document,targets,frame,unit,components,distance,error,points,diagnostic)
         type(studio_document_t),intent(inout) :: document
         type(selection_target_t),intent(in) :: targets(:)
         type(coordinate_frame),intent(in) :: frame
@@ -72,17 +72,24 @@ contains
         real(c_double),intent(out) :: components(3),distance
         character(:),allocatable,intent(out) :: error
         real(c_double),intent(out),optional :: points(3,2)
+        type(debug),optional,intent(out) :: diagnostic
         type(patch_projection) :: hit
         real(rk) :: vertices(3,2)
         integer :: i
 
         components=0
         distance=0
-        error='Select two patch vertices in measurement order.'
-        if(.not.vertex_pair(targets))return
+        if(.not.vertex_pair(targets))then
+            error='Select two patch vertices in measurement order.'
+            if(present(diagnostic))then
+                call diagnostic%set(code=2067,category='workspace',location='measure', &
+                    message=error,suggestion='Select the start vertex before the end vertex.',severity=debug_error)
+            end if
+            return
+        end if
         do i=1,2
             associate(t=>targets(i))
-                call project_single_patch(t%rank,t%id,0,[0,0,0]*1.0_c_double,document%patches,hit,error,vertex=t%item)
+                call project_single_patch(t%rank,t%id,0,[0,0,0]*1.0_c_double,document%patches,hit,error,vertex=t%item,diagnostic=diagnostic)
             end associate
             if(len(error)>0)return
             vertices(:,i)=hit%position
@@ -91,10 +98,12 @@ contains
         call frame%measure_displacement(vertices(:,1),vertices(:,2),components,distance)
         components=display_length(components,document%model_unit,unit)
         distance=display_length(distance,document%model_unit,unit)
-        if(.not.all(ieee_is_finite(components)).or..not.ieee_is_finite(distance))error='Distance exceeds the numeric range.'
+        if(.not.all(ieee_is_finite(components)).or..not.ieee_is_finite(distance))then
+            call display_range_error('measure',error,diagnostic)
+        end if
     end subroutine
 
-    subroutine closest_in_frame(document,kind,id,face,interior,frame,unit,query,hit,position,components,error)
+    subroutine closest_in_frame(document,kind,id,face,interior,frame,unit,query,hit,position,components,error,diagnostic)
         type(studio_document_t),intent(inout) :: document
         integer,intent(in) :: kind,id,face,unit
         logical,intent(in) :: interior
@@ -103,16 +112,32 @@ contains
         type(patch_projection),intent(out) :: hit
         real(c_double),intent(out) :: position(3),components(3)
         character(:),allocatable,intent(out) :: error
+        type(debug),optional,intent(out) :: diagnostic
         real(rk) :: world(3)
 
         world=frame%point_to_world(model_length(query,document%model_unit,unit))
-        call project_single_patch(kind,id,face,world,document%patches,hit,error,include_interior=interior)
+        call project_single_patch(kind,id,face,world,document%patches,hit,error,include_interior=interior,diagnostic=diagnostic)
         if(len(error)>0)return
         components=display_length(frame%vector_to_local(hit%position-world),document%model_unit,unit)
         position=display_length(frame%point_to_local(hit%position),document%model_unit,unit)
         if(.not.all(ieee_is_finite(position)).or..not.all(ieee_is_finite(components)).or. &
-            .not.ieee_is_finite(display_length(hit%distance,document%model_unit,unit)))error='Closest-point result exceeds the numeric range.'
+            .not.ieee_is_finite(display_length(hit%distance,document%model_unit,unit)))then
+            call display_range_error('closest_point',error,diagnostic)
+        end if
     end subroutine
+
+    subroutine display_range_error(location,error,diagnostic)
+        character(*),intent(in) :: location
+        character(:),allocatable,intent(out) :: error
+        type(debug),optional,intent(out) :: diagnostic
+        type(debug) :: issue
+
+        call issue%set(code=2012,category='workspace',location=location, &
+            message='The measure in display units exceeds the numeric range.', &
+            suggestion='Choose a larger display unit.',severity=debug_error)
+        if(present(diagnostic))diagnostic=issue
+        error=trim(issue%get_message())
+    end subroutine display_range_error
 
     pure subroutine probe_in_frame(info,frame,model_unit,unit,point,derivatives)
         type(single_patch_info),intent(in) :: info
@@ -184,6 +209,7 @@ contains
         real(rk) :: sums(3),part
         type(debug) :: diagnostic
         integer :: i,kind,sides(2)
+        character(:),allocatable :: error
 
         unit=document%display_unit
         if(present(output_unit))unit=output_unit
@@ -228,9 +254,7 @@ contains
                 result%value=display_length(1.0_c_double,document%model_unit,unit)**kind*real(sums(kind),c_double)
                 if(.not.ieee_is_finite(result%value))then
                     result%value=0.0_c_double
-                    call result%diagnostic%set(code=2012,category='workspace',location='measure', &
-                        message='The measure in display units exceeds the numeric range.', &
-                        suggestion='Choose a larger display unit.',severity=debug_error)
+                    call display_range_error('measure',error,result%diagnostic)
                 end if
             end associate
         end do
@@ -246,6 +270,7 @@ contains
         class(*),allocatable :: geometry
         character(:),allocatable :: error
 
+        value=0.0_rk
         if(document_has_patch(document,target%rank,target%id))then
             call copy_single_patch_geometry(target%rank,target%id,geometry,catalog=document%patches)
         end if
@@ -255,12 +280,8 @@ contains
             return
         end if
         if(sides(1)>0)then
-            call extract_native_boundaries(geometry,sides,error)
-            if(len(error)>0)then
-                call diagnostic%set(code=2014,category='workspace',location='measure', &
-                    message=error,suggestion='Select an available boundary.',severity=debug_error)
-                return
-            end if
+            call extract_native_boundaries(geometry,sides,error,diagnostic)
+            if(diagnostic%has_error())return
         end if
         call measure_native_patch(geometry,value,diagnostic)
         if(diagnostic%has_error())return

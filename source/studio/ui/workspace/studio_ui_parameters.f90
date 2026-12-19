@@ -612,7 +612,10 @@ contains
     end subroutine
 
     subroutine commit_parameter(s,action,selected,name,formula,cell)
+        use fordebug, only: debug
+        use studio_diagnostics, only: show_studio_diagnostic
         type(studio_t),intent(inout) :: s
+        type(debug) :: issue
         character(*),intent(in) :: action,name,formula
         integer,intent(in),value :: selected
         logical,optional,intent(in) :: cell
@@ -622,10 +625,10 @@ contains
         associate(v=>s%parameters)
             if(v%binding)return
             id=selected
-            call apply_parameter_edit(s,action,id,name,formula,quantities(v%quantity%currentIndex()+1),v%unit,changed,error)
+            call apply_parameter_edit(s,action,id,name,formula,quantities(v%quantity%currentIndex()+1),v%unit,changed,error,diagnostic=issue)
             if(len(error)>0)then
                 if(present(cell))call populate_table(s)
-                call s%status%showMessage(error,5500,warning=.true.)
+                call show_studio_diagnostic(s,issue,5500,'parameter',error)
                 return
             end if
             if(.not.changed)then
@@ -637,7 +640,15 @@ contains
 
     ! The Assistant and native table use the same transaction and refresh path.
     module procedure apply_parameter_edit
-        call manage_parameter(s%document,action,id,name,expression,quantity,unit,changed,error,outputs)
+        use fordebug, only: debug_error
+        call manage_parameter(s%document,action,id,name,expression,quantity,unit,changed,error,outputs,diagnostic)
+        if(len(error)==0)then
+            call clear_studio_diagnostic(s,'parameter')
+        else if(present(diagnostic))then
+            if(diagnostic%ok)call diagnostic%set(code=2046,category='workspace',location='apply_parameter_edit', &
+                message='The parameter edit could not be applied.',suggestion='Refresh the parameter list and check the project units.', &
+                severity=debug_error)
+        end if
         if(.not.changed)return
         if(s%parameters%active)then
             s%parameters%selected=id
