@@ -34,7 +34,8 @@ contains
         use studio_ui, only: show_workspace_copies
         use studio_construction_draft, only: construction_draft
         use studio_mcp_construction, only: construction_targets,display_construction_draft,describe_draft
-        use studio_mcp_inspection, only: append_selection_target
+        use studio_mcp_inspection, only: append_selection_target,describe_diagnostic
+        use fordebug, only: debug
         use studio_mcp_arguments, only: optional_boolean
         type(studio_t),intent(inout),target :: s
         type(QJsonObject),intent(in) :: args
@@ -45,11 +46,14 @@ contains
         type(selection_set_t) :: sources
         type(construction_draft),allocatable :: draft
         type(QJsonArray) :: ids,objects
-        integer :: i
+        type(debug) :: issue
+        integer :: i,failed_copy
+        logical :: preview
 
         error='arguments.preview: supply true or false.'
         if(.not.optional_boolean(args,'preview'))return
-        if(allocated(s%construction).and..not.args%boolValue('preview',.false.))then
+        preview=args%boolValue('preview',.false.)
+        if(allocated(s%construction).and..not.preview)then
             error='An on-screen preview is pending. Apply its preview_revision, revise the preview, or discard it before creating copies.'
             return
         end if
@@ -69,15 +73,21 @@ contains
             if(sources%count()==0)return
             call move_alloc(sources%items,targets)
         end if
-        if(args%boolValue('preview',.false.))then
-            call prepare_pattern_draft(s%document,targets,pattern,draft,error)
-            if(len(error)>0)return
+        if(preview)then
+            call prepare_pattern_draft(s%document,targets,pattern,draft,error,issue,failed_copy)
+        else
+            call pattern_geometry(s%document,targets,pattern,added,error,issue,failed_copy)
+        end if
+        if(len(error)>0)then
+            if(.not.issue%ok)call describe_diagnostic(result,issue)
+            if(failed_copy>0)call result%insert('copy_index',failed_copy)
+            return
+        end if
+        if(preview)then
             call display_construction_draft(s,draft)
             call describe_draft(s%construction,0,default_scene_page,result)
             return
         end if
-        call pattern_geometry(s%document,targets,pattern,added,error)
-        if(len(error)>0)return
         call show_workspace_copies(s,added)
         ids=QJsonArray()
         objects=QJsonArray()
@@ -95,6 +105,7 @@ contains
     end subroutine pattern_selected
 
     subroutine read_pattern_placement(s,args,pattern,refs,error)
+        use forcad, only: pattern_displacement
         use studio_selection, only: selection_target_t
         use studio_construction, only: resolve_pattern_reference
         use studio_mcp_construction, only: construction_targets
@@ -107,7 +118,7 @@ contains
         type(coordinate_frame) :: frame
         type(selection_target_t),allocatable,intent(out) :: refs(:)
         character(:),allocatable :: units
-        real(dp) :: distance,scale
+        real(dp) :: distance
         integer :: axis,unit
         logical :: referenced
 
@@ -209,10 +220,7 @@ contains
             if(args%contains('distance').or.referenced.or.args%contains('axis'))then
                 error='arguments.distance: supply a signed distance along the nonzero direction in project or specified units.'
                 if(.not.number_arg(args,'distance',distance))return
-                scale=maxval(abs(pattern%direction))
-                if(scale==0.0_dp)return
-                pattern%direction=pattern%direction/scale
-                pattern%direction=(pattern%direction/norm2(pattern%direction))*model_length(distance,s%document%model_unit,unit)
+                pattern%direction=pattern_displacement(pattern%direction,model_length(distance,s%document%model_unit,unit))
             else
                 pattern%direction=model_length(pattern%direction,s%document%model_unit,unit)
             end if

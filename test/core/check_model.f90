@@ -1491,6 +1491,13 @@ contains
 
         call design%set_parameter('Pitch','4')
         call design%rectangle('Tile','min(2,Pitch)','4')
+        before=design%revision()
+        copies=geometry_pattern(mode=linear_pattern,copies=2,direction=[huge(1.0_rk),0.0_rk,0.0_rk])
+        call design%pattern('Tiles','Tile',copies)
+        call ut%test(ti)%check(name='Named patterns retain the placement error and roll back',group=group, &
+            res=design%err%get_code()==1288.and.design%revision()==before.and.design%id('Tiles')==0,expected=.true.)
+        ti=ti+1
+        call design%err%reset()
         copies=geometry_pattern(mode=linear_pattern,copies=1000000,direction=[10,0,0]*1.0_rk)
         call design%pattern('Tiles','Tile',copies)
         call design%instance('Last tile','Tiles',copies%copies)
@@ -1509,7 +1516,7 @@ contains
         copies%copies=2
         call design%pattern('Tiles','Tile',copies)
         call ut%test(ti)%check(name='Missing instance rolls back the pattern change',group=group, &
-            res=.not.design%err%ok.and.index(design%message(),'Last tile')>0.and.design%revision()==before,expected=.true.)
+            res=design%err%get_code()==1283.and.index(design%message(),'Last tile')>0.and.design%revision()==before,expected=.true.)
         ti=ti+1
         call design%err%reset()
         call design%get_point('Center',xyz)

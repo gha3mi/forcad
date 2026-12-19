@@ -168,6 +168,19 @@ For a [boundary fill](../fortran/fill-from-boundaries.html), inspect the result'
 | 1279, 1281 | Weight scaling or interior blend | Rescale boundary weights by a common factor per side or adjust boundary geometry to keep interior weights positive. |
 | 1280, 1282 | Shared edge or corner | Compare the oriented control points (1280) and relative weights (1282) along the entire shared edge. |
 
+### Mirror and patterns
+
+Pass `diagnostic=issue` to `pattern_placement` or `apply_pattern_placement`, with `type(debug) :: issue` from ForDebug. A failed copy reports the original source or [affine transform](#affine-transforms) error when available. When a specific copy fails, the Assistant returns its one-based `copy_index` separately from the diagnostic.
+
+| Code | What to check | How to proceed |
+| --- | --- | --- |
+| 1283–1285 | Copy index or mirror plane | Count additional copies from one. Mirror produces one copy and needs a nonzero, finite normal. |
+| 1286–1289 | Linear spacing | Use a nonzero step or total displacement. Check the first step and the final displacement against the coordinate range. |
+| 1290–1291 | Circular spacing | Use `pattern_full` for a complete ring. A step or extent that lands on the source repeats it. |
+| 1292–1295 | Operation, placement, source or frame | Select a supported mode, check the source patch and frame, and prepare the placement again. |
+
+See [mirror and pattern copies](../fortran/transform-a-patch.html#mirror-and-pattern-copies) for the single-patch and assembly calls.
+
 ### Affine transforms
 
 Use `transform` to move control points and cached samples together. For a multipatch, call it once on the assembly. A failed operation leaves every member unchanged. Read `assembly%err` and reset it before retrying.

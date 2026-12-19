@@ -15,6 +15,6 @@ Choose **Step** for the distance or angle between copies, or **Total** for the s
 
 The working frame sets the coordinate system for points and directions. Distance fields show the active display unit and accept scientific notation. When using picked geometry, the order of the points determines the direction.
 
-Each multipatch copy preserves its internal joins.
+Each multipatch copy preserves its internal joins. If a copy fails, the status bar identifies it and the entire selection stays unchanged. For example, a 120° step places copy 3 back on the source. Choose **Full circle** with **2** additional copies for three distinct positions.
 
 For eight equally spaced instances around a shaft, select its straight axis reference and the objects to repeat. Choose **Circular**, **Full circle** and **7** additional copies. The last copy lands at 315°.

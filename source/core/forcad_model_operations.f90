@@ -11,7 +11,7 @@ module forcad_model_operations
     use forcad_nurbs_surface, only: nurbs_surface
     use forcad_nurbs_volume, only: nurbs_volume, nurbs_control_lattice
     use forcad_nurbs_construction, only: geometry_pattern, mirror_copy, pattern_placement, &
-        apply_pattern_placement, circular_arc, extrude, revolve, sweep, sweep_follow_checked, &
+        pattern_transform, circular_arc, extrude, revolve, sweep, sweep_follow_checked, &
         fillet_corners_checked, chamfer_corners_checked
     implicit none
     private
@@ -427,7 +427,8 @@ contains
 
     ! Resolve expression inputs once per changed pattern, independently of
     ! the number of named instances. The direct API stores angles in degrees.
-    subroutine resolve_pattern(base,x,frame,output,error)
+    subroutine resolve_pattern(base,x,frame,output,error,issue)
+        type(debug), intent(out) :: issue
         type(geometry_pattern), intent(in) :: base
         real(rk), contiguous, intent(in) :: x(:)
         type(coordinate_frame), intent(in) :: frame
@@ -445,7 +446,7 @@ contains
             end if
             p%origin=frame%point_to_world(p%origin)
             p%direction=frame%vector_to_world(p%direction)
-            call pattern_placement(p,p%copies,linear,offset,pivot,error)
+            call pattern_placement(p,p%copies,linear,offset,pivot,error,diagnostic=issue)
         end associate
     end subroutine
 
@@ -457,25 +458,22 @@ contains
         if (allocated(source%volume)) output%volume=source%volume
     end subroutine
 
-    subroutine place_copy(source,placement,index,output,error)
+    subroutine place_copy(source,placement,index,output,error,issue)
+        type(debug), intent(out) :: issue
+        type(pattern_transform) :: prepared
         type(geometry), intent(in) :: source
         type(geometry_pattern), intent(in) :: placement
         integer, intent(in) :: index
         type(geometry), intent(inout) :: output
         character(:), allocatable, intent(out) :: error
         real(rk) :: linear(3,3),offset(3),pivot(3)
-        call pattern_placement(placement,index,linear,offset,pivot,error)
-        if (len(error)/=0) return
+        call pattern_placement(placement,index,linear,offset,pivot,error,diagnostic=issue,prepared=prepared)
+        if (.not.issue%ok) return
         call copy_shape(source,output)
-        if (allocated(output%curve)) call apply_pattern_placement(output%curve,placement,index,error)
-        if (allocated(output%surface)) call apply_pattern_placement(output%surface,placement,index,error)
-        if (allocated(output%volume)) call apply_pattern_placement(output%volume,placement,index,error)
-        associate(frame=>output%frame)
-            frame%origin=matmul(linear,frame%origin-pivot)+pivot+offset
-            frame%axes=matmul(linear,frame%axes)
-            if (placement%mode==mirror_copy) frame%axes(:,2)=-frame%axes(:,2)
-            if (.not.frame%valid()) error='The placed frame is invalid.'
-        end associate
+        if (allocated(output%curve)) call prepared%apply(output%curve,issue,output%frame)
+        if (allocated(output%surface)) call prepared%apply(output%surface,issue,output%frame)
+        if (allocated(output%volume)) call prepared%apply(output%volume,issue,output%frame)
+        if (.not.issue%ok) error=trim(issue%get_message())
     end subroutine
 
     subroutine transform_shape(op,x,source,frame,output,error,issue)
@@ -514,7 +512,7 @@ contains
             pivot=x(4:6)
         case(reflection)
             call place_copy(source,geometry_pattern(mode=mirror_copy,direction=frame%vector_to_world(x(:3)), &
-                origin=frame%point_to_world(x(4:6))),1,output,error)
+                origin=frame%point_to_world(x(4:6))),1,output,error,issue)
             return
         case(affine)
             linear=reshape(x(:9),[3,3])

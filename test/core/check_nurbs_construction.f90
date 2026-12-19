@@ -4583,6 +4583,101 @@ contains
         ti=ti+1
     end subroutine
 
+    subroutine check_pattern_diagnostics(ut,ti)
+        use, intrinsic :: ieee_arithmetic, only: ieee_value,ieee_quiet_nan
+        use fordebug, only: debug
+        use forcad_nurbs_construction, only: geometry_pattern,pattern_transform,pattern_placement, &
+            pattern_displacement,apply_pattern_placement,mirror_copy,linear_pattern,circular_pattern,pattern_full
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(geometry_pattern) :: p
+        type(pattern_transform) :: placement
+        type(debug) :: issue
+        type(nurbs_curve) :: line
+        type(nurbs_volume) :: solid
+        type(nurbs_surface) :: face
+        real(rk),parameter :: big=huge(1.0_rk),tol=100*epsilon(1.0_rk)
+        real(rk) :: a(3,3),t(3),c(3),nan
+        real(rk),allocatable :: original(:,:)
+        character(:),allocatable :: detail
+        logical :: ok
+
+        nan=ieee_value(0.0_rk,ieee_quiet_nan)
+        p=geometry_pattern(mode=mirror_copy,direction=[0,0,0])
+        call pattern_placement(p,1,a,t,c,detail,diagnostic=issue,prepared=placement)
+        ok=issue%has_error().and.issue%get_code()==1285.and.issue%get_category()=='construction'.and. &
+            issue%get_location()=='pattern_placement'.and.detail==issue%get_message().and.len_trim(issue%get_suggestion())>0
+        call placement%apply(line,issue)
+        ok=ok.and.issue%get_code()==1293
+        p%direction=[1,0,0]
+        p%origin(1)=nan
+        call pattern_placement(p,1,a,t,c,detail,diagnostic=issue)
+        ok=ok.and.issue%get_code()==1018.and.issue%get_location()=='transform'
+        call ut%test(ti)%check(name='Mirror rejects missing normals and nonfinite pivots',res=ok,expected=.true., &
+            msg='A mirror lost its diagnostic or reused a failed placement.',group='forcad_nurbs_construction')
+        ti=ti+1
+
+        p=geometry_pattern(mode=circular_pattern,copies=4,direction=[0,0,0],angle=-120.0_rk)
+        call pattern_placement(p,1,a,t,c,detail,diagnostic=issue)
+        ok=issue%get_code()==1025.and.issue%get_location()=='axis_rotation'
+        p%direction=[1,-1,2]
+        call pattern_placement(p,3,a,t,c,detail,diagnostic=issue)
+        ok=ok.and.issue%get_code()==1291
+        p%spacing=pattern_full
+        call pattern_placement(p,3,a,t,c,detail,diagnostic=issue)
+        ok=ok.and.issue%ok.and.len(detail)==0
+        p%angle=nan
+        call pattern_placement(p,3,a,t,c,detail,diagnostic=issue)
+        ok=ok.and.issue%get_code()==1019
+        call ut%test(ti)%check(name='Correct a repeated circular copy using full spacing',res=ok,expected=.true., &
+            msg='A failed circular request lost its cause or prevented retry.',group='forcad_nurbs_construction')
+        ti=ti+1
+
+        p=geometry_pattern(mode=linear_pattern,copies=3,direction=[big,0.0_rk,0.0_rk])
+        call pattern_placement(p,2,a,t,c,detail,diagnostic=issue)
+        ok=issue%get_code()==1288
+        p%direction=pattern_displacement([big,0.0_rk,big],-sqrt(2.0_rk))
+        call pattern_placement(p,2,a,t,c,detail,diagnostic=issue)
+        ok=ok.and.issue%ok.and.norm2(t+[2,0,2])<tol
+        call ut%test(ti)%check(name='Signed displacement along a large axis',res=ok,expected=.true., &
+            msg='A representable direction overflowed or the step overflow was missed.',group='forcad_nurbs_construction')
+        ti=ti+1
+
+        call solid%set_hexahedron([2.0_rk,3.0_rk,4.0_rk],[2,2,2])
+        face=solid%slice(3,0.0_rk)
+        call line%set(Xc=reshape([0.0_rk,2.0_rk,0.0_rk,1.0_rk],[2,2]))
+        call line%create(5)
+        p%direction=[1,2,0]
+        call pattern_placement(p,2,a,t,c,detail,diagnostic=issue,prepared=placement)
+        call placement%apply(line,issue)
+        ok=issue%ok.and.size(line%get_Xg(1))==2.and.all(line%get_Xg(1)==[2,4])
+        call placement%apply(solid,issue)
+        ok=ok.and.issue%ok.and.all(solid%get_Xc(1)==[2,4,0])
+        call placement%apply(face,issue)
+        ok=ok.and.issue%ok.and.all(face%get_Xc(1)==[2,4,0])
+        call placement%apply(line,issue)
+        ok=ok.and.issue%ok.and.all(line%get_Xc(1)==[4,8])
+        call ut%test(ti)%check(name='Reuse one placement across embedded curves, solids and surfaces',res=ok,expected=.true., &
+            msg='A previous member changed the next embedding or cached samples.',group='forcad_nurbs_construction')
+        ti=ti+1
+
+        call solid%translate_Xc([-big/2,0.0_rk,0.0_rk])
+        original=solid%get_Xc()
+        p=geometry_pattern(mode=mirror_copy,origin=[big*0.375_rk,0.0_rk,0.0_rk])
+        call apply_pattern_placement(solid,p,1,detail,issue)
+        ok=issue%get_code()==1021.and.detail==issue%get_message().and.solid%err%ok.and.all(solid%get_Xc()==original)
+        call ut%test(ti)%check(name='Overflow does not reverse a mirrored volume',res=ok,expected=.true., &
+            msg='A failed placement changed the source control ordering.',group='forcad_nurbs_construction')
+        ti=ti+1
+
+        call line%set(Xc=reshape([0.0_rk,2.0_rk,0.0_rk,1.0_rk],[2,2]),Wc=[0.0_rk,2.0_rk])
+        call apply_pattern_placement(line,p,1,detail,issue)
+        ok=issue%get_code()==1003.and.issue%get_location()==line%err%get_location().and.detail==line%err%get_message()
+        call ut%test(ti)%check(name='Pattern preserves the original control weight failure',res=ok,expected=.true., &
+            msg='A generic pattern failure replaced the source diagnostic.',group='forcad_nurbs_construction')
+        ti=ti+1
+    end subroutine
+
     subroutine run_nurbs_construction_tests(ut, ti)
         type(unit_tests), intent(inout) :: ut
         integer, intent(inout) :: ti
@@ -4656,6 +4751,7 @@ contains
         call check_profile_errors(ut,ti)
         call check_spatial_corners(ut,ti)
         call check_spatial_patterns(ut,ti)
+        call check_pattern_diagnostics(ut,ti)
         call check_profile_frames(ut,ti)
 
     end subroutine run_nurbs_construction_tests

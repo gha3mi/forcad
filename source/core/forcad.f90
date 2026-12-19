@@ -73,7 +73,7 @@ module forcad
     use forcad_nurbs_surface, only: nurbs_surface
     use forcad_nurbs_volume, only: nurbs_volume, nurbs_control_lattice
     use forcad_nurbs_construction, only: geometry_pattern,mirror_copy,linear_pattern,circular_pattern,pattern_step,pattern_extent,pattern_full
-    use forcad_nurbs_construction, only: pattern_placement,apply_pattern_placement,pattern_side,pattern_join
+    use forcad_nurbs_construction, only: pattern_placement,apply_pattern_placement,pattern_side,pattern_join,pattern_transform,pattern_displacement
     use forcad_nurbs_construction, only: loft_checked,loft_matched_checked,sweep_follow_checked
     use forcad_nurbs_construction, only: fill_matched_checked,fillet_corners_checked,chamfer_corners_checked,corner_candidates
     use forcad_nurbs_construction, only: place_profile, circular_arc, extrude, revolve, sweep, loft, loft_matched, &
@@ -96,7 +96,7 @@ module forcad
     public parametric_model, design_response, design_definition, sketch_constraint
     public rk, nurbs_curve, nurbs_surface, nurbs_volume, nurbs_control_lattice
     public geometry_pattern,mirror_copy,linear_pattern,circular_pattern,pattern_step,pattern_extent,pattern_full
-    public pattern_placement,apply_pattern_placement,pattern_side,pattern_join
+    public pattern_placement,apply_pattern_placement,pattern_side,pattern_join,pattern_transform,pattern_displacement
     public loft_checked,loft_matched_checked,sweep_follow_checked
     public fill_matched_checked,fillet_corners_checked,chamfer_corners_checked,corner_candidates
     public place_profile, circular_arc, extrude, revolve, sweep, loft, loft_matched, sweep_follow, fillet_corner, chamfer_corner

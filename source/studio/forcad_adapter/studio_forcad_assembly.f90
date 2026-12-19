@@ -2,7 +2,7 @@ module studio_forcad_assembly
     use, intrinsic :: iso_c_binding, only: c_double
     use fordebug, only: debug
     use forcad, only: continuity_control_correction,multipatch_connection
-    use studio_system_memory, only: mesh_memory_budget
+    use studio_system_memory, only: operation_memory_budget
     use forcad, only: rk, nurbs_curve, nurbs_surface, nurbs_volume, &
         nurbs_multipatch_curve, nurbs_multipatch_surface, nurbs_multipatch_volume
     use forcad_utils, only: boundary_axes
@@ -140,7 +140,7 @@ contains
             return
         end if
         call continuity_control_correction(rowptr,columns,coefficients,map,points,weights,new_points,new_weights, &
-            pinned,delta,origin,error,max_work_bytes=mesh_memory_budget(),diagnostic=diagnostic)
+            pinned,delta,origin,error,max_work_bytes=operation_memory_budget(),diagnostic=diagnostic)
     end subroutine native_assembly_control_correction
 
     pure function multipatch_side_label(kind,side) result(label)

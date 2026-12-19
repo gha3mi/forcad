@@ -23,7 +23,7 @@ module studio_mcp_construction
     use studio_multipatch_collection, only: publish_constructed_assembly,extend_assembly_face,publish_assembly_extension
     use studio_mesh, only: studio_mesh_t
     use studio_ui, only: on_assistant_model_created,show_workspace_copies
-    use studio_patterns, only: publish_pattern_draft,linear_pattern,circular_pattern,pattern_extent,pattern_full
+    use studio_patterns, only: publish_pattern_draft,stale_pattern,linear_pattern,circular_pattern,pattern_extent,pattern_full
     use studio_mcp_arguments, only: frame_argument,only_fields, bounded_integer, number_arg, vector_arg, integer_array_arg,real_array_arg,optional_boolean
     use studio_mcp_inspection, only: describe_selection, append_selection_target, patch_identity, assembly_identity, mesh_identity, patch_kind
     use studio_presentation_text, only: integer_text
@@ -390,9 +390,16 @@ contains
         type(QJsonObject),intent(inout) :: result
         character(:),allocatable,intent(out) :: error
         type(construction_draft),allocatable :: draft
+        type(debug) :: issue
         error='The construction preview changed. Check the current design before continuing.'
         if(.not.only_fields(args,'|preview_revision|').or..not.allocated(s%construction))return
-        if(args%stringValue('preview_revision')/=s%construction%ticket.or.s%construction%stamp/=document_undo_stamp(s%document))return
+        if(args%stringValue('preview_revision')/=s%construction%ticket.or.s%construction%stamp/=document_undo_stamp(s%document))then
+            if(allocated(s%construction%pattern))then
+                call stale_pattern(error,issue)
+                call describe_diagnostic(result,issue)
+            end if
+            return
+        end if
         call move_alloc(s%construction,draft)
         call publish_construction(s,draft,result,error)
         if(len(error)>0)then
@@ -428,7 +435,8 @@ contains
         group=0
         before=[(single_patch_count(i,catalog=s%document%patches),i=1,3)]
         if(allocated(d%pattern))then
-            call publish_pattern_draft(s%document,d,added,error)
+            call publish_pattern_draft(s%document,d,added,error,diagnostic)
+            if(.not.diagnostic%ok)call describe_diagnostic(result,diagnostic)
             if(len(error)>0)return
         else if(d%extension_group>0)then
             group=d%extension_group

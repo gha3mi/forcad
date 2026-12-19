@@ -109,7 +109,7 @@ module forcad_nurbs_curve
     implicit none
 
     private
-    public :: transform_curve_set
+    public :: transform_curve_set, place_curve
     public nurbs_curve
     public compute_Tgc, compute_dTgc
 
@@ -419,6 +419,15 @@ contains
             !! Require full spatial rank for a 3D edit. Omit to permit projections.
 
         call transform_geometry(this%Xc,this%Xg,this%sample_bound,this%err,linear,translation,center,spatial,invertible=invertible)
+    end subroutine
+
+    !> Apply a prepared spatial transform to one checked patch.
+    pure subroutine place_curve(patch,map,err)
+        type(nurbs_curve), intent(inout) :: patch
+        type(affine_map), intent(inout) :: map
+        type(debug), intent(inout) :: err
+
+        call map%place(patch%Xc,patch%Xg,patch%sample_bound,err)
     end subroutine
 
     !> Validate all members before writing any controls or cached samples.

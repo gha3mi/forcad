@@ -3,7 +3,7 @@ module studio_canvas_features
     use studio_state,only: studio_t,dp
     use fordebug,only: debug
     use studio_diagnostics,only: show_studio_diagnostic,clear_studio_diagnostic
-    use forcad,only: pattern_full,pattern_extent
+    use forcad,only: pattern_full,pattern_extent,pattern_displacement
     use studio_construction_controls,only: read_axis,input_value
     use studio_commands,only: mirror_command,linear_pattern_command,circular_pattern_command,fillet_command,chamfer_command
     use studio_selection,only: selection_target_t,selection_set_t,selection_patch,selection_control,pick_edge,pick_face,pick_vertex
@@ -205,7 +205,7 @@ contains
                     pattern%copies=1
                     pattern%origin=pattern%origin+t%direction*model_length(t%amount,s%document%model_unit,t%unit)
                 case(linear_pattern_command)
-                    pattern%direction=t%direction*model_length(t%amount,s%document%model_unit,t%unit)
+                    pattern%direction=pattern_displacement(t%direction,model_length(t%amount,s%document%model_unit,t%unit))
                 case default
                     if(pattern%spacing==pattern_full)then
                         pattern%angle=merge(-360.0_rk,360.0_rk,t%reverse%isChecked())
@@ -213,7 +213,12 @@ contains
                         pattern%angle=t%amount
                     end if
                 end select
-                call prepare_pattern_draft(s%document,t%sources,pattern,t%feature_draft,error)
+                call prepare_pattern_draft(s%document,t%sources,pattern,t%feature_draft,error,issue)
+                if(issue%has_error())then
+                    call show_studio_diagnostic(s,issue,3000,'construct',error)
+                    return
+                end if
+                call clear_studio_diagnostic(s,'construct')
             else
                 if(size(t%chosen)==0)then
                     call clear_studio_diagnostic(s,'construct')

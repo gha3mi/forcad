@@ -80,16 +80,19 @@ contains
         call record_studio_diagnostic(s,diagnostic,message)
     end subroutine
 
-    subroutine show_studio_diagnostic(s,diagnostic,timeout,operation)
+    subroutine show_studio_diagnostic(s,diagnostic,timeout,operation,detail)
         type(studio_t),intent(inout) :: s
         type(debug),intent(in) :: diagnostic
         integer,intent(in) :: timeout
-        character(*),optional,intent(in) :: operation
+        character(*),optional,intent(in) :: operation,detail
+        character(:),allocatable :: message
         logical :: repeated
 
-        call record_studio_diagnostic(s,diagnostic,repeated=repeated,operation=operation)
+        call record_studio_diagnostic(s,diagnostic,detail,repeated,operation)
         if(diagnostic%ok)return
-        call s%status%showMessage(trim(diagnostic%get_message()),timeout,warning=.not.diagnostic%has_info(), &
+        message=trim(diagnostic%get_message())
+        if(allocated(s%diagnostic%detail))message=s%diagnostic%detail
+        call s%status%showMessage(message,timeout,warning=.not.diagnostic%has_info(), &
             detail=trim(diagnostic%get_suggestion()),record=.not.repeated)
     end subroutine
 

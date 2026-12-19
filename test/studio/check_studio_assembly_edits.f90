@@ -1119,6 +1119,8 @@ contains
         end subroutine
 
         subroutine check_shared_pattern_sources()
+            type(debug) :: issue
+            integer :: failed_copy
             type(construction_draft),allocatable :: draft,stale
             type(geometry_pattern) :: request
             type(selection_target_t) :: targets(5)
@@ -1134,8 +1136,16 @@ contains
             assemblies=count_multipatches(document%multipatches)
             targets=[selection_target_t(selection_patch,line_id,line_rank),selection_target_t(selection_assembly,first), &
                 selection_target_t(selection_assembly,second),selection_target_t(selection_patch,left,kind),selection_target_t(selection_assembly,first)]
-            call prepare_pattern_draft(document,targets,request,draft,error)
+            call prepare_pattern_draft(document,targets,geometry_pattern(mode=circular_pattern,copies=4, &
+                direction=[1,-1,2],angle=-120.0_rk),draft,error,issue,failed_copy)
+            call check('A repeated intermediate position rejects the whole pattern', &
+                issue%get_code()==1291.and.failed_copy==3.and..not.allocated(draft).and.document_undo_stamp(document)==before)
+            call pattern_geometry(document,targets,geometry_pattern(mode=linear_pattern,copies=huge(1)-1),added,error,issue,failed_copy)
+            call check('Reject an oversized pattern before allocating the patch arrays', &
+                issue%get_code()==2020.and.failed_copy==0.and..not.allocated(added).and.document_undo_stamp(document)==before)
+            call prepare_pattern_draft(document,targets,request,draft,error,issue,failed_copy)
             call check_error()
+            call check('Pattern correction clears the error and the failed copy index',issue%ok.and.failed_copy==0)
             call check('Pattern preview must deduplicate repeated selections and shared assembly members', &
                 document_undo_stamp(document)==before .and. size(draft%patches)==21 .and. draft%pattern%source_count==3)
             call prepare_pattern_draft(document,targets,request,stale,error)
@@ -1149,12 +1159,16 @@ contains
                 call check('Pattern shares member geometry', &
                     .not.any(document%multipatches%groups(i)%definition%members/=document%multipatches%groups(i+1)%definition%members))
             end do
-            call publish_pattern_draft(document,stale,added,error)
-            call check('Reject a stale pattern preview', len(error)/=0)
+            call publish_pattern_draft(document,stale,added,error,issue)
+            call check('Reject a stale pattern preview', issue%get_code()==2021.and.issue%get_category()=='workspace')
             call undo_document_edit(document,undone)
             call check('Mixed pattern Undo', &
                 document_undo_stamp(document)==before .and. count_multipatches(document%multipatches)==assemblies .and. &
                 document%patches%patch_count(line_rank)==line_id .and. document%patches%patch_count(kind)==volumes)
+            stale%pattern%document_revision=stale%pattern%document_revision+1
+            call publish_pattern_draft(document,stale,added,error,issue)
+            call check('A matching Undo stamp cannot authorize a different document', &
+                issue%get_code()==2021.and.document_undo_stamp(document)==before)
             call check('Mixed pattern Redo', redo_document_edit(document))
             call check('Mixed pattern redo restores the source objects', &
                 document%patches%patch_count(line_rank)==line_id+7 .and. &
@@ -1447,6 +1461,8 @@ contains
 
         subroutine verify_pattern_previews(state)
             type(studio_t),intent(inout),target :: state
+            type(QJsonObject) :: cause
+            integer :: mode
             type(QJsonDocument) :: json
             type(QJsonObject) :: args,result
             type(QJsonArray) :: values
@@ -1473,6 +1489,30 @@ contains
             targets='"targets":['//box//','//line//']'
             prior=[single_patch_count(1,state%document%patches),single_patch_count(3,state%document%patches)]
             before=document_undo_stamp(state%document)
+
+            do mode=1,2
+                json=QJsonDocument_fromJson('{"op":"circular","copies":3,"axis":"Y","angle":-120,"preview":'// &
+                    merge('true ','false',mode==1)//','//targets//'}')
+                args=json%object()
+                call execute_operation(state,'pattern_selection',args,result)
+                cause=result%objectValue('diagnostic')
+                call check('Assistant returns the failing circular copy for '//merge('preview','commit ',mode==1), &
+                    .not.result%boolValue('ok').and.result%intValue('copy_index')==3.and.cause%intValue('code')==1291.and. &
+                    cause%stringValue('location')=='pattern_placement'.and.cause%stringValue('category')=='construction'.and. &
+                    cause%stringValue('severity')=='error'.and.index(cause%stringValue('suggestion'),'full circle')>0.and. &
+                    index(cause%stringValue('message'),'coincides')>0.and.document_undo_stamp(state%document)==before.and. &
+                    .not.allocated(state%construction))
+                call cause%delete()
+                call args%delete()
+                call json%delete()
+                call result%delete()
+            end do
+            call check_pattern_request(state,'{"op":"linear","copies":1,"direction":[0,0,0],"distance":1,'//targets//'}',result)
+            cause=result%objectValue('diagnostic')
+            call check('Assistant uses core for a zero direction with a signed distance', &
+                cause%intValue('code')==1287.and.result%intValue('copy_index')==1.and.document_undo_stamp(state%document)==before)
+            call cause%delete()
+            call result%delete()
 
             call state%selection%clear()
             call state%selection%change(selection_target_t(selection_patch,active_patch_id(1,state%document%patches),1),selection_add)
@@ -1560,8 +1600,10 @@ contains
             result=QJsonObject()
             call args%insert('preview_revision',ticket)
             call build_model(state,args,result,error)
+            cause=result%objectValue('diagnostic')
             call check('Document edits invalidate pattern tickets', &
-                len(error)>0 .and. document_undo_stamp(state%document)==before)
+                cause%intValue('code')==2021.and.len(error)>0.and.document_undo_stamp(state%document)==before)
+            call cause%delete()
             call args%delete()
             call result%delete()
 

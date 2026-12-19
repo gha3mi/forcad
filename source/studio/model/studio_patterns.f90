@@ -2,12 +2,14 @@ module studio_patterns
     use, intrinsic :: iso_fortran_env, only: int64
     use, intrinsic :: iso_c_binding, only: c_double
     use forcad, only: rk,geometry_pattern,mirror_copy,linear_pattern,circular_pattern,pattern_step,pattern_extent,pattern_full, &
-        pattern_placement,apply_pattern_placement,pattern_join
+        pattern_placement,pattern_transform,pattern_join
+    use fordebug, only: debug,debug_error
+    use studio_system_memory, only: operation_memory_budget
     use studio_document, only: studio_document_t,record_document_merge,document_mesh_count
     use studio_edit_history, only: document_undo_stamp
     use studio_selection, only: selection_target_t,selection_patch,selection_assembly
     use studio_project_merge, only: merge_targets,collect_merge_targets,unique_assembly_name
-    use studio_construction_draft, only: construction_draft,prepare_draft
+    use studio_construction_draft, only: construction_draft,prepare_draft,outline_resolution
     use studio_single_patch, only: copy_single_patch_geometry,publish_native_patches,single_patch_revision,studio_patch_resolution
     use studio_multipatch, only: inspect_multipatch,multipatch_join
     use studio_multipatch_collection, only: count_multipatches,append_staged_groups
@@ -16,33 +18,39 @@ module studio_patterns
     implicit none(type,external)
     private
     public :: geometry_pattern,pattern_geometry,mirror_copy,linear_pattern,circular_pattern,pattern_names
-    public :: pattern_step,pattern_extent,pattern_full,prepare_pattern_draft,publish_pattern_draft
+    public :: pattern_step,pattern_extent,pattern_full,prepare_pattern_draft,publish_pattern_draft,stale_pattern
     character(16),parameter :: pattern_names(3)=[character(16)::'Mirror','Linear pattern','Circular pattern']
     interface pattern_geometry
         module procedure pattern_one,pattern_selection
     end interface
 contains
-    subroutine pattern_one(document,target,pattern,added,error)
+    subroutine pattern_one(document,target,pattern,added,error,diagnostic,failed_copy)
+        type(debug),optional,intent(out) :: diagnostic
+        integer,optional,intent(out) :: failed_copy
         type(studio_document_t),intent(inout) :: document
         type(selection_target_t),intent(in) :: target
         type(geometry_pattern),intent(in) :: pattern
         type(selection_target_t),allocatable,intent(out) :: added(:)
         character(:),allocatable,intent(out) :: error
-        call pattern_selection(document,[target],pattern,added,error)
+        call pattern_selection(document,[target],pattern,added,error,diagnostic,failed_copy)
     end subroutine
 
-    subroutine pattern_selection(document,targets,pattern,added,error)
+    subroutine pattern_selection(document,targets,pattern,added,error,diagnostic,failed_copy)
+        type(debug),optional,intent(out) :: diagnostic
+        integer,optional,intent(out) :: failed_copy
         type(studio_document_t),intent(inout) :: document
         type(selection_target_t),intent(in) :: targets(:)
         type(geometry_pattern),intent(in) :: pattern
         type(selection_target_t),allocatable,intent(out) :: added(:)
         character(:),allocatable,intent(out) :: error
         type(construction_draft) :: draft
-        call stage_pattern(document,targets,pattern,draft,error)
-        if(len(error)==0)call publish_pattern_draft(document,draft,added,error)
+        call stage_pattern(document,targets,pattern,draft,error,diagnostic,failed_copy,.false.)
+        if(len(error)==0)call publish_pattern_draft(document,draft,added,error,diagnostic)
     end subroutine
 
-    subroutine prepare_pattern_draft(document,targets,pattern,draft,error)
+    subroutine prepare_pattern_draft(document,targets,pattern,draft,error,diagnostic,failed_copy)
+        type(debug),optional,intent(out) :: diagnostic
+        integer,optional,intent(out) :: failed_copy
         type(studio_document_t),intent(in) :: document
         type(selection_target_t),intent(in) :: targets(:)
         type(geometry_pattern),intent(in) :: pattern
@@ -50,7 +58,7 @@ contains
         character(:),allocatable,intent(out) :: error
         type(construction_draft),allocatable :: candidate
         allocate(candidate)
-        call stage_pattern(document,targets,pattern,candidate,error)
+        call stage_pattern(document,targets,pattern,candidate,error,diagnostic,failed_copy,.true.)
         if(len(error)>0)return
         candidate%names=candidate%pattern%names
         candidate%assembly=''
@@ -78,26 +86,44 @@ contains
             number_text(real(value(3),c_double))//')'
     end function
 
-    subroutine stage_pattern(document,targets,pattern,draft,error)
+    subroutine stage_pattern(document,targets,pattern,draft,error,diagnostic,failed_copy,outline)
+        logical,intent(in) :: outline
+        type(debug),optional,intent(out) :: diagnostic
+        integer,optional,intent(out) :: failed_copy
         type(studio_document_t),intent(in) :: document
         type(selection_target_t),intent(in) :: targets(:)
         type(geometry_pattern),intent(in) :: pattern
         type(construction_draft),intent(out) :: draft
         character(:),allocatable,intent(out) :: error
         type(merge_targets) :: mask
+        type(pattern_transform) :: placement
+        type(debug) :: issue
+        integer(int64) :: bytes
         integer,allocatable :: position(:,:),sources(:,:),assembly_ids(:),indices(:)
         integer :: i,j,rank,id,k,n,objects,groups,copy,slot,group,object,base(3),counts(3),next_id(3),width,stat,prior
-        real(rk) :: matrix(3,3),pivot(3)
+        real(rk) :: matrix(3,3),pivot(3),offset(3)
         character(:),allocatable :: suffix,label
+        if(present(failed_copy))failed_copy=0
         allocate(draft%pattern)
         associate(batch=>draft%pattern)
             batch%request=pattern
-            call pattern_placement(pattern,1,matrix,batch%step,pivot,error,batch%step_angle)
-            if(len(error)>0)return
-            error='Select one or more patches or multipatches.'
-            if(size(targets)==0.or.any(targets%category/=selection_patch.and.targets%category/=selection_assembly))return
+            batch%document_revision=document%document_revision
+            call pattern_placement(pattern,1,matrix,batch%step,pivot,error,batch%step_angle,issue,placement)
+            if(.not.issue%ok)then
+                call report_copy(1)
+                return
+            end if
+            if(size(targets)==0.or.any(targets%category/=selection_patch.and.targets%category/=selection_assembly))then
+                call pattern_error(2017,'The pattern has no usable source selection.', &
+                    'Select one or more whole patches or multipatches.',error,diagnostic)
+                return
+            end if
             call collect_merge_targets(document,targets,mask,error)
-            if(len(error)>0)return
+            if(len(error)>0)then
+                if(present(diagnostic))call diagnostic%set(code=2018,category='workspace',location='pattern_selection', &
+                    message=error,suggestion='Select the source objects again.',severity=debug_error)
+                return
+            end if
             prior=count_multipatches(document%multipatches)
             do i=1,prior
                 if(.not.mask%assemblies(i))cycle
@@ -110,19 +136,11 @@ contains
             objects=groups+count(mask%selected_patches)
             counts=count(mask%patches,dim=1)
             base=[(document%patches%patch_count(i),i=1,3)]
-            error='The requested pattern exceeds the available geometry storage.'
-            if(int(max(n,objects),int64)*pattern%copies>huge(1)-1)return
-            if(any(base+int(counts,int64)*pattern%copies>huge(1)-1).or.prior+int(groups,int64)*pattern%copies>huge(1)-1)return
-            allocate(draft%patches(n*pattern%copies),stat=stat)
-            if(stat/=0)return
-            allocate(batch%patch_ids(3,n*pattern%copies),stat=stat)
-            if(stat/=0)return
-            allocate(batch%resolutions(3,n*pattern%copies),stat=stat)
-            if(stat/=0)return
-            allocate(batch%added(objects*pattern%copies),stat=stat)
-            if(stat/=0)return
-            allocate(batch%groups%groups(groups*pattern%copies),stat=stat)
-            if(stat/=0)return
+            if(int(max(n,objects),int64)*pattern%copies>huge(1)-1.or. &
+                any(base+int(counts,int64)*pattern%copies>huge(1)-1).or.prior+int(groups,int64)*pattern%copies>huge(1)-1)then
+                call storage_error()
+                return
+            end if
             allocate(position(size(mask%patches,1),3),source=0)
             allocate(sources(2,n))
             assembly_ids=pack([(i,i=1,prior)],mask%assemblies)
@@ -137,8 +155,23 @@ contains
                     width=max(width,len(document%patches%patch_name(rank,id)))
                 end do
             end do
-            allocate(character(width+32)::batch%names(size(draft%patches)),stat=stat)
-            if(stat/=0)return
+            ! Reject impossible requests before allocating the batch, including the outline grids.
+            bytes=int(n,int64)*(int(width,int64)+32+6*storage_size(0)/8)+int(objects,int64)*storage_size(targets(1))/8
+            if(outline)bytes=bytes+sum(int(counts,int64)*outline_resolution**[1,2,3])*3*(storage_size(0.0_rk)/8)
+            if(bytes>operation_memory_budget()/pattern%copies)then
+                call storage_error()
+                return
+            end if
+            allocate(draft%patches(n*pattern%copies),stat=stat)
+            if(stat==0)allocate(batch%patch_ids(3,n*pattern%copies),stat=stat)
+            if(stat==0)allocate(batch%resolutions(3,n*pattern%copies),stat=stat)
+            if(stat==0)allocate(batch%added(objects*pattern%copies),stat=stat)
+            if(stat==0)allocate(batch%groups%groups(groups*pattern%copies),stat=stat)
+            if(stat==0)allocate(character(width+32)::batch%names(size(draft%patches)),stat=stat)
+            if(stat/=0)then
+                call storage_error()
+                return
+            end if
             label=trim(pattern_names(pattern%mode))
             batch%source_count=objects
             group=0
@@ -146,6 +179,13 @@ contains
             next_id=base
             draft%stamp=document_undo_stamp(document)
             do copy=1,pattern%copies
+                if(copy>1)then
+                    call pattern_placement(pattern,copy,matrix,offset,pivot,error,diagnostic=issue,prepared=placement)
+                    if(.not.issue%ok)then
+                        call report_copy(copy)
+                        return
+                    end if
+                end if
                 suffix=' · '//label//' '//integer_text(copy)
                 do k=1,n
                     rank=sources(1,k)
@@ -156,12 +196,20 @@ contains
                     batch%names(slot)=document%patches%patch_name(rank,id)//suffix
                     call copy_single_patch_geometry(rank,id,draft%patches(slot)%geometry,catalog=document%patches)
                     if(.not.allocated(draft%patches(slot)%geometry))then
-                        error='The source geometry is unavailable.'
+                        call pattern_error(2019,'The source geometry is unavailable.', &
+                            'Select an existing patch or multipatch.',error,diagnostic)
                         return
                     end if
-                    call apply_pattern_placement(draft%patches(slot)%geometry,pattern,copy,error)
-                    if(len(error)>0)return
-                    batch%resolutions(:,slot)=studio_patch_resolution(rank,id,catalog=document%patches)
+                    call placement%apply(draft%patches(slot)%geometry,issue)
+                    if(.not.issue%ok)then
+                        call report_copy(copy)
+                        return
+                    end if
+                    if(copy==1)then
+                        batch%resolutions(:,slot)=studio_patch_resolution(rank,id,catalog=document%patches)
+                    else
+                        batch%resolutions(:,slot)=batch%resolutions(:,k)
+                    end if
                     if(.not.mask%selected_patches(id,rank))cycle
                     object=object+1
                     batch%added(object)=selection_target_t(selection_patch,next_id(rank),rank)
@@ -188,7 +236,13 @@ contains
                         call inspect_multipatch(entry%definition,entry%validation,entry%native,draft%patches(indices), &
                             patch_ids=entry%definition%members)
                         if(.not.entry%validation%valid)then
-                            error=entry%validation%message
+                            issue=entry%validation%diagnostic
+                            if(issue%ok)then
+                                error=entry%validation%message
+                                if(present(failed_copy))failed_copy=copy
+                            else
+                                call report_copy(copy)
+                            end if
                             return
                         end if
                     end associate
@@ -198,17 +252,54 @@ contains
             end do
         end associate
         error=''
+    contains
+        subroutine report_copy(index)
+            integer,intent(in) :: index
+            if(present(failed_copy))failed_copy=index
+            if(present(diagnostic))diagnostic=issue
+            error='Copy '//integer_text(index)//'. '//trim(issue%get_message())
+        end subroutine
+
+        subroutine storage_error()
+            call pattern_error(2020,'The pattern exceeds the available geometry storage.', &
+                'Select fewer sources or reduce the number of copies.',error,diagnostic)
+        end subroutine
     end subroutine
 
-    subroutine publish_pattern_draft(document,draft,added,error)
+    subroutine pattern_error(code,message,suggestion,error,diagnostic)
+        integer,intent(in) :: code
+        character(*),intent(in) :: message,suggestion
+        character(:),allocatable,intent(out) :: error
+        type(debug),optional,intent(out) :: diagnostic
+        type(debug) :: issue
+        call issue%set(code=code,category='workspace',location='pattern_selection',message=message, &
+            suggestion=suggestion,severity=debug_error)
+        if(present(diagnostic))diagnostic=issue
+        error=trim(issue%get_message())
+    end subroutine
+
+    subroutine stale_pattern(error,diagnostic)
+        character(:),allocatable,intent(out) :: error
+        type(debug),optional,intent(out) :: diagnostic
+        call pattern_error(2021,'The pattern no longer matches the current document.', &
+            'Check the source selection and prepare the placement again.',error,diagnostic)
+    end subroutine
+
+    subroutine publish_pattern_draft(document,draft,added,error,diagnostic)
+        type(debug),optional,intent(out) :: diagnostic
         type(studio_document_t),intent(inout) :: document
         type(construction_draft),intent(inout) :: draft
         type(selection_target_t),allocatable,intent(out) :: added(:)
         character(:),allocatable,intent(out) :: error
         integer :: prior,i,j,rank,last,created,opacity,rgb(3)
         character(:),allocatable :: label
-        error='The pattern preview changed. Preview the intended placement again.'
-        if(.not.allocated(draft%pattern).or.document_undo_stamp(document)/=draft%stamp)return
+        logical :: current
+        current=allocated(draft%pattern)
+        if(current)current=document%document_revision==draft%pattern%document_revision.and.document_undo_stamp(document)==draft%stamp
+        if(.not.current)then
+            call stale_pattern(error,diagnostic)
+            return
+        end if
         associate(batch=>draft%pattern)
             prior=count_multipatches(document%multipatches)
             label=trim(pattern_names(batch%request%mode))

@@ -1,6 +1,6 @@
 module studio_mesh_operations
     use, intrinsic :: iso_fortran_env, only: int64
-    use studio_system_memory, only: mesh_memory_budget
+    use studio_system_memory, only: operation_memory_budget
     use, intrinsic :: iso_c_binding, only: c_double
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use studio_document, only: studio_document_t, document_has_patch, document_mesh_count, document_mesh_source_group, &
@@ -209,7 +209,7 @@ contains
         fits=.false.
         if(.not.mesh_samples_fit(kind,samples))return
         total_samples=sum([(product(int(samples(:kind,i),int64)),i=1,size(samples,2))])
-        fits=total_samples<=mesh_memory_budget()/mesh_sample_bytes(kind)
+        fits=total_samples<=operation_memory_budget()/mesh_sample_bytes(kind)
     end function mesh_target_fits_memory
 
     subroutine generate_document_mesh(document,source,cell_counts,conforming,selected_mesh,mesh_only,published,error,patch_cells, &

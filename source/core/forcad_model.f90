@@ -2735,7 +2735,7 @@ contains
                     error='Choose a curve, surface or volume as the pattern source.'
                     return
                 end if
-                call resolve_pattern(rule%placement,x,frame,output,error)
+                call resolve_pattern(rule%placement,x,frame,output,error,issue)
                 return
             case(instance)
                 if (self%nodes(parent)%rule%op/=pattern) then
@@ -2743,7 +2743,7 @@ contains
                     return
                 end if
                 call place_copy(self%nodes(self%nodes(parent)%rule%source)%output, &
-                    self%nodes(parent)%output%placement,rule%selector,output,error)
+                    self%nodes(parent)%output%placement,rule%selector,output,error,issue)
             case(rectangle,circle,box,location,polyline,arc,cylinder,tube)
                 if (rule%frame_id>0) then
                     output%frame%origin=frame%point_to_world(rule%frame%origin)

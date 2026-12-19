@@ -2125,12 +2125,19 @@ contains
                     call w%tool%axis%setCurrentIndex(3)
                     call w%tool%axis_vector(1)%setText('0')
                     call w%tool%value%setText('10')
-                    call check('Custom pattern direction rejects a zero vector',.not.w%tool%ready)
+                    call check('Custom pattern direction rejects a zero vector', &
+                        .not.w%tool%ready.and.w%diagnostic%cause%get_code()==1287.and.document_undo_stamp(w%document)==before)
                     call w%tool%axis_vector(2)%setText('1')
+                    call check('Correcting the direction clears the pattern error',w%tool%ready.and.w%diagnostic%cause%ok)
                 end if
                 call w%tool%value%setText('15')
                 ok=w%tool%ready.and.document_undo_stamp(w%document)==before
                 if(op==circular_pattern_command)then
+                    call w%tool%value%setText('-180')
+                    call check('The live bar identifies the copy returning to the source', &
+                        .not.w%tool%ready.and..not.allocated(w%tool%feature_draft).and.w%diagnostic%cause%get_code()==1291.and. &
+                        index(w%status%currentMessage(),'Copy 2.')==1.and.document_undo_stamp(w%document)==before)
+                    call w%tool%value%setText('15')
                     call w%window%resize(960,740)
                     call w%tool%axis%setCurrentIndex(3)
                     call w%tool%axis_vector(3)%setText('1.000000001')

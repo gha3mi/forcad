@@ -72,12 +72,12 @@ module forcad_nurbs_construction
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use fordebug, only: debug
     use forcad_kinds, only: rk
-    use forcad_utils, only: axis_rotation,plane_reflection,construction_error,section_error,net_size_error
+    use forcad_utils, only: axis_rotation,plane_reflection,construction_error,section_error,net_size_error,affine_map,nonfinite_angle,prepare_spatial
     use forcad_utils, only: fill_count_error,invalid_boundary,fill_dimension_error,unclamped_boundary
     use forcad_multipatch, only: opposite_side
-    use forcad_nurbs_curve, only: nurbs_curve
-    use forcad_nurbs_surface, only: nurbs_surface
-    use forcad_nurbs_volume, only: nurbs_volume
+    use forcad_nurbs_curve, only: nurbs_curve,place_curve
+    use forcad_nurbs_surface, only: nurbs_surface,place_surface
+    use forcad_nurbs_volume, only: nurbs_volume,place_volume
     use forcad_utils, only: basis_bspline, solve, coordinate_frame, place_frame_controls
     use, intrinsic :: iso_fortran_env, only: int64
 
@@ -88,7 +88,7 @@ module forcad_nurbs_construction
     public circular_arc, extrude, revolve, sweep, loft, loft_matched, sweep_follow, fillet_corner, chamfer_corner
 
     public :: geometry_pattern,mirror_copy,linear_pattern,circular_pattern,pattern_step,pattern_extent,pattern_full
-    public :: pattern_placement,apply_pattern_placement,pattern_side,pattern_join
+    public :: pattern_placement,apply_pattern_placement,pattern_side,pattern_join,pattern_displacement
     integer,parameter :: mirror_copy=1,linear_pattern=2,circular_pattern=3
     integer,parameter :: pattern_step=1,pattern_extent=2,pattern_full=3
 
@@ -97,6 +97,15 @@ module forcad_nurbs_construction
         integer :: mode=0,copies=1
         real(rk) :: direction(3)=[1.0_rk,0.0_rk,0.0_rk],origin(3)=0,angle=0
         integer :: spacing=pattern_step
+    end type
+
+    !> A checked copy placement shared by all members of one pattern position.
+    type, public :: pattern_transform
+        private
+        type(affine_map) :: map
+        logical :: ready=.false.,mirror=.false.
+    contains
+        procedure :: apply => apply_pattern_transform
     end type
 
     public :: loft_checked
@@ -182,30 +191,78 @@ module forcad_nurbs_construction
 
 contains
 
-    !> Return the exact affine placement of additional copy i relative to the original.
-    pure subroutine pattern_placement(pattern,i,linear,offset,pivot,error,step_angle)
+    !> Convert a direction and signed distance to a displacement without squaring large components.
+    !! Leave a missing or invalid direction for the operation to diagnose.
+    pure function pattern_displacement(direction,distance) result(vector)
+        real(rk),intent(in) :: direction(3),distance
+        real(rk) :: vector(3),largest
+        vector=direction
+        largest=maxval(abs(direction))
+        if (largest>0.and.ieee_is_finite(largest)) then
+            vector=direction/largest
+            vector=(vector/norm2(vector))*distance
+        end if
+    end function
+
+    !> Return the affine placement of additional copy i relative to the original.
+    !! Request prepared to reuse the transform on multiple members at that position.
+    pure subroutine pattern_placement(pattern,i,linear,offset,pivot,error,step_angle,diagnostic,prepared)
         type(geometry_pattern),intent(in) :: pattern
         integer,intent(in) :: i
         real(rk),intent(out) :: linear(3,3),offset(3),pivot(3)
         character(:),allocatable,intent(out) :: error
         real(rk),optional,intent(out) :: step_angle
+        type(debug),optional,intent(out) :: diagnostic
+        type(pattern_transform),optional,intent(out) :: prepared
+        type(debug) :: issue
+        type(affine_map) :: map
+
+        call resolve_placement(pattern,i,linear,offset,pivot,issue,step_angle)
+        if (issue%ok) then
+            if (present(prepared)) then
+                call prepare_spatial(prepared%map,linear,offset,pivot,issue)
+                prepared%ready=issue%ok
+                prepared%mirror=pattern%mode==mirror_copy
+            else
+                call prepare_spatial(map,linear,offset,pivot,issue)
+            end if
+        end if
+        if (present(diagnostic)) diagnostic=issue
+        error=''
+        if (.not.issue%ok) error=trim(issue%get_message())
+    end subroutine
+
+    pure subroutine resolve_placement(pattern,i,linear,offset,pivot,issue,step_angle)
+        type(geometry_pattern),intent(in) :: pattern
+        integer,intent(in) :: i
+        real(rk),intent(out) :: linear(3,3),offset(3),pivot(3)
+        type(debug),intent(out) :: issue
+        real(rk),optional,intent(out) :: step_angle
+        character(*),parameter :: op='pattern_placement'
         real(rk) :: angle,step,factor
         integer(int64) :: positions,index
         logical :: ok
+
         linear=reshape([1,0,0,0,1,0,0,0,1],[3,3])
         offset=0
         pivot=0
         if (present(step_angle)) step_angle=0
-        error='Choose a copy index between one and the number of additional copies.'
-        if (i<1.or.i>pattern%copies) return
-        error='Supply a nonzero, finite direction.'
-        if (.not.all(ieee_is_finite(pattern%direction)).or.all(pattern%direction==0)) return
+        if (i<1.or.i>pattern%copies) then
+            call construction_error(issue,op,1283,'The copy index is outside the pattern.', &
+                'Choose an index from one to the number of additional copies.')
+            return
+        end if
         select case(pattern%mode)
         case(mirror_copy)
-            error='Mirror creates one reflected copy.'
-            if (pattern%copies/=1.or.pattern%spacing/=pattern_step) return
+            if (pattern%copies/=1.or.pattern%spacing/=pattern_step) then
+                call construction_error(issue,op,1284,'Mirror creates one reflected copy.', &
+                    'Set copies to one and use step spacing.')
+                return
+            end if
             pivot=pattern%origin
             call plane_reflection(pattern%direction,linear,ok)
+            if (.not.ok) call construction_error(issue,op,1285,'The mirror plane has no finite normal.', &
+                'Supply a nonzero normal with finite coordinates.')
         case(linear_pattern)
             select case(pattern%spacing)
             case(pattern_step)
@@ -213,21 +270,31 @@ contains
             case(pattern_extent)
                 factor=real(i,rk)/real(pattern%copies,rk)
             case default
-                error='Choose step or total extent for a linear pattern.'
+                call construction_error(issue,op,1286,'The spacing mode is invalid for a linear pattern.', &
+                    'Choose step or total extent.')
                 return
             end select
-            error='Linear displacement exceeds the representable range.'
+            if (.not.all(ieee_is_finite(pattern%direction)).or.all(pattern%direction==0)) then
+                call construction_error(issue,op,1287,'The linear displacement must be finite and nonzero.', &
+                    'Choose a nonzero direction and signed distance.')
+                return
+            end if
             if (factor>1) then
-                if (any(abs(pattern%direction)>huge(factor)/factor)) return
+                if (any(abs(pattern%direction)>huge(factor)/factor)) then
+                    call construction_error(issue,op,1288,'The linear displacement exceeds the coordinate range.', &
+                        'Reduce the step or the number of copies.')
+                    return
+                end if
             end if
             offset=pattern%direction*factor
-            error='The requested linear spacing is too small to represent.'
-            if (all(offset==0)) return
-            ok=all(ieee_is_finite(offset))
+            if (all(offset==0)) call construction_error(issue,op,1289,'The linear spacing is too small to represent.', &
+                'Increase the extent or reduce the number of copies.')
         case(circular_pattern)
             pivot=pattern%origin
-            error='Supply a finite angle in degrees.'
-            if (.not.ieee_is_finite(pattern%angle)) return
+            if (.not.ieee_is_finite(pattern%angle)) then
+                call nonfinite_angle(issue,op)
+                return
+            end if
             select case(pattern%spacing)
             case(pattern_step)
                 step=pattern%angle
@@ -242,54 +309,87 @@ contains
                 step=sign(360.0_rk,pattern%angle)/real(positions,rk)
                 angle=sign(360.0_rk,pattern%angle)*(real(index,rk)/real(positions,rk))
             case default
-                error='Choose step, total extent or full circle for a circular pattern.'
+                call construction_error(issue,op,1290,'The spacing mode is invalid for a circular pattern.', &
+                    'Choose step, total extent or full circle.')
                 return
             end select
-            error='A circular copy coincides with the source. Use full circle to exclude the repeated endpoint.'
-            if (mod(angle,360.0_rk)==0) return
+            if (mod(angle,360.0_rk)==0) then
+                call construction_error(issue,op,1291,'A circular copy coincides with the source.', &
+                    'Choose full circle to exclude the repeated endpoint, or change the angle.')
+                return
+            end if
+            call axis_rotation(pattern%direction,angle,linear,ok,issue)
+            if (.not.ok) return
             if (present(step_angle)) step_angle=step
-            call axis_rotation(pattern%direction,angle,linear,ok)
         case default
-            error='Choose mirror, linear pattern or circular pattern.'
-            return
+            call construction_error(issue,op,1292,'The pattern operation is unknown.', &
+                'Choose mirror, linear pattern or circular pattern.')
         end select
-        error='The placement needs a finite origin and a representable transform.'
-        if (ok.and.all(ieee_is_finite(pivot))) error=''
     end subroutine
 
     !> Apply one placement to a source copy, preserving the orientation of mirrored volumes.
-    pure subroutine apply_pattern_placement(geometry,pattern,i,error)
+    pure subroutine apply_pattern_placement(geometry,pattern,i,error,diagnostic)
         class(*),intent(inout) :: geometry
         type(geometry_pattern),intent(in) :: pattern
         integer,intent(in) :: i
         character(:),allocatable,intent(out) :: error
+        type(debug),optional,intent(out) :: diagnostic
+        type(pattern_transform) :: placement
+        type(debug) :: issue
         real(rk) :: linear(3,3),offset(3),pivot(3)
-        logical :: ok
-        call pattern_placement(pattern,i,linear,offset,pivot,error)
-        if (len(error)>0) return
-        error='A pattern source must be a valid NURBS curve, surface or volume in physical space.'
+
+        call pattern_placement(pattern,i,linear,offset,pivot,error,diagnostic=issue,prepared=placement)
+        if (issue%ok) then
+            call placement%apply(geometry,issue)
+            if (.not.issue%ok) error=trim(issue%get_message())
+        end if
+        if (present(diagnostic)) diagnostic=issue
+    end subroutine
+
+    !> Apply a checked copy to one patch and optionally its right-handed feature frame.
+    pure subroutine apply_pattern_transform(self,geometry,diagnostic,frame)
+        class(pattern_transform),intent(inout) :: self
+        class(*),intent(inout) :: geometry
+        type(debug),intent(out) :: diagnostic
+        type(coordinate_frame),optional,intent(inout) :: frame
+        type(coordinate_frame) :: placed
+        logical :: valid
+
+        if (.not.self%ready) then
+            call construction_error(diagnostic,'apply_pattern_placement',1293,'The copy placement is unavailable.', &
+                'Prepare a valid placement with pattern_placement before applying it.')
+            return
+        end if
+        if (present(frame)) then
+            placed=frame
+            call self%map%place_frame(placed,self%mirror)
+            if (.not.placed%valid()) then
+                call construction_error(diagnostic,'apply_pattern_placement',1295, &
+                    'The placed frame is invalid.', 'Move the source frame or pivot closer to the origin.')
+                return
+            end if
+        end if
+        valid=.false.
         select type(geometry)
         type is(nurbs_curve)
-            if (.not.geometry%is_valid()) return
-            call geometry%transform(linear,offset,pivot,spatial=.true.)
-            ok=geometry%is_valid()
+            diagnostic=geometry%err
+            if (.not.diagnostic%ok) return
+            valid=geometry%is_valid()
+            if (valid) call place_curve(geometry,self%map,diagnostic)
         type is(nurbs_surface)
-            if (.not.geometry%is_valid()) return
-            call geometry%transform(linear,offset,pivot,spatial=.true.)
-            ok=geometry%is_valid()
+            diagnostic=geometry%err
+            if (.not.diagnostic%ok) return
+            valid=geometry%is_valid()
+            if (valid) call place_surface(geometry,self%map,diagnostic)
         type is(nurbs_volume)
-            if (.not.geometry%is_valid()) return
-            if (pattern%mode==mirror_copy) geometry=geometry%reparameterize([-1,-2,-3])
-            call geometry%transform(linear,offset,pivot,spatial=.true.)
-            ok=geometry%is_valid()
-        class default
-            return
+            diagnostic=geometry%err
+            if (.not.diagnostic%ok) return
+            valid=geometry%is_valid()
+            if (valid) call place_volume(geometry,self%map,diagnostic,self%mirror)
         end select
-        if (ok) then
-            error=''
-        else
-            error='The patch could not be placed in three-dimensional space.'
-        end if
+        if (.not.valid) call construction_error(diagnostic,'apply_pattern_placement',1294, &
+            'The pattern source is incomplete or unsupported.', 'Choose a valid NURBS curve, surface or volume.')
+        if (present(frame).and.diagnostic%ok) frame=placed
     end subroutine
 
     !> Return the boundary identifier after a pattern placement.

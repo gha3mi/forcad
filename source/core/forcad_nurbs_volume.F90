@@ -104,7 +104,7 @@ module forcad_nurbs_volume
     implicit none
 
     private
-    public :: transform_volume_set
+    public :: transform_volume_set, place_volume
     public nurbs_volume, nurbs_control_lattice
     public compute_Tgc, compute_dTgc, volume_geometry_derivative
 
@@ -430,6 +430,26 @@ contains
             !! Require full spatial rank for a 3D edit. Omit to permit projections.
 
         call transform_geometry(this%Xc,this%Xg,this%sample_bound,this%err,linear,translation,center,spatial,invertible=invertible)
+    end subroutine
+
+    !> Apply a prepared spatial transform to one checked patch.
+    pure subroutine place_volume(patch,map,err,mirror)
+        type(nurbs_volume), intent(inout) :: patch
+        type(affine_map), intent(inout) :: map
+        type(debug), intent(inout) :: err
+        logical, intent(in) :: mirror
+        type(nurbs_volume) :: reflected
+
+        if (mirror) then
+            ! Keep the original axes and control net intact if placement fails.
+            call orient(patch,[-1,-2,-3],reflected)
+            err=reflected%err
+            if (.not.err%ok) return
+            call map%place(reflected%Xc,reflected%Xg,reflected%sample_bound,err)
+            if (err%ok) patch=reflected
+        else
+            call map%place(patch%Xc,patch%Xg,patch%sample_bound,err)
+        end if
     end subroutine
 
     !> Validate all members before writing any controls or cached samples.

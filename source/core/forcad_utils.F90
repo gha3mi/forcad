@@ -129,7 +129,7 @@ module forcad_utils
     public :: ndgrid, hexahedron_Xc, rotation, solve
     public :: place_frame_controls
     public :: coordinate_frame, make_coordinate_frame, frame_from_points, align_frames
-    public :: axis_rotation,plane_reflection
+    public :: axis_rotation,plane_reflection,nonfinite_angle
     integer,parameter,public :: quad_perimeter(4)=[1,2,4,3]
     integer,parameter,public :: hex_face_perimeters(4,6)=reshape([1,3,7,5, 2,4,8,6, 1,2,6,5, 3,4,8,7, &
         1,2,4,3, 5,6,8,7],[4,6])
@@ -177,9 +177,11 @@ module forcad_utils
     contains
         procedure :: check => check_transform
         procedure :: apply => apply_transform
+        procedure :: place
+        procedure :: place_frame
     end type
 
-    public :: transform_geometry, check_linear_map
+    public :: transform_geometry, check_linear_map, prepare_spatial
 
     interface valid_trace_side
         module procedure valid_trace_scalar, valid_trace_vector
@@ -1718,6 +1720,17 @@ contains
             severity=debug_error)
     end subroutine
 
+    pure subroutine matrix_dimension_error(err)
+        type(debug), intent(out) :: err
+        call err%set( &
+            code=1013, &
+            category="geometry", &
+            location="transform", &
+            message="The matrix does not match the coordinate dimension.", &
+            suggestion="Supply one matrix row and column per coordinate.", &
+            severity=debug_error)
+    end subroutine
+
     pure subroutine prepare_map(map,n,err,linear,translation,center,spatial,angles,samples,invertible)
         type(affine_map), intent(inout) :: map
         integer, intent(in) :: n
@@ -1747,13 +1760,7 @@ contains
         if (present(invertible)) strict=invertible
         if (present(linear)) then
             if (size(linear,1)/=d.or.size(linear,2)/=d) then
-                call err%set( &
-                    code=1013, &
-                    category="geometry", &
-                    location="transform", &
-                    message="The matrix does not match the coordinate dimension.", &
-                    suggestion="Supply one matrix row and column per coordinate.", &
-                    severity=debug_error)
+                call matrix_dimension_error(err)
                 return
             end if
             ! An exact identity already establishes finiteness and full spatial rank.
@@ -1822,9 +1829,7 @@ contains
             map%offset=0
             if (present(center).and..not.map%move_only) map%offset(:d)=affine_offset(map%matrix(:d,:d),center=center)
             if (present(translation)) map%offset(:d)=map%offset(:d)+translation(:d)
-            if (n<d) then
-                if (all(map%matrix(n+1:d,:n)==0).and.all(map%offset(n+1:d)==0)) d=n
-            end if
+            d=embedded_dimension(map,n,d)
             map%dimension=d
             if (map%move_only) then
                 map%shift=maxval(abs(map%offset))
@@ -1876,6 +1881,58 @@ contains
         ! A conservative bound avoids evaluating an ordinary transform twice.
         map%limit=(huge(1.0_rk)-map%shift)/max(1.0_rk,map%gain)/(2*size(b))
     end subroutine
+
+    !> Prepare a 3D placement once, independently of the embedded dimensions of its members.
+    pure subroutine prepare_spatial(map,linear,translation,center,err)
+        type(affine_map), intent(out) :: map
+        real(rk), intent(in) :: linear(3,3),translation(3),center(3)
+        type(debug), intent(inout) :: err
+
+        call prepare_map(map,3,err,linear,translation,center)
+    end subroutine
+
+    !> Transport the placement frame with the same offset used for the controls.
+    pure subroutine place_frame(map,frame,mirror)
+        class(affine_map), intent(in) :: map
+        type(coordinate_frame), intent(inout) :: frame
+        logical, intent(in) :: mirror
+        frame%origin=matmul(map%matrix,frame%origin)+map%offset
+        frame%axes=matmul(map%matrix,frame%axes)
+        if (mirror) frame%axes(:,2)=-frame%axes(:,2)
+    end subroutine
+
+    !> Reuse a prepared spatial map while still checking each member's coordinates.
+    pure subroutine place(map,Xc,Xg,bound,err)
+        class(affine_map), intent(inout) :: map
+        real(rk), allocatable, intent(inout) :: Xc(:,:),Xg(:,:)
+        real(rk), intent(inout) :: bound
+        type(debug), intent(inout) :: err
+        integer :: n
+
+        if (.not.err%ok) return
+        if (allocated(Xc)) then
+            n=size(Xc,2)
+            if (n/=map%input) then
+                if (n>3) then
+                    call matrix_dimension_error(err)
+                    return
+                end if
+                map%input=n
+                map%dimension=embedded_dimension(map,n,3)
+            end if
+        end if
+        call map%check(Xc,Xg,bound,err)
+        if (err%ok) call map%apply(Xc,Xg,bound)
+    end subroutine
+
+    pure integer function embedded_dimension(map,n,d) result(dim)
+        type(affine_map), intent(in) :: map
+        integer, intent(in) :: n,d
+        dim=d
+        if (n<d) then
+            if (all(map%matrix(n+1:d,:n)==0).and.all(map%offset(n+1:d)==0)) dim=n
+        end if
+    end function
 
     pure subroutine transform_geometry(Xc,Xg,bound,err,linear,translation,center,spatial,angles,samples,invertible)
         real(rk), allocatable, intent(inout) :: Xc(:,:),Xg(:,:)

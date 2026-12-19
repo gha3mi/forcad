@@ -458,7 +458,6 @@ contains
                         if(.not.input_value(t%axis_vector(i),vector(i)))return
                     end do
                     if(all(vector==0))then
-                        if(.not.any(t%command==[extrude_command,revolve_command,sweep_command]))return
                         t%direction=0
                     else
                         vector=vector/maxval(abs(vector))
