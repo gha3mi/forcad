@@ -28,7 +28,17 @@ For existing geometry, you can [review the joins in an assembly](review-assembly
 
 Ask “Which commands can I use on this selection? Check their inputs without changing the model.” The Assistant can look up commands by name, shortcut or keyword. For example, `list_commands` with `{"query":"model.extrude","include_schema":true}` returns the arguments, approval requirement and Undo support for extrusion when available.
 
-If Studio rejects an input, ask the Assistant to check the selection, units and required arguments before trying again. **Approve for me** still runs the same input checks.
+Both approval modes use the same input checks. When an edit fails, read the reason in the status bar and open **Messages** for context and a suggested correction. An invalid edit leaves the previous model and Undo history intact.
+
+For an MCP client, read the `diagnostic` object when present. Its `code`, `category`, `location`, `message`, `suggestion` and `severity` fields identify the [original ForCAD cause](../reference/api.html#diagnostics) or a Studio check. A warning can accompany a successful edit. Check the returned counts before requesting any remaining work.
+
+For an inspection, check the relevant assembly, interface or probe for a nested `diagnostic`. For example, a valid probe can report a singular Jacobian (2095) or reversed orientation (2096). Its point remains available.
+
+| Request outcome | Next step |
+| --- | --- |
+| Invalid request (2101) | Use the argument path in `error` to correct the input. |
+| Review expired or the document changed (2102) | Inspect the current selection and request approval again. |
+| Edit declined (2103) | Keep the document unchanged. |
 
 ## Work with a result
 

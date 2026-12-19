@@ -143,10 +143,10 @@ module forcad_nurbs_volume
     !! connectivity after a control-count or spline-space change.
     !! @endwarning
     !!
-    !! Diagnostic codes are: 100 invalid argument or index; 101 shape mismatch;
-    !! 102--105 missing geometry state; 106 underdetermined fitting problem; 107
-    !! invalid parameters; 108 singular system or Jacobian; 109 iterative
-    !! nonconvergence; and 110 unsupported trivariate IGES export.
+    !! Inspect `err%has_error()` before using a result. The diagnostic category
+    !! identifies the operation's domain and the code identifies the cause.
+    !! A warning may accompany a usable result. Read `err%get_suggestion()`
+    !! for recovery guidance, then call `err%reset()` before retrying.
     !!
     !! @note Getter generics return allocatable copies of object-owned arrays.
     !! @endnote
@@ -4235,7 +4235,7 @@ contains
     !! the knot so nearest_Xg agrees with cmp_Xg(nearest_Xt).
     !! Invalid inputs return zero outputs; numerical or convergence failures
     !! retain a valid candidate when available. maxit=0 retains the seed and
-    !! reports code109. Caller-owned err bypasses and preserves this%err.
+    !! reports code 1316. Caller-owned err bypasses and preserves this%err.
     pure subroutine nearest_point2(this, point_Xg, tol, maxit, nearest_Xt, nearest_Xg, initial_Xt, err)
         class(nurbs_volume), intent(inout) :: this
         real(rk), intent(in), contiguous :: point_Xg(:)

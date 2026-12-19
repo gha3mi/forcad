@@ -137,10 +137,10 @@ module forcad_nurbs_curve
     !! coordinates are required to be finite and have at least one component;
     !! every constructor validates these requirements before replacing geometry.
     !!
-    !! Diagnostic codes use the following categories: 100 invalid argument or
-    !! index; 101 shape mismatch; 102--105 missing geometry state; 106
-    !! underdetermined fitting problem; 107 invalid parameters; 108 singular
-    !! system or mapping; and 109 iterative nonconvergence.
+    !! Inspect `err%has_error()` before using a result. The diagnostic category
+    !! identifies the operation's domain and the code identifies the cause.
+    !! A warning may accompany a usable result. Read `err%get_suggestion()`
+    !! for recovery guidance, then call `err%reset()` before retrying.
     !!
     !! @note Query methods return allocatable copies of owned arrays. Private
     !! storage prevents direct external mutation; mutating methods validate the

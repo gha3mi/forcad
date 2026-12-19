@@ -97,6 +97,39 @@ Check `patch%err%has_error()` before using a result. A warning can accompany a u
 
 Read the cause with `%get_code()`, `%get_category()`, `%get_location()`, `%get_message()`, `%get_suggestion()` and `%get_severity()`. Use `%format()` for plain text. A parametric model's `%message()` also includes the affected sample and feature when available.
 
+The code identifies the cause across curves, surfaces and volumes. The location identifies the operation that detected it. For example, a failed design sweep can report a geometry or integration code directly.
+
+| Range | Category | Covers |
+| --- | --- | --- |
+| 1000–1099 | `geometry` | Controls, weights, transformations and deformation |
+| 1100–1199 | `parameterization` | Knots, degrees, parameter intervals and evaluation |
+| 1200–1299 | `construction` | Profiles, fills and patterns |
+| 1300–1399 | `analysis` | Closest points, fitting and integration |
+| 1400–1499 | `multipatch` | Members, joins, continuity and shared controls |
+| 1500–1599 | `mesh` | Resolution, connectivity and conformity |
+| 1600–1699 | `design` | Expressions, feature dependencies and constraints |
+| 1700–1799 | `exchange` | File formats and I/O |
+
+Four earlier codes keep their specific meanings. **108** marks a failed quadrature contribution, **109** a nonlinear fit that did not converge, **110** an unsupported IGES volume and **205** incomplete or invalid assembly data. Use the ranges above for other causes. Studio reserves 2000–2099 for `workspace` and 2100–2199 for `assistant`.
+
+### Updating code that used earlier diagnostics
+
+Use `%has_error()` for a general failure check. If a program recovers from a specific cause, match the code at the operation that produced it. Several previous codes covered unrelated causes.
+
+| Previous code | Operation or cause | Current codes |
+| --- | --- | --- |
+| 100–103 | Controls, dimensions, frames or missing geometry | 1001–1035. For knots and evaluation see [parameter checks](#knot-values-and-parameter-intervals) and [sampling](#evaluation-and-sections). |
+| 100, 102, 108 | Constructing profiles, corners or fills | 1201–1282 by operation. Check the originating geometry code if a parent patch failed. |
+| 104 | Missing sampled export data | 1701 |
+| 105 | Nonfinite or nonpositive weight | 1003 |
+| 106 | Fewer samples than control points | 1321 |
+| 107 | Parameter, query point or solver inputs | 1163–1174, 1304–1312 or 1327–1329 |
+| 108–109 | Numerical failure or iteration limit | 108 for a failed quadrature contribution, 109 for a nonlinear fit that did not converge, 1316 for a projection iteration limit. See [analysis](#projection-fitting-and-integration) for other failures. |
+| 201–204 | Connections, splits and constraints | 1417–1424, 1431–1440. For a face extension see [face extension](#face-extension). |
+| 205 | Assembly state | 205 for incomplete or invalid data. Specific topology and sensitivity failures use 1441–1476. |
+| 206 | Interface sampling and mesh sizing | 1415–1416 and 1501–1506 |
+| 207–208 | Transforms, extension, quadrature or sensitivities | 1013–1025, 1407–1408 and 1436–1449 |
+
 ### Constructor dimensions
 
 With full knot vectors and `Xc`, `set` can infer the degrees. For a curve, subtract the number of point rows plus one from the knot count. For a surface or volume, ForCAD first tries each leading knot multiplicity minus one. If those degrees do not fit, exactly one valid combination must match the row count. The first parameter direction varies fastest.
@@ -115,6 +148,22 @@ For example, two knot vectors of length six with distinct knots and twelve point
 | 1146 | Precision cannot distinguish the uniform spans | Reduce the span count or increase the real precision. |
 
 The breakpoint constructor also accepts a spline space without `Xc` for fitting. If weights are supplied, their count must still match the control count.
+
+### Evaluation and sections
+
+A surface or volume `slice` returns the diagnostic on the extracted patch. The fixed direction follows the source wrapping policy by default. Use `patch%slice(axis, upper, wrap=.false.)` to take the literal upper trace of a wrapped direction. Retained directions keep their original wrapping.
+
+| Code | Cause | Correction |
+| --- | --- | --- |
+| 1026–1027 | Invalid frame or embedding | Supply an orthonormal frame and three coordinates per point. |
+| 1028–1029 | Incomplete spline or unrepresentable sample | Check the controls, knots and weights. Rescale large coordinates. |
+| 1030–1032 | Input or output of `put_to_nurbs` | Supply finite points spanning every parameter direction. |
+| 1033–1035 | Grid dimension or extracted controls | Use two or three grid coordinates. Rescale extreme controls and weights before extraction. |
+| 1150 | Invalid normalized position | Use a value from zero to one. |
+| 1160–1162 | Missing knots, invalid element or unstable Bernstein extraction | Select an active span and check its knot spacing. |
+| 1163–1167 | Parameter mapping or slice | Use finite, nonzero intervals and a parameter within the domain for an unwrapped slice. |
+| 1168–1172 | Trace, sample grid, parameter or derivative order | Use a trace of −1, 0 or 1. Supply finite coordinates and nonnegative orders for each direction. |
+| 1173–1174 | Wrapping or local derivatives exceed precision | Rescale the knot domain. |
 
 ### Profile construction
 
@@ -204,6 +253,16 @@ call assembly%transform(identity, translation=5.0_rk*frame%axes(:,3), &
 | 1024 | A spatial direction would collapse | Use nonzero factors and independent matrix columns. |
 | 1025 | Invalid rotation axis | Supply a finite, nonzero direction. |
 
+### Free-form deformation
+
+Pass `diagnostic=issue` to the control lattice's `fit`, `edit_handle`, `evaluate` or `rebase` method to get the cause alongside the error text.
+
+| Code | Cause | Correction |
+| --- | --- | --- |
+| 1040–1043, 1045 | Source controls, mask or lattice bounds | Include at least one movable point and at least two handles per direction. |
+| 1046–1048 | Invalid handle or displacement | Select an existing handle and provide a position or an offset in the chosen frame. |
+| 1049–1054 | Stale binding, pin mask or coordinate range | Match the original controls and pins. Refit after a topology change. |
+
 ### Control edits
 
 Curves, surfaces and volumes use the same `geometry` diagnostics. The location identifies `set`, `modify_xc` or `modify_wc`. Control indices start at one.
@@ -291,6 +350,12 @@ To check an existing join, pass its one-based index instead of `proposed`. Use `
 | 1427–1428 | Inconsistent coordinate dimensions or invalid assembly data | Check each member and its dimension before connecting it. |
 | 1429 | Geometry fails continuity | Match the oriented boundary controls and weights, then check derivatives for higher orders. |
 | 1430 | Orientation does not apply to this patch kind | Reverse surface edges or swap and flip volume face axes. |
+| 1431–1435 | Incompatible member split | Choose an active direction and a cut that preserves joins and wrapped seams. |
+| 1436–1440 | Interface quadrature or solver rows | Check the paired rules and the shared field numbering. |
+| 1441–1449 | Geometry sensitivities | Match local partials to the control layout and check nested dependencies. |
+| 1450–1458 | Block layout | Use finite, positive extents with connected faces and disjoint interiors. |
+| 1459–1466 | Radial layout | Check station order, radii and connected sector selections. |
+| 1467–1476 | Assembly membership, topology or shared edit | Use distinct members of the same rank. Verify orientations and boundary ownership before editing shared controls. |
 
 ### Mesh sizing
 
@@ -303,6 +368,25 @@ To check an existing join, pass its one-based index instead of `proposed`. Use `
 | 1501 | Node or cell indices would overflow | Reduce the counts or increase the target size. |
 | 1502 | Unequal face counts on a conforming mesh | Enable synchronization or match the mapped directions. |
 | 1503 | Invalid array shape or nonpositive counts | Supply a positive count for each direction and patch. |
+| 1504–1506 | Invalid sizing | Set a positive target size and consistent limits in each direction. |
+| 1507–1511 | Mesh dimension, cells or join coordinates | Check the sampled grids, cell nodes and coincident interface points. |
+
+Use `diagnostic=issue` on `get_conforming_mesh`, `check_volume_mesh_joins` or `join_volume_mesh` to inspect a failed join.
+
+### Projection, fitting and integration
+
+For `nearest_point2`, `ansatz`, `ansatz_element` and the measure routines, `err=issue` directs diagnostics to the caller and leaves the patch diagnostic unchanged. A failed integral may include valid contributions from other points. Check the diagnostic before using the total.
+
+| Code | Cause | Correction |
+| --- | --- | --- |
+| 1302–1303 | Measure overflow or missing geometry | Check the target and the scale of the combined measure. |
+| 1304–1312 | Closest-point inputs | Match the physical and parameter dimensions. Use a finite query, a valid seed and nonnegative solver limits. |
+| 1313–1318 | Projection failed | Try a closer seed. For 1316 increase the iteration limit. For extreme coordinates rescale the patch. |
+| 1320–1323 | Incompatible fitting data or rank deficiency | Provide enough independent samples and check the control count and weights. |
+| 1324–1326 | Rational fit failed | Check the initial weights and rescale the samples. |
+| 1327–1329 | Solver settings | Use a positive iteration limit and finite, nonnegative tolerances and damping. |
+| 1330 | A Gauss point rounds to the span boundary | Increase the knot spacing or use higher precision. |
+| 1331–1333 | Invalid Gauss rule or point | Use positive counts and a one-based point index within the rule. |
 
 ### Volume orientation
 
@@ -328,7 +412,7 @@ end program
 
 ### Face extension
 
-`extend_face` and `prepare_face_extension` report the same cause. These codes apply to the `extend_face` location in the `multipatch` category.
+`extend_face` and `prepare_face_extension` report the same cause. These codes apply to the `extend_face` location in the `multipatch` category. At this location, 201 became 1403–1405, 202 became 1401–1402, 205 became 1406 and 207 became 1407–1408.
 
 | Code | Cause | Correction |
 | --- | --- | --- |
@@ -340,3 +424,55 @@ end program
 | 1406 | Unsupported embedding | Use a volume with three physical coordinates. |
 | 1407 | Singular face centre | Repair the mapping or choose a regular face. |
 | 1408 | Zero, tangent or inward displacement | Direct the vector out of the volume. |
+
+### Parametric models
+
+Check `model%err` after regeneration. If an edit fails, the previous definitions and outputs remain available. Use `model%message()` to locate the affected feature, constraint or sample.
+
+| Code | Cause | Correction |
+| --- | --- | --- |
+| 1055–1058 | Unavailable patch edit | Select an editable feature and an existing control or section. |
+| 1601–1619 | Expression syntax, units or arithmetic | Check names, argument counts, dimensions and function domains. |
+| 1620–1639 | Dependency or parameter edit | Resolve cycles and references before renaming, removing or changing a driver. |
+| 1640–1663 | Feature definition | Match the source kind, frame, shape and number of inputs to the operation. |
+| 1664–1673, 1685 | Design sweep or sensitivity | Check driver and response names, sample columns and perturbation steps. |
+| 1674–1681, 1686 | Lookup or file operation | Verify the feature type, units, name prefix and data stream. |
+| 1682–1684, 1687–1699 | Regeneration or constrained sketch | Check the reported definition, driving dimensions and starting geometry. |
+
+This edit would make `Width` depend on itself through `Length`. ForCAD rejects it with code 1620. After the reset, changing the original driver to 25 mm gives a length of 50 mm.
+
+```fortran
+program retry_a_dimension
+    use forcad, only: parametric_model, rk
+    implicit none
+    type(parametric_model) :: model
+    real(rk) :: length
+
+    call model%set_parameter('Width', '20 mm')
+    call model%set_parameter('Length', '2 * Width')
+    if (model%err%has_error()) error stop model%message()
+
+    call model%set_parameter('Width', 'Length / 2')
+    if (model%err%get_code() /= 1620) error stop "Expected a cycle"
+    print '(a)', model%message()
+    print '(a)', trim(model%err%get_suggestion())
+    call model%err%reset()
+
+    call model%set_value('Width', 25.0_rk)
+    call model%get_parameter('Length', length)
+    if (model%err%has_error()) error stop model%message()
+    print '(f5.1)', length
+end program
+```
+
+### File export
+
+Pass `err=issue` to `export_Xth` or `export_vtk_legacy` to catch export failures. The VTK writer validates metadata before opening the destination. For a trivariate volume, extract the required boundary surfaces before writing IGES.
+
+| Code | Cause | Correction |
+| --- | --- | --- |
+| 1701–1704 | Missing samples, filename or write failure | Generate the samples and check the destination and available space. |
+| 1705–1708 | VTK size, encoding or connectivity | Choose ASCII or binary and use supported cells with one-based node IDs. |
+| 1709–1710 | VTK field layout | Supply one row per point or cell and one name per field. |
+| 1711 | Binary representation unavailable | Select ASCII output. |
+| 1750–1755 | Combined visualization data | Check member samples, coordinate dimensions, cell orders and combined size. |

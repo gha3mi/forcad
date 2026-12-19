@@ -1,5 +1,10 @@
 ## Unreleased
 
+- Preserve the original ForDebug diagnostic through parametric regeneration, constrained sketches, lattice edits, multipatch meshing, queries and file exchange. A failed edit keeps the previous geometry and Undo history.
+- Studio shows the cause of an edit failure in the status bar and the correction in Messages. The Assistant receives the same diagnostic fields. Invalid requests, stale approvals and declined changes have separate outcomes.
+- Skip fixed controls during lattice evaluation and avoid extra surface extraction for boundary queries. Parameter-only grids can still be exported without physical controls.
+- See the [diagnostic reference](https://gha3mi.github.io/forcad/page/reference/api.html#diagnostics) for the updated codes and their previous meanings. Codes 108, 109, 110 and 205 remain available for integration failure, fitting nonconvergence, volume IGES export and incomplete assembly data.
+
 - Mirror, Linear Pattern and Circular Pattern share one checked placement per copy. Studio and the Assistant identify the failed copy and keep the original ForDebug cause. A failed mirror leaves volume control ordering unchanged.
 - Fillet, Chamfer and boundary fills preserve the original ForDebug diagnostic in named features, Studio and the Assistant. Construction codes 1242–1252 and 1254–1282 identify corner and fill failures, including overlapping trims and mismatched shared edges. Assistant trim results include the selected control index.
 - Extrude, Revolve, Sweep and Loft preserve the original profile error in ForCAD, Studio and the Assistant. Signed axis errors from `reparameterize` now report 1147 (formerly 100). Construction codes 1201–1224 and 1230–1241 distinguish invalid directions, path tangents, section order and incompatible spline spaces. Minimum-twist sweeps reuse path samples during subdivision.
