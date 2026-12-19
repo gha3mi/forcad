@@ -21636,6 +21636,9 @@ contains
         correct=.true.
         do dir=1,2
             curve=surface%slice(dir,1.1_rk)
+            shifted=surface%slice(dir,5.1_rk,wrap=.false.)
+            correct=correct .and. shifted%err%get_code()==1167 .and. shifted%err%get_location()=="slice" .and. &
+                shifted%err%get_category()=="parameterization" .and. shifted%err%has_error()
             shifted=surface%slice(dir,5.1_rk)
             correct=correct .and. curve%is_valid() .and. curve%get_parameter_wrapping() &
                 .and. curve%get_parameter_topology()=="periodic"

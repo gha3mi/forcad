@@ -90,6 +90,13 @@ module forcad_nurbs_curve
 
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use forcad_kinds, only: rk
+    use forcad_utils, only: missing_controls, empty_knot_interval, save_iges_sections, check_fit_settings
+    use forcad_utils, only: check_quadrature, return_issue, quadrature_failure, invalid_spline, sample_overflow
+    use forcad_utils, only: mapping_dimension_error, mapping_extent_error, mapping_range_error, invalid_grid_embedding
+    use forcad_utils, only: missing_knots, invalid_trace, invalid_query_grid, nonfinite_query, negative_order
+    use forcad_utils, only: missing_samples, missing_filename, fit_rational_error, fit_count_error, fit_rank_error
+    use forcad_utils, only: fit_size_error, fit_control_failure, fit_cost_failure, fit_weight_failure
+    use forcad_utils, only: fit_nonconvergence
     use forcad_utils, only: check_refinement_source
     use forcad_utils, only: check_tensor_count, uniform_space, uniform_knots, breakpoint_count, breakpoint_knots
     use forcad_utils, only: check_knot_vector, update_knot_values, check_interior_parameter
@@ -104,7 +111,7 @@ module forcad_nurbs_curve
         basis_bspline_der_all_active, tensor_basis_derivatives2_local, map_parameter, periodic_topology, valid_weights, &
         nonuniform_weights, query_parameter_axis, normalize_rational_basis, restrict_control_net, map_parameter_values, &
         reparameterize_knots, reorient_patch, nearest_spline_point, nearest_sample_index
-    use fordebug, only: debug, debug_error
+    use fordebug, only: debug
 
     implicit none
 
@@ -643,7 +650,7 @@ contains
             points      = Xg,&
             elemConn    = elemConn,&
             vtkCellType = 4,&
-            encoding    = encoding)
+            encoding    = encoding,err=this%err)
     end subroutine
     !===============================================================================
 
@@ -666,36 +673,18 @@ contains
         if (.not. this%err%ok) return
 
         if (.not. allocated(this%Xc)) then
-            call this%err%set(&
-                code       = 102,&
-                severity   = debug_error,&
-                category   = "forcad_nurbs_curve",&
-                message    = "Control points are not set.",&
-                location   = "cmp_Xth_in_Xg",&
-                suggestion = "Call set(...) first before exporting.")
+            call missing_controls(this%err,"cmp_xth_in_xg")
             return
         end if
 
         if (.not. allocated(this%knot)) then
-            call this%err%set(&
-                code       = 103,&
-                severity   = debug_error,&
-                category   = "forcad_nurbs_curve",&
-                message    = "Knot vector is not set.",&
-                location   = "cmp_Xth_in_Xg",&
-                suggestion = "Call set(...) first before exporting.")
+            call missing_knots(this%err,"cmp_xth_in_xg")
             return
         end if
 
         ncoord = size(this%Xc, 2)
         if (ncoord < 2 .or. ncoord > 3) then
-            call this%err%set(&
-                code       = 100,&
-                severity   = debug_error,&
-                category   = "forcad_nurbs_curve",&
-                message    = "Invalid geometry dimension.",&
-                location   = "cmp_Xth_in_Xg",&
-                suggestion = "Use two- or three-dimensional control points before exporting.")
+            call invalid_grid_embedding(this%err,"cmp_xth_in_xg")
             return
         end if
 
@@ -704,13 +693,7 @@ contains
 
         U = active_knots(this%knot, this%nc, this%degree)
         if (size(U) < 2) then
-            call this%err%set(&
-                code       = 100,&
-                severity   = debug_error,&
-                category   = "forcad_nurbs_curve",&
-                message    = "Knot vector needs at least two active unique values.",&
-                location   = "cmp_Xth_in_Xg",&
-                suggestion = "Check the knot vector for sufficient unique values.")
+            call empty_knot_interval(this%err)
             return
         end if
 
@@ -914,13 +897,7 @@ contains
 
         if (.not. this%err%ok) return
         if (.not. allocated(this%Xc)) then
-            call this%err%set(&
-                code       = 102,&
-                severity   = debug_error,&
-                category   = "forcad_nurbs_curve",&
-                message    = "Control points are not set.",&
-                location   = "create",&
-                suggestion = "Call set(...) before create().")
+            call missing_controls(this%err,"create")
             return
         end if
         call query_parameters(this, "create", parameters, valid, res, Xt)
@@ -934,13 +911,7 @@ contains
                 this%Xc, wrap_parameters=this%wrap_parameters)
         end if
         if (.not. all(ieee_is_finite(points))) then
-            call this%err%set(&
-                code       = 108,&
-                severity   = debug_error,&
-                category   = "forcad_nurbs_curve",&
-                message    = "Sampled coordinates exceed the finite numerical range.",&
-                location   = "create",&
-                suggestion = "Rescale the control coordinates or use representable parameter values.")
+            call sample_overflow(this%err)
             return
         end if
         connectivity = elemConn_C0(size(parameters), 1)
@@ -1049,46 +1020,22 @@ contains
         if (.not. this%err%ok) return
 
         if (.not. allocated(this%Xc)) then
-            call this%err%set(&
-                code       = 102,&
-                severity   = debug_error,&
-                category   = "forcad_nurbs_curve",&
-                message    = "Control points are not set.",&
-                location   = "put_to_nurbs",&
-                suggestion = "Call set(...) first before mapping points to the NURBS curve.")
+            call missing_controls(this%err,"put_to_nurbs")
             return
         end if
         if (.not. allocated(this%knot)) then
-            call this%err%set(&
-                code       = 103,&
-                severity   = debug_error,&
-                category   = "forcad_nurbs_curve",&
-                message    = "Knot vector is not set.",&
-                location   = "put_to_nurbs",&
-                suggestion = "Call set(...) first before mapping points to the NURBS curve.")
+            call missing_knots(this%err,"put_to_nurbs")
             return
         end if
         if (size(X,1) < 1 .or. size(X,2) < 1) then
-            call this%err%set(&
-                code       = 101,&
-                severity   = debug_error,&
-                category   = "forcad_nurbs_curve",&
-                message    = "Input points must have at least one point and one coordinate.",&
-                location   = "put_to_nurbs",&
-                suggestion = "Provide X(:,:) with size(X,1) >= 1 and size(X,2) >= 1.")
+            call mapping_dimension_error(this%err)
             return
         end if
 
         min_X1 = minval(X(:,1))
         max_X1 = maxval(X(:,1))
         if (max_X1 <= min_X1) then
-            call this%err%set(&
-                code       = 100,&
-                severity   = debug_error,&
-                category   = "forcad_nurbs_curve",&
-                message    = "Input points have zero extent in the curve parameter direction.",&
-                location   = "put_to_nurbs",&
-                suggestion = "Provide points with distinct first-coordinate values.")
+            call mapping_extent_error(this%err)
             return
         end if
 
@@ -1097,9 +1044,7 @@ contains
         if (.not.this%err%ok) return
         Xg_new = this%cmp_Xg(Xt)
         if (size(Xg_new,1)/=size(X,1) .or. .not.all(ieee_is_finite(Xg_new))) then
-            call this%err%set(code=108,severity=debug_error,category="forcad_nurbs_curve",location="put_to_nurbs", &
-                message="Mapped curve points must be finite.", &
-                suggestion="Use geometry and ordering data with representable mapped points.")
+            call mapping_range_error(this%err)
             return
         end if
         call move_alloc(Xt, this%Xt)
@@ -1494,13 +1439,7 @@ contains
 
         ! check
         if (.not.allocated(this%Xc)) then
-            call this%err%set(&
-                code       = 102,&
-                severity   = debug_error,&
-                category   = "forcad_nurbs_curve",&
-                message    = "Control points are not set.",&
-                location   = "export_Xc",&
-                suggestion = "Call set(...) first before exporting.")
+            call missing_controls(this%err,"export_xc")
             return
         end if
 
@@ -1511,7 +1450,7 @@ contains
         end if
 
         call export_vtk_legacy(filename=filename, points=this%Xc, elemConn=elemConn, vtkCellType=3, &
-                               point_data=point_data, field_names=field_names, encoding=encoding)
+                               point_data=point_data, field_names=field_names, encoding=encoding,err=this%err)
     end subroutine
     !===============================================================================
 
@@ -1533,13 +1472,7 @@ contains
 
         ! check
         if (.not.allocated(this%Xg)) then
-            call this%err%set(&
-                code       = 104,&
-                severity   = debug_error,&
-                category   = "forcad_nurbs_curve",&
-                message    = "Geometry points are not set.",&
-                location   = "export_Xg",&
-                suggestion = "Generate Xg by calling create(...) before exporting.")
+            call missing_samples(this%err)
             return
         end if
 
@@ -1550,7 +1483,7 @@ contains
         end if
 
         call export_vtk_legacy(filename=filename, points=this%Xg, elemConn=elemConn, vtkCellType=3, &
-                               point_data=point_data, field_names=field_names, encoding=encoding)
+                               point_data=point_data, field_names=field_names, encoding=encoding,err=this%err)
     end subroutine
     !===============================================================================
 
@@ -1560,7 +1493,8 @@ contains
     !> license: BSD 3-Clause
     !> Export the one-dimensional active knot mesh to legacy VTK.
     !! Knot coordinates are embedded as \((u,0,0)\).
-    impure subroutine export_Xth(this, filename, point_data, field_names, encoding)
+    impure subroutine export_Xth(this, filename, point_data, field_names, encoding,err)
+        type(debug), optional, intent(out) :: err
         class(nurbs_curve), intent(in) :: this
         character(len=*), intent(in) :: filename
         real(rk), intent(in), contiguous, optional :: point_data(:,:)
@@ -1569,7 +1503,15 @@ contains
         integer, allocatable :: elemConn(:,:)
         real(rk), allocatable :: Xth(:,:), Xth1(:), Xth2(:), Xth3(:)
 
-        if (.not. this%err%ok) return
+        if (.not.this%err%ok) then
+            if (present(err)) err=this%err
+            return
+        end if
+        ! A parameter grid is defined by the knots, even before controls are fitted.
+        if (.not.allocated(this%knot)) then
+            if (present(err)) call missing_knots(err,"export_xth")
+            return
+        end if
 
         elemConn = this%cmp_elem_Xth()
         Xth1 = active_knots(this%knot, this%nc, this%degree)
@@ -1578,7 +1520,7 @@ contains
         call ndgrid(Xth1, Xth2, Xth3, Xth)
 
         call export_vtk_legacy(filename=filename, points=Xth, elemConn=elemConn, vtkCellType=3, &
-                               point_data=point_data, field_names=field_names, encoding=encoding)
+                               point_data=point_data, field_names=field_names, encoding=encoding,err=err)
     end subroutine
     !===============================================================================
 
@@ -1614,7 +1556,7 @@ contains
     !! [NIST publication](https://nvlpubs.nist.gov/nistpubs/Legacy/IR/nbsir88-3813.pdf).
     impure subroutine export_iges(this, filename)
         use forIGES, only: Gsection_t, Dentry_t, entity126_t, DElist_t, PElist_t,&
-                           makeSsection, makeGsection, makeDPsections, writeIGESfile, wp
+                           makeSsection, makeGsection, makeDPsections, wp
 
         class(nurbs_curve), intent(inout) :: this
             !! Valid initialized curve. Existing diagnostic errors suppress export.
@@ -1636,6 +1578,14 @@ contains
         logical :: closed, periodic
 
         if (.not. this%err%ok) return
+        if (len_trim(filename)==0) then
+            call missing_filename(this%err,"export_iges")
+            return
+        end if
+        if (.not.this%is_valid()) then
+            call invalid_spline(this%err,"export_iges")
+            return
+        end if
 
         ! Parameters for IGES knot vector
         K = this%nc - 1
@@ -1765,7 +1715,7 @@ contains
         call makeDPsections(Dlist, Plist, Dsection, Psection)
 
         ! Write IGES file
-        call writeIGESfile(filename, Ssec_out, Gsection, Dsection, Psection)
+        call save_iges_sections(filename,Ssec_out,Gsection,Dsection,Psection,this%err)
 
         ! Cleanup
         call Dlist%delete()
@@ -1920,13 +1870,7 @@ contains
         if (.not. this%err%ok) return
 
         if (.not. allocated(this%knot)) then
-            call this%err%set(&
-                code       = 103,&
-                severity   = debug_error,&
-                category   = "forcad_nurbs_curve",&
-                message    = "Knot vector is not set.",&
-                location   = "cmp_nc",&
-                suggestion = "Call set(...) first before computing nc.")
+            call missing_knots(this%err,"cmp_nc")
             return
         end if
         this%nc = size(this%knot) - this%degree - 1
@@ -2064,9 +2008,7 @@ contains
         if (bypass) call err%reset()
         if (.not.err%ok) return
         if (.not.allocated(this%Xc) .or. &
-            .not.allocated(this%knot)) call err%set( &
-            code=103,severity=debug_error,category="forcad_nurbs_curve",location="bezier", &
-            message="Spline geometry is not initialized.",suggestion="Set knots and controls before Bezier extraction.")
+            .not.allocated(this%knot)) call invalid_spline(err,"bezier")
     end subroutine bezier_check
 
 
@@ -2183,9 +2125,7 @@ contains
 
         patch%err=this%err
         if (.not.patch%err%ok) return
-        if (.not.this%is_valid()) call patch%err%set(code=102,severity=debug_error,category="forcad_nurbs_curve",location=location, &
-            message="Complete valid curve geometry is required.", &
-            suggestion="Initialize knots, controls and any weights before this operation.")
+        if (.not.this%is_valid()) call invalid_spline(patch%err,location)
     end subroutine prepare_result
 
 
@@ -2389,18 +2329,11 @@ contains
         valid = .false.
         if (.not. this%err%ok) return
         if (.not. valid_trace_side(side)) then
-            call this%err%set(code=100,severity=debug_error,category="forcad_nurbs_curve",location=location, &
-                message="Invalid knot trace selector.",suggestion="Use -1, 0, or 1 for each parameter direction.")
+            call invalid_trace(this%err,location)
             return
         end if
         if (.not. allocated(this%knot)) then
-            call this%err%set(&
-                code       = 103,&
-                severity   = debug_error,&
-                category   = "forcad_nurbs_curve",&
-                message    = "Curve derivatives require a valid knot vector and control count.",&
-                location   = location,&
-                suggestion = "Set the curve before evaluating basis derivatives.")
+            call missing_knots(this%err,location)
             return
         end if
         valid = this%degree >= 0 .and. this%nc > this%degree .and. &
@@ -2409,13 +2342,7 @@ contains
             valid = size(this%Wc) == this%nc
         end if
         if (.not. valid) then
-            call this%err%set(&
-                code       = 103,&
-                severity   = debug_error,&
-                category   = "forcad_nurbs_curve",&
-                message    = "Curve derivative state is inconsistent.",&
-                location   = location,&
-                suggestion = "Use matching finite knots, degree, control count, and positive weights.")
+            call invalid_spline(this%err,location)
         end if
     end subroutine
     !===============================================================================
@@ -2440,13 +2367,7 @@ contains
         if (.not. valid) then
             if (allocated(parameters)) deallocate(parameters)
             allocate(parameters(0))
-            call this%err%set(&
-                code       = 107,&
-                severity   = debug_error,&
-                category   = "forcad_nurbs_curve",&
-                message    = "Curve queries require nonempty finite parameter values.",&
-                location   = location,&
-                suggestion = "Supply finite Xt, res >= 1, or create a parameter cache first.")
+            call invalid_query_grid(this%err,location)
         end if
     end subroutine
     !===============================================================================
@@ -2465,13 +2386,7 @@ contains
         if (.not. valid) return
         valid = ieee_is_finite(Xt)
         if (.not. valid) then
-            call this%err%set(&
-                code       = 107,&
-                severity   = debug_error,&
-                category   = "forcad_nurbs_curve",&
-                message    = "Curve query parameters must be finite.",&
-                location   = location,&
-                suggestion = "Use a finite parameter value.")
+            call nonfinite_query(this%err,location)
         end if
     end subroutine
     !===============================================================================
@@ -2547,14 +2462,12 @@ contains
             allocate(Dgc(0,0))
             return
         end if
-        if (order < 0 .or. .not. all(ieee_is_finite(Xt))) then
-            call this%err%set(&
-                code       = 107,&
-                severity   = debug_error,&
-                category   = "forcad_nurbs_curve",&
-                message    = "Active curve derivative inputs must be finite with nonnegative order.",&
-                location   = "derivative_order_active_vector",&
-                suggestion = "Use finite parameters and order >= 0.")
+        if (order < 0) then
+            call negative_order(this%err,"derivative_order_active_vector")
+        else if (.not. all(ieee_is_finite(Xt))) then
+            call nonfinite_query(this%err,"derivative_order_active_vector")
+        end if
+        if (.not.this%err%ok) then
             allocate(first_active(0))
             allocate(Dgc(0,0))
             return
@@ -2604,14 +2517,12 @@ contains
             allocate(Dgc(0))
             return
         end if
-        if (order < 0 .or. .not. ieee_is_finite(Xt)) then
-            call this%err%set(&
-                code       = 107,&
-                severity   = debug_error,&
-                category   = "forcad_nurbs_curve",&
-                message    = "Active curve derivative input must be finite with nonnegative order.",&
-                location   = "derivative_order_active_scalar",&
-                suggestion = "Use a finite parameter and order >= 0.")
+        if (order < 0) then
+            call negative_order(this%err,"derivative_order_active_scalar")
+        else if (.not. ieee_is_finite(Xt)) then
+            call nonfinite_query(this%err,"derivative_order_active_scalar")
+        end if
+        if (.not.this%err%ok) then
             allocate(Dgc(0))
             return
         end if
@@ -2650,24 +2561,17 @@ contains
         real(rk), allocatable :: parameters(:)
         logical :: valid
 
-        call check_derivative_state(this, "derivative_order_vector", valid, side)
-        if (.not. valid) then
+        if (.not.this%err%ok) then
             allocate(Dgc(0,0))
             return
         end if
         if (order < 0) then
-            call this%err%set(&
-                code       = 100,&
-                severity   = debug_error,&
-                category   = "forcad_nurbs_curve",&
-                message    = "Derivative order must be nonnegative.",&
-                location   = "derivative_order_vector",&
-                suggestion = "Use order >= 0; order zero returns the basis functions.")
+            call negative_order(this%err,"derivative_order_vector")
             allocate(Dgc(0,0))
             return
         end if
 
-        call query_parameters(this, "derivative_order_vector", parameters, valid, res, Xt)
+        call query_parameters(this, "derivative_order_vector", parameters, valid, res, Xt,side=side)
         if (.not. valid) then
             allocate(Dgc(0,0))
             return
@@ -2715,13 +2619,9 @@ contains
             return
         end if
         if (order < 0) then
-            call this%err%set(&
-                code       = 100,&
-                severity   = debug_error,&
-                category   = "forcad_nurbs_curve",&
-                message    = "Derivative order must be nonnegative.",&
-                location   = "derivative_order_scalar",&
-                suggestion = "Use order >= 0; order zero returns the basis functions.")
+            call negative_order(this%err,"derivative_order_scalar")
+        end if
+        if (.not.this%err%ok) then
             allocate(Dgc(0))
             return
         end if
@@ -3118,8 +3018,7 @@ contains
         if (present(error_bound)) error_bound=0.0_rk
         if (.not.this%err%ok) return
         if (.not.this%is_valid()) then
-            call this%err%set(code=103,severity=debug_error,category="forcad_nurbs_curve",location="remove_knots", &
-                message="Knot removal requires valid geometry.",suggestion="Initialize valid controls, knots and weights.")
+            call invalid_spline(this%err,"remove_knots")
             return
         end if
         knots=this%knot
@@ -3503,9 +3402,7 @@ contains
         end if
         parameters=0.0_rk
         if (.not.allocated(this%Xc) .or. .not.allocated(this%knot)) then
-            call status%set(code=103,severity=debug_error,category="forcad_nurbs_curve",location="nearest_point2", &
-                message="Curve geometry is not initialized.", &
-                suggestion="Set knots and controls before nearest-point projection.")
+            call invalid_spline(status,"nearest_point2")
         else
             if (present(initial_Xt)) initial=[initial_Xt]
             call nearest_spline_point(this%Xc,this%Wc,[this%nc],[this%degree],this%knot,point_Xg,tol,maxit, &
@@ -3649,7 +3546,7 @@ contains
         real(rk) :: basis(0:this%degree), gradient(0:this%degree,1), unused_hessian(0,1,1)
         real(rk), target :: tangent(curve_ncoord(this))
         real(rk) :: partial
-        integer :: nq, invalid_points
+        integer :: nq, invalid_points, total_points
 #if defined(__NVCOMPILER_STDPAR_GPU) || defined(__GFORTRAN__)
         integer :: span
 #endif
@@ -3671,15 +3568,13 @@ contains
                 size(this%Xc,2)>0 .and. all(ieee_is_finite(this%Xc))
             if (allocated(this%Wc)) ready = ready .and. size(this%Wc)==this%nc .and. valid_weights(this%Wc)
         end if
-        if (.not. ready .or. nq<1) then
-            call diagnostic%set(code=merge(100,103,ready),severity=debug_error,category="forcad_nurbs_curve", &
-                message="Length integration requires valid geometry and a positive quadrature count.",location="cmp_length", &
-                suggestion="Set finite controls, valid knots and positive weights; use ngauss >= 1.")
-            if (present(err)) then
-                err=diagnostic
-            else
-                this%err=diagnostic
-            end if
+        if (.not.ready) then
+            call invalid_spline(diagnostic,"cmp_length")
+        else
+            call check_quadrature([nq],"cmp_length",total_points,diagnostic)
+        end if
+        if (.not.diagnostic%ok) then
+            call return_issue(this%err,diagnostic,err)
             return
         end if
         call gauss_leg([0.0_rk,1.0_rk],nq-1,Xksi,Wksi)
@@ -3698,17 +3593,9 @@ contains
 #endif
         if (.not. ieee_is_finite(length)) then
             length = partial
-            invalid_points = max(invalid_points,108)
+            invalid_points = max(invalid_points,2)
         end if
-        if (invalid_points==0) return
-        call diagnostic%set(code=invalid_points,severity=debug_error,category="forcad_nurbs_curve", &
-            message="Some curve quadrature points have unrepresentable, singular or inverted mappings.",location="cmp_length", &
-            suggestion="Use regular geometry and a scale that represents its derivatives and measure.")
-        if (present(err)) then
-            err=diagnostic
-        else
-            this%err=diagnostic
-        end if
+        if (invalid_points/=0) call quadrature_failure(this%err,"cmp_length",invalid_points==1,err)
 
     contains
 
@@ -3729,7 +3616,7 @@ contains
                 parameter = this%knot(span)+Xksi(point)*width
                 if (.not. ieee_is_finite(parameter) .or. parameter<=this%knot(span) .or. &
                     parameter>=this%knot(span+1)) then
-                    invalid_points = max(invalid_points,107)
+                    invalid_points = max(invalid_points,1)
                     cycle
                 end if
                 if (this%rational) then
@@ -3740,11 +3627,11 @@ contains
                 call curve_frame(this%Xc(first:first+this%degree,:),gradient,width,Wksi(point),strict_, &
                     tangent,speed,contribution,valid)
                 if (.not.valid) then
-                    invalid_points = max(invalid_points,108)
+                    invalid_points = max(invalid_points,2)
                     cycle
                 end if
                 if (cell_sum>huge(cell_sum)-contribution) then
-                    invalid_points = max(invalid_points,108)
+                    invalid_points = max(invalid_points,2)
                     cycle
                 end if
                 cell_sum = cell_sum+contribution
@@ -4163,7 +4050,7 @@ contains
     !!
     !! **Numerical method.** The banded normal equations are the low-memory
     !! primary path. `solve_least_squares_qr` is allocated only after their
-    !! failure and rejects numerically rank-deficient data with code 108.
+    !! failure and rejects numerically rank-deficient data with code 1322.
     pure subroutine lsq_fit_bspline(this, Xt, Xdata, ndata)
         use forcad_utils, only: solve_least_squares_qr, solve_spd_banded
         class(nurbs_curve), intent(inout) :: this
@@ -4180,24 +4067,12 @@ contains
         if (.not. this%err%ok) return
 
         if (this%is_rational()) then
-            call this%err%set(&
-                code       = 100,&
-                severity   = debug_error,&
-                category   = "forcad_nurbs_curve",&
-                message    = "Polynomial fitting cannot retain nonuniform rational weights.",&
-                location   = "lsq_fit_bspline",&
-                suggestion = "Use lsq_fit_nurbs() or reset the curve with uniform weights.")
+            call fit_rational_error(this%err)
             return
         end if
 
         if (this%nc > ndata) then
-            call this%err%set(&
-                code       = 106,&
-                severity   = debug_error,&
-                category   = "forcad_nurbs_curve",&
-                message    = "Too few data points for the requested number of control points.",&
-                location   = "lsq_fit_bspline",&
-                suggestion = "Use nc <= ndata: reduce nc or increase the number of data points.")
+            call fit_count_error(this%err,"lsq_fit_bspline")
             return
         end if
 
@@ -4238,13 +4113,7 @@ contains
             Xsol = solve_least_squares_qr(design, Xdata(1:ndata,:))
         end if
         if (size(Xsol,1) /= this%nc .or. size(Xsol,2) /= dim_) then
-            call this%err%set(&
-                code       = 108,&
-                severity   = debug_error,&
-                category   = "forcad_nurbs_curve",&
-                message    = "The least-squares design is numerically rank deficient.",&
-                location   = "lsq_fit_bspline",&
-                suggestion = "Use distinct parameters with full spline-space coverage or reduce nc.")
+            call fit_rank_error(this%err)
             return
         end if
         this%Xc = Xsol
@@ -4336,24 +4205,12 @@ contains
         if (.not. this%err%ok) return
 
         if (this%nc > ndata) then
-            call this%err%set(&
-                code       = 106,&
-                severity   = debug_error,&
-                category   = "forcad_nurbs_curve",&
-                message    = "Too few data points for the requested number of control points.",&
-                location   = "lsq_fit_nurbs",&
-                suggestion = "Use nc <= ndata: reduce nc or increase number of data points.")
+            call fit_count_error(this%err,"lsq_fit_nurbs")
             return
         end if
 
         if (this%nc < 2) then
-            call this%err%set(&
-                code       = 106,&
-                severity   = debug_error,&
-                category   = "forcad_nurbs_curve",&
-                message    = "Too few control points for NURBS least-squares fitting.",&
-                location   = "lsq_fit_nurbs",&
-                suggestion = "Use nc >= 2 before calling lsq_fit_nurbs.")
+            call fit_size_error(this%err)
             return
         end if
 
@@ -4370,19 +4227,8 @@ contains
         if (present(mu0))       mu     = mu0
         if (present(reg_logw))  regw   = reg_logw
 
-        if (maxit_ < 1 .or. .not. ieee_is_finite(tol_) .or. tol_ < 0.0_rk .or. &
-            .not. ieee_is_finite(lamx_) .or. lamx_ < 0.0_rk .or. &
-            .not. ieee_is_finite(mu) .or. mu < 0.0_rk .or. &
-            .not. ieee_is_finite(regw) .or. regw < 0.0_rk) then
-            call this%err%set(&
-                code       = 107,&
-                severity   = debug_error,&
-                category   = "forcad_nurbs_curve",&
-                message    = "Invalid nonlinear fitting controls.",&
-                location   = "lsq_fit_nurbs",&
-                suggestion = "Use maxit > 0 and finite, nonnegative tolerances and damping.")
-            return
-        end if
+        call check_fit_settings(maxit_,tol_,lamx_,mu,regw,this%err)
+        if (.not.this%err%ok) return
         mu = min(mu, damping_max)
         regw = min(regw, damping_max)
 
@@ -4457,13 +4303,7 @@ contains
                     trial_pending = .false.
                     cycle
                 end if
-                call this%err%set(&
-                    code       = 108,&
-                    severity   = debug_error,&
-                    category   = "forcad_nurbs_curve",&
-                    message    = "Banded rational control-point solve failed.",&
-                    location   = "lsq_fit_nurbs",&
-                    suggestion = "Check parameter coverage or increase lambda_xc.")
+                call fit_control_failure(this%err)
                 return
             end if
 
@@ -4535,13 +4375,7 @@ contains
                 cost_prev = cost_now
             else
                 if (.not. ieee_is_finite(cost_now)) then
-                    call this%err%set(&
-                        code       = 108,&
-                        severity   = debug_error,&
-                        category   = "forcad_nurbs_curve",&
-                        message    = "Nonlinear fitting produced a nonfinite residual.",&
-                        location   = "lsq_fit_nurbs",&
-                        suggestion = "Check the data, weights, and parameter coverage.")
+                    call fit_cost_failure(this%err)
                     return
                 end if
                 this%Xc = Xsol
@@ -4561,13 +4395,7 @@ contains
             delta_u = solve_spd_banded(Jband, Jrhs)
             if (size(delta_u,1) /= this%nc .or. size(delta_u,2) /= 1 .or. &
                 any(.not. ieee_is_finite(delta_u))) then
-                call this%err%set(&
-                    code       = 108,&
-                    severity   = debug_error,&
-                    category   = "forcad_nurbs_curve",&
-                    message    = "Sparse rational weight solve failed.",&
-                    location   = "lsq_fit_nurbs",&
-                    suggestion = "Increase mu0 or reg_logw for the rational weight update.")
+                call fit_weight_failure(this%err)
                 return
             end if
             delta_u(:,1) = v - delta_u(:,1)
@@ -4591,13 +4419,7 @@ contains
                 end do
             end if
             this%rational = nonuniform_weights(this%Wc)
-            call this%err%set(&
-                code       = 109,&
-                severity   = debug_error,&
-                category   = "forcad_nurbs_curve",&
-                message    = "Nonlinear NURBS fitting did not converge.",&
-                location   = "lsq_fit_nurbs",&
-                suggestion = "Increase maxit or mu0, or relax tol for this data set.")
+            call fit_nonconvergence(this%err)
         end if
     end subroutine
     !===============================================================================

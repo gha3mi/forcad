@@ -127,7 +127,13 @@ module forcad_utils
     public :: refinement_growth, refinement_fits, refinement_overflow, check_refinement_source
     public :: check_knot_vector, update_knot_values, check_interior_parameter, check_parameter_range, invalid_knot_direction
     public :: ndgrid, hexahedron_Xc, rotation, solve
-    public :: place_frame_controls
+    public :: place_frame_controls, invalid_frame, invalid_embedding
+    public :: missing_controls, empty_knot_interval, save_iges_sections, check_fit_settings, check_quadrature
+    public :: return_issue, quadrature_failure, invalid_spline, sample_overflow, mapping_dimension_error
+    public :: mapping_extent_error, mapping_range_error, invalid_grid_embedding, missing_knots, invalid_element
+    public :: invalid_trace, invalid_query_grid, nonfinite_query, query_dimension_error, negative_order
+    public :: missing_samples, missing_filename, fit_rational_error, fit_count_error, fit_rank_error, fit_size_error
+    public :: fit_control_failure, fit_cost_failure, fit_weight_failure, fit_nonconvergence
     public :: coordinate_frame, make_coordinate_frame, frame_from_points, align_frames
     public :: axis_rotation,plane_reflection,nonfinite_angle
     integer,parameter,public :: quad_perimeter(4)=[1,2,4,3]
@@ -438,15 +444,364 @@ module forcad_utils
 
 contains
 
+    pure subroutine invalid_spline(status,location)
+        type(debug), intent(inout) :: status
+        character(*), intent(in) :: location
+
+        call status%set( &
+            code=1028, &
+            category="geometry", &
+            location=location, &
+            message="Complete spline geometry is required.", &
+            suggestion="Initialize matching control points, knots, degrees and weights.", &
+            severity=debug_error)
+    end subroutine invalid_spline
+
+    pure subroutine sample_overflow(status)
+        type(debug), intent(inout) :: status
+
+        call status%set( &
+            code=1029, &
+            category="geometry", &
+            location="create", &
+            message="A sampled point is outside the finite coordinate range.", &
+            suggestion="Rescale the controls or choose representable parameter values.", &
+            severity=debug_error)
+    end subroutine sample_overflow
+
+    pure subroutine mapping_dimension_error(status)
+        type(debug), intent(inout) :: status
+
+        call status%set( &
+            code=1030, &
+            category="geometry", &
+            location="put_to_nurbs", &
+            message="The input has too few points or coordinates.", &
+            suggestion="Supply at least one row and one coordinate per parameter direction.", &
+            severity=debug_error)
+    end subroutine mapping_dimension_error
+
+    pure subroutine mapping_extent_error(status)
+        type(debug), intent(inout) :: status
+
+        call status%set( &
+            code=1031, &
+            category="geometry", &
+            location="put_to_nurbs", &
+            message="The input has zero extent in a parameter direction.", &
+            suggestion="Use points that span each parameter direction.", &
+            severity=debug_error)
+    end subroutine mapping_extent_error
+
+    pure subroutine mapping_range_error(status)
+        type(debug), intent(inout) :: status
+
+        call status%set( &
+            code=1032, &
+            category="geometry", &
+            location="put_to_nurbs", &
+            message="The mapped coordinates are incomplete or nonfinite.", &
+            suggestion="Rescale the input coordinates and the control net.", &
+            severity=debug_error)
+    end subroutine mapping_range_error
+
+    pure subroutine invalid_grid_embedding(status,location)
+        type(debug), intent(inout) :: status
+        character(*), intent(in) :: location
+
+        call status%set( &
+            code=1033, &
+            category="geometry", &
+            location=location, &
+            message="The grid requires two or three physical coordinates.", &
+            suggestion="Supply planar or spatial control points.", &
+            severity=debug_error)
+    end subroutine invalid_grid_embedding
+
+    pure subroutine missing_knots(status,location)
+        type(debug), intent(inout) :: status
+        character(*), intent(in) :: location
+
+        call status%set( &
+            code=1160, &
+            category="parameterization", &
+            location=location, &
+            message="A knot vector is missing.", &
+            suggestion="Initialize a knot vector in every parameter direction.", &
+            severity=debug_error)
+    end subroutine missing_knots
+
+    pure subroutine invalid_element(status,location)
+        type(debug), intent(inout) :: status
+        character(*), intent(in) :: location
+
+        call status%set( &
+            code=1161, &
+            category="parameterization", &
+            location=location, &
+            message="The requested active element does not exist.", &
+            suggestion="Choose a one-based index within the active element count.", &
+            severity=debug_error)
+    end subroutine invalid_element
+
+    pure subroutine invalid_trace(status,location)
+        type(debug), intent(inout) :: status
+        character(*), intent(in) :: location
+
+        call status%set( &
+            code=1168, &
+            category="parameterization", &
+            location=location, &
+            message="The knot trace selector is invalid.", &
+            suggestion="Use -1, 0 or 1 for each parameter direction.", &
+            severity=debug_error)
+    end subroutine invalid_trace
+
+    pure subroutine invalid_query_grid(status,location)
+        type(debug), intent(inout) :: status
+        character(*), intent(in) :: location
+
+        call status%set( &
+            code=1169, &
+            category="parameterization", &
+            location=location, &
+            message="A parameter direction has no usable samples.", &
+            suggestion="Supply finite parameters, a positive resolution or a previously created grid.", &
+            severity=debug_error)
+    end subroutine invalid_query_grid
+
+    pure subroutine nonfinite_query(status,location)
+        type(debug), intent(inout) :: status
+        character(*), intent(in) :: location
+
+        call status%set( &
+            code=1170, &
+            category="parameterization", &
+            location=location, &
+            message="A query parameter is not finite.", &
+            suggestion="Use only finite parameter values.", &
+            severity=debug_error)
+    end subroutine nonfinite_query
+
+    pure subroutine query_dimension_error(status,location)
+        type(debug), intent(inout) :: status
+        character(*), intent(in) :: location
+
+        call status%set( &
+            code=1171, &
+            category="parameterization", &
+            location=location, &
+            message="The parameter coordinates do not match the spline rank.", &
+            suggestion="Supply one parameter per direction for each query point.", &
+            severity=debug_error)
+    end subroutine query_dimension_error
+
+    pure subroutine negative_order(status,location)
+        type(debug), intent(inout) :: status
+        character(*), intent(in) :: location
+
+        call status%set( &
+            code=1172, &
+            category="parameterization", &
+            location=location, &
+            message="A derivative order is negative.", &
+            suggestion="Use nonnegative orders. Order zero returns the basis itself.", &
+            severity=debug_error)
+    end subroutine negative_order
+
+    pure subroutine missing_samples(status)
+        type(debug), intent(inout) :: status
+
+        call status%set( &
+            code=1701, &
+            category="exchange", &
+            location="export_xg", &
+            message="The geometry has no sampled points.", &
+            suggestion="Call create before exporting sampled geometry.", &
+            severity=debug_error)
+    end subroutine missing_samples
+
+    pure subroutine missing_filename(status,location)
+        type(debug), intent(inout) :: status
+        character(*), intent(in) :: location
+
+        call status%set( &
+            code=1702, &
+            category="exchange", &
+            location=location, &
+            message="The output filename is empty.", &
+            suggestion="Provide a destination filename.", &
+            severity=debug_error)
+    end subroutine missing_filename
+
+    pure subroutine fit_rational_error(status)
+        type(debug), intent(inout) :: status
+
+        call status%set( &
+            code=1320, &
+            category="analysis", &
+            location="lsq_fit_bspline", &
+            message="Polynomial fitting cannot preserve nonuniform weights.", &
+            suggestion="Use lsq_fit_nurbs or reset the patch with uniform weights.", &
+            severity=debug_error)
+    end subroutine fit_rational_error
+
+    pure subroutine fit_count_error(status,location)
+        type(debug), intent(inout) :: status
+        character(*), intent(in) :: location
+
+        call status%set( &
+            code=1321, &
+            category="analysis", &
+            location=location, &
+            message="A direction has fewer samples than control points.", &
+            suggestion="Add samples or reduce the control count in that direction.", &
+            severity=debug_error)
+    end subroutine fit_count_error
+
+    pure subroutine fit_rank_error(status)
+        type(debug), intent(inout) :: status
+
+        call status%set( &
+            code=1322, &
+            category="analysis", &
+            location="lsq_fit_bspline", &
+            message="The least-squares design is numerically rank deficient.", &
+            suggestion="Spread the parameters over every active span or use fewer controls.", &
+            severity=debug_error)
+    end subroutine fit_rank_error
+
+    pure subroutine fit_size_error(status)
+        type(debug), intent(inout) :: status
+
+        call status%set( &
+            code=1323, &
+            category="analysis", &
+            location="lsq_fit_nurbs", &
+            message="The rational fit requires at least two control points.", &
+            suggestion="Provide two or more control points and a nonempty sample grid.", &
+            severity=debug_error)
+    end subroutine fit_size_error
+
+    pure subroutine fit_control_failure(status)
+        type(debug), intent(inout) :: status
+
+        call status%set( &
+            code=1324, &
+            category="analysis", &
+            location="lsq_fit_nurbs", &
+            message="The rational control-point solve failed.", &
+            suggestion="Check sample coverage and increase the control regularization.", &
+            severity=debug_error)
+    end subroutine fit_control_failure
+
+    pure subroutine fit_cost_failure(status)
+        type(debug), intent(inout) :: status
+
+        call status%set( &
+            code=1325, &
+            category="analysis", &
+            location="lsq_fit_nurbs", &
+            message="The nonlinear fitting residual is not finite.", &
+            suggestion="Rescale the samples and check the initial controls and weights.", &
+            severity=debug_error)
+    end subroutine fit_cost_failure
+
+    pure subroutine fit_weight_failure(status)
+        type(debug), intent(inout) :: status
+
+        call status%set( &
+            code=1326, &
+            category="analysis", &
+            location="lsq_fit_nurbs", &
+            message="The rational weight solve failed.", &
+            suggestion="Increase the damping or log-weight regularization.", &
+            severity=debug_error)
+    end subroutine fit_weight_failure
+
+    pure subroutine fit_nonconvergence(status)
+        type(debug), intent(inout) :: status
+
+        call status%set( &
+            code=109, &
+            category="analysis", &
+            location="lsq_fit_nurbs", &
+            message="Nonlinear NURBS fitting did not converge.", &
+            suggestion="Increase the iteration limit or relax the tolerance.", &
+            severity=debug_error)
+    end subroutine fit_nonconvergence
+
+    pure subroutine check_fit_settings(maxit,tolerance,regularization,damping,weight_penalty,err)
+        integer, intent(in) :: maxit
+        real(rk), intent(in) :: tolerance,regularization,damping,weight_penalty
+        type(debug), intent(inout) :: err
+        real(rk) :: penalties(3)
+
+        penalties=[regularization,damping,weight_penalty]
+        if (maxit<1) then
+            call err%set( &
+                code=1327, &
+                category="analysis", &
+                location="lsq_fit_nurbs", &
+                message="The iteration limit is not positive.", &
+                suggestion="Set maxit to at least one.", &
+                severity=debug_error)
+        else if (.not.ieee_is_finite(tolerance).or.tolerance<0) then
+            call err%set( &
+                code=1328, &
+                category="analysis", &
+                location="lsq_fit_nurbs", &
+                message="The fitting tolerance is negative or nonfinite.", &
+                suggestion="Set a finite, nonnegative tolerance.", &
+                severity=debug_error)
+        else if (.not.all(ieee_is_finite(penalties)).or.any(penalties<0)) then
+            call err%set( &
+                code=1329, &
+                category="analysis", &
+                location="lsq_fit_nurbs", &
+                message="A damping or regularization coefficient is negative or nonfinite.", &
+                suggestion="Use finite, nonnegative values for mu0, lambda_xc and reg_logw.", &
+                severity=debug_error)
+        end if
+    end subroutine check_fit_settings
+
+    pure subroutine invalid_frame(status,location)
+        type(debug), intent(inout) :: status
+        character(*), intent(in) :: location
+
+        call status%set( &
+            code=1026, &
+            category="geometry", &
+            location=location, &
+            message="The coordinate frame is invalid.", &
+            suggestion="Use a finite origin and three orthonormal, right-handed axes.", &
+            severity=debug_error)
+    end subroutine invalid_frame
+
+    pure subroutine invalid_embedding(status,location)
+        type(debug), intent(inout) :: status
+        character(*), intent(in) :: location
+
+        call status%set( &
+            code=1027, &
+            category="geometry", &
+            location=location, &
+            message="The geometry needs three physical coordinates.", &
+            suggestion="Supply one X, Y and Z coordinate per control point.", &
+            severity=debug_error)
+    end subroutine invalid_embedding
+
     pure subroutine place_frame_controls(points,frame,status)
         real(rk),intent(inout) :: points(:,:)
         type(coordinate_frame),intent(in) :: frame
         type(debug),intent(inout) :: status
         integer :: i
 
-        if(size(points,2)/=3.or..not.frame%valid())then
-            call status%set(code=101,severity=debug_error,category='coordinate_frame',location='place_frame_controls', &
-                message='Invalid spatial placement.',suggestion='Provide three coordinates and finite right-handed orthonormal axes.')
+        if (size(points,2)/=3) then
+            call invalid_embedding(status,"place_frame_controls")
+            return
+        else if (.not.frame%valid()) then
+            call invalid_frame(status,"place_frame_controls")
             return
         end if
         do i=1,size(points,1)
@@ -1252,32 +1607,47 @@ contains
         ndim=size(nc)
         ncoord=size(Xc,2)
         if (ndim<1 .or. ndim>3 .or. size(degree)/=ndim .or. size(nearest_Xt)/=ndim) then
-            call projection_error(err,101,"Inconsistent spline parameter dimensions.")
+            call projection_error(err,1304,"Inconsistent spline parameter dimensions.", &
+                "Match the degrees, control counts and result size to the parameter rank.")
             return
         end if
-        if (any(nc<1) .or. any(degree<0) .or. any(degree>=nc) .or. &
-            size(Xc,1)/=product(nc) .or. ncoord<1 .or. .not.all(ieee_is_finite(Xc))) then
-            call projection_error(err,103,"Complete finite spline geometry is required.")
-            return
-        end if
+        call check_tensor_count(nc,i,err,Xc)
+        if (.not.err%ok) return
+        call check_coordinates(Xc,"nearest_point2",err)
+        if (.not.err%ok) return
         if (size(point)<ncoord) then
-            call projection_error(err,101,"The query must cover every physical coordinate.")
+            call projection_error(err,1305,"The query must cover every physical coordinate.", &
+                "Provide at least one query value per physical coordinate.")
             return
         end if
         if (present(nearest_Xg)) then
             if (size(nearest_Xg)/=ncoord) then
-                call projection_error(err,101,"The output point must match the physical dimension.")
+                call projection_error(err,1306,"The output point must match the physical dimension.", &
+                    "Use an output array with one entry per physical coordinate.")
                 return
             end if
         end if
-        if (.not.all(ieee_is_finite(point(:ncoord))) .or. .not.ieee_is_finite(tol) .or. tol<0 .or. maxit<0) then
-            call projection_error(err,100,"Use a finite query, nonnegative tolerance and iteration limit.")
+        if (.not.all(ieee_is_finite(point(:ncoord)))) then
+            call projection_error(err,1307,"The query contains a nonfinite coordinate.", &
+                "Use only finite coordinates for the query point.")
+            return
+        end if
+        if (.not.ieee_is_finite(tol).or.tol<0) then
+            call projection_error(err,1308,"The projection tolerance is negative or nonfinite.", &
+                "Use a finite tolerance of zero or greater.")
+            return
+        end if
+        if (maxit<0) then
+            call projection_error(err,1309,"The projection iteration limit is negative.", &
+                "Use a nonnegative iteration count.")
             return
         end if
         rational=.false.
         if (allocated(Wc)) then
-            if (size(Wc)/=size(Xc,1) .or. .not.valid_weights(Wc)) then
-                call projection_error(err,103,"Spline weights must be finite and positive.")
+            call check_weight_count(size(Wc),size(Xc,1),"nearest_point2",err)
+            if (.not.err%ok) return
+            if (.not.valid_weights(Wc)) then
+                call invalid_weight(err,"nearest_point2")
                 return
             end if
             rational=nonuniform_weights(Wc)
@@ -1289,7 +1659,8 @@ contains
         wrapped=.false.
         if (present(wrap)) then
             if (size(wrap)/=ndim) then
-                call projection_error(err,101,"Wrapping flags must match the parameter dimension.")
+                call projection_error(err,1310,"Wrapping flags must match the parameter dimension.", &
+                    "Supply one wrapping flag per parameter direction.")
                 return
             end if
             wrapped(:ndim)=wrap
@@ -1300,13 +1671,11 @@ contains
         cyclic=.false.
         do d=1,ndim
             if (.not.allocated(axis(d)%source)) then
-                call projection_error(err,103,"Every parameter direction requires a knot vector.")
+                call missing_knots(err,"nearest_point2")
                 return
             end if
-            if (.not.valid_knot_vector(axis(d)%source,nc(d),degree(d))) then
-                call projection_error(err,103,"Invalid spline knot vector.")
-                return
-            end if
+            call check_knot_vector(axis(d)%source,nc(d),degree(d),valid,err)
+            if (.not.valid) return
             cyclic(d)=wrapped(d) .and. periodic_topology(axis(d)%source,degree(d),Xc,Wc,nc,d)
             do i=degree(d)+2,nc(d)-degree(d)
                 if (axis(d)%source(i)==axis(d)%source(i+degree(d))) cyclic(d)=.false.
@@ -1326,13 +1695,15 @@ contains
         end do
         if (present(initial_Xt)) then
             if (size(initial_Xt)/=ndim) then
-                call projection_error(err,101,"Initial parameters must match the parameter dimension.")
+                call projection_error(err,1311,"Initial parameters must match the parameter dimension.", &
+                    "Provide one initial parameter per direction.")
                 return
             end if
             do d=1,ndim
                 if (.not.ieee_is_finite(initial_Xt(d)) .or. &
                     initial_Xt(d)<axis(d)%lo .or. initial_Xt(d)>axis(d)%hi) then
-                    call projection_error(err,107,"Initial parameters must be finite and inside the active domain.")
+                    call projection_error(err,1312,"Initial parameters must be finite and inside the active domain.", &
+                        "Start from a finite parameter inside each active knot interval.")
                     return
                 end if
                 call map_parameter_values([initial_Xt(d)],axis(d)%lo,axis(d)%hi,0.0_rk,1.0_rk,mapped,err)
@@ -1372,7 +1743,8 @@ contains
                 end if
             end do
             if (.not.valid) then
-                call projection_error(err,108,"A seed cannot be evaluated in the finite working range.")
+                call projection_error(err,1313,"A seed cannot be evaluated in the finite working range.", &
+                    "Rescale the controls or choose a different initial point.")
                 return
             end if
         end if
@@ -1409,7 +1781,8 @@ contains
             call evaluate(x,2,.false.,residual,valid,gauge, &
                 basis,gradient,hessian,ders1,ders2,ders3,jacobian,curvature)
             if (.not.valid) then
-                call projection_error(err,108,"Local spline derivatives exceed the finite working range.")
+                call projection_error(err,1314,"Local spline derivatives exceed the finite working range.", &
+                    "Rescale the knot intervals and relative weights.")
                 exit
             end if
             objective=0.5_rk*dot_product(residual,residual)
@@ -1422,7 +1795,8 @@ contains
                 end do
             end do
             if (.not.all(ieee_is_finite(H)) .or. .not.all(ieee_is_finite(g))) then
-                call projection_error(err,108,"Distance derivatives exceed the finite working range.")
+                call projection_error(err,1315,"Distance derivatives exceed the finite working range.", &
+                    "Move the query closer or rescale the geometry.")
                 exit
             end if
             active=(x<=lower .and. g>=0) .or. (x>=upper .and. g<=0)
@@ -1480,7 +1854,10 @@ contains
             if (.not.accepted) exit
             x=trial
         end do
-        if (err%ok .and. .not.converged) call projection_error(err,109,"Nearest-point iteration did not converge.")
+        if (err%ok .and. .not.converged) then
+          call projection_error(err,1316,"Nearest-point iteration did not converge.", &
+                "Use a closer initial parameter or increase the iteration limit.")
+        end if
         ! Re-evaluate the literal returned parameter with the source trace convention.
         do d=1,ndim
             call map_parameter_values([x(d)],0.0_rk,1.0_rk,axis(d)%lo,axis(d)%hi,mapped,err=final_status)
@@ -1491,12 +1868,16 @@ contains
             nearest_Xt(d)=max(source_lower(d),min(source_upper(d),mapped(1)))
             call map_parameter_values([nearest_Xt(d)],axis(d)%lo,axis(d)%hi,0.0_rk,1.0_rk,mapped,final_status)
             if (err%ok .and. abs(mapped(1)-x(d))>tolerance(d)) then
-              call projection_error(err,109,"The stationary parameter is not representable in the source domain.")
+              call projection_error(err,1317,"The stationary parameter is not representable in the source domain.", &
+                  "Rescale the source parameter domain.")
             end if
         end do
         call evaluate(nearest_Xt,0,.true.,residual,valid,gauge, &
             basis,gradient,hessian,ders1,ders2,ders3,jacobian,curvature)
-        if (.not.valid .and. err%ok) call projection_error(err,108,"The returned parameter cannot be evaluated.")
+        if (.not.valid .and. err%ok) then
+          call projection_error(err,1318,"The returned parameter cannot be evaluated.", &
+                "Rescale the controls or the source parameter domain.")
+        end if
         if (valid .and. present(nearest_Xg)) nearest_Xg=residual
 
     contains
@@ -1663,12 +2044,18 @@ contains
         seeds=work(:count_)
     end function projection_seeds
 
-    pure subroutine projection_error(err,code,message)
+    pure subroutine projection_error(err,code,message,suggestion)
         type(debug), intent(inout) :: err
         integer, intent(in) :: code
-        character(*), intent(in) :: message
-        call err%set(code=code,severity=debug_error,category="forcad_utils",location="nearest_point2",message=message, &
-            suggestion="Check geometry, dimensions, parameter bounds and numerical scale; adjust the initial point or iteration limit.")
+        character(*), intent(in) :: message,suggestion
+
+        call err%set( &
+            code=code, &
+            category="analysis", &
+            location="nearest_point2", &
+            message=message, &
+            suggestion=suggestion, &
+            severity=debug_error)
     end subroutine projection_error
 
 
@@ -2063,7 +2450,8 @@ contains
 
     !> Local support in literal full knots, including repeated active endpoints.
     !! Valid knots/counts/degrees and optional planned spans are caller preconditions; no source net is copied.
-    pure subroutine spline_element(nc,degree,knot1,ie,ids,bounds,err,knot2,knot3,spans)
+    pure subroutine spline_element(nc,degree,knot1,ie,ids,bounds,err,knot2,knot3,spans,operation)
+        character(*), optional, intent(in) :: operation
         integer, intent(in) :: nc(:), degree(:), ie
         real(rk), contiguous, intent(in) :: knot1(:)
         real(rk), contiguous, optional, intent(in) :: knot2(:), knot3(:)
@@ -2089,8 +2477,11 @@ contains
         end if
         if (.not.present(spans) .and. (ie<1 .or. ie>product(ne) .or. any(ne<1))) then
             allocate(ids(0))
-            call err%set(code=100,severity=debug_error,category="forcad_utils",location="bezier", &
-                message="The requested active element does not exist.",suggestion="Use a one-based active element index.")
+            if (present(operation)) then
+                call invalid_element(err,operation)
+            else
+                call invalid_element(err,"bezier")
+            end if
             return
         end if
         e=ie-1
@@ -2296,9 +2687,13 @@ contains
                 end do
             end do
         end do
-        if (any(maxval(A,dim=1)==0.0_rk)) call err%set(code=108,severity=debug_error,category="forcad_utils",location="bezier", &
-            message="The Bernstein extraction coefficients are not representable.", &
-            suggestion="Rescale the knot parameter domain before extraction.")
+        if (any(maxval(A,dim=1)==0.0_rk)) call err%set( &
+                code=1162, &
+                category="parameterization", &
+                location="bezier", &
+                message="The Bernstein extraction coefficients are not representable.", &
+                suggestion="Rescale the knot parameter domain before extraction.", &
+                severity=debug_error)
     end subroutine bezier_axis
 
     pure subroutine prepare_bernstein_span(knot,p,span,axis,resolved,order)
@@ -2450,15 +2845,23 @@ contains
 
         if (.not.err%ok) return
         if (.not.all(ieee_is_finite([lo,hi,a,b])) .or. .not.all(ieee_is_finite(values))) then
-            call err%set(code=107,severity=debug_error,category="forcad_utils",location="map_parameter_values", &
+            call err%set( &
+                code=1163, &
+                category="parameterization", &
+                location="map_parameter_values", &
                 message="Affine parameter mapping requires finite coordinates.", &
-                suggestion="Supply finite parameter values and bounds.")
+                suggestion="Supply finite parameter values and bounds.", &
+                severity=debug_error)
             return
         end if
         if (lo>=hi .or. a==b) then
-            call err%set(code=107,severity=debug_error,category="forcad_utils",location="map_parameter_values", &
+            call err%set( &
+                code=1164, &
+                category="parameterization", &
+                location="map_parameter_values", &
                 message="Affine parameter mapping requires nonzero intervals.", &
-                suggestion="Use lo < hi and distinct target endpoints.")
+                suggestion="Use lo < hi and distinct target endpoints.", &
+                severity=debug_error)
             return
         end if
         mapped = values
@@ -2483,9 +2886,13 @@ contains
             end do
         end if
         if (.not.all(ieee_is_finite(mapped))) then
-            call err%set(code=108,severity=debug_error,category="forcad_utils",location="map_parameter_values", &
+            call err%set( &
+                code=1165, &
+                category="parameterization", &
+                location="map_parameter_values", &
                 message="Affine parameter mapping exceeds the finite coordinate range.", &
-                suggestion="Choose a target interval whose complete mapped coordinates are representable.")
+                suggestion="Choose a target interval whose complete mapped coordinates are representable.", &
+                severity=debug_error)
         end if
     end subroutine map_parameter_values
 
@@ -3695,9 +4102,13 @@ contains
             if (allocated(Wout)) success = success .and. valid_weights(Wout)
             if (success) return
         end if
-        call err%set(code=108,severity=debug_error,category="forcad_utils",location="restrict", &
-            message="Restriction could not represent finite controls and positive weights.", &
-            suggestion="Check the knot data or rescale coordinates and relative weights.")
+        call err%set( &
+                code=1034, &
+                category="geometry", &
+                location="restrict", &
+                message="Restriction could not represent finite controls and positive weights.", &
+                suggestion="Check the knot data or rescale coordinates and relative weights.", &
+                severity=debug_error)
     end subroutine restrict_control_net
 
     !> Contract one tensor direction in homogeneous coordinates, retaining the others in order.
@@ -3722,15 +4133,23 @@ contains
         call basis_bspline_der_order_active(map_parameter(Xt,knot,nc(dir),degree,wrap_parameter), &
             knot,nc(dir),degree,0,first,N)
         if (.not. all(ieee_is_finite(N))) then
-            call err%set(code=108,severity=debug_error,category="forcad_utils",location="slice", &
+            call err%set( &
+                code=1166, &
+                category="parameterization", &
+                location="slice", &
                 message="The slice basis is outside the floating-point range.", &
-                suggestion="Rescale the knot parameter domain.")
+                suggestion="Rescale the knot parameter domain.", &
+                severity=debug_error)
             return
         end if
         if (.not. ieee_is_finite(Xt) .or. sum(N)<=0.0_rk) then
-            call err%set(code=107,severity=debug_error,category="forcad_utils",location="slice", &
+            call err%set( &
+                code=1167, &
+                category="parameterization", &
+                location="slice", &
                 message="The slice parameter must be finite and inside the active interval unless wrapping is enabled.", &
-                suggestion="Use an active knot endpoint or an interior parameter.")
+                suggestion="Use an active knot endpoint or an interior parameter.", &
+                severity=debug_error)
             return
         end if
         weighted=.false.
@@ -3814,9 +4233,13 @@ contains
         end block decoding
         deallocate(Xout)
         if (allocated(Wout)) deallocate(Wout)
-        call err%set(code=108,severity=debug_error,category="forcad_utils",location="project_control_layers", &
-            message="The contracted controls or weights are outside the floating-point range.", &
-            suggestion="Rescale the source coordinates or weights.")
+        call err%set( &
+                code=1035, &
+                category="geometry", &
+                location="project_control_layers", &
+                message="The contracted controls or weights are outside the floating-point range.", &
+                suggestion="Rescale the source coordinates or weights.", &
+                severity=debug_error)
     end subroutine project_control_layers
 
 
@@ -5117,27 +5540,79 @@ contains
 
     ! Internal quadrature implementation shared by single-patch curves, surfaces and volumes.
 
-    pure subroutine analysis_error(status,ndim,code,location,message,err)
+    ! Keep diagnostics out of quadrature loops. Only the final failure needs a message.
+    pure subroutine quadrature_failure(status,location,collapsed,err)
         type(debug), intent(inout) :: status
-        integer, intent(in) :: ndim, code
         character(*), intent(in) :: location
-        character(*), optional, intent(in) :: message
-        character(*), parameter :: categories(3)=[character(20) :: &
-            "forcad_nurbs_curve","forcad_nurbs_surface","forcad_nurbs_volume"]
-        type(debug), optional, intent(inout) :: err
-        type(debug) :: diagnostic
-        character(128) :: detail
-        detail="Cannot evaluate the requested quadrature data."
-        if (present(message)) detail=message
-        call diagnostic%set(code=code,severity=debug_error,category=trim(categories(ndim)), &
-            location=location,message=trim(detail), &
-            suggestion="Check geometry initialization, element and Gauss indices, knot-span separation, rank and orientation.")
-        if (present(err)) then
-            err=diagnostic
+        logical, intent(in) :: collapsed
+        type(debug), optional, intent(out) :: err
+        type(debug) :: issue
+
+        if (collapsed) then
+            call issue%set( &
+                code=1330, &
+                category="analysis", &
+                location=location, &
+                message="A Gauss point cannot be distinguished from its span boundary.", &
+                suggestion="Rescale the knot interval or reduce the quadrature count.", &
+                severity=debug_error)
         else
-            status=diagnostic
+            call issue%set( &
+                code=108, &
+                category="analysis", &
+                location=location, &
+                message="A quadrature contribution is singular, inverted or outside the numerical range.", &
+                suggestion="Check the Jacobian, orientation and coordinate scale.", &
+                severity=debug_error)
         end if
-    end subroutine
+        call return_issue(status,issue,err)
+    end subroutine quadrature_failure
+
+    pure subroutine return_issue(status,issue,err)
+        type(debug), intent(inout) :: status
+        type(debug), intent(in) :: issue
+        type(debug), optional, intent(out) :: err
+
+        if (present(err)) then
+            err=issue
+        else
+            status=issue
+        end if
+    end subroutine return_issue
+
+    ! Ensure the tensor quadrature count can be used as an array extent.
+    pure subroutine check_quadrature(counts,location,total,issue)
+        integer, intent(in) :: counts(:)
+        character(*), intent(in) :: location
+        integer, intent(out) :: total
+        type(debug), intent(inout) :: issue
+        integer :: i
+
+        total=1
+        do i=1,size(counts)
+            if (counts(i)<1) then
+                call issue%set( &
+                    code=1331, &
+                    category="analysis", &
+                    location=location, &
+                    message="A quadrature count is zero or negative.", &
+                    suggestion="Use a positive quadrature count in each parameter direction.", &
+                    severity=debug_error)
+                return
+            end if
+            if (total>huge(total)/counts(i)) then
+                call issue%set( &
+                    code=1332, &
+                    category="analysis", &
+                    location=location, &
+                    message="The quadrature grid exceeds the supported index range.", &
+                    suggestion="Reduce the number of Gauss points in each parameter direction.", &
+                    severity=debug_error)
+                return
+            end if
+            total=total*counts(i)
+        end do
+    end subroutine check_quadrature
 
     !> Resolve the caller's diagnostic and map the selected Gauss points into their knot spans.
     pure subroutine prepare_rule(Xc,degree,nc,knot1,knot2,knot3,object_err,err,ie,ngauss,rule,location,ig)
@@ -5151,7 +5626,7 @@ contains
         character(*), intent(in) :: location
         real(rk), parameter :: unit(2)=[0.0_rk,1.0_rk]
         type(debug) :: span_status
-        integer :: counts(size(nc)), ndim, first, last, q, code
+        integer :: counts(size(nc)), ndim, first, last, q
         integer :: span
         logical :: initialized
 
@@ -5164,43 +5639,48 @@ contains
         counts=degree+1
         if (present(ngauss)) counts=ngauss
         first=1
-        last=product(counts)
         if (present(ig)) first=ig
         initialized=allocated(Xc) .and. allocated(knot1)
         if (initialized .and. ndim==1) initialized=size(Xc,2)>0
         if (ndim>=2) initialized=initialized .and. present(knot2)
         if (ndim==3) initialized=initialized .and. present(knot3)
-        code=0
         if (.not.initialized) then
-            code=103
+            call invalid_spline(span_status,location)
         else if (ndim==3 .and. size(Xc,2)/=3) then
-            code=108
-        else if (any(counts<1) .or. first<1 .or. first>last) then
-            code=100
+            call invalid_embedding(span_status,location)
         else
-            if (ndim==1) then
+            call check_quadrature(counts,location,last,span_status)
+        end if
+        if (span_status%ok) then
+            if (first<1.or.first>last) then
+                call span_status%set( &
+                    code=1333, &
+                    category="analysis", &
+                    location=location, &
+                    message="The Gauss point index is outside the quadrature rule.", &
+                    suggestion="Choose a one-based index within the number of Gauss points.", &
+                    severity=debug_error)
+            else if (ndim==1) then
                 span=active_span(knot1,nc(1),degree(1),ie)
                 if (span>0) rule%bounds(:,1)=knot1(span:span+1)
-                if (span==0) code=100
-            else if (ndim==2) then
-                call spline_element(nc,degree,knot1,ie,rule%nodes,rule%bounds(:,:ndim),span_status,knot2)
-                if (.not.span_status%ok) code=100
+                if (span==0) call invalid_element(span_status,location)
             else
-                call spline_element(nc,degree,knot1,ie,rule%nodes,rule%bounds(:,:ndim),span_status,knot2,knot3)
-                if (.not.span_status%ok) code=100
+                call spline_element(nc,degree,knot1,ie,rule%nodes,rule%bounds(:,:ndim),span_status,knot2,knot3,operation=location)
             end if
         end if
-        if (code/=0) then
-            call analysis_error(object_err,ndim,code,location,err=err)
+        if (.not.span_status%ok) then
+            call return_issue(object_err,span_status,err)
             return
         end if
         call gauss_leg(spread(unit,2,ndim),counts-1,rule%parameters,rule%weights,ig)
         do q=1,size(rule%weights)
             rule%parameters(q,:)=rule%bounds(1,:ndim)+rule%parameters(q,:)*(rule%bounds(2,:ndim)-rule%bounds(1,:ndim))
         end do
-        if (present(ig) .and. ndim==2) then
+        ! A single surface query returns empty basis/gradient arrays when the
+        ! selected Gauss point rounds onto a neighbouring span. Check before allocation.
+        if (present(ig).and.ndim==2) then
             if (.not.in_open_span(rule,1,ndim)) then
-                call analysis_error(object_err,ndim,107,location,err=err)
+                call quadrature_failure(object_err,location,.true.,err)
                 return
             end if
         end if
@@ -5262,7 +5742,7 @@ contains
             call evaluate_rule(Xc,Wc,rational,degree,nc,knot1,knot2,knot3,rule,strict,basis,gradient,measure_q, &
                 failure,point,jac,hess,dm_P,dm_eta,dg_P,dg_eta,dJ_P,dJ_eta,second)
             measure=measure_q(1)
-            if (failure/=0) call analysis_error(object_err,p,failure,"ansatz",err=err)
+            if (failure/=0) call quadrature_failure(object_err,"ansatz",failure==1,err)
         end if
         if (present(Xg)) call move_alloc(point,Xg)
         if (present(dXg_dXt)) call move_alloc(jac,dXg_dXt)
@@ -5341,7 +5821,7 @@ contains
         if (present(djacobian_dXc)) call move_alloc(dJ_P,djacobian_dXc)
         if (present(djacobian_dlogWc)) call move_alloc(dJ_eta,djacobian_dlogWc)
         if (present(curve_second)) call move_alloc(second,curve_second)
-        if (failure/=0) call analysis_error(object_err,p,failure,"ansatz_element",err=err)
+        if (failure/=0) call quadrature_failure(object_err,"ansatz_element",failure==1,err)
     end subroutine
 
     !> Reuse the same local tensor-jet storage at every requested Gauss point.
@@ -5391,7 +5871,7 @@ contains
         end if
         do q=1,size(measure)
             if (.not.in_open_span(rule,q,rule%ndim)) then
-                failure=107
+                failure=1
                 exit
             end if
             if (present(Xg)) point=>Xg(:,q)
@@ -5422,7 +5902,7 @@ contains
                     gradient(:,:,q),measure(q),valid,point,jac,param_hessian,hess,dm_P,dm_eta,dg_P,dg_eta,dJ_eta)
             end if
             if (.not.valid) then
-                failure=108
+                failure=2
                 exit
             end if
         end do
@@ -5538,6 +6018,8 @@ contains
         real(rk), allocatable, intent(in) :: Xc(:,:), knot1(:), knot2(:)
         real(rk), contiguous, optional, intent(in) :: knot3(:)
         real(rk), allocatable, intent(in) :: Wc(:)
+        type(debug) :: issue
+        integer :: total_points
         integer, intent(in) :: degree(:), nc(:)
         logical, intent(in) :: rational
         type(debug), intent(inout) :: object_err
@@ -5570,13 +6052,14 @@ contains
         counts=degree+1
         if (present(ngauss)) counts=ngauss
         if (.not.ready .or. (rational .and. .not.allocated(Wc))) then
-            call analysis_error(object_err,ndim,103,trim(location),"Set consistent control points, knots, and weights before integration.",err)
-            return
+            call invalid_spline(issue,trim(location))
         else if (ndim==3 .and. size(Xc,2)/=3) then
-            call analysis_error(object_err,ndim,108,trim(location),"Volume integration requires three physical coordinates.",err)
-            return
-        else if (any(counts<1)) then
-            call analysis_error(object_err,ndim,100,trim(location),"Every quadrature count must be positive.",err)
+            call invalid_embedding(issue,trim(location))
+        else
+            call check_quadrature(counts,trim(location),total_points,issue)
+        end if
+        if (.not.issue%ok) then
+            call return_issue(object_err,issue,err)
             return
         end if
 
@@ -5596,9 +6079,9 @@ contains
         end do
         if (.not.ieee_is_finite(measure)) then
             measure=largest
-            failure=max(failure,108)
+            failure=2
         end if
-        if (failure/=0) call analysis_error(object_err,ndim,failure,trim(location),"Invalid quadrature contributions were omitted.",err)
+        if (failure/=0) call quadrature_failure(object_err,trim(location),failure==1,err)
     contains
         pure subroutine integrate_element(element,total,errcode,inverted_element)
             logical, intent(out) :: inverted_element
@@ -5627,7 +6110,7 @@ contains
             do q=1,size(weights)
                 parameter=bounds(1,:)+points(q,:)*widths
                 if (.not.all(parameter>bounds(1,:) .and. parameter<bounds(2,:))) then
-                    errcode=max(errcode,107)
+                    errcode=max(errcode,1)
                     cycle
                 end if
                 if (rational) then
@@ -5643,7 +6126,7 @@ contains
                 contribution=scaled_product([density,widths,weights(q)])
                 if (.not.valid .or. (oriented .and. inverted) .or. .not.ieee_is_finite(contribution) .or. &
                     contribution<=0.0_rk .or. total>huge(total)-contribution) then
-                    errcode=108
+                    errcode=2
                     cycle
                 end if
                 total=total+contribution
@@ -10996,6 +11479,52 @@ contains
     !===============================================================================
 
 
+    ! forIGES builds the sections. Write the records here so I/O errors reach the caller.
+    subroutine save_iges_sections(filename,start,global,directory,parameters,err)
+        use forIGES, only: makeTsection
+        character(*), intent(in) :: filename
+        character(80), intent(in) :: start(:),global(:),directory(:),parameters(:)
+        type(debug), intent(inout) :: err
+        character(80) :: trailer
+        integer :: unit,io,closed
+
+        call makeTsection(size(start),size(global),size(directory),size(parameters),trailer)
+        open(newunit=unit,file=filename,action="write",status="replace",iostat=io)
+        if (io/=0) then
+            call output_open_error(err,"export_iges")
+            return
+        end if
+        write(unit,"(a)",iostat=io) start,global,directory,parameters,trailer
+        close(unit,iostat=closed)
+        if (io/=0.or.closed/=0) call output_write_error(err,"export_iges")
+    end subroutine save_iges_sections
+
+    pure subroutine output_open_error(status,location)
+        type(debug), intent(inout) :: status
+        character(*), intent(in) :: location
+
+        call status%set( &
+            code=1703, &
+            category="exchange", &
+            location=location, &
+            message="The destination could not be opened for writing.", &
+            suggestion="Choose a writable folder and check the filename.", &
+            severity=debug_error)
+    end subroutine output_open_error
+
+    pure subroutine output_write_error(status,location)
+        type(debug), intent(inout) :: status
+        character(*), intent(in) :: location
+
+        call status%set( &
+            code=1704, &
+            category="exchange", &
+            location=location, &
+            message="The output file could not be written completely.", &
+            suggestion="Check free space and write permissions before exporting again.", &
+            severity=debug_error)
+    end subroutine output_write_error
+
     !===============================================================================
     !> author: Seyed Ali Ghasemi
     !> license: BSD 3-Clause
@@ -11025,9 +11554,8 @@ contains
     !! title-, and upper-case forms of `ascii` and `binary`; binary is the
     !! default.
     !!
-    !! The procedure has no status result. Rejected metadata returns before
-    !! writing, and file-system I/O failures are not converted to a ForCAD
-    !! diagnostic.
+    !! Pass err to receive metadata and I/O failures. Invalid metadata
+    !! leaves the destination untouched.
     !!
     !! Format reference: [VTK Legacy File Format](https://docs.vtk.org/en/latest/vtk_file_formats/vtk_legacy_file_format.html).
     impure subroutine export_vtk_legacy(&
@@ -11039,7 +11567,7 @@ contains
         field_names,&
         encoding,&
         cell_data,&
-        cell_field_names)
+        cell_field_names,err)
         character(len=*), intent(in) :: filename
             !! Destination path.
         real(rk), intent(in), contiguous :: points(:,:)
@@ -11059,7 +11587,8 @@ contains
         character(len=*), intent(in), contiguous, optional :: cell_field_names(:)
             !! Optional names corresponding to `cell_data` columns.
 
-        integer :: byte_count, i, j, ne, np, nn, n, nunit
+        type(debug), optional, intent(out) :: err
+        integer :: byte_count, i, j, ne, np, nn, n, nunit, io, closed
         integer(int8) :: byte_buffer(8192)
         character(len=128) :: header
         character(len=6) :: encoding_
@@ -11070,6 +11599,20 @@ contains
         ne = size(elemConn, 1)
         nn = size(elemConn, 2)
         np = size(points, 1)
+        if (len_trim(filename)==0) then
+            if (present(err)) call missing_filename(err,"export_vtk_legacy")
+            return
+        end if
+        if (int(ne,int64)*(int(nn,int64)+1)>huge(n)) then
+            if (present(err)) call err%set( &
+                code=1705, &
+                category="exchange", &
+                location="export_vtk_legacy", &
+                message="The VTK connectivity exceeds the index range.", &
+                suggestion="Split the mesh into smaller pieces before exporting.", &
+                severity=debug_error)
+            return
+        end if
         n = ne*(nn+1)
 
         is_polyline = (vtkCellType == 4)   ! VTK_POLY_LINE
@@ -11081,116 +11624,159 @@ contains
                 case ("binary", "BINARY", "Binary")
                     encoding_ = "BINARY"
                 case default
+                    if (present(err)) call err%set( &
+                        code=1706, &
+                        category="exchange", &
+                        location="export_vtk_legacy", &
+                        message="The VTK encoding is unknown.", &
+                        suggestion="Choose ASCII or BINARY.", &
+                        severity=debug_error)
                     return
             end select
         else
             encoding_ = "BINARY"
         end if
 
-        if (size(points,2) /= 2 .and. size(points,2) /= 3) return
-        if (.not. is_polyline .and. nn /= 2 .and. nn /= 4 .and. nn /= 8) return
-        if (present(point_data) .and. present(field_names)) then
-            if (size(point_data,1) /= np .or. size(field_names) < size(point_data,2)) return
+        if (size(points,2)/=2.and.size(points,2)/=3) then
+            if (present(err)) call invalid_grid_embedding(err,"export_vtk_legacy")
+            return
         end if
-        if (present(cell_data) .and. present(cell_field_names)) then
-            if (size(cell_data,1) /= ne .or. size(cell_field_names) < size(cell_data,2)) return
+        if ((is_polyline.and.nn<2).or.(.not.is_polyline.and.nn/=2.and.nn/=4.and.nn/=8)) then
+            if (present(err)) call err%set( &
+                code=1707, &
+                category="exchange", &
+                location="export_vtk_legacy", &
+                message="The VTK cell width is unsupported.", &
+                suggestion="Use two, four or eight nodes, or at least two nodes for a polyline.", &
+                severity=debug_error)
+            return
         end if
-
-        if (trim(encoding_) == "ASCII") then
-            open(newunit=nunit, file=filename, action="write")
-            write(nunit,"(a)") "# vtk DataFile Version 2.0"
-            write(nunit,"(a)") "Generated by ForCAD"
-            write(nunit,"(a)") "ASCII"
-            if (is_polyline) then
-                write(nunit,"(a)") "DATASET POLYDATA"
-            else
-                write(nunit,"(a)") "DATASET UNSTRUCTURED_GRID"
-            end if
-
-            write(nunit,"(a,1x,g0,1x,a)") "POINTS", np, "double"
-            if (size(points,2) == 2) then
-                write(nunit,"(g0,1x,g0,1x,g0)") (points(i,1), points(i,2), 0.0_rk , i = 1, np)
-            else if (size(points,2) == 3) then
-                write(nunit,"(g0,1x,g0,1x,g0)") (points(i,1), points(i,2), points(i,3) , i = 1, np)
-            else
+        if (any(elemConn<1.or.elemConn>np)) then
+            if (present(err)) call err%set( &
+                code=1708, &
+                category="exchange", &
+                location="export_vtk_legacy", &
+                message="A VTK cell references a missing point.", &
+                suggestion="Use one-based node indices within the supplied points.", &
+                severity=debug_error)
+            return
+        end if
+        if (.not.valid_fields(point_data,field_names,np)) then
+            if (present(err)) call err%set( &
+                code=1709, &
+                category="exchange", &
+                location="export_vtk_legacy", &
+                message="The VTK point fields do not match the grid.", &
+                suggestion="Provide one row per point and a name for each field.", &
+                severity=debug_error)
+            return
+        end if
+        if (.not.valid_fields(cell_data,cell_field_names,ne)) then
+            if (present(err)) call err%set( &
+                code=1710, &
+                category="exchange", &
+                location="export_vtk_legacy", &
+                message="The VTK cell fields do not match the grid.", &
+                suggestion="Provide one row per cell and a name for each field.", &
+                severity=debug_error)
+            return
+        end if
+        if (encoding_=="ASCII") then
+            open(newunit=nunit,file=filename,action="write",status="replace",iostat=io)
+        else
+            if (file_storage_size/=8.or.bit_size(0_int8)/=8.or.bit_size(0_int32)/=32.or. &
+                bit_size(0_int64)/=64.or.storage_size(0.0_real64)/=64.or..not.ieee_support_datatype(0.0_real64)) then
+                if (present(err)) call err%set( &
+                    code=1711, &
+                    category="exchange", &
+                    location="export_vtk_legacy", &
+                    message="The platform does not support binary VTK output.", &
+                    suggestion="Select ASCII encoding.", &
+                    severity=debug_error)
                 return
             end if
+            open(newunit=nunit,file=filename,access="stream",form="unformatted",action="write",status="replace",iostat=io)
+        end if
+        if (io/=0) then
+            if (present(err)) call output_open_error(err,"export_vtk_legacy")
+            return
+        end if
+
+        if (encoding_=="ASCII") then
+            if (io==0) write(nunit,"(a)",iostat=io) "# vtk DataFile Version 2.0"
+            if (io==0) write(nunit,"(a)",iostat=io) "Generated by ForCAD"
+            if (io==0) write(nunit,"(a)",iostat=io) "ASCII"
+            if (is_polyline) then
+                if (io==0) write(nunit,"(a)",iostat=io) "DATASET POLYDATA"
+            else
+                if (io==0) write(nunit,"(a)",iostat=io) "DATASET UNSTRUCTURED_GRID"
+            end if
+
+            if (io==0) write(nunit,"(a,1x,g0,1x,a)",iostat=io) "POINTS", np, "double"
+            if (size(points,2) == 2) then
+                if (io==0) write(nunit,"(g0,1x,g0,1x,g0)",iostat=io) (points(i,1), points(i,2), 0.0_rk , i = 1, np)
+            else
+                if (io==0) write(nunit,"(g0,1x,g0,1x,g0)",iostat=io) (points(i,1), points(i,2), points(i,3) , i = 1, np)
+            end if
 
             if (is_polyline) then
-                write(nunit,"(a,1x,g0,1x,g0)") "LINES", ne, n
+                if (io==0) write(nunit,"(a,1x,g0,1x,g0)",iostat=io) "LINES", ne, n
                 do i = 1, ne
-                    write(nunit,"(g0, *(1x,g0))") nn, (elemConn(i,j)-1, j=1, nn)
+                    if (io==0) write(nunit,"(g0, *(1x,g0))",iostat=io) nn, (elemConn(i,j)-1, j=1, nn)
                 end do
             else
-                write(nunit,"(a,1x,g0,1x,g0)") "CELLS", ne, n
+                if (io==0) write(nunit,"(a,1x,g0,1x,g0)",iostat=io) "CELLS", ne, n
                 select case (nn)
                     case (2)
-                        write(nunit,"(g0,1x,g0,1x,g0)")&
+                        if (io==0) write(nunit,"(g0,1x,g0,1x,g0)",iostat=io)&
                             (2, elemConn(i,1)-1,elemConn(i,2)-1, i = 1, ne)
                     case (4)
-                        write(nunit,"(g0,1x,g0,1x,g0,1x,g0)")&
+                        if (io==0) write(nunit,"(g0,1x,g0,1x,g0,1x,g0)",iostat=io)&
                             (4, elemConn(i,1)-1,elemConn(i,2)-1,elemConn(i,4)-1,elemConn(i,3)-1, i = 1, ne)
-                    case (8)
-                        write(nunit,"(g0,1x,g0,1x,g0,1x,g0,1x,g0,1x,g0,1x,g0,1x,g0,1x,g0)")&
+                    case default ! Eight-node hexahedra
+                        if (io==0) write(nunit,"(g0,1x,g0,1x,g0,1x,g0,1x,g0,1x,g0,1x,g0,1x,g0,1x,g0)",iostat=io)&
                             (8, elemConn(i,1)-1,elemConn(i,2)-1,elemConn(i,4)-1,elemConn(i,3)-1,&
                             elemConn(i,5)-1,elemConn(i,6)-1,elemConn(i,8)-1,elemConn(i,7)-1, i = 1, ne)
-                    case default
-                        return
                 end select
 
-                write(nunit,"(a,1x,g0)") "CELL_TYPES", ne
-                write(nunit,"(g0)") (vtkCellType , i = 1, ne)
+                if (io==0) write(nunit,"(a,1x,g0)",iostat=io) "CELL_TYPES", ne
+                if (io==0) write(nunit,"(g0)",iostat=io) (vtkCellType , i = 1, ne)
             end if
 
             if (present(point_data) .and. present(field_names)) then
-                write(nunit, "(a,1x,g0)") "POINT_DATA", size(point_data,1)
+                if (io==0) write(nunit, "(a,1x,g0)",iostat=io) "POINT_DATA", size(point_data,1)
                 do i = 1, size(point_data,2)
-                    write(nunit, "(a,1x,a,1x,a)") "SCALARS", trim(field_names(i)), "double"
-                    write(nunit, "(a)") "LOOKUP_TABLE default"
-                    write(nunit, "(g0)") (point_data(j,i), j = 1, size(point_data,1))
+                    if (io==0) write(nunit, "(a,1x,a,1x,a)",iostat=io) "SCALARS", trim(field_names(i)), "double"
+                    if (io==0) write(nunit, "(a)",iostat=io) "LOOKUP_TABLE default"
+                    if (io==0) write(nunit, "(g0)",iostat=io) (point_data(j,i), j = 1, size(point_data,1))
                 end do
             end if
             if (present(cell_data) .and. present(cell_field_names)) then
-                write(nunit, "(a,1x,g0)") "CELL_DATA", size(cell_data,1)
+                if (io==0) write(nunit, "(a,1x,g0)",iostat=io) "CELL_DATA", size(cell_data,1)
                 do i = 1, size(cell_data,2)
-                    write(nunit, "(a,1x,a,1x,a)") "SCALARS", trim(cell_field_names(i)), "double"
-                    write(nunit, "(a)") "LOOKUP_TABLE default"
-                    write(nunit, "(g0)") (cell_data(j,i), j = 1, size(cell_data,1))
+                    if (io==0) write(nunit, "(a,1x,a,1x,a)",iostat=io) "SCALARS", trim(cell_field_names(i)), "double"
+                    if (io==0) write(nunit, "(a)",iostat=io) "LOOKUP_TABLE default"
+                    if (io==0) write(nunit, "(g0)",iostat=io) (cell_data(j,i), j = 1, size(cell_data,1))
                 end do
             end if
 
-            close(nunit)
-        end if
-
-
-        if (trim(encoding_) == "BINARY") then
-            if (file_storage_size /= 8 .or. bit_size(0_int8) /= 8 .or. bit_size(0_int32) /= 32 .or. &
-                bit_size(0_int64) /= 64 .or. storage_size(0.0_real64) /= 64 .or. &
-                .not. ieee_support_datatype(0.0_real64)) return
-
-            open(&
-                newunit = nunit,&
-                file    = filename,&
-                access  = "stream",&
-                form    = "unformatted",&
-                action  = "write",&
-                status  = "replace")
-            write(nunit) "# vtk DataFile Version 2.0", lf
-            write(nunit) "Generated by ForCAD", lf
-            write(nunit) "BINARY", lf
+        else
+            if (io==0) write(nunit,iostat=io) "# vtk DataFile Version 2.0", lf
+            if (io==0) write(nunit,iostat=io) "Generated by ForCAD", lf
+            if (io==0) write(nunit,iostat=io) "BINARY", lf
             if (is_polyline) then
-                write(nunit) "DATASET POLYDATA", lf
+                if (io==0) write(nunit,iostat=io) "DATASET POLYDATA", lf
             else
-                write(nunit) "DATASET UNSTRUCTURED_GRID", lf
+                if (io==0) write(nunit,iostat=io) "DATASET UNSTRUCTURED_GRID", lf
             end if
 
             write(header,"(a,1x,g0,1x,a)") "POINTS", np, "double"
-            write(nunit) header(:len_trim(header)), lf
+            if (io==0) write(nunit,iostat=io) header(:len_trim(header)), lf
             byte_count = 0
             do i = 1, np
                 do j = 1, size(points,2)
                     if (byte_count == size(byte_buffer)) then
-                        write(nunit) byte_buffer
+                        if (io==0) write(nunit,iostat=io) byte_buffer
                         byte_count = 0
                     end if
                     call pack_big_endian_real64(&
@@ -11201,7 +11787,7 @@ contains
                 end do
                 if (size(points,2) == 2) then
                     if (byte_count == size(byte_buffer)) then
-                        write(nunit) byte_buffer
+                        if (io==0) write(nunit,iostat=io) byte_buffer
                         byte_count = 0
                     end if
                     call pack_big_endian_real64(&
@@ -11211,16 +11797,16 @@ contains
                     byte_count = byte_count + 8
                 end if
             end do
-            if (byte_count > 0) write(nunit) byte_buffer(:byte_count)
-            write(nunit) lf
+            if (byte_count>0.and.io==0) write(nunit,iostat=io) byte_buffer(:byte_count)
+            if (io==0) write(nunit,iostat=io) lf
 
             if (is_polyline) then
                 write(header,"(a,1x,g0,1x,g0)") "LINES", ne, n
-                write(nunit) header(:len_trim(header)), lf
+                if (io==0) write(nunit,iostat=io) header(:len_trim(header)), lf
                 byte_count = 0
                 do i = 1, ne
                     if (byte_count == size(byte_buffer)) then
-                        write(nunit) byte_buffer
+                        if (io==0) write(nunit,iostat=io) byte_buffer
                         byte_count = 0
                     end if
                     call pack_big_endian_int32(&
@@ -11230,7 +11816,7 @@ contains
                     byte_count = byte_count + 4
                     do j = 1, nn
                         if (byte_count == size(byte_buffer)) then
-                            write(nunit) byte_buffer
+                            if (io==0) write(nunit,iostat=io) byte_buffer
                             byte_count = 0
                         end if
                         call pack_big_endian_int32(&
@@ -11240,15 +11826,15 @@ contains
                         byte_count = byte_count + 4
                     end do
                 end do
-                if (byte_count > 0) write(nunit) byte_buffer(:byte_count)
-                write(nunit) lf
+                if (byte_count>0.and.io==0) write(nunit,iostat=io) byte_buffer(:byte_count)
+                if (io==0) write(nunit,iostat=io) lf
             else
                 write(header,"(a,1x,g0,1x,g0)") "CELLS", ne, n
-                write(nunit) header(:len_trim(header)), lf
+                if (io==0) write(nunit,iostat=io) header(:len_trim(header)), lf
                 byte_count = 0
                 do i = 1, ne
                     if (byte_count == size(byte_buffer)) then
-                        write(nunit) byte_buffer
+                        if (io==0) write(nunit,iostat=io) byte_buffer
                         byte_count = 0
                     end if
                     call pack_big_endian_int32(&
@@ -11258,7 +11844,7 @@ contains
                     byte_count = byte_count + 4
                     do j = 1, nn
                         if (byte_count == size(byte_buffer)) then
-                            write(nunit) byte_buffer
+                            if (io==0) write(nunit,iostat=io) byte_buffer
                             byte_count = 0
                         end if
                         call pack_big_endian_int32(&
@@ -11268,15 +11854,15 @@ contains
                         byte_count = byte_count + 4
                     end do
                 end do
-                if (byte_count > 0) write(nunit) byte_buffer(:byte_count)
-                write(nunit) lf
+                if (byte_count>0.and.io==0) write(nunit,iostat=io) byte_buffer(:byte_count)
+                if (io==0) write(nunit,iostat=io) lf
 
                 write(header,"(a,1x,g0)") "CELL_TYPES", ne
-                write(nunit) header(:len_trim(header)), lf
+                if (io==0) write(nunit,iostat=io) header(:len_trim(header)), lf
                 byte_count = 0
                 do i = 1, ne
                     if (byte_count == size(byte_buffer)) then
-                        write(nunit) byte_buffer
+                        if (io==0) write(nunit,iostat=io) byte_buffer
                         byte_count = 0
                     end if
                     call pack_big_endian_int32(&
@@ -11285,21 +11871,21 @@ contains
                         offset = byte_count)
                     byte_count = byte_count + 4
                 end do
-                if (byte_count > 0) write(nunit) byte_buffer(:byte_count)
-                write(nunit) lf
+                if (byte_count>0.and.io==0) write(nunit,iostat=io) byte_buffer(:byte_count)
+                if (io==0) write(nunit,iostat=io) lf
             end if
 
             if (present(point_data) .and. present(field_names)) then
                 write(header,"(a,1x,g0)") "POINT_DATA", size(point_data,1)
-                write(nunit) header(:len_trim(header)), lf
+                if (io==0) write(nunit,iostat=io) header(:len_trim(header)), lf
 
                 do i = 1, size(point_data,2)
-                    write(nunit) "SCALARS ", trim(field_names(i)), " double", lf
-                    write(nunit) "LOOKUP_TABLE default", lf
+                    if (io==0) write(nunit,iostat=io) "SCALARS ", trim(field_names(i)), " double", lf
+                    if (io==0) write(nunit,iostat=io) "LOOKUP_TABLE default", lf
                     byte_count = 0
                     do j = 1, size(point_data,1)
                         if (byte_count == size(byte_buffer)) then
-                            write(nunit) byte_buffer
+                            if (io==0) write(nunit,iostat=io) byte_buffer
                             byte_count = 0
                         end if
                         call pack_big_endian_real64(&
@@ -11308,21 +11894,21 @@ contains
                             offset = byte_count)
                         byte_count = byte_count + 8
                     end do
-                    if (byte_count > 0) write(nunit) byte_buffer(:byte_count)
-                    write(nunit) lf
+                    if (byte_count>0.and.io==0) write(nunit,iostat=io) byte_buffer(:byte_count)
+                    if (io==0) write(nunit,iostat=io) lf
                 end do
             end if
             if (present(cell_data) .and. present(cell_field_names)) then
                 write(header,"(a,1x,g0)") "CELL_DATA", size(cell_data,1)
-                write(nunit) header(:len_trim(header)), lf
+                if (io==0) write(nunit,iostat=io) header(:len_trim(header)), lf
 
                 do i = 1, size(cell_data,2)
-                    write(nunit) "SCALARS ", trim(cell_field_names(i)), " double", lf
-                    write(nunit) "LOOKUP_TABLE default", lf
+                    if (io==0) write(nunit,iostat=io) "SCALARS ", trim(cell_field_names(i)), " double", lf
+                    if (io==0) write(nunit,iostat=io) "LOOKUP_TABLE default", lf
                     byte_count = 0
                     do j = 1, size(cell_data,1)
                         if (byte_count == size(byte_buffer)) then
-                            write(nunit) byte_buffer
+                            if (io==0) write(nunit,iostat=io) byte_buffer
                             byte_count = 0
                         end if
                         call pack_big_endian_real64(&
@@ -11331,13 +11917,25 @@ contains
                             offset = byte_count)
                         byte_count = byte_count + 8
                     end do
-                    if (byte_count > 0) write(nunit) byte_buffer(:byte_count)
-                    write(nunit) lf
+                    if (byte_count>0.and.io==0) write(nunit,iostat=io) byte_buffer(:byte_count)
+                    if (io==0) write(nunit,iostat=io) lf
                 end do
             end if
 
-            close(nunit)
         end if
+        close(nunit,iostat=closed)
+        if (io/=0.or.closed/=0) then
+            if (present(err)) call output_write_error(err,"export_vtk_legacy")
+        end if
+    contains
+        pure logical function valid_fields(values,names,count_) result(ok)
+            real(rk), optional, intent(in) :: values(:,:)
+            character(*), optional, intent(in) :: names(:)
+            integer, intent(in) :: count_
+
+            ok=present(values).eqv.present(names)
+            if (present(values).and.present(names)) ok=size(values,1)==count_.and.size(names)>=size(values,2)
+        end function valid_fields
     end subroutine
     !===============================================================================
 
@@ -12068,8 +12666,13 @@ contains
 
             call active_span_at(Xt,knot,n,p,span,u,inside,side,wrapped)
             if (.not.ieee_is_finite(u)) then
-                call status%set(code=108,severity=debug_error,category="forcad_utils",location="cmp_Xg", &
-                    message="Parameter wrapping is not representable.",suggestion="Rescale the parameter domain.")
+                call status%set( &
+                code=1173, &
+                category="parameterization", &
+                location="cmp_xg", &
+                message="Parameter wrapping is not representable.", &
+                suggestion="Rescale the parameter domain.", &
+                severity=debug_error)
                 return
             end if
             if (.not.inside) return
@@ -12087,9 +12690,15 @@ contains
             call basis_bspline_der_all_active(xi,axis%knots,p+1,p,o,unused,axis%B)
             axis%ders=matmul(axis%B,axis%A)
             if (.not.all(ieee_is_finite(axis%ders)) .or. &
-                (u>knot(span) .and. u<knot(span+1) .and. any(axis%B(0,:)==0.0_rk))) call status%set( &
-                code=108,severity=debug_error,category="forcad_utils",location="cmp_Xg", &
-                message="The local derivative workspace is not representable.",suggestion="Rescale the parameter domain.")
+                (u>knot(span) .and. u<knot(span+1) .and. any(axis%B(0,:)==0.0_rk))) then
+              call status%set( &
+                code=1174, &
+                category="parameterization", &
+                location="cmp_xg", &
+                message="The local derivative workspace is not representable.", &
+                suggestion="Rescale the parameter domain.", &
+                severity=debug_error)
+            end if
         end subroutine axis_derivatives
     end subroutine geometry_derivative
 
