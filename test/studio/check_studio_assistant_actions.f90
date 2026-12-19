@@ -236,6 +236,10 @@ contains
                 call QApplication_processEvents()
                 call v%table%findChild('studioExpression',field)
                 if(field%isNull())error stop 'Tab must open an expression cell'
+                cell=v%table%item(1,0)
+                if(.not.delivered.or.v%table%currentColumn()/=1.or.cell%text()/='Pitch')then
+                    error stop 'Tab must transfer the draft name and select its expression'
+                end if
                 call field%setText('2*')
                 event=QKeyEvent(QEvent_KeyPress,ichar('P'),text='P')
                 delivered=QCoreApplication_sendEvent(field,event)

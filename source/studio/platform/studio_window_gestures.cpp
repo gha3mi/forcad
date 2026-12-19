@@ -2,6 +2,8 @@
 #include <QtGui/QWindow>
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QDoubleSpinBox>
+#include <QtWidgets/QLineEdit>
+#include <QtWidgets/QTableWidget>
 #include <QtWidgets/QWidget>
 
 extern "C" int studio_window_drag_distance()
@@ -28,6 +30,27 @@ extern "C" void *studio_image_argb32_pixels(QImage *image, int *stride)
         return nullptr;
     *stride = image->bytesPerLine() / sizeof(QRgb);
     return image->bits();
+}
+
+// qt-fortran does not expose persistent table editors or indexWidget.
+extern "C" QLineEdit *studio_table_editor(QTableWidget *table, int row, int column)
+{
+    return qobject_cast<QLineEdit *>(table->cellWidget(row, column));
+}
+
+extern "C" void studio_persistent_editor(QTableWidget *table, int row, int column, bool open)
+{
+    auto *item = table->item(row, column);
+    if (!item)
+        return;
+    if (open) {
+        table->openPersistentEditor(item);
+    } else {
+        // Qt can defer deletion until the next event loop iteration.
+        if (auto *editor = table->cellWidget(row, column))
+            editor->setObjectName(QString());
+        table->closePersistentEditor(item);
+    }
 }
 
 // Keep the spin box precision and native editing, but omit insignificant

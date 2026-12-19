@@ -11,6 +11,22 @@ submodule(studio_ui) studio_ui_parameters
     implicit none(type,external)
 
     character(6),parameter :: quantities(*)=[character(6)::'length','angle','number']
+    interface
+        function studio_table_editor(table,row,column) bind(C) result(editor)
+            use, intrinsic :: iso_c_binding, only: c_ptr,c_int
+            implicit none(type,external)
+            type(c_ptr),value :: table
+            integer(c_int),value :: row,column
+            type(c_ptr) :: editor
+        end function
+        subroutine studio_persistent_editor(table,row,column,opened) bind(C)
+            use, intrinsic :: iso_c_binding, only: c_ptr,c_int,c_bool
+            implicit none(type,external)
+            type(c_ptr),value :: table
+            integer(c_int),value :: row,column
+            logical(c_bool),value :: opened
+        end subroutine
+    end interface
 contains
 
     module procedure build_parameter_panel
@@ -313,6 +329,7 @@ contains
         logical :: driving
         associate(v=>s%parameters,c=>s%document%patches)
             v%binding=.true.
+            if(v%creating.and.allocated(v%ids))call draft_editors(s,.false.)
             n=0
             if(allocated(c%design))n=c%design%model%definition_count()
             width=8
@@ -397,9 +414,13 @@ contains
                 call update_cell(v%table,size(v%ids),1,'')
                 call update_cell(v%table,size(v%ids),2,'—')
                 call v%table%setCurrentCell(size(v%ids),0)
+                call draft_editors(s,.true.)
                 call v%caption%setText('Enter a name and expression.')
             else
-                if(v%table%rowCount()>size(v%ids))call v%table%setRowCount(size(v%ids))
+                if(v%table%rowCount()>size(v%ids))then
+                    call draft_editors(s,.false.)
+                    call v%table%setRowCount(size(v%ids))
+                end if
             end if
             v%binding=.false.
             if(row<0)then
@@ -427,37 +448,47 @@ contains
         end associate
     end subroutine
 
-    ! Qt creates the native cell editor on demand for mouse and keyboard edits.
-    ! One completer serves both existing parameters and the unsaved new row.
+    ! Keep both draft cells editable without relying on the platform's
+    ! focus-out order. Existing rows still create editors only on demand.
+    subroutine draft_editors(s,opened)
+        use, intrinsic :: iso_c_binding, only: c_bool
+        type(studio_t),intent(inout),target :: s
+        logical,intent(in) :: opened
+        type(QLineEdit) :: field
+        type(QtfEventFilter) :: keys
+        integer :: row,column
+
+        associate(v=>s%parameters)
+            row=size(v%ids)
+            do column=0,1
+                call studio_persistent_editor(v%table%ptr,row,column,logical(opened,c_bool))
+            end do
+            if(.not.opened)return
+            call field%attach(studio_table_editor(v%table%ptr,row,0))
+            if(field%isNull())return
+            if(field%objectName()/='studioParameterName')then
+                call field%setObjectName('studioParameterName')
+                keys=QtfEventFilter(field)
+                call keys%keyPressEvent%connect(name_key,s)
+            end if
+            call expression_editor(s,row,field)
+        end associate
+    end subroutine
+
     subroutine begin_expression(reason,data)
         integer,intent(in) :: reason
         class(*),intent(inout),optional :: data
         type(studio_t),pointer :: s
         type(QLineEdit) :: field
-        type(QWidget) :: viewport
-        type(QtfEventFilter) :: keys
 
         s=>callback_workspace(data)
         if(.not.associated(s))return
-        if(reason<0.or.s%parameters%binding)return
-        if(s%parameters%table%currentColumn()==1)then
-            call expression_editor(s,field)
-        else if(s%parameters%table%currentColumn()==0)then
-            ! A Tab can open the next editor before Qt deletes the name editor.
-            viewport=s%parameters%table%viewport()
-            call viewport%findChild('',field)
-            if(field%isNull())return
-            if(.not.field%inherits('QLineEdit'))return
-            call field%setObjectName('studioParameterName')
-            if(s%parameters%creating)then
-                keys=QtfEventFilter(field)
-                call keys%keyPressEvent%connect(name_key,s)
-            end if
-        end if
+        associate(v=>s%parameters)
+            if(reason<0.or.v%binding.or.v%creating)return
+            if(v%table%currentColumn()==1)call expression_editor(s,v%table%currentRow(),field)
+        end associate
     end subroutine
 
-    ! A new row always advances to its formula, independent of the platform's
-    ! Tab focus policy. Give the delegate focus out so it stores the name.
     subroutine name_key(event,data)
         type(QKeyEvent),intent(in) :: event
         class(*),intent(inout),optional :: data
@@ -470,7 +501,6 @@ contains
         associate(v=>s%parameters)
             if(.not.v%creating.or.v%table%currentColumn()/=0)return
             call event%accept()
-            call v%table%setFocus()
             call open_expression(s,size(v%ids),field)
         end associate
     end subroutine
@@ -481,33 +511,22 @@ contains
         type(QLineEdit),intent(out) :: field
 
         call s%parameters%table%setCurrentCell(row,1)
-        call expression_editor(s,field)
+        call expression_editor(s,row,field)
         if(field%isNull())then
             call s%parameters%table%edit(row,1)
-            call expression_editor(s,field)
+            call expression_editor(s,row,field)
         end if
+        if(.not.field%isNull())call field%setFocus()
     end subroutine
 
-    subroutine expression_editor(s,field)
-        use, intrinsic :: iso_c_binding, only: c_null_ptr
+    subroutine expression_editor(s,row,field)
         type(studio_t),intent(inout),target :: s
+        integer,intent(in) :: row
         type(QLineEdit),intent(out) :: field
-        type(QWidget) :: viewport
         associate(v=>s%parameters)
-            viewport=v%table%viewport()
-            call viewport%findChild('studioExpression',field)
-            if(.not.field%isNull())then
-                if(field%isVisible())return
-                call field%setObjectName('closedExpression')
-            end if
-            call viewport%findChild('',field)
+            call field%attach(studio_table_editor(v%table%ptr,row,1))
             if(field%isNull())return
-            ! An unnamed child of a retiring delegate can match before
-            ! the expression editor exists. Never treat it as a line edit.
-            if(.not.field%inherits('QLineEdit'))then
-                call field%attach(c_null_ptr)
-                return
-            end if
+            if(field%objectName()=='studioExpression')return
             call field%setObjectName('studioExpression')
             call field%setCompleter(v%completion)
             call update_completions(s,'')
@@ -533,13 +552,11 @@ contains
             if(row<0)return
             call open_expression(s,row,field)
             if(field%isNull())return
-            if(.not.field%inherits('QLineEdit'))return
             text=field%text()
             pos=field%intProperty('cursorPosition')
             if(pos<0.or.pos>len(text))return
             token=trim(functions(lbound(functions,1)+index-1))//'('
             call field%setText(text(:pos)//token//')'//text(pos+1:))
-            call field%setFocus()
             call field%setProperty('cursorPosition',pos+len(token))
         end associate
     end subroutine
@@ -577,11 +594,12 @@ contains
 
     subroutine new_parameter(data)
         class(*),intent(inout),optional :: data
+        type(QLineEdit) :: field
         select type(s=>data)
         type is(studio_t)
             call edit_row(s,-2)
-            call s%parameters%table%setFocus()
-            call s%parameters%table%edit(size(s%parameters%ids),0)
+            call field%attach(studio_table_editor(s%parameters%table%ptr,size(s%parameters%ids),0))
+            if(.not.field%isNull())call field%setFocus()
         end select
     end subroutine
 
@@ -626,7 +644,7 @@ contains
                 expression=v%table%item(size(v%ids),1)
                 formula=expression%text()
                 ! Return is delivered before Qt transfers the text to the table.
-                call v%table%findChild('studioExpression',field)
+                call field%attach(studio_table_editor(v%table%ptr,size(v%ids),1))
                 if(.not.field%isNull())then
                     if(field%isVisible())formula=field%text()
                 end if
