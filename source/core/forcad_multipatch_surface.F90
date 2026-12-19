@@ -34,13 +34,14 @@ module forcad_multipatch_surface
     use forcad_multipatch, only: multipatch_connection, multipatch_growth_capacity, check_new_patch
     use forcad_multipatch, only: check_assembly, check_stored_connection, check_candidate_connection
     use forcad_multipatch, only: constraint_rows, valid_multipatch, interface_sampling, sampling_bounds, sample_count
-    use forcad_multipatch, only: plan_member_split, rebuild_split_interfaces
+    use forcad_multipatch, only: plan_member_split, rebuild_split_interfaces, wrapped_split, invalid_counts
+    use forcad_multipatch, only: missing_data, unsupported_export, check_export_extent, export_size_error, check_line_extent
     use forcad_multipatch, only: resolve_patch_interface, record_connection, require_patches
     use forcad_multipatch, only: multipatch_dof_map, multipatch_dof_offsets, assemble_design_gradient, interface_quadrature
     use forcad_multipatch, only: multipatch_elements, element_layout, multipatch_element_ids, requested
     use forcad_nurbs_surface, only: nurbs_surface, transform_surface_set
     use forcad_utils, only: active_span_count, export_vtk_legacy
-    use fordebug, only: debug, debug_error
+    use fordebug, only: debug
 
     implicit none
 
@@ -63,10 +64,8 @@ module forcad_multipatch_surface
     !! New resolution overloads synchronize connected tangential directions by
     !! default; `synchronize=.false.` retains exact independent requests.
     !!
-    !! Diagnostic codes are: 201 invalid patch identifier; 202 invalid side;
-    !! 203 invalid continuity metadata; 204 incompatible interface geometry or
-    !! trace space; 205 invalid patch state; 206 invalid sampling request; and
-    !! 207 invalid transformation data and 208 invalid or unrepresentable sensitivity data.
+    !! Invalid patch state uses 205. Connection, split and sensitivity diagnostics use
+    !! the multipatch category. Sampling and export preserve the originating failure.
     type nurbs_multipatch_surface
         type(nurbs_surface), allocatable, private :: patches(:) !! Owned patch copies with spare append capacity.
         type(multipatch_connection), allocatable, private :: connections(:) !! Validated interface metadata.
@@ -175,8 +174,7 @@ contains
         do i=1,this%npatch
             if (dirs(i)==0) cycle
             if (this%patches(i)%get_parameter_wrapping(dirs(i))) then
-                call result%err%set(code=204,severity=debug_error,category="forcad_multipatch_surface",location="split_member", &
-                    message="The cut would open a wrapped parameter seam.",suggestion="Use an open parameter direction.")
+                call wrapped_split(result%err)
                 return
             end if
             call this%patches(i)%split(dirs(i),values(i),parts(i),parts(upper(i)))
@@ -188,12 +186,8 @@ contains
         end do
         call rebuild_split_interfaces(parts,2,this%connections,this%nconnection,dirs,upper,joins,njoin,result%err)
         if (.not.result%err%ok) return
-        if (.not.valid_multipatch(parts,size(parts),joins,njoin,2)) then
-            call result%err%set(code=204,severity=debug_error,category="forcad_multipatch_surface",location="split_member", &
-                message="The split would violate an existing interface or continuity condition.", &
-                suggestion="Inspect continuity and the cut location before splitting.")
-            return
-        end if
+        call check_assembly(parts,size(parts),joins,njoin,2,result%err)
+        if (.not.result%err%ok) return
         result%npatch=size(parts)
         result%nconnection=njoin
         call move_alloc(parts,result%patches)
@@ -276,13 +270,22 @@ contains
         real(rk), allocatable :: patch_points(:,:), points(:,:), cell_data(:,:)
         real(rk), allocatable :: knot1(:), knot2(:)
         integer, allocatable :: patch_elem(:,:), elemConn(:,:)
-        integer :: a, b, cell, cell_offset, i, line, line_count, node, nodes_per_line, point_offset, t
-        integer :: ncell, ncoord, nnode, npoint, patch_npoint, res_min, span_count1, span_count2, vtk_cell_type
+        integer :: cell,cell_offset,i,line,node,point_offset,vtk_cell_type
+        integer :: ncell,ncoord,nnode,npoint,patch_npoint,span_count1,span_count2
 
+        if (.not.this%err%ok) return
+        if (this%npatch==0) then
+            call missing_data(this%err)
+            return
+        end if
         npoint = 0
         ncell = 0
         nnode = 0
         do i = 1, this%get_npatch()
+            if (.not.this%patches(i)%err%ok) then
+                this%err=this%patches(i)%err
+                return
+            end if
             select case (source)
             case ("Xc")
                 patch_npoint = product(this%patches(i)%get_nc())
@@ -293,6 +296,10 @@ contains
                 end if
             case ("Xg")
                 patch_npoint = product(this%patches(i)%get_ng())
+                if (patch_npoint<1) then
+                    call missing_data(this%err)
+                    return
+                end if
                 ncoord = size(this%patches(i)%get_Xg(1))
                 patch_elem = this%patches(i)%get_elem_Xg_vis()
                 if (size(patch_elem) == 0) then
@@ -310,78 +317,19 @@ contains
                     this%patches(i)%get_nc(2),&
                     this%patches(i)%get_degree(2))
                 ncoord = size(this%patches(i)%get_Xc(1))
-                if (.not. this%patches(i)%err%ok .or. span_count1 < 1 .or. span_count2 < 1 .or. &
-                    ncoord < 2 .or. ncoord > 3) then
-                    call this%err%set(&
-                        code       = 205,&
-                        severity   = debug_error,&
-                        category   = "forcad_multipatch_surface",&
-                        message    = "A patch visualization dataset is unavailable.",&
-                        location   = "export_combined",&
-                        suggestion = "Initialize and sample every patch before combined export.")
-                    return
-                end if
-                a = span_count1
-                b = span_count2
-                do
-                    t = mod(a,b)
-                    if (t == 0) exit
-                    a = b
-                    b = t
-                end do
-                res_min = 10
-                if (present(res)) res_min = max(2,res)
-                nodes_per_line = (span_count1/b)*span_count2*max(1,res_min-1) + 1
-                line_count = span_count1+span_count2+2
-                npoint = npoint+line_count*nodes_per_line
-                ncell = ncell+line_count*(nodes_per_line-1)
-                nnode = 2
+                call check_line_extent([span_count1,span_count2],res,ncoord,npoint,nnode,ncell,this%err)
+                if (.not.this%err%ok) return
                 cycle
             case default
-                call this%err%set(&
-                    code       = 205,&
-                    severity   = debug_error,&
-                    category   = "forcad_multipatch_surface",&
-                    message    = "Unknown visualization representation.",&
-                    location   = "export_combined",&
-                    suggestion = "Use a supported multipatch export procedure.")
+                call unsupported_export(this%err)
                 return
             end select
-            if (.not. allocated(patch_elem)) allocate(patch_elem(0,0))
-            if (.not. this%patches(i)%err%ok .or. patch_npoint == 0 .or. &
-                size(patch_elem,1) == 0) then
-                call this%err%set(&
-                    code       = 205,&
-                    severity   = debug_error,&
-                    category   = "forcad_multipatch_surface",&
-                    message    = "A patch visualization dataset is unavailable.",&
-                    location   = "export_combined",&
-                    suggestion = "Initialize and sample every patch before combined export.")
+            if (.not.allocated(patch_elem)) then
+                call missing_data(this%err)
                 return
             end if
-            if (ncoord < 1 .or. ncoord > 3) then
-                call this%err%set(&
-                    code       = 205,&
-                    severity   = debug_error,&
-                    category   = "forcad_multipatch_surface",&
-                    message    = "A patch has an unsupported visualization dimension.",&
-                    location   = "export_combined",&
-                    suggestion = "Use one-, two-, or three-coordinate patch geometry.")
-                return
-            end if
-            npoint = npoint+patch_npoint
-            if (nnode == 0) nnode = size(patch_elem,2)
-            if (size(patch_elem,2) /= nnode) then
-                call this%err%set(&
-                    code       = 205,&
-                    severity   = debug_error,&
-                    category   = "forcad_multipatch_surface",&
-                    message    = "Patch visualization cell orders differ.",&
-                    location   = "export_combined",&
-                    suggestion = "Use one visualization cell order for all patches.")
-                return
-            end if
-            ncell = ncell+size(patch_elem,1)
+            call check_export_extent(patch_npoint,size(patch_elem,2),size(patch_elem,1),ncoord,npoint,nnode,ncell,this%err)
+            if (.not.this%err%ok) return
         end do
 
         if (source == "Xth") then
@@ -433,13 +381,7 @@ contains
             point_offset = point_offset+size(patch_points,1)
         end do
         if (point_offset /= npoint .or. cell_offset /= ncell) then
-            call this%err%set(&
-                code       = 205,&
-                severity   = debug_error,&
-                category   = "forcad_multipatch_surface",&
-                message    = "Combined visualization sizes are inconsistent.",&
-                location   = "export_combined",&
-                suggestion = "Report the patch data and requested representation.")
+            call export_size_error(this%err)
             return
         end if
 
@@ -450,7 +392,8 @@ contains
             vtkCellType      = vtk_cell_type,&
             encoding         = encoding,&
             cell_data        = cell_data,&
-            cell_field_names = cell_field_names)
+            cell_field_names = cell_field_names, &
+            err              = this%err)
     end subroutine export_combined_surface
     !===============================================================================
 
@@ -641,8 +584,10 @@ contains
         real(rk), optional, allocatable, intent(out) :: dXc(:,:),dlogWc(:)
         type(debug), optional, intent(out) :: err
         integer, optional, allocatable, intent(out) :: map(:)
+        type(debug) :: status
+        call this%check_interfaces(status)
         call assemble_design_gradient(this%patches,this%connections,this%nconnection,this%cmp_dof_offsets(), &
-            this%is_valid(),local_dXc,local_dlogWc,dXc,dlogWc,err,map)
+            status%ok,local_dXc,local_dlogWc,dXc,dlogWc,err,map,validation=status)
     end subroutine
     !===============================================================================
 
@@ -779,7 +724,7 @@ contains
     !> license: BSD 3-Clause
     !> Sample every surface patch with common directional sampling arguments.
     !! Arguments are forwarded unchanged to [[nurbs_surface:create]]. Any patch
-    !! failure is converted to multipatch diagnostic code 205.
+    !! failure keeps the original patch diagnostic.
     pure subroutine create_surface(this, res1, res2, Xt1, Xt2, Xt)
         class(nurbs_multipatch_surface), intent(inout) :: this
         integer, intent(in), optional :: res1, res2
@@ -792,13 +737,7 @@ contains
         do i = 1, this%get_npatch()
             call this%patches(i)%create(res1=res1, res2=res2, Xt1=Xt1, Xt2=Xt2, Xt=Xt)
             if (.not. this%patches(i)%err%ok) then
-                call this%err%set(&
-                    code       = 205,&
-                    severity   = debug_error,&
-                    category   = "forcad_multipatch_surface",&
-                    message    = "Patch create failed.",&
-                    location   = "create",&
-                    suggestion = "Inspect the patch error state and fix the patch inputs.")
+                this%err=this%patches(i)%err
                 return
             end if
         end do
@@ -822,8 +761,7 @@ contains
             !! Synchronize connected tangential counts; default is true.
         if (.not.this%err%ok) return
         if (size(res)/=2) then
-            call this%err%set(code=206,severity=debug_error,category="forcad_multipatch_surface",location="create", &
-                message="Invalid common surface resolution.",suggestion="Pass one count per parameter direction.")
+            call invalid_counts(this%err)
             return
         end if
         call create_surface_patches(this,spread(res,2,this%npatch),synchronize)
@@ -857,13 +795,7 @@ contains
                 res1 = resolution(1,i),&
                 res2 = resolution(2,i))
             if (.not. this%patches(i)%err%ok) then
-                call this%err%set(&
-                    code       = 205,&
-                    severity   = debug_error,&
-                    category   = "forcad_multipatch_surface",&
-                    message    = "Patch create failed.",&
-                    location   = "create",&
-                    suggestion = "Inspect the patch error state and fix the patch inputs.")
+                this%err=this%patches(i)%err
                 return
             end if
         end do
@@ -1008,6 +940,10 @@ contains
         do i = 1, this%get_npatch()
             write(vtkfile, "(a,a,i0,a)") trim(prefix), "_Xc_", i, ".vtk"
             call this%patches(i)%export_Xc(vtkfile, encoding=encoding)
+            if (.not.this%patches(i)%err%ok) then
+                this%err=this%patches(i)%err
+                return
+            end if
         end do
     end subroutine
     !===============================================================================
@@ -1045,6 +981,10 @@ contains
         do i = 1, this%get_npatch()
             write(vtkfile, "(a,a,i0,a)") trim(prefix), "_Xg_", i, ".vtk"
             call this%patches(i)%export_Xg(vtkfile, encoding=encoding)
+            if (.not.this%patches(i)%err%ok) then
+                this%err=this%patches(i)%err
+                return
+            end if
         end do
     end subroutine
     !===============================================================================
@@ -1084,6 +1024,10 @@ contains
         do i = 1, this%get_npatch()
             write(vtkfile, "(a,a,i0,a)") trim(prefix), "_Xth_", i, ".vtk"
             call this%patches(i)%export_Xth_in_Xg(vtkfile, res=res, encoding=encoding)
+            if (.not.this%patches(i)%err%ok) then
+                this%err=this%patches(i)%err
+                return
+            end if
         end do
     end subroutine
     !===============================================================================

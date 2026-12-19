@@ -3367,6 +3367,9 @@ contains
         call split%add_patch(second)
         call split%connect(1,'u_max',2,'u_min',0,swap=.true.,flip=[.true.,.false.])
         ok=split%is_valid()
+        call split%split_member(1,4,0.25_rk,upper)
+        ok=ok.and.split%err%get_code()==1432.and.split%get_npatch()==2.and..not.allocated(upper)
+        call split%err%reset()
         call split%split_member(1,3,0.25_rk,upper)
         ok=ok.and.split%is_valid().and.split%get_npatch()==4.and.split%get_nconnection()==4
         if(allocated(upper))then
@@ -3400,6 +3403,7 @@ contains
         type(unit_tests), intent(inout) :: ut
         integer, intent(inout) :: ti
         type(radial_volume_station) :: levels(14)
+        type(debug) :: issue
         type(nurbs_multipatch_volume) :: solid
         type(nurbs_volume) :: patch
         integer, allocatable :: ids(:,:),owners(:)
@@ -3463,7 +3467,8 @@ contains
         ti=ti+1
         levels(2)%sectors=[1,4]
         call build_radial_volume(levels(:2),solid,ids,message)
-        ok=.not.solid%err%ok.and.solid%get_npatch()==0.and..not.allocated(ids).and.index(message,'connect')>0
+        ok=solid%err%get_code()==1466.and.solid%get_npatch()==0.and..not.allocated(ids).and.index(message,'connect')>0
+        ok=ok.and.solid%err%get_location()=='build_radial_volume'.and.message==solid%err%get_message()
         call ut%test(ti)%check(name='Disconnected radial sectors return no partial assembly', &
             res=ok,expected=.true.,group='forcad_multipatch_volume')
         ti=ti+1
@@ -3478,13 +3483,14 @@ contains
         call ut%test(ti)%check(name='Partial block contacts split into matching whole faces', &
             res=ok,expected=.true.,group='forcad_multipatch_volume')
         ti=ti+1
-        call solid%get_conforming_mesh(nodes,hexes,message)
-        ok=len(message)>0.and..not.allocated(nodes).and..not.allocated(hexes)
+        call solid%get_conforming_mesh(nodes,hexes,message,issue)
+        ok=issue%get_code()==1506.and.issue%get_category()=='mesh'.and.message==issue%get_message().and. &
+            .not.allocated(nodes).and..not.allocated(hexes)
         call ut%test(ti)%check(name='Unsampled assemblies return no mesh',res=ok,expected=.true.,group='forcad_multipatch_volume')
         ti=ti+1
         call solid%create(res=[2,2,2])
-        call solid%get_conforming_mesh(nodes,hexes,message)
-        ok=len(message)==0
+        call solid%get_conforming_mesh(nodes,hexes,message,issue)
+        ok=issue%ok.and.len(message)==0
         if (ok) ok=all(shape(nodes)==[16,3]).and.all(shape(hexes)==[3,8])
         if (ok) ok=count([(any(hexes(1,:)==hexes(2,i)),i=1,8)])==4.and.count([(any(hexes(1,:)==hexes(3,i)),i=1,8)])==4
         call ut%test(ti)%check(name='Conforming hex mesh uses four shared node IDs on each joined face', &
@@ -3511,7 +3517,9 @@ contains
         ti=ti+1
         lower(1,2)=0.5_rk
         call build_block_volume(lower,upper,solid,owners,message)
-        ok=.not.solid%err%ok.and.solid%get_npatch()==0.and..not.allocated(owners).and.index(message,'overlap')>0
+        ok=solid%err%get_code()==1455.and.solid%get_npatch()==0.and..not.allocated(owners).and.index(message,'overlap')>0
+        call solid%get_conforming_mesh(nodes,hexes,message,issue)
+        ok=ok.and.issue%get_code()==1455.and.issue%get_location()=='build_block_volume'.and.message==issue%get_message()
         call ut%test(ti)%check(name='Overlapping blocks return a diagnostic and no patches', &
             res=ok,expected=.true.,group='forcad_multipatch_volume')
         ti=ti+1

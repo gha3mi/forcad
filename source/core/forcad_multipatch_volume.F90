@@ -36,15 +36,16 @@ module forcad_multipatch_volume
 
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use, intrinsic :: iso_fortran_env, only: int64
-    use forcad_utils, only: coordinate_frame, disjoint_set_union, disjoint_set_map
+    use forcad_utils, only: coordinate_frame, disjoint_set_union, disjoint_set_map, invalid_frame
     use forcad_kinds, only: rk
     use forcad_multipatch, only: mesh_axis_conflict, resolve_mesh_cells
     use forcad_multipatch, only: multipatch_connection, multipatch_growth_capacity, check_new_patch
     use forcad_multipatch, only: check_assembly, check_stored_connection, check_candidate_connection
     use forcad_multipatch, only: constraint_rows, valid_multipatch, interface_sampling, sampling_bounds, sample_count
     use forcad_utils, only: boundary_index
-    use forcad_multipatch, only: opposite_side, volume_interface_axes
-    use forcad_multipatch, only: plan_member_split, rebuild_split_interfaces
+    use forcad_multipatch, only: opposite_side, check_sample_axes, sampling_limit, check_mesh_conformity
+    use forcad_multipatch, only: plan_member_split, rebuild_split_interfaces, wrapped_split, invalid_counts
+    use forcad_multipatch, only: missing_data, unsupported_export, check_export_extent, export_size_error, check_line_extent
     use forcad_multipatch, only: resolve_patch_interface, record_connection, require_patches
     use forcad_multipatch, only: multipatch_dof_map, multipatch_dof_offsets, assemble_design_gradient, interface_quadrature
     use forcad_multipatch, only: multipatch_elements, element_layout, multipatch_element_ids, requested
@@ -115,10 +116,8 @@ module forcad_multipatch_volume
     !! directions by default, including axis swaps; `synchronize=.false.`
     !! retains exact independent requests.
     !!
-    !! Diagnostic codes are: 201 invalid patch identifier; 202 invalid side;
-    !! 203 invalid continuity metadata; 204 incompatible interface geometry or
-    !! trace space; 205 invalid patch state; 206 invalid sampling request; and
-    !! 207 invalid transformation data and 208 invalid or unrepresentable sensitivity data.
+    !! Invalid patch state uses 205. Connection, split and sensitivity diagnostics use
+    !! the multipatch category. Sampling and export preserve the originating failure.
     type nurbs_multipatch_volume
         type(nurbs_volume), allocatable, private :: patches(:) !! Owned patch copies with spare append capacity.
         type(multipatch_connection), allocatable, private :: connections(:) !! Validated interface metadata.
@@ -213,25 +212,35 @@ contains
         if (present(message)) message=''
         if(present(frame))then
             if(.not.frame%valid())then
-                call reject('Supply a valid right-handed coordinate frame.')
+                call invalid_frame(volume%err,"build_block_volume")
+                call reject_volume_build(volume,message)
                 return
             end if
         end if
         nblocks=size(lower,2)
         if (size(lower,1)/=3.or.any(shape(upper)/=shape(lower)).or.nblocks==0) then
-            call reject('Supply lower and upper 3D coordinates for each block.')
+            call volume%err%set(code=1450,category="multipatch",location="build_block_volume",severity=debug_error, &
+                message="The layout requires a lower and upper 3D corner for each block.", &
+                suggestion="Supply matching 3 by N arrays with at least one block.")
+            call reject_volume_build(volume,message)
             return
         end if
         if (.not.all(ieee_is_finite(lower)).or..not.all(ieee_is_finite(upper))) then
-            call reject('Block coordinates must be finite.')
+            call volume%err%set(code=1451,category="multipatch",location="build_block_volume",severity=debug_error, &
+                message="Block coordinates must be finite.", &
+                suggestion="Replace nonfinite coordinates before building the layout.")
+            call reject_volume_build(volume,message)
             return
         end if
         if (any(upper<=lower)) then
-            call reject('Upper bounds must exceed lower bounds on every axis.')
+            call volume%err%set(code=1452,category="multipatch",location="build_block_volume",severity=debug_error, &
+                message="A block has a zero or negative extent.", &
+                suggestion="Increase the upper bound above the lower bound on each axis.")
+            call reject_volume_build(volume,message)
             return
         end if
         if (2_int64*nblocks>huge(nblocks)) then
-            call reject('The block layout exceeds the supported integer range.')
+            call layout_limit(volume,"build_block_volume",message)
             return
         end if
         allocate(bounds(nblocks),stat=stat)
@@ -241,7 +250,7 @@ contains
         if (stat==0) allocate(source_count(nblocks),stat=stat)
         if (stat==0) allocate(block_cuts(2*nblocks,3,nblocks),stat=stat)
         if (stat/=0) then
-            call reject('Insufficient memory for the block layout.')
+            call layout_allocation_failed(volume,"build_block_volume",message)
             return
         end if
         parent=[(i,i=1,nblocks)]
@@ -260,7 +269,10 @@ contains
             do i=1,j-1
                 span=min(bounds(i)%upper,bounds(j)%upper)-max(bounds(i)%lower,bounds(j)%lower)
                 if (all(span>0)) then
-                    call reject('The interiors of two volume blocks overlap.')
+                    call volume%err%set(code=1455,category="multipatch",location="build_block_volume",severity=debug_error, &
+                        message="The interiors of two volume blocks overlap.", &
+                        suggestion="Move the blocks so that only their boundaries touch.")
+                    call reject_volume_build(volume,message)
                     return
                 end if
                 contacts(i,j)=contact_axis(span)
@@ -269,7 +281,10 @@ contains
         end do
         call disjoint_set_map(parent,component)
         if (any(component/=component(1))) then
-            call reject('All volume blocks must connect through faces with shared area.')
+            call volume%err%set(code=1456,category="multipatch",location="build_block_volume",severity=debug_error, &
+                message="The block layout is disconnected.", &
+                suggestion="Join the blocks through faces with shared area.")
+            call reject_volume_build(volume,message)
             return
         end if
         call align_face_cuts(bounds,contacts,block_cuts)
@@ -280,12 +295,12 @@ contains
             do axis=1,3
                 count_for_block=count_for_block*counts(axis)
                 if (count_for_block>huge(n)) then
-                    call reject('The subdivided block layout exceeds the supported integer range.')
+                    call layout_limit(volume,"build_block_volume",message)
                     return
                 end if
             end do
             if (3_int64*(int(n,int64)+count_for_block)>huge(n)) then
-                call reject('The patch or interface count exceeds the supported integer range.')
+                call layout_limit(volume,"build_block_volume",message)
                 return
             end if
             source_count(i)=int(count_for_block)
@@ -295,7 +310,7 @@ contains
         if (stat==0) allocate(volume%patches(n),stat=stat)
         if (stat==0.and.present(source_ids)) allocate(owners(n),stat=stat)
         if (stat/=0) then
-            call reject('Insufficient memory for the subdivided volume.')
+            call layout_allocation_failed(volume,"build_block_volume",message)
             return
         end if
         volume%npatch=n
@@ -313,7 +328,7 @@ contains
             call volume%patches(j)%set_hexahedron(opposite-corner,[2,2,2])
             call volume%patches(j)%translate_Xc(corner)
             if (.not.positive_volume(volume%patches(j))) then
-                call reject('The block layout produced an invalid or degenerate patch.')
+                call reject_degenerate_patch(volume,j,"build_block_volume",message)
                 return
             end if
         end do
@@ -323,7 +338,10 @@ contains
                 axis=contact_axis(span)
                 if (axis==0) cycle
                 if (any((cells(i)%lower/=cells(j)%lower.or.cells(i)%upper/=cells(j)%upper).and.span>0)) then
-                    call reject('The block faces do not match after subdivision.')
+                    call volume%err%set(code=1458,category="multipatch",location="build_block_volume",severity=debug_error, &
+                        message="The block faces do not match after subdivision.", &
+                        suggestion="Align the contacting faces or divide the layout into smaller blocks.")
+                    call reject_volume_build(volume,message)
                     return
                 end if
                 side_a=2*axis-1
@@ -332,36 +350,71 @@ contains
                 call connection%set(i,side_a,j,side_b,0)
                 call record_connection(volume%patches,n,3,volume%connections,volume%nconnection,connection,volume%err)
                 if (.not.volume%err%ok) then
-                    call reject('The subdivided block faces have incompatible trace spaces.')
+                    call reject_volume_build(volume,message)
                     return
                 end if
             end do
         end do
-        if(present(frame))call volume%transform(frame%axes,frame%origin)
-        if (.not.volume%is_valid()) then
-            call reject('The block interfaces do not satisfy C0 continuity.')
-            return
-        end if
+        call finish_volume_build(volume,frame,message)
+        if (.not.volume%err%ok) return
         if (present(source_ids)) call move_alloc(owners,source_ids)
-
-    contains
-
-        subroutine reject(reason)
-            character(*), intent(in) :: reason
-            call reject_volume_build(volume,'build_block_volume',reason,message)
-        end subroutine reject
     end subroutine build_block_volume
 
-    subroutine reject_volume_build(volume,location,reason,message)
+    subroutine finish_volume_build(volume,frame,message)
+        type(nurbs_multipatch_volume),intent(inout) :: volume
+        type(coordinate_frame),optional,intent(in) :: frame
+        character(:),optional,allocatable,intent(inout) :: message
+        type(debug) :: issue
+
+        if(present(frame))call volume%transform(frame%axes,frame%origin)
+        call volume%check_interfaces(issue)
+        if (issue%ok) return
+        volume%err=issue
+        call reject_volume_build(volume,message)
+    end subroutine
+
+    subroutine reject_volume_build(volume,message)
         type(nurbs_multipatch_volume), intent(inout) :: volume
-        character(*), intent(in) :: location,reason
         character(:), optional, allocatable, intent(out) :: message
 
         call volume%finalize()
-        call volume%err%set(code=205,severity=debug_error,category='forcad_multipatch_volume',location=location, &
-            message=reason,suggestion='Check the construction inputs.')
-        if (present(message)) message=reason
+        if (present(message)) message=trim(volume%err%get_message())
     end subroutine reject_volume_build
+
+    subroutine layout_limit(volume,location,message)
+        type(nurbs_multipatch_volume),intent(inout) :: volume
+        character(*),intent(in) :: location
+        character(:),optional,allocatable,intent(out) :: message
+
+        call volume%err%set(code=1453,category="multipatch",location=location,severity=debug_error, &
+            message="The patch or interface count exceeds the supported integer range.", &
+            suggestion="Use fewer subdivisions or split the layout into smaller assemblies.")
+        call reject_volume_build(volume,message)
+    end subroutine
+
+    subroutine layout_allocation_failed(volume,location,message)
+        type(nurbs_multipatch_volume),intent(inout) :: volume
+        character(*),intent(in) :: location
+        character(:),optional,allocatable,intent(out) :: message
+
+        call volume%err%set(code=1454,category="multipatch",location=location,severity=debug_error, &
+            message="There is insufficient memory to build the volume layout.", &
+            suggestion="Reduce the layout size or free memory before retrying.")
+        call reject_volume_build(volume,message)
+    end subroutine
+
+    subroutine reject_degenerate_patch(volume,id,location,message)
+        type(nurbs_multipatch_volume),intent(inout) :: volume
+        integer,intent(in) :: id
+        character(*),intent(in) :: location
+        character(:),optional,allocatable,intent(out) :: message
+
+        volume%err=volume%patches(id)%err
+        if (volume%err%ok) call volume%err%set(code=1457,category="multipatch",location=location,severity=debug_error, &
+            message="The layout produced a degenerate volume patch.", &
+            suggestion="Increase the separation between consecutive levels or block boundaries.")
+        call reject_volume_build(volume,message)
+    end subroutine
 
     subroutine unique_axis_cuts(input,cuts,count)
         real(rk), intent(in) :: input(:)
@@ -466,36 +519,52 @@ contains
         if (present(message)) message=''
         if(present(frame))then
             if(.not.frame%valid())then
-                call reject('Supply a valid right-handed coordinate frame.')
+                call invalid_frame(volume%err,"build_radial_volume")
+                call reject_volume_build(volume,message)
                 return
             end if
         end if
         layers=size(levels)-1
         if (layers<1) then
-            call reject('Supply at least two axial levels.')
+            call volume%err%set(code=1459,category="multipatch",location="build_radial_volume",severity=debug_error, &
+                message="The radial layout requires at least two axial levels.", &
+                suggestion="Supply the start and end levels of the first span.")
+            call reject_volume_build(volume,message)
             return
         end if
         if (.not.all(ieee_is_finite(levels%z)).or..not.all(ieee_is_finite(levels%radius)).or. &
             .not.all(ieee_is_finite(levels%control_radius))) then
-            call reject('Use finite axial coordinates and radii.')
+            call volume%err%set(code=1460,category="multipatch",location="build_radial_volume",severity=debug_error, &
+                message="An axial coordinate or radius is nonfinite.", &
+                suggestion="Use finite axial coordinates, radii and control radii.")
+            call reject_volume_build(volume,message)
             return
         end if
         if (any(levels%radius<=0.0_rk).or.any(levels%control_radius<0.0_rk)) then
-            call reject('Each axial radius must be positive and each control radius nonnegative.')
+            call volume%err%set(code=1461,category="multipatch",location="build_radial_volume",severity=debug_error, &
+                message="An axial radius is nonpositive or a control radius is negative.", &
+                suggestion="Supply positive radii and nonnegative control radii.")
+            call reject_volume_build(volume,message)
             return
         end if
         if (any(levels(2:)%z<=levels(:layers)%z)) then
-            call reject('Axial levels must be in strictly increasing Z order.')
+            call volume%err%set(code=1462,category="multipatch",location="build_radial_volume",severity=debug_error, &
+                message="Axial levels are out of sequence or coincide.", &
+                suggestion="Order the levels by strictly increasing local Z.")
+            call reject_volume_build(volume,message)
             return
         end if
         if (levels(1)%control_radius/=0.0_rk.or.allocated(levels(1)%sectors)) then
-            call reject('The first level has no preceding span, control radius, or sector selection.')
+            call volume%err%set(code=1463,category="multipatch",location="build_radial_volume",severity=debug_error, &
+                message="The first level has no preceding span.", &
+                suggestion="Specify control radii and sectors only from the second level onward.")
+            call reject_volume_build(volume,message)
             return
         end if
 
         allocate(slot(section_count,layers),source=0,stat=stat)
         if (stat/=0) then
-            call reject('Insufficient memory for the axial layout.')
+            call layout_allocation_failed(volume,"build_radial_volume",message)
             return
         end if
         part=0
@@ -503,13 +572,19 @@ contains
             if (allocated(levels(level+1)%sectors)) then
                 associate(selection=>levels(level+1)%sectors)
                     if (size(selection)==0.or.any(selection<1).or.any(selection>radial_sector_count)) then
-                        call reject('Select distinct sector indices from 1 to 8.')
+                        call volume%err%set(code=1464,category="multipatch",location="build_radial_volume",severity=debug_error, &
+                            message="A sector selection is empty or out of range.", &
+                            suggestion="Choose one or more distinct sector indices from 1 to 8.")
+                        call reject_volume_build(volume,message)
                         return
                     end if
                     do i=1,size(selection)
                         sector=radial_core_count+selection(i)
                         if (slot(sector,level)/=0) then
-                            call reject('Select distinct sector indices from 1 to 8.')
+                            call volume%err%set(code=1465,category="multipatch",location="build_radial_volume",severity=debug_error, &
+                                message="A sector is selected more than once in the same span.", &
+                                suggestion="Remove duplicate indices from the sector selection.")
+                            call reject_volume_build(volume,message)
                             return
                         end if
                         slot(sector,level)=1
@@ -519,7 +594,7 @@ contains
                 slot(:,level)=1
             end if
             if (3_int64*(int(part,int64)+count(slot(:,level)>0))>huge(part)) then
-                call reject('The patch or interface count exceeds the supported integer range.')
+                call layout_limit(volume,"build_radial_volume",message)
                 return
             end if
             do i=1,section_count
@@ -532,7 +607,7 @@ contains
         allocate(volume%patches(part),stat=stat)
         if (stat==0) allocate(parent(part),stat=stat)
         if (stat/=0) then
-            call reject('Insufficient memory for the radial volume patches.')
+            call layout_allocation_failed(volume,"build_radial_volume",message)
             return
         end if
         volume%npatch=part
@@ -550,7 +625,7 @@ contains
                     call make_radial_sector(i-radial_core_count,z,radius,volume%patches(id))
                 end if
                 if (.not.positive_volume(volume%patches(id))) then
-                    call reject('The axial profile produced an invalid or degenerate volume patch.')
+                    call reject_degenerate_patch(volume,id,"build_radial_volume",message)
                     return
                 end if
             end do
@@ -571,16 +646,20 @@ contains
                 call join(slot(i,level-1),6,slot(i,level),5)
             end do
         end do
+        if (.not.volume%err%ok) then
+            call reject_volume_build(volume,message)
+            return
+        end if
         call disjoint_set_map(parent,component)
         if (any(component/=component(1))) then
-            call reject('All spans and selected sectors must connect through matching whole faces.')
+            call volume%err%set(code=1466,category="multipatch",location="build_radial_volume",severity=debug_error, &
+                message="The selected spans and sectors are disconnected.", &
+                suggestion="Connect the spans and sectors through matching whole faces.")
+            call reject_volume_build(volume,message)
             return
         end if
-        if(present(frame))call volume%transform(frame%axes,frame%origin)
-        if (.not.volume%err%ok.or..not.volume%is_valid()) then
-            call reject('The curved volume interfaces do not satisfy C0 continuity.')
-            return
-        end if
+        call finish_volume_build(volume,frame,message)
+        if (.not.volume%err%ok) return
         if (present(patch_ids)) call move_alloc(slot,patch_ids)
 
     contains
@@ -598,11 +677,6 @@ contains
             call record_connection(volume%patches,part,3,volume%connections,volume%nconnection,connection,volume%err)
             call disjoint_set_union(parent,a,b)
         end subroutine join
-
-        subroutine reject(reason)
-            character(*), intent(in) :: reason
-            call reject_volume_build(volume,'build_radial_volume',reason,message)
-        end subroutine reject
     end subroutine build_radial_volume
 
     subroutine make_radial_core(core,z,radius,volume)
@@ -711,8 +785,7 @@ contains
         do i=1,this%npatch
             if (dirs(i)==0) cycle
             if (this%patches(i)%get_parameter_wrapping(dirs(i))) then
-                call result%err%set(code=204,severity=debug_error,category="forcad_multipatch_volume",location="split_member", &
-                    message="The cut would open a wrapped parameter seam.",suggestion="Use an open parameter direction.")
+                call wrapped_split(result%err)
                 return
             end if
             call this%patches(i)%split(dirs(i),values(i),parts(i),parts(upper(i)))
@@ -724,12 +797,8 @@ contains
         end do
         call rebuild_split_interfaces(parts,3,this%connections,this%nconnection,dirs,upper,joins,njoin,result%err)
         if (.not.result%err%ok) return
-        if (.not.valid_multipatch(parts,size(parts),joins,njoin,3)) then
-            call result%err%set(code=204,severity=debug_error,category="forcad_multipatch_volume",location="split_member", &
-                message="The split would violate an existing interface or continuity condition.", &
-                suggestion="Inspect continuity and the cut location before splitting.")
-            return
-        end if
+        call check_assembly(parts,size(parts),joins,njoin,3,result%err)
+        if (.not.result%err%ok) return
         result%npatch=size(parts)
         result%nconnection=njoin
         call move_alloc(parts,result%patches)
@@ -956,14 +1025,22 @@ contains
         real(rk), allocatable :: patch_points(:,:), points(:,:), cell_data(:,:)
         real(rk), allocatable :: knot1(:), knot2(:), knot3(:)
         integer, allocatable :: patch_elem(:,:), elemConn(:,:)
-        integer :: a, b, cell, cell_offset, common_span_count, i, line, line_count, node, nodes_per_line
-        integer :: ncell, ncoord, nnode, npoint, patch_npoint, point_offset, res_min
-        integer :: span_count1, span_count2, span_count3, t, vtk_cell_type
+        integer :: cell,cell_offset,i,line,node,point_offset,vtk_cell_type
+        integer :: ncell,ncoord,nnode,npoint,patch_npoint,span_count1,span_count2,span_count3
 
+        if (.not.this%err%ok) return
+        if (this%npatch==0) then
+            call missing_data(this%err)
+            return
+        end if
         npoint = 0
         ncell = 0
         nnode = 0
         do i = 1, this%get_npatch()
+            if (.not.this%patches(i)%err%ok) then
+                this%err=this%patches(i)%err
+                return
+            end if
             select case (source)
             case ("Xc")
                 patch_npoint = product(this%patches(i)%get_nc())
@@ -974,6 +1051,10 @@ contains
                 end if
             case ("Xg")
                 patch_npoint = product(this%patches(i)%get_ng())
+                if (patch_npoint<1) then
+                    call missing_data(this%err)
+                    return
+                end if
                 ncoord = size(this%patches(i)%get_Xg(1))
                 patch_elem = this%patches(i)%get_elem_Xg_vis()
                 if (size(patch_elem) == 0) then
@@ -996,89 +1077,19 @@ contains
                     this%patches(i)%get_nc(3),&
                     this%patches(i)%get_degree(3))
                 ncoord = size(this%patches(i)%get_Xc(1))
-                if (.not. this%patches(i)%err%ok .or. span_count1 < 1 .or. span_count2 < 1 .or. &
-                    span_count3 < 1 .or. ncoord < 2 .or. ncoord > 3) then
-                    call this%err%set(&
-                        code       = 205,&
-                        severity   = debug_error,&
-                        category   = "forcad_multipatch_volume",&
-                        message    = "A patch visualization dataset is unavailable.",&
-                        location   = "export_combined",&
-                        suggestion = "Initialize and sample every patch before combined export.")
-                    return
-                end if
-                common_span_count = span_count1
-                a = common_span_count
-                b = span_count2
-                do
-                    t = mod(a,b)
-                    if (t == 0) exit
-                    a = b
-                    b = t
-                end do
-                common_span_count = (common_span_count/b)*span_count2
-                a = common_span_count
-                b = span_count3
-                do
-                    t = mod(a,b)
-                    if (t == 0) exit
-                    a = b
-                    b = t
-                end do
-                res_min = 10
-                if (present(res)) res_min = max(2,res)
-                nodes_per_line = (common_span_count/b)*span_count3*max(1,res_min-1) + 1
-                line_count = (span_count2+1)*(span_count3+1) + &
-                    (span_count1+1)*(span_count3+1) + (span_count1+1)*(span_count2+1)
-                npoint = npoint+line_count*nodes_per_line
-                ncell = ncell+line_count*(nodes_per_line-1)
-                nnode = 2
+                call check_line_extent([span_count1,span_count2,span_count3],res,ncoord,npoint,nnode,ncell,this%err)
+                if (.not.this%err%ok) return
                 cycle
             case default
-                call this%err%set(&
-                    code       = 205,&
-                    severity   = debug_error,&
-                    category   = "forcad_multipatch_volume",&
-                    message    = "Unknown visualization representation.",&
-                    location   = "export_combined",&
-                    suggestion = "Use a supported multipatch export procedure.")
+                call unsupported_export(this%err)
                 return
             end select
-            if (.not. allocated(patch_elem)) allocate(patch_elem(0,0))
-            if (.not. this%patches(i)%err%ok .or. patch_npoint == 0 .or. &
-                size(patch_elem,1) == 0) then
-                call this%err%set(&
-                    code       = 205,&
-                    severity   = debug_error,&
-                    category   = "forcad_multipatch_volume",&
-                    message    = "A patch visualization dataset is unavailable.",&
-                    location   = "export_combined",&
-                    suggestion = "Initialize and sample every patch before combined export.")
+            if (.not.allocated(patch_elem)) then
+                call missing_data(this%err)
                 return
             end if
-            if (ncoord < 1 .or. ncoord > 3) then
-                call this%err%set(&
-                    code       = 205,&
-                    severity   = debug_error,&
-                    category   = "forcad_multipatch_volume",&
-                    message    = "A patch has an unsupported visualization dimension.",&
-                    location   = "export_combined",&
-                    suggestion = "Use one-, two-, or three-coordinate patch geometry.")
-                return
-            end if
-            npoint = npoint+patch_npoint
-            if (nnode == 0) nnode = size(patch_elem,2)
-            if (size(patch_elem,2) /= nnode) then
-                call this%err%set(&
-                    code       = 205,&
-                    severity   = debug_error,&
-                    category   = "forcad_multipatch_volume",&
-                    message    = "Patch visualization cell orders differ.",&
-                    location   = "export_combined",&
-                    suggestion = "Use one visualization cell order for all patches.")
-                return
-            end if
-            ncell = ncell+size(patch_elem,1)
+            call check_export_extent(patch_npoint,size(patch_elem,2),size(patch_elem,1),ncoord,npoint,nnode,ncell,this%err)
+            if (.not.this%err%ok) return
         end do
 
         if (source == "Xth") then
@@ -1130,13 +1141,7 @@ contains
             point_offset = point_offset+size(patch_points,1)
         end do
         if (point_offset /= npoint .or. cell_offset /= ncell) then
-            call this%err%set(&
-                code       = 205,&
-                severity   = debug_error,&
-                category   = "forcad_multipatch_volume",&
-                message    = "Combined visualization sizes are inconsistent.",&
-                location   = "export_combined",&
-                suggestion = "Report the patch data and requested representation.")
+            call export_size_error(this%err)
             return
         end if
 
@@ -1147,7 +1152,8 @@ contains
             vtkCellType      = vtk_cell_type,&
             encoding         = encoding,&
             cell_data        = cell_data,&
-            cell_field_names = cell_field_names)
+            cell_field_names = cell_field_names, &
+            err              = this%err)
     end subroutine export_combined_volume
     !===============================================================================
 
@@ -1340,8 +1346,10 @@ contains
         real(rk), optional, allocatable, intent(out) :: dXc(:,:),dlogWc(:)
         type(debug), optional, intent(out) :: err
         integer, optional, allocatable, intent(out) :: map(:)
+        type(debug) :: status
+        call this%check_interfaces(status)
         call assemble_design_gradient(this%patches,this%connections,this%nconnection,this%cmp_dof_offsets(), &
-            this%is_valid(),local_dXc,local_dlogWc,dXc,dlogWc,err,map)
+            status%ok,local_dXc,local_dlogWc,dXc,dlogWc,err,map,validation=status)
     end subroutine
     !===============================================================================
 
@@ -1478,7 +1486,7 @@ contains
     !> license: BSD 3-Clause
     !> Sample every volume patch with common directional sampling arguments.
     !! Arguments are forwarded unchanged to [[nurbs_volume:create]]. Any patch
-    !! failure is converted to multipatch diagnostic code 205.
+    !! failure keeps the original patch diagnostic.
     pure subroutine create_volume(this, res1, res2, res3, Xt1, Xt2, Xt3, Xt)
         class(nurbs_multipatch_volume), intent(inout) :: this
         integer, intent(in), optional :: res1, res2, res3
@@ -1491,13 +1499,7 @@ contains
         do i = 1, this%get_npatch()
             call this%patches(i)%create(res1=res1, res2=res2, res3=res3, Xt1=Xt1, Xt2=Xt2, Xt3=Xt3, Xt=Xt)
             if (.not. this%patches(i)%err%ok) then
-                call this%err%set(&
-                    code       = 205,&
-                    severity   = debug_error,&
-                    category   = "forcad_multipatch_volume",&
-                    message    = "Patch create failed.",&
-                    location   = "create",&
-                    suggestion = "Inspect the patch error state and fix the patch inputs.")
+                this%err=this%patches(i)%err
                 return
             end if
         end do
@@ -1521,8 +1523,7 @@ contains
             !! Synchronize connected tangential counts; default is true.
         if (.not.this%err%ok) return
         if (size(res)/=3) then
-            call this%err%set(code=206,severity=debug_error,category="forcad_multipatch_volume",location="create", &
-                message="Invalid common volume resolution.",suggestion="Pass one count per parameter direction.")
+            call invalid_counts(this%err)
             return
         end if
         call create_volume_patches(this,spread(res,2,this%npatch),synchronize)
@@ -1557,13 +1558,7 @@ contains
                 res2 = resolution(2,i),&
                 res3 = resolution(3,i))
             if (.not. this%patches(i)%err%ok) then
-                call this%err%set(&
-                    code       = 205,&
-                    severity   = debug_error,&
-                    category   = "forcad_multipatch_volume",&
-                    message    = "Patch create failed.",&
-                    location   = "create",&
-                    suggestion = "Inspect the patch error state and fix the patch inputs.")
+                this%err=this%patches(i)%err
                 return
             end if
         end do
@@ -1727,6 +1722,10 @@ contains
         do i = 1, this%get_npatch()
             write(vtkfile, "(a,a,i0,a)") trim(prefix), "_Xc_", i, ".vtk"
             call this%patches(i)%export_Xc(vtkfile, encoding=encoding)
+            if (.not.this%patches(i)%err%ok) then
+                this%err=this%patches(i)%err
+                return
+            end if
         end do
     end subroutine
     !===============================================================================
@@ -1764,6 +1763,10 @@ contains
         do i = 1, this%get_npatch()
             write(vtkfile, "(a,a,i0,a)") trim(prefix), "_Xg_", i, ".vtk"
             call this%patches(i)%export_Xg(vtkfile, encoding=encoding)
+            if (.not.this%patches(i)%err%ok) then
+                this%err=this%patches(i)%err
+                return
+            end if
         end do
     end subroutine
     !===============================================================================
@@ -1803,6 +1806,10 @@ contains
         do i = 1, this%get_npatch()
             write(vtkfile, "(a,a,i0,a)") trim(prefix), "_Xth_", i, ".vtk"
             call this%patches(i)%export_Xth_in_Xg(vtkfile, res=res, encoding=encoding)
+            if (.not.this%patches(i)%err%ok) then
+                this%err=this%patches(i)%err
+                return
+            end if
         end do
     end subroutine
     !===============================================================================
@@ -1872,7 +1879,9 @@ contains
     !===============================================================================
     !> Read the current volume samples as one hex mesh. Call create to sample the patches first.
     !! Only recorded interfaces share node IDs. Cell rows retain patch and local element order.
-    subroutine get_conforming_mesh(this,points,cells,error)
+    subroutine get_conforming_mesh(this,points,cells,error,diagnostic)
+        type(debug), optional, intent(out) :: diagnostic
+        type(debug) :: issue
         class(nurbs_multipatch_volume), intent(in) :: this
         real(rk), allocatable, intent(out) :: points(:,:)
         integer, allocatable, intent(out) :: cells(:,:)
@@ -1881,91 +1890,129 @@ contains
         type(multipatch_connection), allocatable :: no_joins(:)
         integer :: i
 
-        error='A valid sampled volume assembly is required.'
-        if (.not.this%err%ok.or.this%npatch<1) return
+        issue=this%err
+        call require_patches(3,this%npatch,issue)
+        if (.not.issue%ok) then
+            call mesh_result(issue,error,diagnostic)
+            return
+        end if
         allocate(parts(this%npatch))
         do i=1,this%npatch
             associate(patch=>this%patches(i))
                 parts(i)%samples=patch%get_ng()
-                if (any(parts(i)%samples<2)) return
+                if (any(parts(i)%samples<2)) then
+                    call missing_samples(issue)
+                    call mesh_result(issue,error,diagnostic)
+                    return
+                end if
                 parts(i)%points=patch%get_Xg()
                 parts(i)%cells=patch%get_elem_Xg_vis()
             end associate
         end do
         if (this%nconnection>0) then
-            call join_volume_mesh(parts,this%connections(:this%nconnection),points,cells,error)
+            call join_volume_mesh(parts,this%connections(:this%nconnection),points,cells,error,diagnostic)
         else
             allocate(no_joins(0))
-            call join_volume_mesh(parts,no_joins,points,cells,error)
+            call join_volume_mesh(parts,no_joins,points,cells,error,diagnostic)
         end if
     end subroutine get_conforming_mesh
 
     !> Check that oriented faces have compatible sample counts. Patch IDs index the columns of samples.
-    subroutine check_volume_mesh_joins(samples,joins,error)
+    subroutine check_volume_mesh_joins(samples,joins,error,diagnostic)
         integer,intent(in) :: samples(:,:)
         type(multipatch_connection),intent(in) :: joins(:)
         character(:),allocatable,intent(out) :: error
+        type(debug),optional,intent(out) :: diagnostic
+        type(debug) :: issue
 
-        call check_mesh_joins(3,samples,joins,error)
+        call check_mesh_joins(3,samples,joins,issue)
+        call mesh_result(issue,error,diagnostic)
     end subroutine check_volume_mesh_joins
 
-    subroutine check_mesh_joins(ndim,samples,joins,error)
+    subroutine mesh_result(issue,error,diagnostic)
+        type(debug),intent(in) :: issue
+        character(:),allocatable,intent(out) :: error
+        type(debug),optional,intent(out) :: diagnostic
+
+        error=trim(issue%get_message())
+        if(present(diagnostic))diagnostic=issue
+    end subroutine
+
+    pure subroutine missing_samples(issue)
+        type(debug),intent(out) :: issue
+
+        call issue%set(code=1506,category="mesh",location="check_volume_mesh_joins",severity=debug_error, &
+            message="A structured mesh needs sample counts on each patch.", &
+            suggestion="Use at least two samples per active direction and one on each unused axis.")
+    end subroutine
+
+    subroutine check_mesh_joins(ndim,samples,joins,issue)
         integer,intent(in) :: ndim,samples(:,:)
         type(multipatch_connection),intent(in) :: joins(:)
-        character(:),allocatable,intent(out) :: error
+        type(debug),intent(out) :: issue
         integer :: join,a,b,axes_a(3),axes_b(3)
-        character(16) :: number
 
-        error='The mesh needs a sampled assembly with validated joins.'
-        if(size(samples,2)<1.or.size(samples,1)/=3.or.any(samples(:ndim,:)<2).or.any(samples(ndim+1:,:)/=1))return
+        if(ndim<1.or.ndim>3)then
+            call issue%set(code=1507,category="mesh",location="check_volume_mesh_joins",severity=debug_error, &
+                message="The mesh dimension is unsupported.",suggestion="Choose structured line, quad or hex elements.")
+            return
+        end if
+        if(size(samples,2)<1.or.size(samples,1)/=3)then
+            call missing_samples(issue)
+            return
+        end if
+        if(any(samples(:ndim,:)<2).or.any(samples(ndim+1:,:)/=1))then
+            call missing_samples(issue)
+            return
+        end if
         do join=1,size(joins)
             associate(seam=>joins(join))
+                call check_sample_axes(seam,size(samples,2),ndim,axes_a,axes_b,issue)
+                if(.not.issue%ok)return
+                if(ndim==1)cycle
                 a=seam%get_patch_a()
                 b=seam%get_patch_b()
-                error='A mesh join does not identify two valid boundaries.'
-                if(min(a,b)<1.or.max(a,b)>size(samples,2))return
-                if(min(seam%get_side_a(),seam%get_side_b())<1.or.max(seam%get_side_a(),seam%get_side_b())>2*ndim)return
-                if(a==b.and.seam%get_side_a()==seam%get_side_b())return
-                if(ndim<3.and.(seam%is_swapped().or.any(seam%is_flipped([1,2]))))return
-                call volume_interface_axes(seam,axes_a,axes_b)
                 if(any(samples(axes_a(:ndim-1),a)/=samples(axes_b(:ndim-1),b)))then
-                    write(number,'(i0)')join
-                    error='Interface '//trim(number)//' needs matching cell counts along corresponding face directions.'
+                    call check_mesh_conformity(.true.,issue)
                     return
                 end if
             end associate
         end do
-        error=''
     end subroutine check_mesh_joins
 
     !> Stitch sampled native hex patches along recorded faces, retaining source patch and cell order.
-    subroutine join_volume_mesh(parts,joins,connected_points,connected_cells,error)
+    subroutine join_volume_mesh(parts,joins,connected_points,connected_cells,error,diagnostic)
         class(structured_mesh_part),intent(in) :: parts(:)
         type(multipatch_connection),intent(in) :: joins(:)
         character(:),allocatable,intent(out) :: error
         integer,allocatable,intent(out) :: connected_cells(:,:)
         real(rk),allocatable,intent(out) :: connected_points(:,:)
-        call join_structured_mesh(3,parts,joins,connected_points,connected_cells,error)
+        type(debug),optional,intent(out) :: diagnostic
+        call join_structured_mesh(3,parts,joins,connected_points,connected_cells,error,diagnostic)
     end subroutine join_volume_mesh
 
     !> Join line, quad or hex parts with the same oriented node numbering.
-    subroutine join_structured_mesh(ndim,parts,joins,connected_points,connected_cells,error)
+    subroutine join_structured_mesh(ndim,parts,joins,connected_points,connected_cells,error,diagnostic)
         integer,intent(in) :: ndim
         class(structured_mesh_part),intent(in) :: parts(:)
         type(multipatch_connection),intent(in) :: joins(:)
         character(:),allocatable,intent(out) :: error
         integer,allocatable,intent(out) :: connected_cells(:,:)
         real(rk),allocatable,intent(out) :: connected_points(:,:)
+        type(debug),optional,intent(out) :: diagnostic
         integer,allocatable :: node_map(:),cells(:,:)
         integer :: node_offsets(0:size(parts)),cell_offsets(0:size(parts))
         real(rk),allocatable :: points(:,:)
         integer :: part,i,j,offset_node,offset_cell,local,used(8),filled,global,width
 
-        error='Choose structured line, quad or hex elements.'
-        if(ndim<1.or.ndim>3)return
+        type(debug) :: issue
+
+        call mesh_node_map(ndim,parts,joins,node_offsets,cell_offsets,node_map,issue,check_positions=.true.)
+        if(.not.issue%ok)then
+            call mesh_result(issue,error,diagnostic)
+            return
+        end if
         width=2**ndim
-        call mesh_node_map(ndim,parts,joins,node_offsets,cell_offsets,node_map,error,check_positions=.true.)
-        if(len(error)>0)return
         allocate(points(maxval(node_map),3),cells(cell_offsets(size(parts)),width))
         filled=0
         do part=1,size(parts)
@@ -1978,11 +2025,16 @@ contains
                     points(global,:)=item%points(local,:)
                     filled=global
                 end do
-                error='A joined cell has repeated node indices.'
                 do i=1,size(item%cells,1)
                     used(:width)=node_map(offset_node+item%cells(i,:))
                     do j=2,width
-                        if(any(used(:j-1)==used(j)))return
+                        if(any(used(:j-1)==used(j)))then
+                            call issue%set(code=1508,category="mesh",location="join_structured_mesh",severity=debug_error, &
+                                message="A joined cell has repeated node indices.", &
+                                suggestion="Check for collapsed cells or increase the periodic sample count.")
+                            call mesh_result(issue,error,diagnostic)
+                            return
+                        end if
                     end do
                     cells(offset_cell+i,:)=used(:width)
                 end do
@@ -2000,11 +2052,11 @@ contains
         integer,intent(in) :: cells(:,:)
         integer :: node_offsets(0:size(parts)),cell_offsets(0:size(parts)),part,corner
         integer,allocatable :: node_map(:)
-        character(:),allocatable :: error
+        type(debug) :: issue
 
         matches=.false.
-        call mesh_node_map(3,parts,joins,node_offsets,cell_offsets,node_map,error,check_positions=.false.)
-        if(len(error)>0)return
+        call mesh_node_map(3,parts,joins,node_offsets,cell_offsets,node_map,issue,check_positions=.false.)
+        if(.not.issue%ok)return
         if(any(shape(cells)/=[cell_offsets(size(parts)),8]))return
         do part=1,size(parts)
             do corner=1,8
@@ -2015,37 +2067,45 @@ contains
         matches=.true.
     end function volume_mesh_matches
 
-    subroutine mesh_node_map(ndim,parts,joins,node_offsets,cell_offsets,node_map,error,check_positions)
+    subroutine mesh_node_map(ndim,parts,joins,node_offsets,cell_offsets,node_map,issue,check_positions)
         integer,intent(in) :: ndim
         logical,intent(in) :: check_positions
         class(structured_mesh_part),intent(in) :: parts(:)
         type(multipatch_connection),intent(in) :: joins(:)
         integer,intent(out) :: node_offsets(0:),cell_offsets(0:)
         integer,allocatable,intent(out) :: node_map(:)
-        character(:),allocatable,intent(out) :: error
+        type(debug),intent(out) :: issue
         integer,allocatable :: parent(:),face_a(:),face_b(:)
         integer :: sample_nodes,part_cells,part,i,join,a,b
         real(rk) :: scales(size(parts)),scale,delta
 
-        call check_mesh_joins(ndim,reshape([(parts(part)%samples,part=1,size(parts))],[3,size(parts)]),joins,error)
-        if(len(error)>0)return
-        error='The mesh does not contain the expected native sample data.'
+        call check_mesh_joins(ndim,reshape([(parts(part)%samples,part=1,size(parts))],[3,size(parts)]),joins,issue)
+        if(.not.issue%ok)return
         node_offsets(0)=0
         cell_offsets(0)=0
         do part=1,size(parts)
             associate(item=>parts(part))
-                if(.not.allocated(item%points).or..not.allocated(item%cells))return
+                if(.not.valid_mesh_part(item,ndim))then
+                    call issue%set(code=1509,category="mesh",location="join_structured_mesh",severity=debug_error, &
+                        message="The mesh does not contain the expected native sample data.", &
+                        suggestion="Recreate the samples and connectivity using the same directional counts.")
+                    return
+                end if
                 sample_nodes=size(item%points,1)
                 part_cells=size(item%cells,1)
-                if(size(item%points,2)/=3.or.size(item%cells,2)/=2**ndim)return
-                if(int(item%samples(1),int64)*item%samples(2)>sample_nodes)return
-                if(product(int(item%samples,int64))/=sample_nodes.or.product(int(item%samples(:ndim)-1,int64))/=part_cells)return
                 if(check_positions)then
-                    if(.not.all(ieee_is_finite(item%points)))return
+                    if(.not.all(ieee_is_finite(item%points)))then
+                        call issue%set(code=1510,category="mesh",location="join_structured_mesh",severity=debug_error, &
+                            message="A mesh node has a nonfinite coordinate.", &
+                            suggestion="Check the patch coordinates and weights before resampling.")
+                        return
+                    end if
                     scales(part)=max(maxval(abs(item%points)),tiny(1.0_rk))
                 end if
-                if(any(item%cells<1).or.any(item%cells>sample_nodes))return
-                if(sample_nodes>huge(1)-node_offsets(part-1).or.part_cells>huge(1)-cell_offsets(part-1))return
+                if(sample_nodes>huge(1)-node_offsets(part-1).or.part_cells>huge(1)-cell_offsets(part-1))then
+                    call sampling_limit(issue)
+                    return
+                end if
                 node_offsets(part)=node_offsets(part-1)+sample_nodes
                 cell_offsets(part)=cell_offsets(part-1)+part_cells
             end associate
@@ -2069,10 +2129,14 @@ contains
                         seam%is_flipped([1,2]),face_b)
                 end select
                 if(check_positions)then
-                    error='ForCAD mesh samples do not coincide across a planned join.'
                     scale=max(scales(a),scales(b))
                     delta=maxval(abs(parts(a)%points(face_a,:)-parts(b)%points(face_b,:)))
-                    if(delta>512.0_rk*epsilon(1.0_rk)*scale)return
+                    if(delta>512.0_rk*epsilon(1.0_rk)*scale)then
+                        call issue%set(code=1511,category="mesh",location="join_structured_mesh",severity=debug_error, &
+                            message="Mesh samples do not coincide across a planned join.", &
+                            suggestion="Verify patch positions, face orientation and matching sample parameters.")
+                        return
+                    end if
                 end if
                 do i=1,size(face_a)
                     call disjoint_set_union(parent,node_offsets(a-1)+face_a(i),node_offsets(b-1)+face_b(i))
@@ -2080,7 +2144,20 @@ contains
             end associate
         end do
         call disjoint_set_map(parent,node_map)
-        error=''
     end subroutine mesh_node_map
+
+    pure logical function valid_mesh_part(item,ndim) result(valid)
+        class(structured_mesh_part),intent(in) :: item
+        integer,intent(in) :: ndim
+        integer :: nodes
+
+        valid=.false.
+        if(.not.allocated(item%points).or..not.allocated(item%cells))return
+        if(size(item%points,2)/=3.or.size(item%cells,2)/=2**ndim)return
+        nodes=size(item%points,1)
+        if(int(item%samples(1),int64)*item%samples(2)>nodes)return
+        if(product(int(item%samples,int64))/=nodes.or.product(int(item%samples(:ndim)-1,int64))/=size(item%cells,1))return
+        valid=all(item%cells>=1.and.item%cells<=nodes)
+    end function
 
 end module forcad_multipatch_volume
