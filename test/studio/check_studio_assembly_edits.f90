@@ -650,9 +650,12 @@ contains
             json=QJsonDocument_fromJson('{'//target//'"op":"reduce_degree","tolerance":-1}')
             args=json%object()
             call execute_operation(state,'edit_patch',args,result)
+            reported=result%objectValue('diagnostic')
             call check('A negative tolerance fails at the schema boundary before geometry validation', &
                 .not.result%boolValue('ok').and.index(result%stringValue('error'),'tolerance')>0.and. &
-                .not.result%contains('diagnostic').and.document_undo_stamp(state%document)==before)
+                reported%intValue('code')==2101.and.reported%stringValue('location')=='prepare_operation'.and. &
+                document_undo_stamp(state%document)==before)
+            call reported%delete()
             call result%delete()
             call args%delete()
             call json%delete()
@@ -1938,9 +1941,10 @@ contains
 
         subroutine check_preview_arguments()
             type(QJsonArray) :: catalog
-            type(QJsonObject) :: schema,object
+            type(QJsonObject) :: schema,object,response,cause
             type(QJsonDocument) :: json
             type(QJsonValue) :: arguments
+            type(studio_t),allocatable :: state
             character(:),allocatable :: problem
             integer :: i
             character(*),parameter :: point='{"op":"point","name":"Start","origin":[0,0,0]}'
@@ -1965,6 +1969,7 @@ contains
 
             catalog=studio_mcp_catalog()
             schema=studio_mcp_tool_schema(catalog,'preview_model')
+            allocate(state)
             do i=1,size(requests)
                 json=QJsonDocument_fromJson(trim(requests(i)))
                 object=json%object()
@@ -1975,6 +1980,16 @@ contains
                 call check('Correct a named step reference to its numeric ID', &
                     index(requests(i),'"source":"Start"')==0 .or. index(problem,'{"source":1}')>0)
                 call check('Valid preview returns no diagnostic', .not.valid .or. len(problem)==0)
+                if(i==1)then
+                    call execute_operation(state,'preview_model',object,response)
+                    cause=response%objectValue('diagnostic')
+                    call check('Malformed requests keep the argument path and never start a construction', &
+                        .not.response%boolValue('ok').and.response%stringValue('error')==problem.and.cause%intValue('code')==2101.and. &
+                        cause%stringValue('category')=='assistant'.and.cause%stringValue('severity')=='error'.and. &
+                        .not.allocated(state%construction).and.document_undo_stamp(state%document)==0)
+                    call cause%delete()
+                    call response%delete()
+                end if
                 call arguments%delete()
                 call object%delete()
                 call json%delete()

@@ -16,7 +16,6 @@ module studio_mcp_bridge
     use studio_mcp_mesh, only: mesh_approval_summary,mesh_finding_revision
     use studio_mcp_dimension_inputs, only: read_dimension_change
     use fordebug, only: debug
-    use studio_mcp_inspection, only: describe_diagnostic
     use studio_mcp_controls, only: control_approval_summary
     use studio_mcp_mailbox, only: max_mcp_request_bytes
     use studio_edit_history, only: document_undo_stamp
@@ -24,7 +23,7 @@ module studio_mcp_bridge
     use studio_live_viewport, only: transform_dragging
     use studio_selection, only: selection_set_t
     use studio_exchange, only: studio_exchange_suffix
-    use studio_operations, only: execute_operation,prepare_operation,dispatch_operation,requires_approval
+    use studio_operations, only: execute_operation,prepare_operation,dispatch_operation,requires_approval,reject_request
     use studio_platform_files, only: file_metadata,current_directory,open_directory,open_regular,close_file, &
         inspect_file,inspect_entry,inspect_path,is_regular_file,same_file,create_private_file,rename_child,remove_child, &
         read_file,write_file,temporary_private_directory
@@ -572,7 +571,7 @@ contains
         type(QJsonObject) :: args,result
         character(:),allocatable :: payload,name,problem
         integer(int64) :: before
-        logical :: committed
+        logical :: committed,changed,refused
 
         payload=read_request(directory,running_file)
         committed=.false.
@@ -584,21 +583,19 @@ contains
             if(.not.external_project_current())problem='This MCP session does not have access to the active project.'// &
                 ' Start ForCAD Studio with --project and --mcp for the project you want to use.'
         end if
+        changed=.false.
+        refused=.false.
         if(present(reviewed_payload))then
-            if(payload/=reviewed_payload)problem='The ForCAD Studio request changed while waiting.'
+            changed=payload/=reviewed_payload
+            if(changed)problem='The ForCAD Studio request changed while waiting.'
+            if(present(denied))then
+                refused=denied.and..not.changed
+                if(.not.refused.and.len(problem)>0)changed=.true.
+            end if
         end if
         if(len(problem)>0)then
-            result=failed(problem)
-            if(present(diagnostic).and.present(reviewed_payload))then
-                if(payload==reviewed_payload.and.diagnostic%has_error())call describe_diagnostic(result,diagnostic,problem)
-            end if
-            if(present(denied).and.present(reviewed_payload))then
-                if(denied.and.payload==reviewed_payload)then
-                    call result%insert('denied',.true.)
-                else
-                    call result%insert('approval_invalidated',.true.)
-                end if
-            end if
+            result=QJsonObject()
+            call reject_request(result,problem,diagnostic,refused,changed)
         else if(len(name)==0)then
             result=failed('Invalid ForCAD Studio tool request.')
         else
@@ -690,7 +687,6 @@ contains
         type(QJsonObject) :: result
 
         result=QJsonObject()
-        call result%insert('ok',.false.)
-        call result%insert('error',message)
+        call reject_request(result,message)
     end function failed
 end module studio_mcp_bridge

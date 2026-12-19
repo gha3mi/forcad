@@ -1,5 +1,7 @@
 module studio_operations
     use qt, only: QJsonArray,QJsonObject,QJsonValue
+    use fordebug, only: debug,debug_error
+    use studio_mcp_inspection, only: describe_diagnostic
     use studio_command_registry, only: commands,command_entry,command_index,command_available,direct_command, &
         operation_needs_approval,command_records_edit,command_requires_approval,local_only
     use studio_state, only: studio_t
@@ -8,7 +10,7 @@ module studio_operations
     use studio_exchange, only: studio_exchange_suffix
     implicit none(type,external)
     private
-    public :: activate_command,execute_operation,prepare_operation,dispatch_operation,requires_approval
+    public :: activate_command,execute_operation,prepare_operation,dispatch_operation,requires_approval,reject_request
 
     interface
         recursive module subroutine activate_command(s,id,arguments,result)
@@ -51,13 +53,52 @@ contains
         call prepare_operation(s,name,args,error)
         if(len(error)>0)then
             result=QJsonObject()
-            call result%insert('ok',.false.)
-            call result%insert('error',error)
+            call reject_request(result,error)
         else
             call dispatch_operation(s,name,args,result)
         end if
         call args%delete()
     end subroutine execute_operation
+
+    ! Keep protocol detail (including the argument path) separate from the
+    ! bounded cause. Never copy a request payload or local path into the latter.
+    subroutine reject_request(result,error,diagnostic,denied,stale)
+        type(QJsonObject),intent(inout) :: result
+        character(*),intent(in) :: error
+        type(debug),optional,intent(in) :: diagnostic
+        logical,optional,intent(in) :: denied,stale
+        type(debug) :: issue
+        logical :: refused,changed
+
+        refused=.false.
+        if(present(denied))refused=denied
+        changed=.false.
+        if(present(stale))changed=stale
+        call result%insert('ok',.false.)
+        if(changed)then
+            call result%insert('approval_invalidated',.true.)
+            call issue%set(code=2102,category='assistant',location='review_request',severity=debug_error, &
+                message='The reviewed request is no longer current.', &
+                suggestion='Inspect the current selection and document before requesting approval again.')
+        else if(refused)then
+            call result%insert('denied',.true.)
+            call issue%set(code=2103,category='assistant',location='review_request',severity=debug_error, &
+                message='The user declined the proposed change.',suggestion='Leave the document unchanged.')
+        else if(present(diagnostic))then
+            if(diagnostic%has_error())issue=diagnostic
+        end if
+        if(issue%ok)call issue%set(code=2101,category='assistant',location='prepare_operation',severity=debug_error, &
+            message='The tool request is invalid or unavailable.', &
+            suggestion='Check the reported field against the tool schema and inspect available commands.')
+        call describe_diagnostic(result,issue)
+        if(present(diagnostic).and..not.changed.and..not.refused)then
+            if(diagnostic%has_error())then
+                call result%insert('error',trim(issue%get_message()))
+                return
+            end if
+        end if
+        call result%insert('error',error)
+    end subroutine
 
     logical function requires_approval(name,args) result(required)
         character(*),intent(in) :: name

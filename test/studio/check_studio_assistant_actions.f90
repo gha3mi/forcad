@@ -35,7 +35,7 @@ contains
         character(*),intent(in) :: directory
         character(*),parameter :: rectangle='{"command":"model.rectangle","arguments":{"name":"Panel","origin":[0,0,0],"values":[20,40,0]}}'
         type(studio_t),target :: w
-        type(QJsonObject) :: args,result
+        type(QJsonObject) :: args,result,reason
         type(mcp_mailbox) :: mailbox
         character(:),allocatable :: name,error,session,review
         integer(int64) :: before,created
@@ -127,8 +127,11 @@ contains
         session=start_studio_mcp(for_assistant=.true.,require_approval=.true.)
         call submit('{"command":"model.rectangle","arguments":{"name":"Incomplete"}}')
         call receive()
-        call check('An invalid command is rejected before approval',.not.result%boolValue('ok').and. &
+        reason=result%objectValue('diagnostic')
+        call check('An invalid command is rejected before approval',reason%intValue('code')==2101.and. &
+            .not.result%boolValue('ok').and. &
             len(result%stringValue('error'))>0.and.document_undo_stamp(w%document)==before)
+        call reason%delete()
         call result%delete()
         call submit(rectangle)
         call wait_for_review()
@@ -136,7 +139,10 @@ contains
             index(review,'Panel')>0.and.document_undo_stamp(w%document)==before)
         call decide_studio_mcp_approval(.false.)
         call receive()
-        call check('Denying a named action leaves the document unchanged',result%boolValue('denied').and.document_undo_stamp(w%document)==before)
+        reason=result%objectValue('diagnostic')
+        call check('Denying a named action leaves the document unchanged',reason%intValue('code')==2103.and. &
+            result%boolValue('denied').and.document_undo_stamp(w%document)==before)
+        call reason%delete()
         call result%delete()
         call submit(rectangle)
         call wait_for_review()
@@ -150,8 +156,11 @@ contains
         call activate_command(w,undo_patch_command)
         call decide_studio_mcp_approval(.true.)
         call receive()
-        call check('Undo invalidates a pending transform approval',result%boolValue('approval_invalidated').and. &
+        reason=result%objectValue('diagnostic')
+        call check('Undo invalidates a pending transform approval',reason%intValue('code')==2102.and. &
+            result%boolValue('approval_invalidated').and. &
             document_undo_stamp(w%document)==before)
+        call reason%delete()
         call result%delete()
         session=start_studio_mcp(for_assistant=.true.,require_approval=.false.)
         call submit(rectangle)
