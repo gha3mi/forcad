@@ -14,7 +14,7 @@ submodule(studio_ui) studio_ui_model_tools
     use qt, only: QThread_create,QTimer,QCheckBox,QShortcut,Qt_WidgetWithChildrenShortcut,QButtonGroup
     use studio_icons,only: icon_mesh_coarser,icon_mesh_finer
     use fordebug, only: debug
-    use studio_diagnostics, only: record_studio_diagnostic
+    use studio_diagnostics, only: record_studio_diagnostic, show_studio_diagnostic
     use studio_signals,only: connect_notification
     use studio_mesh_operations, only: request_document_mesh_cells,resolve_document_mesh_cells,mesh_source_revisions, &
         document_mesh_job,mesh_target_fits_memory, &
@@ -697,15 +697,8 @@ contains
     module procedure apply_transform_values
         use studio_viewport_transform,only: transform_drag_matches,update_numeric_transform
         type(affine_transform_t) :: transform
-        integer :: i
 
         if(s%transform_mode==0.or.s%transform_drag%axis>0)return
-        if(s%transform_mode==3)then
-            if(any([(s%widgets%transform_inputs(i)%value()==0.0_dp,i=1,3)]))then
-                call s%status%showMessage('Choose a nonzero scale factor for each axis.',4000,warning=.true.)
-                return
-            end if
-        end if
         if(.not.s%transform_drag%numeric)call update_numeric_transform(s)
         if(.not.transform_drag_matches(s))return
         associate(d=>s%transform_drag)
@@ -1200,12 +1193,19 @@ contains
         integer,allocatable::variants(:)
         character(:),allocatable::name,error
         logical::changed,show_target
+        type(debug) :: issue
 
         call selected_geometry(s,kind,variants,name)
         id=s%selected_multipatch
-        call commit_document_transform(s%document,kind,variants,id,transform,changed,error)
+        call commit_document_transform(s%document,kind,variants,id,transform,changed,error,issue)
+        if(present(diagnostic))diagnostic=issue
         if(present(changed_out))changed_out=changed
         if(present(error_out))error_out=error
+        if(.not.issue%ok)then
+            call show_studio_diagnostic(s,issue,5000,'transform')
+            return
+        end if
+        call clear_studio_diagnostic(s,'transform')
         if(len(error)>0)then
             if(size(variants)>0)call s%status%showMessage(error,5000,warning=.true.)
             return

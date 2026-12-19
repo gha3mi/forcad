@@ -44,7 +44,8 @@ contains
         name=document%patches%patch_name(kind,patch_id)
     end subroutine read_geometry_target
 
-    subroutine commit_document_transform(document,patch_kind,patch_ids,assembly_id,transform,changed,error)
+    subroutine commit_document_transform(document,patch_kind,patch_ids,assembly_id,transform,changed,error,diagnostic)
+        type(debug), optional, intent(out) :: diagnostic
         type(studio_document_t), intent(inout) :: document
         integer, intent(in) :: patch_kind,patch_ids(:),assembly_id
         type(affine_transform_t), intent(in) :: transform
@@ -64,10 +65,10 @@ contains
                 if(patch_kind/=assembly%definition%kind.or.size(patch_ids)/=size(assembly%definition%members))return
                 if(any(patch_ids/=assembly%definition%members))return
                 call commit_patch_transform(patch_kind,patch_ids,transform,changed,error, &
-                    assembly%native,multipatch_id=assembly_id,catalog=document%patches)
+                    assembly%native,multipatch_id=assembly_id,catalog=document%patches,diagnostic=diagnostic)
             end associate
         else
-            call commit_patch_transform(patch_kind,patch_ids,transform,changed,error,catalog=document%patches)
+            call commit_patch_transform(patch_kind,patch_ids,transform,changed,error,catalog=document%patches,diagnostic=diagnostic)
         end if
     end subroutine commit_document_transform
 

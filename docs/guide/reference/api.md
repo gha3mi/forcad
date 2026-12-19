@@ -116,6 +116,29 @@ For example, two knot vectors of length six with distinct knots and twelve point
 
 The breakpoint constructor also accepts a spline space without `Xc` for fitting. If weights are supplied, their count must still match the control count.
 
+### Affine transforms
+
+Use `transform` to move control points and cached samples together. For a multipatch, call it once on the assembly. A failed operation leaves every member unchanged. Read `assembly%err` and reset it before retrying.
+
+```fortran
+real(rk), parameter :: identity(3,3) = reshape([1,0,0, 0,1,0, 0,0,1], [3,3])
+
+! Move the assembly by five model units along the frame's local Z axis.
+call assembly%transform(identity, translation=5.0_rk*frame%axes(:,3), &
+                        spatial=.true., invertible=.true.)
+```
+
+`spatial=.true.` accepts a 3D map on planar geometry and adds the missing coordinates only when needed. `invertible=.true.` requires a full-rank 3D map, as in Studio. Reflections are valid. Omit this option for intentional projections.
+
+| Code | Cause | Correction |
+| --- | --- | --- |
+| 1013–1015 | Wrong matrix, translation or pivot size | Match the coordinate dimension or supply a 3D spatial map. |
+| 1016–1019 | Nonfinite matrix entry, displacement, pivot or angle | Supply finite values. Rotation angles are in degrees. |
+| 1020–1021 | The offset or a transformed point exceeds the numerical range | Reduce the displacement or scale, or move the pivot closer. |
+| 1022–1023 | Cached samples or assembly members use inconsistent dimensions | Rebuild the samples or embed the members in the same space. |
+| 1024 | A spatial direction would collapse | Use nonzero factors and independent matrix columns. |
+| 1025 | Invalid rotation axis | Supply a finite, nonzero direction. |
+
 ### Control edits
 
 Curves, surfaces and volumes use the same `geometry` diagnostics. The location identifies `set`, `modify_xc` or `modify_wc`. Control indices start at one.

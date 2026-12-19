@@ -140,7 +140,7 @@ module forcad_multipatch
     public check_constraint_residuals, store_constraint_points, finish_constraint_block, finish_constraint_matrix
     public check_assembly, check_stored_connection, check_candidate_connection
     public valid_multipatch, record_connection, resolve_patch_interface, interface_sampling, structured_mesh_fits
-    public check_new_patch, check_patch_transform, require_patches, sampling_bounds, sample_count
+    public check_new_patch, require_patches, sampling_bounds, sample_count
     public requested, constraint_rows, storage_weights, interface_quadrature
     public multipatch_compatible_trace_space, multipatch_projective_weight_scale, &
         multipatch_growth_capacity, multipatch_chain_rule_coefficients, multipatch_composition_coefficients, &
@@ -1525,28 +1525,6 @@ contains
             ncoord=0
         end select
     end function
-
-    !> Validate a common physical coordinate map before changing any connected patch.
-    pure subroutine check_patch_transform(patches,npatch,ndim,linear,translation,center,err)
-        use forcad_utils, only: check_affine_map
-        class(*), optional, intent(in) :: patches(:)
-        integer, intent(in) :: npatch,ndim
-        real(rk), intent(in) :: linear(:,:)
-        real(rk), optional, intent(in) :: translation(:),center(:)
-        type(debug), intent(inout) :: err
-        integer :: i,ncoord
-
-        if (.not.err%ok.or.npatch<1) return
-        ncoord=patch_ncoord(patches(1))
-        call check_affine_map(ncoord,linear,translation,center,err,patch_category(ndim),207,207)
-        if (.not.err%ok) return
-        do i=2,npatch
-            if (patch_ncoord(patches(i))==ncoord) cycle
-            call err%set(code=207,severity=debug_error,category=patch_category(ndim),location="transform", &
-                message="All patches must use one coordinate dimension.",suggestion="Embed every patch in the same physical space.")
-            return
-        end do
-    end subroutine
 
     !> Compare tensor-product trace bases in the oriented tangential directions.
     pure logical function matching_trace_space(patches,conn,ndim,tol) result(ok)

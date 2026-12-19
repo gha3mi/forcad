@@ -576,6 +576,10 @@ contains
     end subroutine
 
     subroutine transform_scene(s,args,result,error)
+        use studio_diagnostics, only: record_studio_diagnostic
+        use fordebug, only: debug
+        use studio_mcp_inspection, only: describe_diagnostic
+        type(debug) :: issue
         type(studio_t),intent(inout),target :: s
         type(QJsonObject),intent(in) :: args
         type(QJsonObject),intent(inout) :: result
@@ -622,7 +626,9 @@ contains
             return
         end do
         call list%delete()
-        call commit_scene_transforms(targets,steps,s%document%model_unit,changed,error,catalog=s%document%patches,frame=coordinates%frame,world_pivot=pivot)
+        call commit_scene_transforms(targets,steps,s%document%model_unit,changed,error,catalog=s%document%patches,frame=coordinates%frame,world_pivot=pivot,diagnostic=issue)
+        call record_studio_diagnostic(s,issue,detail=error,operation='transform')
+        if(.not.issue%ok)call describe_diagnostic(result,issue)
         if(len(error)>0)return
         if(changed)call refresh_rotated_scene(s)
         call result%insert('changed',changed)
@@ -633,6 +639,9 @@ contains
     end subroutine transform_scene
 
     subroutine transform_selection(s,args,result,error)
+        use fordebug, only: debug
+        use studio_mcp_inspection, only: describe_diagnostic
+        type(debug) :: issue
         type(coordinate_frame) :: frame,destination
         type(studio_t),intent(inout),target :: s
         type(QJsonObject),intent(in) :: args
@@ -677,10 +686,6 @@ contains
         case('scale')
             if(.not.only_fields(args,'|op|factors|pivot|unit|frame|working_frame|'))return
             if(.not.vector_arg(args,'factors',values))return
-            if(any(values==0.0_dp))then
-                error='Scale factors must be nonzero.'
-                return
-            end if
             call transform%set_scale(values)
         case('affine')
             if(.not.only_fields(args,'|op|matrix|offset|pivot|unit|frame|working_frame|'))return
@@ -717,7 +722,8 @@ contains
             end if
         end if
 
-        call apply_geometry_transform(s,transform,fit_after=.false.,changed_out=changed,error_out=error,reveal=.false.)
+        call apply_geometry_transform(s,transform,fit_after=.false.,changed_out=changed,error_out=error,reveal=.false.,diagnostic=issue)
+        if(.not.issue%ok)call describe_diagnostic(result,issue)
         if(len(error)>0)return
         call result%insert('changed',changed)
         call result%insert('operation',operation)
@@ -756,7 +762,7 @@ contains
             if(args%contains('unit'))return
             step%op=scene_rotate
         case('scale')
-            if(args%contains('unit').or.step%value==0.0_dp)return
+            if(args%contains('unit'))return
             step%op=scene_scale
         case('move')
             if(args%contains('unit'))then

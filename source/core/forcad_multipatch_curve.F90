@@ -43,14 +43,14 @@ module forcad_multipatch_curve
 
     use forcad_kinds, only: rk
     use forcad_multipatch, only: mesh_axis_conflict, resolve_mesh_cells
-    use forcad_multipatch, only: multipatch_connection, multipatch_growth_capacity, check_new_patch, check_patch_transform
+    use forcad_multipatch, only: multipatch_connection, multipatch_growth_capacity, check_new_patch
     use forcad_multipatch, only: check_assembly, check_stored_connection, check_candidate_connection
     use forcad_multipatch, only: constraint_rows, valid_multipatch, sample_count
     use forcad_multipatch, only: plan_member_split, rebuild_split_interfaces
     use forcad_multipatch, only: resolve_patch_interface, record_connection, require_patches
     use forcad_multipatch, only: multipatch_dof_map, multipatch_dof_offsets, assemble_design_gradient
     use forcad_multipatch, only: multipatch_elements, element_layout, multipatch_element_ids, requested
-    use forcad_nurbs_curve, only: nurbs_curve
+    use forcad_nurbs_curve, only: nurbs_curve, transform_curve_set
     use forcad_utils, only: active_span_count, export_vtk_legacy
     use fordebug, only: debug, debug_error
 
@@ -250,7 +250,7 @@ contains
     !! \mathbf b\). A common affine map preserves matching interface jets and
     !! homogeneous projective relations, so recorded \(C^n\) and \(G^n\)
     !! connections remain valid whenever the original multipatch was valid.
-    pure subroutine transform_curve(this, linear, translation, center)
+    pure subroutine transform_curve(this, linear, translation, center, spatial, invertible)
         class(nurbs_multipatch_curve), intent(inout) :: this
         real(rk), intent(in), contiguous :: linear(:,:)
             !! Square linear map shared by every patch.
@@ -258,13 +258,10 @@ contains
             !! Shared translation vector.
         real(rk), intent(in), contiguous, optional :: center(:)
             !! Shared transformation center.
-        integer :: i
+        logical, optional, intent(in) :: spatial,invertible
 
-        call check_patch_transform(this%patches,this%npatch,1,linear,translation,center,this%err)
-        if (.not.this%err%ok) return
-        do i=1,this%npatch
-            call this%patches(i)%transform(linear,translation,center)
-        end do
+        if (.not.this%err%ok.or.this%npatch<1) return
+        call transform_curve_set(this%patches(:this%npatch),this%err,linear,translation,center,spatial,invertible=invertible)
     end subroutine
     !===============================================================================
 
@@ -1076,13 +1073,9 @@ contains
     pure subroutine rotate_Xc_curve(this, alpha, beta, theta)
         class(nurbs_multipatch_curve), intent(inout) :: this
         real(rk), intent(in) :: alpha, beta, theta
-        integer :: i
 
-        if (.not. this%err%ok) return
-
-        do i = 1, this%get_npatch()
-            call this%patches(i)%rotate_Xc(alpha, beta, theta)
-        end do
+        if (.not.this%err%ok.or.this%npatch<1) return
+        call transform_curve_set(this%patches(:this%npatch),this%err,angles=[alpha,beta,theta],samples=.false.)
     end subroutine
     !===============================================================================
 
@@ -1096,13 +1089,9 @@ contains
     pure subroutine rotate_Xg_curve(this, alpha, beta, theta)
         class(nurbs_multipatch_curve), intent(inout) :: this
         real(rk), intent(in) :: alpha, beta, theta
-        integer :: i
 
-        if (.not. this%err%ok) return
-
-        do i = 1, this%get_npatch()
-            call this%patches(i)%rotate_Xg(alpha, beta, theta)
-        end do
+        if (.not.this%err%ok.or.this%npatch<1) return
+        call transform_curve_set(this%patches(:this%npatch),this%err,angles=[alpha,beta,theta],samples=.true.)
     end subroutine
     !===============================================================================
 
@@ -1116,13 +1105,9 @@ contains
     pure subroutine translate_Xc_curve(this, vec)
         class(nurbs_multipatch_curve), intent(inout) :: this
         real(rk), intent(in), contiguous :: vec(:)
-        integer :: i
 
-        if (.not. this%err%ok) return
-
-        do i = 1, this%get_npatch()
-            call this%patches(i)%translate_Xc(vec)
-        end do
+        if (.not.this%err%ok.or.this%npatch<1) return
+        call transform_curve_set(this%patches(:this%npatch),this%err,translation=vec,samples=.false.)
     end subroutine
     !===============================================================================
 
@@ -1136,13 +1121,9 @@ contains
     pure subroutine translate_Xg_curve(this, vec)
         class(nurbs_multipatch_curve), intent(inout) :: this
         real(rk), intent(in), contiguous :: vec(:)
-        integer :: i
 
-        if (.not. this%err%ok) return
-
-        do i = 1, this%get_npatch()
-            call this%patches(i)%translate_Xg(vec)
-        end do
+        if (.not.this%err%ok.or.this%npatch<1) return
+        call transform_curve_set(this%patches(:this%npatch),this%err,translation=vec,samples=.true.)
     end subroutine
     !===============================================================================
 end module forcad_multipatch_curve

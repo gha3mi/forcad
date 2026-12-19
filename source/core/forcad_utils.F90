@@ -159,12 +159,27 @@ module forcad_utils
         query_parameter_axis, normalize_rational_basis, refinement_operators, pack_refinement_controls, unpack_refinement_controls, &
         map_parameter_values, reparameterize_knots, reorient_patch, reverse_control_order, &
         nearest_sample_index, nearest_spline_point, &
-        spline_element, spline_connectivity, spline_span_plan, bezier_element_data, transform_geometry, check_affine_map, resize_buffer, &
+        spline_element, spline_connectivity, spline_span_plan, bezier_element_data, resize_buffer, &
         refine_control_net, get_array
 
     public :: edit_coordinate, edit_coordinates, initialize_weights, edit_weight, edit_weights
     public :: valid_weight, invalid_weight, invalid_coordinate, check_coordinates
     public :: check_axis_arguments, check_tensor_count, uniform_space, uniform_knots, breakpoint_count, breakpoint_knots
+
+    !> Prepared once for all controls and cached points of a single or connected edit.
+    type, public :: affine_map
+        private
+        integer :: dimension=0, input=0
+        logical :: controls=.true., samples=.true., move_only=.false., unchanged=.false.
+        real(rk) :: matrix(3,3), offset(3), gain, shift, limit
+        real(rk), allocatable :: wide(:,:)
+        character(13) :: operation
+    contains
+        procedure :: check => check_transform
+        procedure :: apply => apply_transform
+    end type
+
+    public :: transform_geometry, check_linear_map
 
     interface valid_trace_side
         module procedure valid_trace_scalar, valid_trace_vector
@@ -1534,112 +1549,339 @@ contains
     end subroutine projection_error
 
 
-    !> Validate and apply one affine map to owned controls and any sampled cache.
-    !! All input shapes and finite map entries are checked before either net changes.
-    pure subroutine transform_geometry(Xc, Xg, linear, translation, center, err, category, spatial)
-        real(rk), allocatable, intent(inout) :: Xc(:,:), Xg(:,:)
-        real(rk), intent(in), contiguous :: linear(:,:)
-        real(rk), intent(in), contiguous, optional :: translation(:),center(:)
-        type(debug), intent(inout) :: err
-        character(len=*), intent(in) :: category
-        logical, optional, intent(in) :: spatial
-        real(rk) :: offset(size(linear,1))
-        integer :: ncoord,ndim
-
-        if (.not.err%ok.or..not.allocated(Xc)) return
-        ncoord=size(Xc,2)
-        ndim=ncoord
-        if (present(spatial)) then
-            if (spatial.and.ncoord<3) ndim=3
-        end if
-        call check_affine_map(ndim,linear,translation,center,err,category,101,100)
-        if (.not.err%ok) return
-        if (allocated(Xg)) then
-            if (size(Xg,2)/=ncoord) then
-                call err%set(code=101,severity=debug_error,category=category,location="transform", &
-                    message="Cached and control coordinates are inconsistent.", &
-                    suggestion="Recreate or clear sampled geometry before transformation.")
-                return
-            end if
-        end if
-        if (ndim>ncoord) then
-            offset=affine_offset(linear,translation,center)
-            if (all(linear(ncoord+1:,:ncoord)==0).and.all(offset(ncoord+1:)==0)) then
-                call transform_points(Xc,linear(:ncoord,:ncoord),offset(:ncoord))
-                if (allocated(Xg)) call transform_points(Xg,linear(:ncoord,:ncoord),offset(:ncoord))
-                return
-            end if
-            call embed_coordinates(Xc,ndim)
-            if (allocated(Xg)) call embed_coordinates(Xg,ndim)
-        end if
-        call transform_points(Xc,linear,translation,center)
-        if (allocated(Xg)) call transform_points(Xg,linear,translation,center)
-    end subroutine transform_geometry
-
-    pure subroutine embed_coordinates(points,dimension)
-        real(rk),allocatable,intent(inout) :: points(:,:)
-        integer,intent(in) :: dimension
-        real(rk),allocatable :: embedded(:,:)
-        allocate(embedded(size(points,1),dimension))
-        embedded(:,:size(points,2))=points
-        embedded(:,size(points,2)+1:)=0
-        call move_alloc(embedded,points)
-    end subroutine
-
-    !> Check an affine change of physical coordinates before updating any control net.
-    pure subroutine check_affine_map(ncoord,linear,translation,center,err,category,shape_code,value_code)
-        integer, intent(in) :: ncoord,shape_code,value_code
+    !> The general NURBS map permits projection. A solid edit can require full spatial rank.
+    pure subroutine check_linear_map(linear,invertible,err)
         real(rk), intent(in) :: linear(:,:)
-        real(rk), optional, intent(in) :: translation(:),center(:)
+        logical, intent(in) :: invertible
         type(debug), intent(inout) :: err
-        character(*), intent(in) :: category
+        real(rk) :: a(3,3),s
+        integer :: j
 
-        if (size(linear,1)/=ncoord .or. size(linear,2)/=ncoord) then
-            call err%set(code=shape_code,severity=debug_error,category=category,location="transform", &
-                message="Affine matrix shape must match the coordinate dimension.", &
-                suggestion="Provide linear with shape [ncoord,ncoord].")
-            return
-        end if
-        if (present(translation)) then
-            if (size(translation)/=ncoord) then
-                call err%set(code=shape_code,severity=debug_error,category=category,location="transform", &
-                    message="Translation size must match the coordinate dimension.", &
-                    suggestion="Provide translation with size ncoord.")
-                return
-            end if
-        end if
-        if (present(center)) then
-            if (size(center)/=ncoord) then
-                call err%set(code=shape_code,severity=debug_error,category=category,location="transform", &
-                    message="Transformation-center size must match coordinates.", &
-                    suggestion="Provide center with size ncoord.")
-                return
-            end if
-        end if
         if (.not.all(ieee_is_finite(linear))) then
-            call err%set(code=value_code,severity=debug_error,category=category,location="transform", &
-                message="Affine matrix entries must be finite.", &
-                suggestion="Remove NaN and infinite entries from linear.")
+            call err%set( &
+                code=1016, &
+                category="geometry", &
+                location="transform", &
+                message="The matrix contains a nonfinite value.", &
+                suggestion="Use finite matrix entries.", &
+                severity=debug_error)
             return
         end if
+        if (.not.invertible.or.any(shape(linear)/=3)) return
+        do j=1,3
+            s=maxval(abs(linear(:,j)))
+            if (s==0) exit
+            a(:,j)=linear(:,j)/s
+        end do
+        if (j>3) then
+            if (abs(det(a))>8*epsilon(1.0_rk)) return
+        end if
+        call err%set( &
+            code=1024, &
+            category="geometry", &
+            location="transform", &
+            message="The transform would collapse a spatial direction.", &
+            suggestion="Use nonzero scale factors and independent matrix columns.", &
+            severity=debug_error)
+    end subroutine
+
+    pure subroutine nonfinite_angle(err,operation)
+        type(debug), optional, intent(inout) :: err
+        character(*), intent(in) :: operation
+        if (present(err)) call err%set( &
+            code=1019, &
+            category="geometry", &
+            location=operation, &
+            message="The rotation contains a nonfinite angle.", &
+            suggestion="Use finite rotation angles in degrees.", &
+            severity=debug_error)
+    end subroutine
+
+    pure subroutine prepare_map(map,n,err,linear,translation,center,spatial,angles,samples,invertible)
+        type(affine_map), intent(inout) :: map
+        integer, intent(in) :: n
+        type(debug), intent(inout) :: err
+        real(rk), optional, intent(in) :: linear(:,:),translation(:),center(:),angles(3)
+        logical, optional, intent(in) :: spatial,samples,invertible
+        integer :: d,k
+        logical :: strict
+        character(13) :: operation
+
+        d=n
+        if (present(spatial)) then
+            if (spatial) d=max(n,3)
+        end if
+        map%input=n
+        map%dimension=d
+        operation="transform"
+        if (present(angles)) operation="rotate_points"
+        if (present(samples)) then
+            map%samples=samples
+            map%controls=.not.samples
+            operation="translate_"//merge("xg","xc",samples)
+            if (present(angles)) operation="rotate_"//merge("xg","xc",samples)
+        end if
+        map%operation=operation
+        strict=.false.
+        if (present(invertible)) strict=invertible
+        if (present(linear)) then
+            if (size(linear,1)/=d.or.size(linear,2)/=d) then
+                call err%set( &
+                    code=1013, &
+                    category="geometry", &
+                    location="transform", &
+                    message="The matrix does not match the coordinate dimension.", &
+                    suggestion="Supply one matrix row and column per coordinate.", &
+                    severity=debug_error)
+                return
+            end if
+            ! An exact identity already establishes finiteness and full spatial rank.
+            if (d==3) map%move_only=all(linear==world_frame%axes)
+            if (.not.map%move_only) call check_linear_map(linear,strict,err)
+            if (.not.err%ok) return
+        end if
         if (present(translation)) then
-            if (.not.all(ieee_is_finite(translation))) then
-                call err%set(code=value_code,severity=debug_error,category=category,location="transform", &
-                    message="Translation entries must be finite.", &
-                    suggestion="Remove NaN and infinite entries from translation.")
+            if (size(translation)<d.or.(present(linear).and.size(translation)/=d)) then
+                call err%set( &
+                    code=1014, &
+                    category="geometry", &
+                    location=operation, &
+                    message="The translation has the wrong number of coordinates.", &
+                    suggestion="Supply one translation component per coordinate.", &
+                    severity=debug_error)
+                return
+            end if
+            if (.not.all(ieee_is_finite(translation(:d)))) then
+                call err%set( &
+                    code=1017, &
+                    category="geometry", &
+                    location=operation, &
+                    message="The translation contains a nonfinite value.", &
+                    suggestion="Use finite translation components.", &
+                    severity=debug_error)
                 return
             end if
         end if
         if (present(center)) then
-            if (.not.all(ieee_is_finite(center))) then
-                call err%set(code=value_code,severity=debug_error,category=category,location="transform", &
-                    message="Transformation-center entries must be finite.", &
-                    suggestion="Remove NaN and infinite entries from center.")
+            if (size(center)/=d) then
+                call err%set( &
+                    code=1015, &
+                    category="geometry", &
+                    location="transform", &
+                    message="The pivot has the wrong number of coordinates.", &
+                    suggestion="Supply one pivot component per coordinate.", &
+                    severity=debug_error)
                 return
+            end if
+            if (.not.all(ieee_is_finite(center))) then
+                call err%set( &
+                    code=1018, &
+                    category="geometry", &
+                    location="transform", &
+                    message="The pivot contains a nonfinite value.", &
+                    suggestion="Use finite pivot coordinates.", &
+                    severity=debug_error)
+                return
+            end if
+        end if
+        if (present(angles)) then
+            if (.not.all(ieee_is_finite(angles))) then
+                call nonfinite_angle(err,operation)
+                return
+            end if
+        end if
+        if (d<=3) then
+            map%matrix=world_frame%axes
+            if (present(linear)) then
+                if (.not.map%move_only) map%matrix(:d,:d)=linear
+            else if (present(angles)) then
+                map%matrix=rotation(angles(1),angles(2),angles(3))
+            end if
+            if (.not.present(linear).or.d/=3) map%move_only=all(map%matrix==world_frame%axes)
+            map%offset=0
+            if (present(center).and..not.map%move_only) map%offset(:d)=affine_offset(map%matrix(:d,:d),center=center)
+            if (present(translation)) map%offset(:d)=map%offset(:d)+translation(:d)
+            if (n<d) then
+                if (all(map%matrix(n+1:d,:n)==0).and.all(map%offset(n+1:d)==0)) d=n
+            end if
+            map%dimension=d
+            if (map%move_only) then
+                map%shift=maxval(abs(map%offset))
+                map%unchanged=map%shift==0
+                map%limit=(huge(1.0_rk)-map%shift)/2
+                return
+            end if
+            call map_bounds(map,map%matrix(:d,:d),map%offset(:d),err)
+        else
+            allocate(map%wide(d,d+1),source=0.0_rk)
+            do k=1,d
+                map%wide(k,k)=1
+            end do
+            if (present(linear)) map%wide(:,:d)=linear
+            if (present(angles)) map%wide(:3,:3)=rotation(angles(1),angles(2),angles(3))
+            if (present(center)) map%wide(:,d+1)=affine_offset(map%wide(:,:d),center=center)
+            if (present(translation)) map%wide(:,d+1)=map%wide(:,d+1)+translation(:d)
+            call map_bounds(map,map%wide(:,:d),map%wide(:,d+1),err)
+        end if
+    end subroutine
+
+    pure subroutine map_bounds(map,a,b,err)
+        type(affine_map), intent(inout) :: map
+        real(rk), intent(in) :: a(:,:),b(:)
+        type(debug), intent(inout) :: err
+        integer :: i,j
+
+        if (.not.all(ieee_is_finite(b))) then
+            call err%set( &
+                code=1020, &
+                category="geometry", &
+                location="transform", &
+                message="The affine offset is outside the coordinate range.", &
+                suggestion="Reduce the displacement or move the pivot closer to the origin.", &
+                severity=debug_error)
+            return
+        end if
+        if (size(b)>3) then
+            map%move_only=.true.
+            do j=1,size(b)
+                do i=1,size(b)
+                    if (a(i,j)/=merge(1,0,i==j)) map%move_only=.false.
+                end do
+            end do
+            map%unchanged=map%move_only.and.all(b==0)
+        end if
+        map%shift=maxval(abs(b))
+        map%gain=maxval(abs(a))
+        ! A conservative bound avoids evaluating an ordinary transform twice.
+        map%limit=(huge(1.0_rk)-map%shift)/max(1.0_rk,map%gain)/(2*size(b))
+    end subroutine
+
+    pure subroutine transform_geometry(Xc,Xg,bound,err,linear,translation,center,spatial,angles,samples,invertible)
+        real(rk), allocatable, intent(inout) :: Xc(:,:),Xg(:,:)
+        real(rk), intent(inout) :: bound
+        type(debug), intent(inout) :: err
+        real(rk), optional, intent(in) :: linear(:,:),translation(:),center(:),angles(3)
+        logical, optional, intent(in) :: spatial,samples,invertible
+        type(affine_map) :: map
+
+        if (.not.err%ok) return
+        call map%check(Xc,Xg,bound,err,linear,translation,center,spatial,angles,samples,invertible)
+        if (err%ok) call map%apply(Xc,Xg,bound)
+    end subroutine
+
+    !> Prepare once, then check every member before committing any point changes.
+    pure subroutine check_transform(map,Xc,Xg,bound,err,linear,translation,center,spatial,angles,samples,invertible)
+        class(affine_map), intent(inout) :: map
+        real(rk), allocatable, intent(in) :: Xc(:,:),Xg(:,:)
+        real(rk), intent(inout) :: bound
+        type(debug), intent(inout) :: err
+        real(rk), optional, intent(in) :: linear(:,:),translation(:),center(:),angles(3)
+        logical, optional, intent(in) :: spatial,samples,invertible
+        integer :: n
+
+        if (.not.allocated(Xc)) then
+            call missing_controls(err,"transform")
+            return
+        end if
+        n=size(Xc,2)
+        if (map%input==0) then
+            call prepare_map(map,n,err,linear,translation,center,spatial,angles,samples,invertible)
+            if (.not.err%ok) return
+        else if (n/=map%input) then
+            call err%set( &
+                code=1023, &
+                category="geometry", &
+                location=map%operation, &
+                message="The patches have different coordinate dimensions.", &
+                suggestion="Embed the patches in the same physical space.", &
+                severity=debug_error)
+            return
+        end if
+        if (map%unchanged) return
+        if (map%controls) then
+            call check_points(map,Xc,err)
+            if (.not.err%ok) return
+        end if
+        if (map%samples.and.allocated(Xg)) then
+            if (size(Xg,2)/=n) then
+                call err%set( &
+                    code=1022, &
+                    category="geometry", &
+                    location=map%operation, &
+                    message="The cached points and controls have different dimensions.", &
+                    suggestion="Rebuild the sampled geometry before transforming it.", &
+                    severity=debug_error)
+                return
+            end if
+            if (bound<0.or.bound>map%limit) then
+                call check_points(map,Xg,err)
+                if (.not.err%ok) return
+                bound=maxval(abs(Xg))
             end if
         end if
     end subroutine
 
+    pure subroutine check_points(map,points,err)
+        type(affine_map), intent(in) :: map
+        real(rk), contiguous, intent(in) :: points(:,:)
+        type(debug), intent(inout) :: err
+        real(rk), allocatable :: row(:,:)
+        integer :: i
+
+        if (all(abs(points)<=map%limit)) return
+        ! Only extreme inputs need the exact calculation. Never stage a whole net.
+        allocate(row(1,map%dimension))
+        do i=1,size(points,1)
+            row=0
+            row(1,:map%input)=points(i,:)
+            call map_rows(map,row)
+            if (.not.all(ieee_is_finite(row))) then
+                call err%set( &
+                    code=1021, &
+                    category="geometry", &
+                    location=map%operation, &
+                    message="The transformed coordinates exceed the numerical range.", &
+                    suggestion="Reduce the scale or displacement and check the source coordinates.", &
+                    severity=debug_error)
+                return
+            end if
+        end do
+    end subroutine
+
+    pure subroutine apply_transform(map,Xc,Xg,bound)
+        class(affine_map), intent(in) :: map
+        real(rk), allocatable, intent(inout) :: Xc(:,:),Xg(:,:)
+        real(rk), intent(inout) :: bound
+
+        if (map%unchanged) return
+        if (map%controls) call map_array(map,Xc)
+        if (map%samples.and.allocated(Xg)) then
+            call map_array(map,Xg)
+            if (bound>map%limit) then
+                bound=-1
+            else if (map%move_only) then
+                bound=bound+map%shift
+            else
+                bound=(map%gain*bound)*map%dimension+map%shift
+            end if
+        end if
+    end subroutine
+
+    pure subroutine map_array(map,points)
+        type(affine_map), intent(in) :: map
+        real(rk), allocatable, intent(inout) :: points(:,:)
+        real(rk), allocatable :: embedded(:,:)
+        integer :: n
+
+        n=map%dimension
+        if (n>map%input) then
+            allocate(embedded(size(points,1),n))
+            embedded(:,:map%input)=points
+            embedded(:,map%input+1:)=0
+            call move_alloc(embedded,points)
+        end if
+        call map_rows(map,points)
+    end subroutine
 
     !> Local support in literal full knots, including repeated active endpoints.
     !! Valid knots/counts/degrees and optional planned spans are caller preconditions; no source net is copied.
@@ -5828,38 +6070,59 @@ contains
     !! Higher-dimensional points use one automatic row buffer, not a temporary
     !! point array. Invalid matrix or vector shapes and nonfinite transformation
     !! data leave `points` unchanged.
-    pure subroutine transform_points(points, linear, translation, center)
+    pure subroutine transform_points(points, linear, translation, center, err)
         real(rk), intent(inout), contiguous :: points(:,:)
-            !! Point rows `[npoint,ncoord]` to transform.
         real(rk), intent(in) :: linear(:,:)
-            !! Square linear map `[ncoord,ncoord]`.
-        real(rk), intent(in), contiguous, optional :: translation(:)
-            !! Translation vector `[ncoord]`.
-        real(rk), intent(in), contiguous, optional :: center(:)
-            !! Fixed center `[ncoord]` about which `linear` acts.
-        integer :: d, i, j, ncoord
-        real(rk) :: offset(size(points,2)), point(size(points,2))
-        real(rk) :: x, y, z
+        real(rk), intent(in), contiguous, optional :: translation(:),center(:)
+        type(debug), optional, intent(out) :: err
+        type(debug) :: issue
+        type(affine_map) :: map
 
-        ncoord = size(points, 2)
-        if (ncoord < 1 .or. size(points,1) < 1) return
-        if (size(linear,1) /= ncoord .or. size(linear,2) /= ncoord) return
-        if (present(translation)) then
-            if (size(translation) /= ncoord) return
-        end if
-        if (present(center)) then
-            if (size(center) /= ncoord) return
-        end if
-        if (.not. all(ieee_is_finite(linear))) return
-        if (present(translation)) then
-            if (.not. all(ieee_is_finite(translation))) return
-        end if
-        if (present(center)) then
-            if (.not. all(ieee_is_finite(center))) return
-        end if
+        if (size(points)==0) return
+        call prepare_map(map,size(points,2),issue,linear,translation,center)
+        call transform_rows(map,points,issue)
+        if (present(err)) err=issue
+    end subroutine
 
-        offset=affine_offset(linear,translation,center)
+    pure subroutine transform_rows(map,points,err)
+        type(affine_map), intent(in) :: map
+        real(rk), intent(inout), contiguous :: points(:,:)
+        type(debug), intent(inout) :: err
 
+        if (.not.err%ok.or.map%unchanged) return
+        call check_points(map,points,err)
+        if (.not.err%ok) return
+        call map_rows(map,points)
+    end subroutine
+
+    pure subroutine map_rows(map,points)
+        type(affine_map), intent(in) :: map
+        real(rk), intent(inout), contiguous :: points(:,:)
+        integer :: n
+
+        n=map%dimension
+        if (n<=3) then
+            call map_coordinates(points,map%matrix(:n,:n),map%offset(:n),map%move_only)
+        else
+            call map_coordinates(points,map%wide(:,:n),map%wide(:,n+1),map%move_only)
+        end if
+    end subroutine
+
+    pure subroutine map_coordinates(points,linear,offset,move_only)
+        real(rk), intent(inout), contiguous :: points(:,:)
+        real(rk), intent(in) :: linear(:,:),offset(:)
+        logical, intent(in) :: move_only
+        integer :: d,i,j,ncoord
+        real(rk), allocatable :: point(:)
+        real(rk) :: x,y,z
+
+        ncoord=size(points,2)
+        if (move_only) then
+            do d=1,ncoord
+                if (offset(d)/=0) points(:,d)=points(:,d)+offset(d)
+            end do
+            return
+        end if
         select case (ncoord)
         case (1)
             do concurrent (i = 1:size(points,1)) local(x)
@@ -5883,13 +6146,15 @@ contains
                 points(i,3) = linear(3,1)*x + linear(3,2)*y + linear(3,3)*z + offset(3)
             end do
         case default
+            allocate(point(ncoord))
             do i = 1, size(points,1)
                 point = points(i,:)
                 do d = 1, ncoord
-                    points(i,d) = offset(d)
+                    points(i,d) = 0
                     do j = 1, ncoord
                         points(i,d) = points(i,d) + linear(d,j)*point(j)
                     end do
+                    points(i,d)=points(i,d)+offset(d)
                 end do
             end do
         end select
@@ -9970,15 +10235,32 @@ contains
         end do
     end subroutine
 
-    pure subroutine axis_rotation(axis,angle,matrix,ok)
+    pure subroutine axis_rotation(axis,angle,matrix,ok,err)
+        type(debug),optional,intent(out) :: err
         real(rk),intent(in) :: axis(3),angle
         real(rk),intent(out) :: matrix(3,3)
         logical,intent(out) :: ok
         real(rk) :: unit(3),c,s,one_minus_cos,reduced,skew(3,3)
         integer :: i
+        character(*),parameter :: operation="axis_rotation"
+
         matrix=0
-        ok=all(ieee_is_finite(axis)).and.any(axis/=0).and.ieee_is_finite(angle)
-        if(.not.ok)return
+        ok=.false.
+        if(.not.ieee_is_finite(angle))then
+            call nonfinite_angle(err,operation)
+            return
+        end if
+        if(.not.all(ieee_is_finite(axis)).or.all(axis==0))then
+            if (present(err)) call err%set( &
+                code=1025, &
+                category="geometry", &
+                location="axis_rotation", &
+                message="The rotation axis has no finite direction.", &
+                suggestion="Supply a nonzero axis with finite coordinates.", &
+                severity=debug_error)
+            return
+        end if
+        ok=.true.
         unit=axis/maxval(abs(axis))
         unit=unit/norm2(unit)
         reduced=mod(angle,360.0_rk)
@@ -10034,61 +10316,20 @@ contains
     !! is not generally an orthogonal lower-dimensional rotation when omitted
     !! coordinates couple to the selected angles. `n` is clipped to the
     !! available rows; a negative `n` changes nothing.
-    pure subroutine rotate_points(points, n, alpha, beta, theta)
+    pure subroutine rotate_points(points,n,alpha,beta,theta,err)
         real(rk), intent(inout), contiguous :: points(:,:)
-            !! Point rows to modify.
-        integer,  intent(in) :: n
-            !! Maximum number of leading rows to rotate.
-        real(rk), intent(in) :: alpha
-            !! Rotation about x in degrees.
-        real(rk), intent(in) :: beta
-            !! Rotation about y in degrees.
-        real(rk), intent(in) :: theta
-            !! Rotation about z in degrees.
-        integer :: ncoord, npoint
-        real(rk) :: ca, sa, cb, sb, ct, st, r11, r12, r13, r21, r22, r23, r31, r32, r33
-        real(rk) :: x, y, z
+        integer, intent(in) :: n
+        real(rk), intent(in) :: alpha,beta,theta
+        type(debug), optional, intent(out) :: err
+        type(debug) :: issue
+        type(affine_map) :: map
+        integer :: rows
 
-        npoint = min(n, size(points, 1))
-        ncoord = size(points, 2)
-        if (npoint < 1 .or. ncoord < 1) return
-
-        ca = cosd(alpha); sa = sind(alpha)
-        cb = cosd(beta);  sb = sind(beta)
-        ct = cosd(theta); st = sind(theta)
-        r11 = cb*ct
-        r21 = cb*st
-        r31 = -sb
-        r12 = sa*sb*ct - ca*st
-        r22 = sa*sb*st + ca*ct
-        r32 = sa*cb
-        r13 = ca*sb*ct + sa*st
-        r23 = ca*sb*st - sa*ct
-        r33 = ca*cb
-
-        select case (ncoord)
-        case (1)
-            do concurrent (integer :: i = 1:npoint) local(x)
-                x = points(i, 1)
-                points(i, 1) = r11*x
-            end do
-        case (2)
-            do concurrent (integer :: i = 1:npoint) local(x, y)
-                x = points(i, 1)
-                y = points(i, 2)
-                points(i, 1) = r11*x + r12*y
-                points(i, 2) = r21*x + r22*y
-            end do
-        case default
-            do concurrent (integer :: i = 1:npoint) local(x, y, z)
-                x = points(i, 1)
-                y = points(i, 2)
-                z = points(i, 3)
-                points(i, 1) = r11*x + r12*y + r13*z
-                points(i, 2) = r21*x + r22*y + r23*z
-                points(i, 3) = r31*x + r32*y + r33*z
-            end do
-        end select
+        rows=min(n,size(points,1))
+        if (rows<1.or.size(points,2)<1) return
+        call prepare_map(map,size(points,2),issue,angles=[alpha,beta,theta])
+        call transform_rows(map,points(:rows,:),issue)
+        if (present(err)) err=issue
     end subroutine
     !===============================================================================
 

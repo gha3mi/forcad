@@ -2077,6 +2077,7 @@ contains
         integer, intent(out) :: done,rebuilt
         character(:), allocatable, intent(out) :: error
         type(geometry), allocatable :: output
+        type(debug) :: issue
         integer :: i,j,id
         type(quantity) :: value
 
@@ -2097,7 +2098,8 @@ contains
                     if (len(error)/=0) exit
                     self%numbers(id)=value
                 else
-                    call build_output(self,id,output,error)
+                    call build_output(self,id,output,error,issue)
+                    if (issue%has_error()) self%err=issue
                     if (len(error)/=0) then
                         if (allocated(output)) then
                             if (allocated(output%curve)) then
@@ -2623,7 +2625,8 @@ contains
         vector=body%lengths(1)*vector
     end function
 
-    subroutine build_output(self,id,output,error)
+    subroutine build_output(self,id,output,error,issue)
+        type(debug), intent(out) :: issue
         class(parametric_model), intent(in) :: self
         integer, intent(in) :: id
         type(geometry), allocatable, intent(out) :: output
@@ -2751,7 +2754,7 @@ contains
             case(lofting,filling)
                 call build_sections(self,rule,x,output,error)
             case(translation,rotation,scaling,reflection,affine)
-                call transform_shape(rule%op,x,self%nodes(parent)%output,frame,output,error)
+                call transform_shape(rule%op,x,self%nodes(parent)%output,frame,output,error,issue)
             case(refinement,insertion,subdivision,extraction,section,control,weight,deformation)
                 call edit_shape(rule%op,rule%selector,x,self%nodes(parent)%output,frame,output,error)
             case(extrusion)

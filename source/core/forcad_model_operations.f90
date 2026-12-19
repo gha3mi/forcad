@@ -6,7 +6,7 @@ module forcad_model_operations
     use fordebug, only: debug, debug_error
     use forcad_model_sketch, only: sketch_layout, sketch_report, solve_sketch
     use forcad_model_assemblies, only: connected_group, connected_mesh
-    use forcad_utils, only: coordinate_frame, frame_from_points, axis_rotation, accumulate_measure
+    use forcad_utils, only: coordinate_frame, frame_from_points, axis_rotation, accumulate_measure, check_linear_map
     use forcad_nurbs_curve, only: nurbs_curve
     use forcad_nurbs_surface, only: nurbs_surface
     use forcad_nurbs_volume, only: nurbs_volume, nurbs_control_lattice
@@ -129,7 +129,7 @@ contains
         case(reflection)
             if (i<=3) kind=number
         case(scaling)
-            if (i<=3) kind=ratio
+            if (i<=3) kind=number
         case(affine)
             if (i<=9) kind=number
         case(pattern)
@@ -483,7 +483,8 @@ contains
         end associate
     end subroutine
 
-    subroutine transform_shape(op,x,source,frame,output,error)
+    subroutine transform_shape(op,x,source,frame,output,error,issue)
+        type(debug), intent(out) :: issue
         integer, intent(in) :: op
         real(rk), contiguous, intent(in) :: x(:)
         type(geometry), intent(in) :: source
@@ -505,9 +506,9 @@ contains
         case(translation)
             offset=x
         case(rotation)
-            call axis_rotation(x(:3),mod(x(4),2*acos(-1.0_rk))*degrees,linear,ok)
+            call axis_rotation(x(:3),mod(x(4),2*acos(-1.0_rk))*degrees,linear,ok,issue)
             if (.not.ok) then
-                error='Choose a nonzero rotation axis.'
+                error=trim(issue%get_message())
                 return
             end if
             pivot=x(5:7)
@@ -528,6 +529,13 @@ contains
             error='Unsupported transformation.'
             return
         end select
+        if (op==scaling.or.op==affine) then
+            call check_linear_map(linear,.true.,issue)
+            if (.not.issue%ok) then
+                error=trim(issue%get_message())
+                return
+            end if
+        end if
         call frame%resolve_affine(linear,offset,pivot)
         axes=matmul(linear,source%frame%axes)
         origin=matmul(linear,source%frame%origin-pivot)+pivot+offset

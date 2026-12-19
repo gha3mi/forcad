@@ -91,7 +91,7 @@ module forcad_nurbs_volume
     use forcad_utils, only: elemConn_C0, ndgrid, compute_multiplicity, basis_bspline_der, &
         geometry_derivative, tensor_basis_derivative_at, hexahedron_Xc, coarsen_control_lines, reduce_control_lines, &
         refine_control_net, get_array, spline_connectivity, spline_span_plan, spline_element, bezier_element_data, repelem, &
-        unique, rotate_points, transform_geometry, export_vtk_legacy, valid_knot_vector, &
+        unique, affine_map, transform_geometry, export_vtk_legacy, valid_knot_vector, &
         knot_start, knot_end, knot_tolerance, active_knots, active_span_count, active_span, infer_knot_shape, &
         map_parameter, periodic_topology, &
         query_parameter_axis, valid_weights, nonuniform_weights, normalize_rational_basis, &
@@ -103,6 +103,7 @@ module forcad_nurbs_volume
     implicit none
 
     private
+    public :: transform_volume_set
     public nurbs_volume, nurbs_control_lattice
     public compute_Tgc, compute_dTgc, volume_geometry_derivative
 
@@ -143,6 +144,7 @@ module forcad_nurbs_volume
     !! @note Getter generics return allocatable copies of object-owned arrays.
     !! @endnote
     type nurbs_volume
+        real(rk), private :: sample_bound=-1.0_rk !! Conservative magnitude bound, unknown after resampling.
         real(rk), allocatable, private :: Xc(:,:)  !! Flattened control lattice `[product(nc),ncoord]`.
         real(rk), allocatable, private :: Xg(:,:)  !! Cached sampled points `[product(ng),ncoord]`.
         real(rk), allocatable, private :: Wc(:)    !! Positive flattened control weights `[product(nc)]`.
@@ -417,7 +419,7 @@ contains
     !! the original NURBS volume. Knots, weights, parameters, and connectivity
     !! are unchanged. A singular matrix remains an exact map but generally
     !! invalidates the volume as a regular IGA parameterization.
-    pure subroutine transform(this, linear, translation, center, spatial)
+    pure subroutine transform(this, linear, translation, center, spatial, invertible)
         class(nurbs_volume), intent(inout) :: this
         real(rk), intent(in), contiguous :: linear(:,:)
             !! Square linear map `[ncoord,ncoord]`.
@@ -429,7 +431,36 @@ contains
         logical, intent(in), optional :: spatial
             !! Accept a 3D map on embedded points and add missing physical coordinates when needed.
 
-        call transform_geometry(this%Xc,this%Xg,linear,translation,center,this%err,"forcad_nurbs_volume",spatial)
+        logical, optional, intent(in) :: invertible
+            !! Require full spatial rank for a 3D edit. Omit to permit projections.
+
+        call transform_geometry(this%Xc,this%Xg,this%sample_bound,this%err,linear,translation,center,spatial,invertible=invertible)
+    end subroutine
+
+    !> Validate all members before writing any controls or cached samples.
+    pure subroutine transform_volume_set(patches,err,linear,translation,center,spatial,angles,samples,invertible)
+        type(nurbs_volume), intent(inout) :: patches(:)
+        type(debug), intent(inout) :: err
+        real(rk), optional, intent(in) :: linear(:,:),translation(:),center(:),angles(3)
+        logical, optional, intent(in) :: spatial,samples,invertible
+        type(affine_map) :: map
+        integer :: i
+
+        do i=1,size(patches)
+            associate(p=>patches(i))
+                if (.not.p%err%ok) then
+                    err=p%err
+                    return
+                end if
+                call map%check(p%Xc,p%Xg,p%sample_bound,err,linear,translation,center,spatial,angles,samples,invertible)
+                if (.not.err%ok) return
+            end associate
+        end do
+        do i=1,size(patches)
+            associate(p=>patches(i))
+                call map%apply(p%Xc,p%Xg,p%sample_bound)
+            end associate
+        end do
     end subroutine
     !===============================================================================
 
@@ -862,6 +893,7 @@ contains
         end if
         call move_alloc(parameters,this%Xt)
         call move_alloc(points,this%Xg)
+        this%sample_bound=-1.0_rk
         call move_alloc(connectivity,this%elemConn_Xg_vis)
         this%ng=counts
     end subroutine
@@ -3247,6 +3279,7 @@ contains
         end if
         call move_alloc(Xt, this%Xt)
         call move_alloc(Xg_new, this%Xg)
+        this%sample_bound=-1.0_rk
         this%ng = [size(X,1),1,1]
         if (allocated(this%Xt1)) deallocate(this%Xt1)
         if (allocated(this%Xt2)) deallocate(this%Xt2)
@@ -3707,10 +3740,8 @@ contains
         class(nurbs_volume), intent(inout) :: this
         real(rk), intent(in) :: alpha, beta, theta
 
-        if (.not. this%err%ok) return
-        if (.not. allocated(this%Xc)) return
-
-        call rotate_points(this%Xc, this%nc(1)*this%nc(2)*this%nc(3), alpha, beta, theta)
+        if (.not.allocated(this%Xc)) return
+        call transform_geometry(this%Xc,this%Xg,this%sample_bound,this%err,angles=[alpha,beta,theta],samples=.false.)
     end subroutine
     !===============================================================================
 
@@ -3726,10 +3757,8 @@ contains
         class(nurbs_volume), intent(inout) :: this
         real(rk), intent(in) :: alpha, beta, theta
 
-        if (.not. this%err%ok) return
-        if (.not. allocated(this%Xg)) return
-
-        call rotate_points(this%Xg, this%ng(1)*this%ng(2)*this%ng(3), alpha, beta, theta)
+        if (.not.allocated(this%Xg)) return
+        call transform_geometry(this%Xc,this%Xg,this%sample_bound,this%err,angles=[alpha,beta,theta],samples=.true.)
     end subroutine
     !===============================================================================
 
@@ -3745,12 +3774,8 @@ contains
         class(nurbs_volume), intent(inout) :: this
         real(rk), intent(in), contiguous :: vec(:)
 
-        if (.not. this%err%ok) return
-        if (.not. allocated(this%Xc)) return
-
-        do concurrent (integer :: i = 1:this%nc(1)*this%nc(2)*this%nc(3), d = 1:size(this%Xc,2))
-            this%Xc(i,d) = this%Xc(i,d) + vec(d)
-        end do
+        if (.not.allocated(this%Xc)) return
+        call transform_geometry(this%Xc,this%Xg,this%sample_bound,this%err,translation=vec,samples=.false.)
     end subroutine
     !===============================================================================
 
@@ -3766,12 +3791,8 @@ contains
         class(nurbs_volume), intent(inout) :: this
         real(rk), intent(in), contiguous :: vec(:)
 
-        if (.not. this%err%ok) return
-        if (.not. allocated(this%Xg)) return
-
-        do concurrent (integer :: i = 1:this%ng(1)*this%ng(2)*this%ng(3), d = 1:size(this%Xg,2))
-            this%Xg(i,d) = this%Xg(i,d) + vec(d)
-        end do
+        if (.not.allocated(this%Xg)) return
+        call transform_geometry(this%Xc,this%Xg,this%sample_bound,this%err,translation=vec,samples=.true.)
     end subroutine
     !===============================================================================
 

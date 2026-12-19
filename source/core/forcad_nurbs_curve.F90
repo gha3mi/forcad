@@ -98,7 +98,7 @@ module forcad_nurbs_curve
     use forcad_utils, only: valid_trace_side, tensor_ansatz, tensor_ansatz_element, curve_frame
     use forcad_utils, only: elemConn_C0, ndgrid, compute_multiplicity, basis_bspline_der, &
         geometry_derivative, coarsen_control_lines, reduce_control_lines, refine_control_net, get_array, &
-        spline_connectivity, spline_span_plan, bezier_element_data, repelem, unique, rotate_points, transform_geometry, &
+        spline_connectivity, spline_span_plan, bezier_element_data, repelem, unique, affine_map, transform_geometry, &
         gauss_leg, export_vtk_legacy, valid_knot_vector, knot_start, knot_end, active_knots, &
         active_span_count, tensor_basis_derivative_at, &
         basis_bspline_der_all_active, tensor_basis_derivatives2_local, map_parameter, periodic_topology, valid_weights, &
@@ -109,6 +109,7 @@ module forcad_nurbs_curve
     implicit none
 
     private
+    public :: transform_curve_set
     public nurbs_curve
     public compute_Tgc, compute_dTgc
 
@@ -148,6 +149,7 @@ module forcad_nurbs_curve
     !! connectivity while keeping parameters for create() to refresh.
     !! @endwarning
     type nurbs_curve
+        real(rk), private :: sample_bound=-1.0_rk !! Conservative magnitude bound, unknown after resampling.
         real(rk), allocatable, private :: Xc(:,:) !! Control points `[nc,ncoord]`.
         real(rk), allocatable, private :: Xg(:,:) !! Cached sampled points `[ng,ncoord]`.
         real(rk), allocatable, private :: Wc(:)   !! Positive control weights `[nc]`.
@@ -401,7 +403,7 @@ contains
         if(size(this%Xc,2)==3)planar=all(this%Xc(:,3)==0.0_rk)
     end function
 
-    pure subroutine transform(this, linear, translation, center, spatial)
+    pure subroutine transform(this, linear, translation, center, spatial, invertible)
         class(nurbs_curve), intent(inout) :: this
         real(rk), intent(in), contiguous :: linear(:,:)
             !! Square linear map `[ncoord,ncoord]`.
@@ -413,7 +415,36 @@ contains
         logical, intent(in), optional :: spatial
             !! Accept a 3D map on embedded points and add missing physical coordinates when needed.
 
-        call transform_geometry(this%Xc,this%Xg,linear,translation,center,this%err,"forcad_nurbs_curve",spatial)
+        logical, optional, intent(in) :: invertible
+            !! Require full spatial rank for a 3D edit. Omit to permit projections.
+
+        call transform_geometry(this%Xc,this%Xg,this%sample_bound,this%err,linear,translation,center,spatial,invertible=invertible)
+    end subroutine
+
+    !> Validate all members before writing any controls or cached samples.
+    pure subroutine transform_curve_set(patches,err,linear,translation,center,spatial,angles,samples,invertible)
+        type(nurbs_curve), intent(inout) :: patches(:)
+        type(debug), intent(inout) :: err
+        real(rk), optional, intent(in) :: linear(:,:),translation(:),center(:),angles(3)
+        logical, optional, intent(in) :: spatial,samples,invertible
+        type(affine_map) :: map
+        integer :: i
+
+        do i=1,size(patches)
+            associate(p=>patches(i))
+                if (.not.p%err%ok) then
+                    err=p%err
+                    return
+                end if
+                call map%check(p%Xc,p%Xg,p%sample_bound,err,linear,translation,center,spatial,angles,samples,invertible)
+                if (.not.err%ok) return
+            end associate
+        end do
+        do i=1,size(patches)
+            associate(p=>patches(i))
+                call map%apply(p%Xc,p%Xg,p%sample_bound)
+            end associate
+        end do
     end subroutine
     !===============================================================================
 
@@ -907,6 +938,7 @@ contains
         this%ng = size(parameters)
         call move_alloc(parameters, this%Xt)
         call move_alloc(points, this%Xg)
+        this%sample_bound=-1.0_rk
         call move_alloc(connectivity, this%elemConn_Xg_vis)
     end subroutine
     !===============================================================================
@@ -1063,6 +1095,7 @@ contains
         end if
         call move_alloc(Xt, this%Xt)
         call move_alloc(Xg_new, this%Xg)
+        this%sample_bound=-1.0_rk
         this%ng = size(this%Xt)
 
         if (present(elemConn)) then
@@ -3274,10 +3307,8 @@ contains
         class(nurbs_curve), intent(inout) :: this
         real(rk), intent(in) :: alpha, beta, theta
 
-        if (.not. this%err%ok) return
-        if (.not. allocated(this%Xc)) return
-
-        call rotate_points(this%Xc, this%nc, alpha, beta, theta)
+        if (.not.allocated(this%Xc)) return
+        call transform_geometry(this%Xc,this%Xg,this%sample_bound,this%err,angles=[alpha,beta,theta],samples=.false.)
     end subroutine
     !===============================================================================
 
@@ -3291,10 +3322,8 @@ contains
         class(nurbs_curve), intent(inout) :: this
         real(rk), intent(in) :: alpha, beta, theta
 
-        if (.not. this%err%ok) return
-        if (.not. allocated(this%Xg)) return
-
-        call rotate_points(this%Xg, this%ng, alpha, beta, theta)
+        if (.not.allocated(this%Xg)) return
+        call transform_geometry(this%Xc,this%Xg,this%sample_bound,this%err,angles=[alpha,beta,theta],samples=.true.)
     end subroutine
     !===============================================================================
 
@@ -3309,12 +3338,8 @@ contains
         class(nurbs_curve), intent(inout) :: this
         real(rk), intent(in), contiguous :: vec(:)
 
-        if (.not. this%err%ok) return
-        if (.not. allocated(this%Xc)) return
-
-        do concurrent (integer :: i = 1:this%nc, d = 1:size(this%Xc,2))
-            this%Xc(i,d) = this%Xc(i,d) + vec(d)
-        end do
+        if (.not.allocated(this%Xc)) return
+        call transform_geometry(this%Xc,this%Xg,this%sample_bound,this%err,translation=vec,samples=.false.)
     end subroutine
     !===============================================================================
 
@@ -3329,12 +3354,8 @@ contains
         class(nurbs_curve), intent(inout) :: this
         real(rk), intent(in), contiguous :: vec(:)
 
-        if (.not. this%err%ok) return
-        if (.not. allocated(this%Xg)) return
-
-        do concurrent (integer :: i = 1:this%ng, d = 1:size(this%Xg,2))
-            this%Xg(i,d) = this%Xg(i,d) + vec(d)
-        end do
+        if (.not.allocated(this%Xg)) return
+        call transform_geometry(this%Xc,this%Xg,this%sample_bound,this%err,translation=vec,samples=.true.)
     end subroutine
     !===============================================================================
 

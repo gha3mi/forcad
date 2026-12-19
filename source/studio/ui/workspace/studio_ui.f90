@@ -1228,7 +1228,8 @@ module studio_ui
             type(studio_t),intent(inout) :: s
         end subroutine
 
-        module subroutine apply_geometry_transform(s,transform,fit_after,changed_out,error_out,reveal)
+        module subroutine apply_geometry_transform(s,transform,fit_after,changed_out,error_out,reveal,diagnostic)
+            use fordebug, only: debug
             implicit none(type, external)
             type(studio_t), intent(inout), target :: s
             type(affine_transform_t), intent(in) :: transform
@@ -1236,6 +1237,7 @@ module studio_ui
             logical, intent(out), optional :: changed_out
             character(:), allocatable, intent(out), optional :: error_out
             logical, intent(in), optional :: reveal
+            type(debug), optional, intent(out) :: diagnostic
         end subroutine apply_geometry_transform
 
         module subroutine set_workspace_material(s,changed,error,rgb,opacity)

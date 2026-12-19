@@ -264,7 +264,7 @@ contains
             if(all(modulo(values,360.0_dp)==0))return
             transform%linear=rotation_matrix(values)
         case(3)
-            if(any(values==0).or.all(values==1))return
+            if(all(values==1))return
             call transform%set_scale(values)
         case default
             return
@@ -376,7 +376,7 @@ contains
                 factors=1.0_dp
                 factors(axis)=amount
             end if
-            if(amount/=0.0_dp)call transform%set_scale(factors)
+            call transform%set_scale(factors)
             call update_transform_fields(s,factors)
         case default
             return
@@ -404,7 +404,7 @@ contains
             select case(s%transform_drag%mode)
             case(1); changed=any(offset/=0.0_dp)
             case(2); changed=modulo(s%transform_drag%amount,360.0_dp)/=0
-            case default; changed=s%transform_drag%amount/=1.and.s%transform_drag%amount/=0
+            case default; changed=s%transform_drag%amount/=1
             end select
         end if
         call cancel_transform_drag(s)
@@ -448,7 +448,6 @@ contains
             return
         end if
         hint=trim(modes(mode))//' · '//transform_readout(s)//' · '//s%document%frames%name_at(s%document%frames%active)
-        if(mode==3.and.s%transform_drag%amount==0.0_dp)hint=hint//' · Choose a nonzero factor'
         if(s%transform_drag%snapped)hint=hint//' · Snap'
     end function transform_gizmo_hint
 

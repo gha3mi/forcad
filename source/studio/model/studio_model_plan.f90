@@ -90,8 +90,10 @@ contains
                             error=''
                             if(allocated(step%frame))then
                                 if(.not.transform_patch(objects(i)%geometry, &
-                                        affine_transform_t(linear=step%frame%axes,offset=step%frame%origin)))then
+                                        affine_transform_t(linear=step%frame%axes,offset=step%frame%origin),issue))then
                                     error='Could not place the NURBS geometry in the specified frame.'
+                                    if(.not.issue%ok)error=trim(issue%get_message())
+                                    if(present(diagnostic))diagnostic=issue
                                 end if
                             end if
                         end if

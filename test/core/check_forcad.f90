@@ -571,6 +571,135 @@ contains
         end select
     end subroutine evaluate
 
+    subroutine check_transforms(ut,ti)
+        use, intrinsic :: ieee_arithmetic, only: ieee_value,ieee_quiet_nan,ieee_overflow,ieee_set_flag
+        use forcad, only: nurbs_multipatch_volume, parametric_model
+        type(unit_tests), intent(inout) :: ut
+        integer, intent(inout) :: ti
+        type(nurbs_curve) :: edge
+        type(nurbs_surface) :: face
+        type(nurbs_volume) :: solid,member
+        type(nurbs_multipatch_volume) :: connected
+        type(parametric_model) :: design
+        real(rk),parameter :: eye(3,3)=reshape([1,0,0,0,1,0,0,0,1],[3,3]),z(3)=[0,0,5]
+        real(rk),allocatable :: before(:,:),samples(:,:),after(:,:),nodes(:,:),original(:,:)
+        integer,allocatable :: cells(:,:),connectivity(:,:)
+        character(:),allocatable :: message
+        real(rk) :: matrix(3,3),nan
+        integer :: i,id
+        logical :: ok
+
+        nan=ieee_value(0.0_rk,ieee_quiet_nan)
+        call edge%set(Xc=reshape([0.0_rk,1.0_rk,2.0_rk,3.0_rk],[2,2]))
+        call edge%create(res=4)
+        before=edge%get_Xc()
+        samples=edge%get_Xg()
+        call edge%translate_Xc([1.0_rk])
+        ok=edge%err%get_code()==1014.and.edge%err%get_location()=='translate_xc'
+        call edge%err%reset()
+        call edge%rotate_Xg(0.0_rk,nan,0.0_rk)
+        ok=ok.and.edge%err%get_code()==1019.and.edge%err%get_location()=='rotate_xg'
+        call edge%err%reset()
+        call ut%test(ti)%check(name='Short moves and nonfinite rotations preserve controls and samples',group='forcad', &
+            res=ok.and.all(before==edge%get_Xc()).and.all(samples==edge%get_Xg()),expected=.true.)
+        ti=ti+1
+        call edge%transform(eye,[1.0_rk,0.0_rk,0.0_rk],spatial=.true.)
+        ok=edge%err%ok.and.size(edge%get_Xc(),2)==2
+        call edge%transform(eye,z,spatial=.true.)
+        after=edge%get_Xg()
+        call ut%test(ti)%check(name='Planar moves keep XY until a spatial move needs Z',group='forcad', &
+            res=ok.and.size(after,2)==3.and.all(after(:,3)==5).and.all(after(:,1)==samples(:,1)+1),expected=.true.)
+        ti=ti+1
+        call face%set_tetragon([1.0_rk,1.0_rk],[2,2])
+        call solid%set_hexahedron([1.0_rk,1.0_rk,1.0_rk],[2,2,2])
+        call edge%transform(eye,center=z(:2))
+        call face%transform(eye,center=z(:2),spatial=.true.)
+        call solid%transform(eye,center=z(:2))
+        call ut%test(ti)%check(name='All ranks share the pivot dimension diagnostic',group='forcad', &
+            res=edge%err%get_code()==1015.and.face%err%get_code()==1015.and.solid%err%get_code()==1015,expected=.true.)
+        ti=ti+1
+        call solid%err%reset()
+        matrix=eye
+        matrix(1,1)=nan
+        call solid%transform(matrix)
+        ok=solid%err%get_code()==1016
+        call solid%err%reset()
+        call solid%transform(eye,translation=[nan,0.0_rk,0.0_rk])
+        ok=ok.and.solid%err%get_code()==1017
+        call solid%err%reset()
+        call solid%transform(eye,center=[0.0_rk,nan,0.0_rk])
+        call ut%test(ti)%check(name='Matrix, displacement and pivot have distinct finite value diagnostics',group='forcad', &
+            res=ok.and.solid%err%get_code()==1018,expected=.true.)
+        ti=ti+1
+        call solid%err%reset()
+        do i=1,2
+            call connected%add_patch(solid,id)
+            call solid%translate_Xc([1.0_rk,0.0_rk,0.0_rk])
+        end do
+        call connected%connect(1,'u_max',2,'u_min',0)
+        call connected%create(res=[4,3,2])
+        call connected%get_conforming_mesh(original,connectivity,message)
+        if (len(message)>0) error stop message
+        member=connected%get_patch(1)
+        before=member%get_Xc()
+        samples=member%get_Xg()
+        matrix=eye
+        matrix(1,1)=huge(1.0_rk)*0.75_rk
+        call connected%transform(matrix)
+        call ieee_set_flag(ieee_overflow,.false.)
+        ok=connected%err%get_code()==1021.and.connected%err%get_category()=='geometry'
+        call connected%err%reset()
+        member=connected%get_patch(1)
+        call connected%get_conforming_mesh(nodes,cells,message)
+        ok=ok.and.len(message)==0
+        if(ok)ok=all(shape(cells)==shape(connectivity)).and.all(shape(nodes)==shape(original))
+        if(ok)ok=all(cells==connectivity).and.all(nodes==original)
+        call ut%test(ti)%check(name='Overflow in the second member preserves both patches and their conforming mesh',group='forcad', &
+            res=ok.and.connected%is_valid().and.all(before==member%get_Xc()).and.all(samples==member%get_Xg()),expected=.true.)
+        ti=ti+1
+        matrix=eye
+        matrix(2,2)=0
+        call connected%transform(matrix,invertible=.true.)
+        ok=connected%err%get_code()==1024
+        call connected%err%reset()
+        matrix(2,2)=-1
+        call connected%transform(matrix,z,center=[0.0_rk,1.0_rk,0.0_rk],invertible=.true.)
+        member=connected%get_patch(1)
+        after=member%get_Xg()
+        call ut%test(ti)%check(name='A reflection with a pivot and translation succeeds after rejecting a collapsed direction', &
+            group='forcad',res=ok.and.connected%is_valid().and.all(after(:,2)==2-samples(:,2)).and. &
+            all(after(:,3)==samples(:,3)+5),expected=.true.)
+        ti=ti+1
+        call connected%get_conforming_mesh(nodes,cells,message)
+        ok=len(message)==0
+        if(ok)ok=all(shape(cells)==shape(connectivity)).and.all(shape(nodes)==shape(original))
+        if(ok)then
+            original(:,2)=2-original(:,2)
+            original(:,3)=original(:,3)+5
+            ok=all(cells==connectivity).and.all(nodes==original)
+        end if
+        call ut%test(ti)%check(name='Transformed hexes retain the same shared node IDs and exact mapped points', &
+            group='forcad',res=ok,expected=.true.)
+        ti=ti+1
+        matrix(2,2)=0
+        call solid%transform(matrix)
+        after=solid%get_Xc()
+        call ut%test(ti)%check(name='The general affine API still supports projection',group='forcad', &
+            res=solid%err%ok.and.all(after(:,2)==0),expected=.true.)
+        ti=ti+1
+        call design%box('Block',2,3,4)
+        call design%rotate('Spin','Block',[0,0,0],'45 deg')
+        ok=design%err%get_code()==1025
+        call design%err%reset()
+        call design%affine('Map','Block',matrix)
+        ok=ok.and.design%err%get_code()==1024
+        call design%err%reset()
+        call design%scale('Map','Block',[1,2,1])
+        call ut%test(ti)%check(name='Parametric transforms preserve the original axis and rank failures and permit retry', &
+            group='forcad',res=ok.and.design%err%ok,expected=.true.)
+        ti=ti+1
+    end subroutine check_transforms
+
     subroutine check_constructor_shapes(ut,ti)
         use forcad_utils, only: infer_knot_shape, compute_knot_vector
         type(unit_tests),intent(inout) :: ut
@@ -1055,6 +1184,7 @@ contains
         call check_control_edits(ut,ti)
         call check_knot_edits(ut,ti)
         call check_constructor_shapes(ut,ti)
+        call check_transforms(ut,ti)
         call check_degree_edits(ut,ti)
     end subroutine run_facade_tests
 

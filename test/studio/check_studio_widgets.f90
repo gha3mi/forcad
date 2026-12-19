@@ -84,7 +84,7 @@ module forcad_test_studio_widgets
     use studio_mcp_view, only: set_workspace, inspect_view, set_mesh_view
     use studio_multipatch_refinement, only: edit_document_knots, move_document_knots
     use studio_mcp_construction, only: build_model
-    use studio_mcp_transforms, only: transform_selection, transform_scene
+    use studio_mcp_transforms, only: transform_selection
     use studio_viewport_transform, only: transform_gizmo_point, transform_gizmo_pivot
     use studio_assistant_transcript, only: assistant_transcript_t
     use studio_assistant_markup, only: assistant_html
@@ -2601,6 +2601,8 @@ contains
     end subroutine
 
     subroutine check_transform_coordinates(ut,ti,s,group,frame,ids)
+        type(nurbs_volume) :: solid
+        logical :: matched
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
         type(studio_t),intent(inout),target :: s
@@ -2727,13 +2729,41 @@ contains
         pass=pass.and.norm2(transform_gizmo_pivot(s)-frame%origin)<tolerance
         call check('The handles use the chosen custom pivot in display units or the frame origin',pass)
         call s%widgets%transform_pivot%setCurrentIndex(0)
-        call request('{"op":"scale","factors":[1,0,1]}')
-        call check('A singular scale is rejected without changing Undo',len(error)>0.and.document_undo_stamp(s%document)==stamp)
+        call solid%set_hexahedron([1.0_rk,1.0_rk,1.0_rk],[2,2,2])
+        call solid%transform(reshape(real([1,0,0,0,0,0,0,0,1],rk),[3,3]),invertible=.true.)
+        if(.not.prepare_camera(s,camera))error stop 'No camera for scale rejection'
+        axes=gizmo_screen_axes(camera,frame)
+        ok=transform_gizmo_point(s,1,0.8_rk,start(1),start(2))
+        if(.not.ok)error stop 'Missing tilted scale handle'
+        finish=start-67.0_rk*axes(:,1)/norm2(axes(:,1))
+        call mouse(QEvent_MouseButtonPress,start,Qt_LeftButton,Qt_LeftButton)
+        call mouse(QEvent_MouseMove,finish,Qt_NoButton,Qt_LeftButton)
+        call mouse(QEvent_MouseButtonRelease,finish,Qt_LeftButton,Qt_NoButton)
+        call check('A snapped zero scale reports the core cause on mouse release', &
+            s%diagnostic%cause%get_code()==1024.and.document_undo_stamp(s%document)==stamp)
+        call s%diagnostic%cause%reset()
+        call s%widgets%transform_inputs(2)%setValue(0.0_rk)
+        call invoke_command(s,transform_apply_command)
+        call check('An exact zero scale reports the core cause and keeps Undo',solid%err%get_code()==1024.and. &
+            s%diagnostic%cause%get_code()==solid%err%get_code().and.s%diagnostic%cause%get_message()==solid%err%get_message().and. &
+            document_undo_stamp(s%document)==stamp)
+        call s%widgets%transform_inputs(2)%setValue(1.0_rk)
+        call request('{"op":"scale","factors":[1,0,1]}',same_cause=matched)
+        call check('A singular Assistant scale returns all six core fields without changing Undo',matched.and. &
+            error==solid%err%get_message().and.document_undo_stamp(s%document)==stamp)
+        call request('{"steps":[{"op":"move","axis":"Z","value":5},{"op":"scale","axis":"X","value":0}],'// &
+            '"unit":"mm","working_frame":true}',scene=.true.,same_cause=matched)
+        pass=matched.and.index(error,'Step 2')==1.and.document_undo_stamp(s%document)==stamp.and.s%diagnostic%cause%get_code()==1024
+        do member=1,2
+            call read_single_patch_controls(3,current,ids(member),s%document%patches)
+            pass=pass.and.all(current%points==before(member)%points)
+        end do
+        call check('A failed second step keeps both original members and returns the core cause',pass)
         call request('{"steps":[{"op":"scale","axis":"X","value":2},{"op":"move","axis":"Z","value":5}],'// &
             '"unit":"mm","working_frame":true,"pivot":[10,-20,30]}',scene=.true.)
         if(len(error)>0)error stop error
         center=frame%point_to_world([1,-2,3]*1.0_rk)
-        pass=.true.
+        pass=s%diagnostic%cause%ok
         do member=1,2
             call read_single_patch_controls(3,current,ids(member),s%document%patches)
             do i=1,size(current%weights)
@@ -2763,18 +2793,29 @@ contains
             delivered=QCoreApplication_sendEvent(s%surface,event)
             call event%delete()
         end subroutine
-        subroutine request(json,scene)
+        subroutine request(json,scene,same_cause)
             character(*),intent(in) :: json
             logical,optional,intent(in) :: scene
+            logical,optional,intent(out) :: same_cause
             type(QJsonDocument) :: doc
-            type(QJsonObject) :: args,result
+            type(QJsonObject) :: args,result,reported
             doc=QJsonDocument_fromJson(json)
             args=doc%object()
-            result=QJsonObject()
             if(present(scene))then
-                call transform_scene(s,args,result,error)
+                call execute_operation(s,'transform_scene',args,result)
             else
-                call transform_selection(s,args,result,error)
+                call execute_operation(s,'transform_selection',args,result)
+            end if
+            error=result%stringValue('error')
+            if(present(same_cause))then
+                reported=result%objectValue('diagnostic')
+                same_cause=.not.result%boolValue('ok').and.reported%intValue('code')==solid%err%get_code().and. &
+                    reported%stringValue('category')==solid%err%get_category().and. &
+                    reported%stringValue('location')==solid%err%get_location().and. &
+                    reported%stringValue('message')==solid%err%get_message().and. &
+                    reported%stringValue('suggestion')==solid%err%get_suggestion().and. &
+                    reported%stringValue('severity')=='error'
+                call reported%delete()
             end if
             call args%delete()
             call result%delete()

@@ -533,7 +533,7 @@ module studio_single_patch
     end interface
 
     interface
-        module subroutine commit_patch_transform(kind,variants,transform,changed,error,native_model,multipatch_id,catalog)
+        module subroutine commit_patch_transform(kind,variants,transform,changed,error,native_model,multipatch_id,catalog,diagnostic)
             implicit none(type, external)
             integer, intent(in) :: kind,variants(:)
             type(affine_transform_t), intent(in) :: transform
@@ -542,6 +542,7 @@ module studio_single_patch
             class(*), intent(in), optional :: native_model
             integer, intent(in), optional :: multipatch_id
             type(studio_patch_catalog), intent(inout), optional :: catalog
+            type(debug), optional, intent(out) :: diagnostic
         end subroutine commit_patch_transform
 
         module subroutine project_single_patch(kind,id,face,query,catalog,projection,error,vertex,normalized,include_interior)
@@ -597,7 +598,7 @@ module studio_single_patch
             logical, intent(in), optional :: preserve_mesh
         end subroutine commit_native_patch_edits
 
-        module subroutine commit_scene_transforms(targets,steps,model_unit,changed,error,catalog,frame,world_pivot)
+        module subroutine commit_scene_transforms(targets,steps,model_unit,changed,error,catalog,frame,world_pivot,diagnostic)
             use forcad, only: coordinate_frame
             implicit none(type, external)
             integer, intent(in) :: targets(:,:),model_unit
@@ -607,6 +608,7 @@ module studio_single_patch
             logical, intent(out) :: changed
             character(:), allocatable, intent(out) :: error
             type(studio_patch_catalog), intent(inout), optional :: catalog
+            type(debug), optional, intent(out) :: diagnostic
         end subroutine commit_scene_transforms
 
     end interface

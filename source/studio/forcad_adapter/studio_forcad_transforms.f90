@@ -1,5 +1,6 @@
 module studio_forcad_transforms
     use, intrinsic :: iso_c_binding, only: c_double
+    use fordebug, only: debug
     use forcad, only: rk, coordinate_frame, rotation, nurbs_curve, nurbs_surface, nurbs_volume, &
         nurbs_multipatch_curve, nurbs_multipatch_surface, nurbs_multipatch_volume
     implicit none(type, external)
@@ -68,7 +69,8 @@ contains
         matrix=real(rotation(real(mod(angles(1),360.0_c_double),rk),real(mod(angles(2),360.0_c_double),rk),real(mod(angles(3),360.0_c_double),rk)),c_double)
     end function rotation_matrix
 
-    logical function transform_patch(geometry,transform) result(valid)
+    logical function transform_patch(geometry,transform,diagnostic) result(valid)
+        type(debug), optional, intent(out) :: diagnostic
         class(*), intent(inout) :: geometry
         type(affine_transform_t), intent(in) :: transform
         real(rk) :: linear(3,3),offset(3),pivot(3)
@@ -79,18 +81,22 @@ contains
         valid=.false.
         select type(geometry)
         type is(nurbs_curve)
-            call geometry%transform(linear,offset,pivot)
+            call geometry%transform(linear,offset,pivot,spatial=.true.,invertible=.true.)
+            if(present(diagnostic))diagnostic=geometry%err
             valid=geometry%err%ok
         type is(nurbs_surface)
-            call geometry%transform(linear,offset,pivot)
+            call geometry%transform(linear,offset,pivot,spatial=.true.,invertible=.true.)
+            if(present(diagnostic))diagnostic=geometry%err
             valid=geometry%err%ok
         type is(nurbs_volume)
-            call geometry%transform(linear,offset,pivot)
+            call geometry%transform(linear,offset,pivot,spatial=.true.,invertible=.true.)
+            if(present(diagnostic))diagnostic=geometry%err
             valid=geometry%err%ok
         end select
     end function transform_patch
 
-    logical function transform_assembly(native_assembly,patch_kind,transform,patches) result(valid)
+    logical function transform_assembly(native_assembly,patch_kind,transform,patches,diagnostic) result(valid)
+        type(debug), optional, intent(out) :: diagnostic
         class(*), intent(in) :: native_assembly
         integer, intent(in) :: patch_kind
         type(affine_transform_t), intent(in) :: transform
@@ -107,22 +113,28 @@ contains
         select type(assembly)
         type is(nurbs_multipatch_curve)
             if(assembly%get_npatch()/=size(patches).or.patch_kind/=1)return
-            call assembly%transform(linear,offset,pivot)
-            if(.not.assembly%err%ok.or..not.assembly%is_valid())return
+            call assembly%transform(linear,offset,pivot,spatial=.true.,invertible=.true.)
+            if(present(diagnostic))diagnostic=assembly%err
+            if(.not.assembly%err%ok)return
+            if(.not.assembly%is_valid())return
             do i=1,size(patches)
                 allocate(patches(i)%geometry,source=assembly%get_patch(i))
             end do
         type is(nurbs_multipatch_surface)
             if(assembly%get_npatch()/=size(patches).or.patch_kind/=2)return
-            call assembly%transform(linear,offset,pivot)
-            if(.not.assembly%err%ok.or..not.assembly%is_valid())return
+            call assembly%transform(linear,offset,pivot,spatial=.true.,invertible=.true.)
+            if(present(diagnostic))diagnostic=assembly%err
+            if(.not.assembly%err%ok)return
+            if(.not.assembly%is_valid())return
             do i=1,size(patches)
                 allocate(patches(i)%geometry,source=assembly%get_patch(i))
             end do
         type is(nurbs_multipatch_volume)
             if(assembly%get_npatch()/=size(patches).or.patch_kind/=3)return
-            call assembly%transform(linear,offset,pivot)
-            if(.not.assembly%err%ok.or..not.assembly%is_valid())return
+            call assembly%transform(linear,offset,pivot,spatial=.true.,invertible=.true.)
+            if(present(diagnostic))diagnostic=assembly%err
+            if(.not.assembly%err%ok)return
+            if(.not.assembly%is_valid())return
             do i=1,size(patches)
                 allocate(patches(i)%geometry,source=assembly%get_patch(i))
             end do
