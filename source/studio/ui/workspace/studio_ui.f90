@@ -3,7 +3,7 @@ module studio_ui
     use studio_deformation_edit, only: deformation_edit
     use studio_inspector, only: build_inspector_widgets, update_inspector_section
     use studio_project_widgets, only: build_project_home, choose_iges_unit, sync_home_density
-    use studio_theme, only: studio_style_sheet, studio_tooltip, studio_command_tooltip
+    use studio_theme, only: apply_studio_theme, studio_tooltip, studio_command_tooltip
     use studio_status_hints, only: set_status_hint,watch_status_hint
     use studio_quality_controls, only: set_viewport_quality,sync_quality_controls
     use studio_ribbon, only: build_ribbon, &

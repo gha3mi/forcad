@@ -29,7 +29,7 @@ module studio_theme
     implicit none(type, external)
     private
 
-    public :: studio_style_sheet, studio_tooltip, studio_command_tooltip, studio_style_primary, build_opaque_panel
+    public :: apply_studio_theme, studio_tooltip, studio_command_tooltip, studio_style_primary, build_opaque_panel
     public :: build_panel_header, style_panel_action
     public :: dialog_layout,size_dialog,confirm_dialog
 
@@ -176,6 +176,17 @@ contains
         call button%setProperty('primary',.true.)
         call button%repolish()
     end subroutine studio_style_primary
+
+    ! Keep the same underlying control metrics below the Studio stylesheet
+    ! on all desktops. Qt keeps its platform style if Fusion is unavailable.
+    subroutine apply_studio_theme(window)
+        use qt, only: QApplication_setStyle
+        class(QWidget),intent(inout) :: window
+        logical,save :: installed=.false.
+
+        if(.not.installed)installed=QApplication_setStyle('Fusion')
+        call window%setStyleSheet(studio_style_sheet())
+    end subroutine
 
     function studio_style_sheet() result(css)
         character(:), allocatable :: css,down_arrow,up_arrow,closed_branch,open_branch,check_mark

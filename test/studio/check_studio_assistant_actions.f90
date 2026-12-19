@@ -675,7 +675,7 @@ contains
     subroutine run_assistant_panel_tests(ut, ti)
         use qt, only: QApplication_processEvents, QWidget, QMainWindow, QToolButton, QRect, QPoint, Qt_RightDockWidgetArea
         use studio_assistant_panel, only: assistant_panel_t, build_assistant_panel
-        use studio_theme, only: studio_style_sheet
+        use studio_theme, only: apply_studio_theme
         type(unit_tests), intent(inout) :: ut
         integer, intent(inout) :: ti
         type(assistant_panel_t), target :: panel
@@ -686,7 +686,7 @@ contains
         character(*), parameter :: draft = repeat('Adjust the width and height. ', 8)
 
         parent = QWidget()
-        call parent%setStyleSheet(studio_style_sheet())
+        call apply_studio_theme(parent)
         call parent%resize(318, 530)
         call build_assistant_panel(parent, overlay, panel, host, content)
         call overlay%setGeometry(QRect(0, 0, 318, 530))
@@ -745,6 +745,8 @@ contains
         call QApplication_processEvents()
         footer = panel%stop%mapTo(overlay, QPoint(0, panel%stop%height()))
         approval = panel%allow_once%mapTo(overlay, QPoint(panel%allow_once%width(), panel%allow_once%height()))
+        if(footer%y>357.or.approval%x>overlay%width())write(*,*) 'Assistant bounds (width, height, approval, Stop):', &
+            overlay%width(),overlay%height(),approval%x,approval%y,footer%y
         call ut%test(ti)%check(name="Short Assistant keeps approvals and Stop within reach", group="studio_assistant_panel", &
             res=panel%stop%isVisible() .and. panel%allow_once%isVisible() .and. panel%active_model%isVisible() .and. &
             approval%x<=overlay%width() .and. approval%y<footer%y .and. footer%y<=357 .and. panel%transcript%height()>0, expected=.true.)

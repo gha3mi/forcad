@@ -896,6 +896,9 @@ contains
                 call s%setHint('')
                 call s%setContext('','mm','Ready')
                 call s%setSceneSummary('3 patches visible')
+                if(.not.summary%isVisible())write(*,*) 'Status widths (bar, guidance, scene, units, metrics, messages):', &
+                    s%widget%width(),guidance%width(),summary%textWidth(summary%text()),s%unit_button%width(), &
+                    s%performance%width(),s%messages%width()
                 call check('Scene counts are read-only when nothing is selected',summary%isVisible().and..not.s%context%isVisible())
                 call s%setSelection('Control point 12 · XYZ (0, 1, 2) · Weight 0.75 · Upper housing','Control point 12')
                 call s%setAssistantActivity('Assistant · Editing the project','1:32',.false.)
@@ -1029,6 +1032,8 @@ contains
                 call QApplication_processEvents()
                 call QApplication_processEvents()
                 ok=close_tool%isVisible().and.scroll%maximum()==0.and.w%columns%y()==top
+                if(.not.ok)write(*,*) 'Tool strip width, scroll range and vertical shift:', &
+                    w%tool_strip%width(),scroll%maximum(),w%columns%y()-top
                 edge=close_tool%x()
                 ! Exercise overflow even when compact fields fit the platform font.
                 call t%bar%setMinimumWidth(1320)
@@ -1621,7 +1626,10 @@ contains
                 strip=w%widgets%ribbon_tabs%widget(tab)
                 call strip%findChild('studioRibbonPage',page)
                 hint=page%minimumSizeHint()
-                if(hint%width>w%command_ribbon%width())fits=.false.
+                if(hint%width>w%command_ribbon%width())then
+                    write(*,*) 'Ribbon tab, minimum and available widths:',tab,hint%width,w%command_ribbon%width()
+                    fits=.false.
+                end if
             end do
             call check('All ribbon pages fit at compact desktop width',fits)
         end subroutine

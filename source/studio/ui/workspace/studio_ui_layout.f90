@@ -97,7 +97,7 @@ contains
         call s%window%setWindowTitle(studio_product_name)
         call s%window%resize(studio_default_width,studio_default_height)
         call s%window%setMinimumSize(studio_min_width,studio_min_height)
-        call s%window%setStyleSheet(studio_style_sheet())
+        call apply_studio_theme(s%window)
         call s%window%setWindowIcon(line_icon(17))
         call register_status_hints(s%window,on_status_hint,s,s%status)
         root = QWidget(); call root%setObjectName('root')

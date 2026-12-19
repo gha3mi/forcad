@@ -2,7 +2,7 @@
 ! No retained copies of geometry and no evaluation on search or selection.
 submodule(studio_ui) studio_ui_parameters
     use qt, only: Qt_NoFocus,QHeaderView,QHeaderView_Stretch,QHeaderView_ResizeToContents,QCompleter,Qt_CaseInsensitive, &
-        QFontMetrics,Qt_ElideMiddle
+        QFontMetrics,Qt_ElideMiddle,Qt_Key_Tab
     use forcad_parameters, only: functions
     use studio_command_registry, only: lowercase
     use studio_inspector, only: inspector_action
@@ -435,6 +435,7 @@ contains
         type(studio_t),pointer :: s
         type(QLineEdit) :: field
         type(QWidget) :: viewport
+        type(QtfEventFilter) :: keys
 
         s=>callback_workspace(data)
         if(.not.associated(s))return
@@ -446,11 +447,49 @@ contains
             viewport=s%parameters%table%viewport()
             call viewport%findChild('',field)
             if(field%isNull())return
-            if(field%inherits('QLineEdit'))call field%setObjectName('studioParameterName')
+            if(.not.field%inherits('QLineEdit'))return
+            call field%setObjectName('studioParameterName')
+            if(s%parameters%creating)then
+                keys=QtfEventFilter(field)
+                call keys%keyPressEvent%connect(name_key,s)
+            end if
+        end if
+    end subroutine
+
+    ! A new row always advances to its formula, independent of the platform's
+    ! Tab focus policy. Give the delegate focus out so it stores the name.
+    subroutine name_key(event,data)
+        type(QKeyEvent),intent(in) :: event
+        class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
+        type(QLineEdit) :: field
+
+        if(event%key()/=Qt_Key_Tab.or.event%modifiers()/=Qt_NoModifier)return
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        associate(v=>s%parameters)
+            if(.not.v%creating.or.v%table%currentColumn()/=0)return
+            call event%accept()
+            call v%table%setFocus()
+            call open_expression(s,size(v%ids),field)
+        end associate
+    end subroutine
+
+    subroutine open_expression(s,row,field)
+        type(studio_t),intent(inout),target :: s
+        integer,intent(in) :: row
+        type(QLineEdit),intent(out) :: field
+
+        call s%parameters%table%setCurrentCell(row,1)
+        call expression_editor(s,field)
+        if(field%isNull())then
+            call s%parameters%table%edit(row,1)
+            call expression_editor(s,field)
         end if
     end subroutine
 
     subroutine expression_editor(s,field)
+        use, intrinsic :: iso_c_binding, only: c_null_ptr
         type(studio_t),intent(inout),target :: s
         type(QLineEdit),intent(out) :: field
         type(QWidget) :: viewport
@@ -463,7 +502,12 @@ contains
             end if
             call viewport%findChild('',field)
             if(field%isNull())return
-            if(.not.field%inherits('QLineEdit'))return
+            ! An unnamed child of a retiring delegate can match before
+            ! the expression editor exists. Never treat it as a line edit.
+            if(.not.field%inherits('QLineEdit'))then
+                call field%attach(c_null_ptr)
+                return
+            end if
             call field%setObjectName('studioExpression')
             call field%setCompleter(v%completion)
             call update_completions(s,'')
@@ -487,12 +531,7 @@ contains
             call v%fx%setCurrentIndex(0)
             row=v%table%currentRow()
             if(row<0)return
-            call v%table%setCurrentCell(row,1)
-            call expression_editor(s,field)
-            if(field%isNull())then
-                call v%table%edit(row,1)
-                call expression_editor(s,field)
-            end if
+            call open_expression(s,row,field)
             if(field%isNull())return
             if(.not.field%inherits('QLineEdit'))return
             text=field%text()
