@@ -371,7 +371,7 @@ contains
         associate(t=>s%tool)
             if(t%command==0.or.t%bar%isNull())return
             width=s%window%width()
-            narrow=width<1024
+            narrow=width<930
             minimum=merge(44,54,narrow)
             if(t%command<construction_command)then
                 if(.not.allocated(t%name))return
