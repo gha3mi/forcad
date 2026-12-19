@@ -587,7 +587,8 @@ contains
         type(quantity), intent(in) :: values(:)
         type(quantity), intent(out) :: result
         character(:), allocatable, intent(out) :: error
-        type(quantity) :: stack(size(formula%code)),b
+        type(quantity) :: b
+        type(quantity), allocatable :: stack(:)
         integer :: i,n,op
 
         error=''
@@ -599,6 +600,7 @@ contains
             end if
             return
         end if
+        allocate(stack(size(formula%code)))
         n=0
         do i=1,size(formula%code)
             op=formula%code(i)%op
