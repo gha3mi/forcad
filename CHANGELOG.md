@@ -1,24 +1,35 @@
 ## Unreleased
 
-- Preserve the original ForDebug diagnostic through parametric regeneration, constrained sketches, lattice edits, multipatch meshing, queries and file exchange. A failed edit keeps the previous geometry and Undo history.
-- Studio shows the cause of an edit failure in the status bar and the correction in Messages. The Assistant receives the same diagnostic fields. Invalid requests, stale approvals and declined changes have separate outcomes.
-- Skip fixed controls during lattice evaluation and avoid extra surface extraction for boundary queries. Parameter-only grids can still be exported without physical controls.
-- See the [diagnostic reference](https://gha3mi.github.io/forcad/page/reference/api.html#diagnostics) for the updated codes and their previous meanings. Codes 108, 109, 110 and 205 remain available for integration failure, fitting nonconvergence, volume IGES export and incomplete assembly data.
+### ForCAD Studio
 
-- Mirror, Linear Pattern and Circular Pattern share one checked placement per copy. Studio and the Assistant identify the failed copy and keep the original ForDebug cause. A failed mirror leaves volume control ordering unchanged.
-- Fillet, Chamfer and boundary fills preserve the original ForDebug diagnostic in named features, Studio and the Assistant. Construction codes 1242–1252 and 1254–1282 identify corner and fill failures, including overlapping trims and mismatched shared edges. Assistant trim results include the selected control index.
-- Extrude, Revolve, Sweep and Loft preserve the original profile error in ForCAD, Studio and the Assistant. Signed axis errors from `reparameterize` now report 1147 (formerly 100). Construction codes 1201–1224 and 1230–1241 distinguish invalid directions, path tangents, section order and incompatible spline spaces. Minimum-twist sweeps reuse path samples during subdivision.
-- Affine edits check all members before changing a multipatch. Studio and the Assistant share the core diagnostics for rejected transforms. Codes 1013–1025 distinguish transform errors previously grouped under 100, 101 or 207 and identify overflow, singular maps and invalid axes.
-- NURBS constructors now distinguish ambiguous degrees from incompatible control nets. Studio’s Assistant can omit `degrees` when ForCAD can infer them and retry with explicit values if needed.
-- For `set`, incomplete wrapping flags now report 1141 (formerly 100). Dimension and knot failures previously grouped under 103 now identify the control net (1009–1012), knot vector (1101–1106), degree inference (1138–1140) or generated space (1142–1146).
-- Elevate the degree and subdivide knot spans in one `refine` call. Studio and the Assistant propagate tangential refinement across joined patches in one Undo step. Degree reduction can now report why it stopped, alongside the accepted count and error bound.
-- Check a proposed or stored multipatch connection with `check_connection`. Studio and the Assistant report the cause for each failed join. A local edit rechecks affected joins when the rest of the assembly is known to be valid.
-- Multipatch `connect` diagnostics now use 1417 for invalid patch IDs (formerly 201), 1418 for sides (202), 1419–1420 for continuity and reparameterization (203) and 1421 for incompatible traces (204). Interface evaluation, weight and homogeneous coefficient failures in `cmp_dof_constraint` now use 1422–1424 (formerly 204).
-- Move interior knot groups on curves, surfaces and volumes with `modify_knots`. Studio and the Assistant share ForCAD’s knot and interval diagnostics. Partial removal reports the accepted count. Unchanged edits leave Undo history intact.
-- Check mesh counts before generating a grid with `resolve_mesh_cells`. ForCAD, Studio and the Assistant now use the same interface conflicts, synchronized counts and index limits for mesh creation and remeshing.
-- Report control point and weight errors consistently in ForCAD, Studio and the Assistant. Both `modify_Xc` and `modify_Wc` now accept an optional `changed=` output. Identical and rejected edits preserve sampled geometry, meshes and Undo history.
-- Use ForDebug v0.3.0 to report face extension failures consistently in ForCAD, Studio and the Assistant. At `extend_face`, codes 201, 202, 205 and 207 now map to 1403–1405, 1401–1402, 1406 and 1407–1408 respectively.
-- Measure reversed volumes in one pass. Pass `err=` and `warn_reversed=.true.` to `cmp_volume` to receive warning 1301 with the unsigned result. Design sweeps retain the original integration error and identify the failed response.
+- Link dimensions with formulas such as `Height = 2 * Width`. Edit them under **Model → Design → Parameters** or double-click a feature in the Scene tree.
+- Update dependent features together and undo the change in one step.
+- Choose manual, automatic or deferred mesh updates under **Mesh → Updates**. Outdated cells stay hidden until rebuilt.
+- Export linked designs as Fortran programs with editable formulas.
+- Edit geometry in compact bars below the ribbon. Controls adapt to narrow windows.
+
+### AI Assistant
+
+- Create linked dimensions, inspect dependencies and change driving values without replacing formulas.
+- Get the same error details and suggested fixes as Studio. Stale approvals cannot overwrite newer edits.
+
+### Fortran library
+
+- Build linked features, multipatches and conforming meshes with `parametric_model`. Only affected features rebuild.
+- Constrain planar and 3D sketches in working frames. Run design sweeps and compute sensitivities.
+- Move interior knots with `modify_knots`. Combine degree elevation and span subdivision with `refine`.
+- Check joins with `check_connection` and synchronize cell counts with `resolve_mesh_cells`.
+
+### Performance and fixes
+
+- Speed up NURBS sampling, lattice deformation and pattern placement.
+- Keep geometry, meshes and Undo history intact after rejected or unchanged edits.
+
+### Compatibility
+
+- Studio saves `.fcad` version 2. Version 1 projects open with independent patches. Use **Save as** to preserve the original.
+- ForCAD now uses ForDebug v0.3.0. If you check error numbers, see the [diagnostic code changes](https://gha3mi.github.io/forcad/page/reference/api.html#updating-code-that-used-earlier-diagnostics).
+- Pixi now accepts newer LFortran versions on Linux, macOS and Windows.
 
 ## [v1.1.0](https://github.com/gha3mi/forcad/compare/v1.0.0...v1.1.0)
 
