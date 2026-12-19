@@ -53,7 +53,7 @@ Pass a JSON object with an ordered `steps` array. Give every step a distinct nam
 | --- | --- |
 | `point` | `origin` as XYZ |
 | `line`, `circle`, `arc`, `rectangle`, `box`, `cylinder`, `tube` | `origin` and three numbers in `values`. The steps description gives the order for each primitive. |
-| `nurbs` | `degrees`, `knots`, `points` |
+| `nurbs` | `knots` and `points` in U-fastest order. Supply `degrees` to resolve ambiguous dimensions. |
 | `existing` | `target` with its live kind and ID |
 | `boundary` | `source`, `side` |
 | `extrude` | `source`, `values` (displacement XYZ) |

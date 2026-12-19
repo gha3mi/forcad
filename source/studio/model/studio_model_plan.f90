@@ -1,10 +1,11 @@
 ! Validate and stage ordered native modeling operations without changing the open project.
 module studio_model_plan
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
+    use fordebug, only: debug
     use forcad, only: coordinate_frame
     use studio_forcad, only: rk, studio_native_patch, primitive_actions, primitive_names, stage_studio_primitive, &
         construction_actions, construction_names, stage_studio_construction,native_patch_data,restore_native_patch_data, &
-        native_patch_kind,studio_native_problem
+        native_patch_kind
     use studio_forcad_transforms,only: affine_transform_t,transform_patch
     use studio_forcad_parameter_parts, only: extract_native_side
     use studio_boundary_operations, only: boundary_action,stage_boundary_feature
@@ -47,7 +48,9 @@ module studio_model_plan
 
 contains
 
-    subroutine build_model_plan(steps,patches,names,error,catalog,boundaries)
+    subroutine build_model_plan(steps,patches,names,error,catalog,boundaries,diagnostic)
+        type(debug), optional, intent(out) :: diagnostic
+        type(debug) :: issue
         type(boundary_preview),allocatable,optional,intent(out) :: boundaries(:)
         type(boundary_preview) :: boundary
         type(studio_patch_catalog),intent(in),optional :: catalog
@@ -79,16 +82,16 @@ contains
                 else if(step%op=='nurbs')then
                     error='A NURBS definition is required.'
                     if(allocated(step%spline))then
-                        call restore_native_patch_data(step%rank,step%spline,objects(i)%geometry)
-                        error='ForCAD rejected the NURBS definition.'
-                        if(allocated(objects(i)%geometry))then
-                            if(.not.studio_native_problem(objects(i)%geometry))then
-                                error=''
-                                if(allocated(step%frame))then
-                                    if(.not.transform_patch(objects(i)%geometry, &
-                                            affine_transform_t(linear=step%frame%axes,offset=step%frame%origin)))then
-                                        error='Could not place the NURBS geometry in the specified frame.'
-                                    end if
+                        call restore_native_patch_data(step%rank,step%spline,objects(i)%geometry,issue)
+                        if(.not.issue%ok)then
+                            error=trim(issue%get_message())
+                            if(present(diagnostic))diagnostic=issue
+                        else if(allocated(objects(i)%geometry))then
+                            error=''
+                            if(allocated(step%frame))then
+                                if(.not.transform_patch(objects(i)%geometry, &
+                                        affine_transform_t(linear=step%frame%axes,offset=step%frame%origin)))then
+                                    error='Could not place the NURBS geometry in the specified frame.'
                                 end if
                             end if
                         end if

@@ -1,7 +1,7 @@
 module studio_patch_stream
     use studio_system_memory, only: max_xyz_points
     use, intrinsic :: iso_fortran_env, only: int64
-    use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
+    use fordebug, only: debug
     use studio_forcad, only: native_patch_data,collect_native_patch_data,restore_native_patch_data
     use studio_project_stream, only: remaining_file_units,real_units
     implicit none(type, external)
@@ -36,6 +36,7 @@ contains
         class(*), allocatable, intent(out) :: geometry
         integer, intent(out) :: status
         type(native_patch_data) :: data
+        type(debug) :: issue
         integer :: wrap(3),weight_count,control_count,axis
         integer(int64) :: values
 
@@ -66,16 +67,14 @@ contains
         end if
         if(status/=0)return
         status=1
-        if(.not.all(ieee_is_finite(data%points)))return
-        do axis=1,kind
-            if(.not.all(ieee_is_finite(data%axes(axis)%knots)))return
-        end do
-        if(allocated(data%weights))then
-            if(.not.all(ieee_is_finite(data%weights)))return
+        data%wrap=wrap==1
+        call restore_native_patch_data(kind,data,geometry,issue)
+        if(.not.allocated(geometry))return
+        if(.not.issue%ok)then
+            deallocate(geometry)
+            return
         end if
         status=0
-        data%wrap=wrap==1
-        call restore_native_patch_data(kind,data,geometry)
     end subroutine read_patch
 
     logical function valid_patch_shape(kind,counts,degree,wrap) result(valid)

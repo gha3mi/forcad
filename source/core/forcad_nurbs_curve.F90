@@ -91,11 +91,12 @@ module forcad_nurbs_curve
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use forcad_kinds, only: rk
     use forcad_utils, only: check_refinement_source
+    use forcad_utils, only: check_tensor_count, uniform_space, uniform_knots, breakpoint_count, breakpoint_knots
     use forcad_utils, only: check_knot_vector, update_knot_values, check_interior_parameter
     use forcad_utils, only: coordinate_frame,place_frame_controls,edit_coordinate,edit_coordinates, &
         initialize_weights,edit_weight,edit_weights,check_coordinates
     use forcad_utils, only: valid_trace_side, tensor_ansatz, tensor_ansatz_element, curve_frame
-    use forcad_utils, only: elemConn_C0, ndgrid, compute_multiplicity, compute_knot_vector, basis_bspline_der, &
+    use forcad_utils, only: elemConn_C0, ndgrid, compute_multiplicity, basis_bspline_der, &
         geometry_derivative, coarsen_control_lines, reduce_control_lines, refine_control_net, get_array, &
         spline_connectivity, spline_span_plan, bezier_element_data, repelem, unique, rotate_points, transform_geometry, &
         gauss_leg, export_vtk_legacy, valid_knot_vector, knot_start, knot_end, active_knots, &
@@ -756,38 +757,20 @@ contains
         real(rk), intent(in), contiguous, optional :: Wc(:)
             !! Optional finite positive weights `[computed_nc]`.
         real(rk), allocatable :: knot_(:)
-        integer :: nc_
+        integer :: degrees(1),counts(1),ncp
 
-        if (.not. this%err%ok) return
-
-        knot_ = compute_knot_vector(Xth_dir, degree, continuity)
-        nc_ = size(knot_) - degree - 1
-        if (.not. valid_knot_vector(knot_, nc_, degree)) then
-            call this%err%set(&
-                code       = 103,&
-                severity   = debug_error,&
-                category   = "forcad_nurbs_curve",&
-                message    = "Invalid knot vector generated from Xth_dir, degree, and continuity.",&
-                location   = "set2",&
-                suggestion = "Use nondecreasing Xth_dir and continuity values that give knot multiplicity <= degree+1.")
-            return
-        end if
-
-        if (present(Xc)) then
-            call this%set1(knot_, Xc, Wc, degree=degree)
-            return
-        end if
-
-        call initialize_weights(this%Wc,Wc,nc_,this%rational,this%err)
         if (.not.this%err%ok) return
-
-        call invalidate_samples(this,space_changed=.true.)
-        this%knot = knot_
-        this%degree = degree
-        this%nc = nc_
-        if (allocated(this%Xc)) deallocate(this%Xc)
-
-        this%wrap_parameters = .false.
+        degrees=degree
+        call breakpoint_count(Xth_dir,degrees(1),continuity,counts(1),this%err)
+        if (.not.this%err%ok) return
+        call check_tensor_count(counts,ncp,this%err,Xc)
+        if (.not.this%err%ok) return
+        if (present(Xc)) then
+            call check_coordinates(Xc,"set",this%err)
+            if (.not.this%err%ok) return
+        end if
+        call breakpoint_knots(Xth_dir,degrees(1),continuity,counts(1)+degrees(1)+1,knot_)
+        call install_space(this,knot_,counts,degrees,ncp,Xc,Wc)
     end subroutine
     !===============================================================================
 
@@ -804,15 +787,8 @@ contains
             !! Bezier control points `[degree+1,ncoord]`.
         real(rk), intent(in), contiguous, optional :: Wc(:)
             !! Optional finite positive Bezier weights `[degree+1]`.
-        real(rk), allocatable :: knots(:)
-        integer :: nc
 
-        if (.not. this%err%ok) return
-        nc = size(Xc,1)
-        allocate(knots(2*nc))
-        knots(:nc) = 0.0_rk
-        knots(nc+1:) = 1.0_rk
-        call this%set1(knots, Xc, Wc, degree=nc-1)
+        call set_uniform(this,[size(Xc,1)],Xc,Wc)
     end subroutine
     !===============================================================================
 
@@ -832,26 +808,45 @@ contains
             !! Control points `[nc,ncoord]`.
         real(rk), intent(in), contiguous, optional :: Wc(:)
             !! Optional finite positive weights `[nc]`.
-        real(rk), allocatable :: knots(:)
-        integer :: m, i
 
-        if (.not. this%err%ok) return
-        if (degree < 0 .or. nc <= degree .or. size(Xc,1) /= nc) then
-            call this%err%set(&
-                code       = 103,&
-                severity   = debug_error,&
-                category   = "forcad_nurbs_curve",&
-                message    = "Invalid curve dimensions for generated knot-vector construction.",&
-                location   = "set4",&
-                suggestion = "Require 0 <= degree < nc and size(Xc,1) == nc.")
-            return
+        call set_uniform(this,[nc],Xc,Wc,[degree])
+    end subroutine
+
+    pure subroutine set_uniform(this,nc,Xc,Wc,degree)
+        class(nurbs_curve), intent(inout) :: this
+        integer, intent(in) :: nc(:)
+        real(rk), intent(in) :: Xc(:,:)
+        real(rk), optional, intent(in) :: Wc(:)
+        integer, optional, intent(in) :: degree(:)
+        integer :: degrees(1)
+        real(rk), allocatable :: knot_(:)
+
+        if (.not.this%err%ok) return
+        call uniform_space(nc,Xc,degrees,this%err,degree)
+        if (.not.this%err%ok) return
+        call uniform_knots(nc(1),degrees(1),knot_)
+        call install_space(this,knot_,nc(:1),degrees,size(Xc,1),Xc,Wc)
+    end subroutine
+
+    !> Adopt generated knots only after all inputs pass. An absent control net defines a spline space.
+    pure subroutine install_space(this,knot_,counts,degrees,ncp,Xc,Wc)
+        class(nurbs_curve), intent(inout) :: this
+        real(rk), allocatable, intent(inout) :: knot_(:)
+        integer, intent(in) :: counts(1),degrees(1),ncp
+        real(rk), optional, intent(in) :: Xc(:,:),Wc(:)
+
+        call initialize_weights(this%Wc,Wc,ncp,this%rational,this%err)
+        if (.not.this%err%ok) return
+        call invalidate_samples(this,space_changed=.true.)
+        call move_alloc(knot_,this%knot)
+        this%degree=degrees(1)
+        this%nc=counts(1)
+        this%wrap_parameters=.false.
+        if (present(Xc)) then
+            this%Xc=Xc
+        else if (allocated(this%Xc)) then
+            deallocate(this%Xc)
         end if
-        m = nc + degree + 1
-        allocate(knots(m))
-        knots(:degree+1) = 0.0_rk
-        knots(degree+2:nc) = [(real(i,rk)/real(nc-degree,rk), i=1,nc-degree-1)]
-        knots(nc+1:) = 1.0_rk
-        call this%set1(knots, Xc, Wc, degree)
     end subroutine
     !===============================================================================
 

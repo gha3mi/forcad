@@ -2099,10 +2099,14 @@ contains
                 else
                     call build_output(self,id,output,error)
                     if (len(error)/=0) then
-                        if (item%rule%op==refinement.and.allocated(output)) then
-                            if (allocated(output%curve)) self%err=output%curve%err
-                            if (allocated(output%surface)) self%err=output%surface%err
-                            if (allocated(output%volume)) self%err=output%volume%err
+                        if (allocated(output)) then
+                            if (allocated(output%curve)) then
+                                if (output%curve%err%has_error()) self%err=output%curve%err
+                            else if (allocated(output%surface)) then
+                                if (output%surface%err%has_error()) self%err=output%surface%err
+                            else if (allocated(output%volume)) then
+                                if (output%volume%err%has_error()) self%err=output%volume%err
+                            end if
                             if (self%err%has_error()) error=trim(self%err%get_message())
                         end if
                         exit

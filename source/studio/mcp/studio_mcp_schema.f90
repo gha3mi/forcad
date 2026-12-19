@@ -243,8 +243,8 @@ module studio_mcp_schema
     character(*),parameter :: construction_tail = &
         '{"if":{"required":["op"],"properties":{"op":{"enum":["existing"]}}},"then":{"required":["target"],"propertyNames":{"enum":["op","name","target"]},'// &
         '"description":"Use target with a live kind and id from inspect. For a picked feature provide feature and its one-based index."}},'// &
-        '{"if":{"required":["op"],"properties":{"op":{"enum":["nurbs"]}}},"then":{"required":["degrees","knots","points"],"propertyNames":{"enum":["op","name","degrees","knots","points","weights","wrap","frame"]},'// &
-        '"description":"Provide one degree and full knot vector per axis, and control points in U-fastest order (X, XY or XYZ; omitted trailing coordinates are zero). Each axis has knot count minus degree minus one controls. If supplied, use one positive weight per point and one wrap flag per axis."}},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["nurbs"]}}},"then":{"required":["knots","points"],"propertyNames":{"enum":["op","name","degrees","knots","points","weights","wrap","frame"]},'// &
+        '"description":"Provide a full knot vector per axis and control points in U-fastest order (X, XY or XYZ; omitted trailing coordinates are zero). ForCAD infers degrees when omitted. If ambiguous, supply one degree per axis. Each axis has knot count minus degree minus one controls. If supplied, use one positive weight per point and one wrap flag per axis."}},'// &
         '{"if":{"required":["op"],"properties":{"op":{"enum":["boundary"]}}},"then":{"required":["source","side"],"propertyNames":{"enum":["op","name","source","side"]},'// &
         '"description":"Use an earlier surface or volume step as source. Number sides U min/max, V min/max, W min/max starting at 1."}},'// &
         '{"if":{"required":["op"],"properties":{"op":{"enum":["extrude"]}}},"then":{"required":["source","values"],"propertyNames":{"enum":["op","name","source","values","frame","profile_frame"]},'// &
@@ -305,7 +305,7 @@ module studio_mcp_schema
 
     character(*), parameter :: tool_preview_model_prefix = &
         '{"name":"preview_model","description":"Preview ordered construction steps in the viewport. After an argument error, correct the indicated field and retry the full steps array. '// &
-        'For nurbs, pass degrees and full knots per axis, X, XY or XYZ points (U fastest), optional positive weights and wrap. Boundary takes source and side. Optional outputs lists step indices to keep. To join same-rank outputs provide assembly name. Expected pairs '// &
+        'For nurbs, pass full knots per axis, optional degrees, X, XY or XYZ points (U fastest), optional positive weights and wrap. Boundary takes source and side. Optional outputs lists step indices to keep. To join same-rank outputs provide assembly name. Expected pairs '// &
         'use one-based output positions and numbered sides. An expected join can request parametric or geometric continuity. Without expected, propose all unique C0 matches. Review the '// &
         'highlighted joins. Page the report with preview_revision, offset and limit. Use build_model with only preview_revision to apply. Cancel with cancel and preview_revision.",'// &
         '"inputSchema":{"type":"object","properties":{'

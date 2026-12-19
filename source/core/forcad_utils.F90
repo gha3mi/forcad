@@ -164,6 +164,7 @@ module forcad_utils
 
     public :: edit_coordinate, edit_coordinates, initialize_weights, edit_weight, edit_weights
     public :: valid_weight, invalid_weight, invalid_coordinate, check_coordinates
+    public :: check_axis_arguments, check_tensor_count, uniform_space, uniform_knots, breakpoint_count, breakpoint_knots
 
     interface valid_trace_side
         module procedure valid_trace_scalar, valid_trace_vector
@@ -6744,63 +6745,271 @@ contains
         call check_knot_vector(knot,nc,degree,valid)
     end function
 
+    !> Permit extra entries in fixed-size caller buffers. Never slice an undersized argument.
+    pure subroutine check_axis_arguments(nd,err,degree,nc,wrapping)
+        integer, intent(in) :: nd
+        type(debug), intent(inout) :: err
+        integer, optional, intent(in) :: degree(:),nc(:)
+        logical, optional, intent(in) :: wrapping(:)
+
+        if (present(degree)) then
+            if (size(degree)<nd) then
+                call err%set( &
+                    code=1140, &
+                    category="parameterization", &
+                    location="set", &
+                    message="The degree array is too short.", &
+                    suggestion="Supply one degree for each parameter direction.", &
+                    severity=debug_error)
+                return
+            end if
+        end if
+        if (present(nc)) then
+            if (size(nc)<nd) then
+                call err%set( &
+                    code=1009, &
+                    category="geometry", &
+                    location="set", &
+                    message="The control count array is too short.", &
+                    suggestion="Supply one control count for each parameter direction.", &
+                    severity=debug_error)
+                return
+            end if
+        end if
+        if (present(wrapping)) then
+            if (size(wrapping)<nd) call err%set( &
+                code=1141, &
+                category="parameterization", &
+                location="set", &
+                message="The parameter wrapping array is too short.", &
+                suggestion="Supply one wrapping flag for each parameter direction.", &
+                severity=debug_error)
+        end if
+    end subroutine
+
+    !> Check a tensor product before using it as a control count or allocation extent.
+    pure subroutine check_tensor_count(nc,ncp,err,points)
+        integer, intent(in) :: nc(:)
+        integer, intent(out) :: ncp
+        type(debug), intent(inout) :: err
+        real(rk), optional, intent(in) :: points(:,:)
+        integer :: i
+
+        ncp=1
+        do i=1,size(nc)
+            if (nc(i)<1) then
+                call err%set( &
+                    code=1010, &
+                    category="geometry", &
+                    location="set", &
+                    message="A control count is zero or negative.", &
+                    suggestion="Use a positive control count in each direction.", &
+                    severity=debug_error)
+                return
+            end if
+            if (ncp>huge(ncp)/nc(i)) then
+                call err%set( &
+                    code=1011, &
+                    category="geometry", &
+                    location="set", &
+                    message="The control net exceeds the supported index range.", &
+                    suggestion="Reduce the directional counts or split the geometry into patches.", &
+                    severity=debug_error)
+                return
+            end if
+            ncp=ncp*nc(i)
+        end do
+        if (present(points)) then
+            if (size(points,1)/=ncp) call err%set( &
+                code=1012, &
+                category="geometry", &
+                location="set", &
+                message="The control net dimensions do not match the number of point rows.", &
+                suggestion="Supply one row per control point with the first parameter direction varying fastest.", &
+                severity=debug_error)
+        end if
+    end subroutine
+
+    !> A Bezier patch is an open uniform patch with a single span on each axis.
+    pure subroutine uniform_space(nc,points,degrees,err,degree)
+        integer, intent(in) :: nc(:)
+        real(rk), intent(in) :: points(:,:)
+        integer, intent(out) :: degrees(:)
+        type(debug), intent(inout) :: err
+        integer, optional, intent(in) :: degree(:)
+        integer :: ncp,nd
+
+        nd=size(degrees)
+        call check_axis_arguments(nd,err,degree,nc)
+        if (.not.err%ok) return
+        if (size(points,1)==0.or.size(points,2)==0) then
+            call missing_controls(err,"set")
+            return
+        end if
+        call check_tensor_count(nc(:nd),ncp,err,points)
+        if (.not.err%ok) return
+        if (present(degree)) then
+            degrees=degree(:nd)
+            if (any(degrees<0).or.any(degrees>=nc(:nd))) then
+                call invalid_degree(err)
+                return
+            end if
+        else
+            degrees=nc(:nd)-1
+        end if
+        if (any(nc(:nd)>huge(ncp)-degrees-1)) then
+            call knot_size_error(err)
+            return
+        end if
+        ! Above this many spans, consecutive integer numerators are no longer distinct in rk.
+        if (any(real(nc(:nd)-degrees-1,rk)>=scale(1.0_rk,digits(1.0_rk)))) then
+            call err%set( &
+                code=1146, &
+                category="parameterization", &
+                location="set", &
+                message="The uniform spans are too fine for the selected precision.", &
+                suggestion="Use fewer spans or build with a higher real precision.", &
+                severity=debug_error)
+            return
+        end if
+        call check_coordinates(points,"set",err)
+    end subroutine
+
+    pure subroutine knot_size_error(err)
+        type(debug), intent(inout) :: err
+        call err%set( &
+            code=1142, &
+            category="parameterization", &
+            location="set", &
+            message="The knot vector exceeds the supported index range.", &
+            suggestion="Use fewer control points, a lower degree or smaller multiplicities.", &
+            severity=debug_error)
+    end subroutine
+
+    pure subroutine uniform_knots(nc,p,knots)
+        integer, intent(in) :: nc,p
+        real(rk), allocatable, intent(out) :: knots(:)
+        integer :: i
+
+        allocate(knots(nc+p+1))
+        knots(:p+1)=0.0_rk
+        do i=1,nc-p-1
+            knots(p+1+i)=real(i,rk)/real(nc-p,rk)
+        end do
+        knots(nc+1:)=1.0_rk
+    end subroutine
+
     !> Validate an explicit knot vector. Boolean queries do not construct diagnostics.
     pure subroutine check_knot_vector(knot,nc,degree,valid,err)
         real(rk), intent(in), contiguous :: knot(:)
         integer, intent(in) :: nc,degree
         logical, intent(out) :: valid
         type(debug), optional, intent(inout) :: err
-        integer :: i,run
+        integer :: first,longest
 
         valid=.false.
         if (present(err)) then
             if (.not.err%ok) return
         end if
-        if (degree<0 .or. degree>=nc .or. nc<1) then
-            if (present(err)) call err%set(code=1101,severity=debug_error,category="parameterization",location="set", &
-                message="The degree is incompatible with the control count.", &
-                suggestion="Use a nonnegative degree smaller than the number of controls.")
+        if (degree<0.or.degree>=nc) then
+            if (present(err)) call invalid_degree(err)
             return
         end if
         if (size(knot)-nc-1/=degree) then
-            if (present(err)) call err%set(code=1102,severity=debug_error,category="parameterization",location="set", &
-                message="The knot count does not match the degree and control count.", &
-                suggestion="Supply one more knot than the sum of the control count and degree.")
+            if (present(err)) call invalid_knot_count(err)
             return
         end if
+        call scan_knots(knot,degree+1,first,longest,valid,err)
+        if (.not.valid) return
+        valid=knot(nc+1)>knot(degree+1)
+        if (.not.valid.and.present(err)) call empty_knot_interval(err)
+    end subroutine check_knot_vector
+
+    pure subroutine invalid_degree(err)
+        type(debug), intent(inout) :: err
+        call err%set( &
+            code=1101, &
+            category="parameterization", &
+            location="set", &
+            message="The degree is incompatible with the control count.", &
+            suggestion="Use a nonnegative degree smaller than the number of controls.", &
+            severity=debug_error)
+    end subroutine
+
+    pure subroutine invalid_knot_count(err)
+        type(debug), intent(inout) :: err
+        call err%set( &
+            code=1102, &
+            category="parameterization", &
+            location="set", &
+            message="The knot count does not match the degree and control count.", &
+            suggestion="Supply one more knot than the sum of the control count and degree.", &
+            severity=debug_error)
+    end subroutine
+
+    pure subroutine empty_knot_interval(err)
+        type(debug), intent(inout) :: err
+        call err%set( &
+            code=1106, &
+            category="parameterization", &
+            location="set", &
+            message="The active parameter interval has zero length.", &
+            suggestion="Use distinct active endpoints.", &
+            severity=debug_error)
+    end subroutine
+
+    !> Check a nonempty vector once, recording the runs needed for degree inference.
+    pure subroutine scan_knots(knot,limit,first,longest,valid,err)
+        real(rk), intent(in), contiguous :: knot(:)
+        integer, intent(in) :: limit
+        integer, intent(out) :: first,longest
+        logical, intent(out) :: valid
+        type(debug), optional, intent(inout) :: err
+        integer :: i,run
+
+        valid=.false.
+        first=0
+        longest=1
+        run=1
         if (.not.ieee_is_finite(knot(1))) then
             if (present(err)) call nonfinite_knot(err,"set")
             return
         end if
-        run=1
         do i=2,size(knot)
             if (.not.ieee_is_finite(knot(i))) then
                 if (present(err)) call nonfinite_knot(err,"set")
                 return
             end if
             if (knot(i)<knot(i-1)) then
-                if (present(err)) call err%set(code=1104,severity=debug_error,category="parameterization",location="set", &
-                    message="The knot vector decreases.",suggestion="Supply knots in nondecreasing order.")
+                if (present(err)) call err%set( &
+                    code=1104, &
+                    category="parameterization", &
+                    location="set", &
+                    message="The knot vector decreases.", &
+                    suggestion="Supply knots in nondecreasing order.", &
+                    severity=debug_error)
                 return
             end if
             if (knot(i)==knot(i-1)) then
                 run=run+1
-                if (run>degree+1) then
-                    if (present(err)) call err%set(code=1105,severity=debug_error,category="parameterization",location="set", &
-                        message="A knot occurs more than the degree plus one times.",suggestion="Reduce the knot multiplicity.")
+                if (run>limit) then
+                    if (present(err)) call err%set( &
+                        code=1105, &
+                        category="parameterization", &
+                        location="set", &
+                        message="A knot occurs more than the degree plus one times.", &
+                        suggestion="Reduce the knot multiplicity.", &
+                        severity=debug_error)
                     return
                 end if
+                longest=max(longest,run)
             else
+                if (first==0) first=run
                 run=1
             end if
         end do
-        if (knot(nc+1)<=knot(degree+1)) then
-            if (present(err)) call err%set(code=1106,severity=debug_error,category="parameterization",location="set", &
-                message="The active parameter interval has zero length.",suggestion="Use distinct active endpoints.")
-            return
-        end if
         valid=.true.
-    end subroutine check_knot_vector
+    end subroutine
 
     pure subroutine nonfinite_knot(err,operation)
         type(debug), intent(inout) :: err
@@ -7233,139 +7442,137 @@ contains
     !===============================================================================
     !> author: Seyed Ali Ghasemi
     !> license: BSD 3-Clause
-    !> Infer a two-dimensional degree and control-net shape from knot lengths.
-    !!
-    !! Candidates satisfy
-    !! \(n_{c,d}=\operatorname{size}(U_d)-p_d-1\) and
-    !! \(n_{c,1}n_{c,2}=n_{cp}\). The first candidate uses
-    !! \(p_d=s_{d,0}-1\), where \(s_{d,0}\) is the exact run length of the first
-    !! knot. If that candidate is valid, it takes precedence; this is the usual
-    !! open-clamped inference and no ambiguity search is performed. Otherwise,
-    !! all degrees are searched and `ok` is true only for exactly one valid
-    !! candidate. Ignore `degree` and `nc` when `ok` is false; after an ambiguous
-    !! search they can retain the first candidate found.
-    pure subroutine infer_knot_shape_2d(knot1, knot2, ncp, degree, nc, ok)
-        real(rk), intent(in), contiguous :: knot1(:), knot2(:)
-            !! Directional knot vectors.
+    !> Infer directional counts. Prefer the leading multiplicities when they give a valid fit.
+    !! Otherwise require exactly one valid factorization of the supplied number of rows.
+    pure subroutine infer_knot_shape_2d(knot1,knot2,ncp,degree,nc,ok,err)
+        real(rk), intent(in), contiguous :: knot1(:),knot2(:)
         integer, intent(in) :: ncp
-            !! Flattened control-point count.
-        integer, intent(out) :: degree(2), nc(2)
-            !! Inferred degrees and control counts; meaningful only when `ok` is true.
+        integer, intent(out) :: degree(2),nc(2)
         logical, intent(out) :: ok
-            !! True for a valid preferred candidate or a unique fallback candidate.
-        integer, allocatable :: mul1(:), mul2(:)
-        integer :: p1, p2, n1, n2, nsolution
+        type(debug), optional, intent(inout) :: err
 
-        degree = 0
-        nc = 0
-        ok = .false.
-
-        if (ncp <= 0 .or. size(knot1) < 2 .or. size(knot2) < 2) return
-
-        mul1 = compute_multiplicity(knot1)
-        mul2 = compute_multiplicity(knot2)
-        if (size(mul1) == 0 .or. size(mul2) == 0) return
-        p1 = mul1(1) - 1
-        p2 = mul2(1) - 1
-        n1 = size(knot1) - p1 - 1
-        n2 = size(knot2) - p2 - 1
-        if (n1*n2 == ncp) then
-            if (valid_knot_vector(knot1, n1, p1) .and. valid_knot_vector(knot2, n2, p2)) then
-                degree = [p1, p2]
-                nc = [n1, n2]
-                ok = .true.
-                return
-            end if
-        end if
-
-        nsolution = 0
-        do p1 = 0, size(knot1)-2
-            n1 = size(knot1) - p1 - 1
-            if (.not. valid_knot_vector(knot1, n1, p1)) cycle
-            if (mod(ncp, n1) /= 0) cycle
-            n2 = ncp/n1
-            p2 = size(knot2) - n2 - 1
-            if (.not. valid_knot_vector(knot2, n2, p2)) cycle
-            nsolution = nsolution + 1
-            if (nsolution == 1) then
-                degree = [p1, p2]
-                nc = [n1, n2]
-            end if
-        end do
-        ok = nsolution == 1
+        call infer_shape(knot1,knot2,ncp,degree,nc,ok,err)
     end subroutine
-    !===============================================================================
 
-
-    !===============================================================================
-    !> author: Seyed Ali Ghasemi
-    !> license: BSD 3-Clause
-    !> Infer a three-dimensional degree and control-lattice shape from knot lengths.
-    !!
-    !! Candidates satisfy
-    !! \(n_{c,d}=\operatorname{size}(U_d)-p_d-1\) and
-    !! \(n_{c,1}n_{c,2}n_{c,3}=n_{cp}\). The exact first-knot run lengths first
-    !! define the preferred open-clamped candidate \(p_d=s_{d,0}-1\). A valid
-    !! preferred candidate is returned without an ambiguity search. If it is
-    !! invalid, exhaustive search succeeds only when exactly one candidate is
-    !! valid. Ignore `degree` and `nc` when `ok` is false.
-    pure subroutine infer_knot_shape_3d(knot1, knot2, knot3, ncp, degree, nc, ok)
-        real(rk), intent(in), contiguous :: knot1(:), knot2(:), knot3(:)
-            !! Directional knot vectors.
+    !> Infer a volume using the same leading-multiplicity and uniqueness rules as a surface.
+    pure subroutine infer_knot_shape_3d(knot1,knot2,knot3,ncp,degree,nc,ok,err)
+        real(rk), intent(in), contiguous :: knot1(:),knot2(:),knot3(:)
         integer, intent(in) :: ncp
-            !! Flattened control-point count.
-        integer, intent(out) :: degree(3), nc(3)
-            !! Inferred degrees and control counts; meaningful only when `ok` is true.
+        integer, intent(out) :: degree(3),nc(3)
         logical, intent(out) :: ok
-            !! True for a valid preferred candidate or a unique fallback candidate.
-        integer, allocatable :: mul1(:), mul2(:), mul3(:)
-        integer :: p1, p2, p3, n1, n2, n3, nsolution
+        type(debug), optional, intent(inout) :: err
 
-        degree = 0
-        nc = 0
-        ok = .false.
+        call infer_shape(knot1,knot2,ncp,degree,nc,ok,err,knot3)
+    end subroutine
 
-        if (ncp <= 0 .or. size(knot1) < 2 .or. size(knot2) < 2 .or. size(knot3) < 2) return
+    !> A valid degree is at least the longest run minus one. Its active interval must be nonempty.
+    !! Increasing the degree only shrinks that interval, so the possible counts form a single range.
+    pure subroutine axis_counts(knot,lower,upper,preferred,ok,err)
+        real(rk), intent(in), contiguous :: knot(:)
+        integer, intent(out) :: lower,upper,preferred
+        logical, intent(out) :: ok
+        type(debug), optional, intent(inout) :: err
+        integer :: m,first,longest,p
 
-        mul1 = compute_multiplicity(knot1)
-        mul2 = compute_multiplicity(knot2)
-        mul3 = compute_multiplicity(knot3)
-        if (size(mul1) == 0 .or. size(mul2) == 0 .or. size(mul3) == 0) return
-        p1 = mul1(1) - 1
-        p2 = mul2(1) - 1
-        p3 = mul3(1) - 1
-        n1 = size(knot1) - p1 - 1
-        n2 = size(knot2) - p2 - 1
-        n3 = size(knot3) - p3 - 1
-        if (n1*n2*n3 == ncp) then
-            if (valid_knot_vector(knot1, n1, p1) .and. valid_knot_vector(knot2, n2, p2) .and. &
-                valid_knot_vector(knot3, n3, p3)) then
-                degree = [p1, p2, p3]
-                nc = [n1, n2, n3]
-                ok = .true.
-                return
-            end if
+        m=size(knot)
+        if (m<2) then
+            ok=.false.
+            if (present(err)) call invalid_knot_count(err)
+            return
+        end if
+        call scan_knots(knot,m/2,first,longest,ok,err)
+        if (.not.ok) return
+        p=m/2-1
+        do while (p>=longest-1)
+            if (knot(p+1)<knot(m-p)) exit
+            p=p-1
+        end do
+        lower=m-p-1
+        upper=m-longest
+        preferred=m-first
+        ok=lower<=upper
+        if (.not.ok.and.present(err)) call empty_knot_interval(err)
+    end subroutine
+
+    pure subroutine infer_shape(u,v,ncp,degree,nc,ok,err,w)
+        real(rk), intent(in), contiguous :: u(:),v(:)
+        real(rk), optional, intent(in), contiguous :: w(:)
+        integer, intent(in) :: ncp
+        integer, intent(out) :: degree(:),nc(:)
+        logical, intent(out) :: ok
+        type(debug), optional, intent(inout) :: err
+        integer :: lo(3),hi(3),preferred(3),fit(3),lengths(3),a,b,c,rest
+        logical :: found
+
+        degree=0
+        nc=0
+        ok=.false.
+        if (present(err)) then
+            if (.not.err%ok) return
+        end if
+        if (ncp<1) then
+            if (present(err)) call missing_controls(err,"set")
+            return
+        end if
+        call axis_counts(u,lo(1),hi(1),preferred(1),ok,err)
+        if (.not.ok) return
+        call axis_counts(v,lo(2),hi(2),preferred(2),ok,err)
+        if (.not.ok) return
+        lengths=[size(u),size(v),2]
+        lo(3)=1
+        hi(3)=1
+        preferred(3)=1
+        if (present(w)) then
+            lengths(3)=size(w)
+            call axis_counts(w,lo(3),hi(3),preferred(3),ok,err)
+            if (.not.ok) return
         end if
 
-        nsolution = 0
-        do p1 = 0, size(knot1)-2
-            n1 = size(knot1) - p1 - 1
-            if (.not. valid_knot_vector(knot1, n1, p1)) cycle
-            do p2 = 0, size(knot2)-2
-                n2 = size(knot2) - p2 - 1
-                if (.not. valid_knot_vector(knot2, n2, p2)) cycle
-                if (mod(ncp, n1*n2) /= 0) cycle
-                n3 = ncp/(n1*n2)
-                p3 = size(knot3) - n3 - 1
-                if (.not. valid_knot_vector(knot3, n3, p3)) cycle
-                nsolution = nsolution + 1
-                if (nsolution == 1) then
-                    degree = [p1, p2, p3]
-                    nc = [n1, n2, n3]
-                end if
+        ! Divide the row count instead of multiplying trial extents, even for the preferred fit.
+        found=.false.
+        if (all(preferred<=hi)) then
+            if (mod(ncp,preferred(1))==0) then
+                rest=ncp/preferred(1)
+                found=mod(rest,preferred(2))==0.and.rest/preferred(2)==preferred(3)
+                if (found) fit=preferred
+            end if
+        end if
+        if (.not.found) then
+            do a=min(hi(1),ncp/lo(2)/lo(3)),lo(1),-1
+                if (mod(ncp,a)/=0) cycle
+                rest=ncp/a
+                do b=min(hi(2),rest/lo(3)),max(lo(2),1+(rest-1)/hi(3)),-1
+                    if (mod(rest,b)/=0) cycle
+                    c=rest/b
+                    if (found) then
+                        ok=.false.
+                        if (present(err)) call err%set( &
+                            code=1138, &
+                            category="parameterization", &
+                            location="set", &
+                            message="Several degree combinations fit the knot vectors and control net.", &
+                            suggestion="Supply an explicit degree for each parameter direction.", &
+                            severity=debug_error)
+                        return
+                    end if
+                    fit=[a,b,c]
+                    found=.true.
+                end do
             end do
-        end do
-        ok = nsolution == 1
+        end if
+        ok=found
+        if (found) then
+            nc=fit(:size(nc))
+            degree=lengths(:size(nc))-nc-1
+        else if (present(err)) then
+            call err%set( &
+                code=1139, &
+                category="parameterization", &
+                location="set", &
+                message="No degree combination fits the knot vectors and control net.", &
+                suggestion="Check the knot lengths and the number of control points in each direction.", &
+                severity=debug_error)
+        end if
     end subroutine
     !===============================================================================
 
@@ -8616,14 +8823,108 @@ contains
             !! Repetition specification for every breakpoint. Shape mismatch, negative degree, or any value greater than
             !! `degree` returns an allocated empty vector.
         real(rk), allocatable :: knot(:)
+        integer(int64) :: total
 
-        if (degree < 0 .or. size(Xth_dir) /= size(continuity) .or. any(degree - continuity < 0)) then
+        if (degree<0.or.size(Xth_dir)/=size(continuity).or.any(continuity>degree)) then
             allocate(knot(0))
             return
         end if
-
-        knot = repelem(Xth_dir, (degree - continuity))
+        total=expanded_length(degree,continuity)
+        if (total>huge(degree)) then
+            allocate(knot(0))
+            return
+        end if
+        call breakpoint_knots(Xth_dir,degree,continuity,int(total),knot)
     end function
+
+    pure integer(int64) function expanded_length(p,continuity)
+        integer, intent(in) :: p,continuity(:)
+
+        expanded_length=int(p,int64)*size(continuity)-sum(int(continuity,int64))
+    end function
+
+    !> Size the spline space before allocating any of its axes. Check even omitted breakpoints.
+    pure subroutine breakpoint_count(nodes,p,continuity,nc,err)
+        real(rk), intent(in) :: nodes(:)
+        integer, intent(in) :: p,continuity(:)
+        integer, intent(out) :: nc
+        type(debug), intent(inout) :: err
+        integer(int64) :: total
+        integer :: i,last
+
+        if (p<0) then
+            call invalid_degree(err)
+            return
+        end if
+        if (size(nodes)/=size(continuity)) then
+            call err%set( &
+                code=1143, &
+                category="parameterization", &
+                location="set", &
+                message="The breakpoint and continuity counts differ.", &
+                suggestion="Supply a continuity value for each breakpoint.", &
+                severity=debug_error)
+            return
+        end if
+        if (any(continuity< -1).or.any(continuity>p)) then
+            call err%set( &
+                code=1144, &
+                category="parameterization", &
+                location="set", &
+                message="A continuity value is outside the degree range.", &
+                suggestion="Use values from minus one to the degree. The degree omits a breakpoint.", &
+                severity=debug_error)
+            return
+        end if
+        total=expanded_length(p,continuity)
+        if (total>huge(nc)) then
+            call knot_size_error(err)
+            return
+        end if
+        if (total<2_int64*(int(p,int64)+1)) then
+            call invalid_degree(err)
+            return
+        end if
+        if (.not.all(ieee_is_finite(nodes))) then
+            call nonfinite_knot(err,"set")
+            return
+        end if
+        if (any(nodes(2:)<=nodes(:size(nodes)-1))) then
+            call err%set( &
+                code=1145, &
+                category="parameterization", &
+                location="set", &
+                message="The breakpoints are not strictly increasing.", &
+                suggestion="List each breakpoint once in increasing order and set its continuity.", &
+                severity=debug_error)
+            return
+        end if
+        nc=int(total)-p-1
+        ! The run containing knot p+1 must end before knot nc+1.
+        last=0
+        do i=1,size(nodes)
+            last=last+(p-continuity(i))
+            if (last>p) exit
+        end do
+        if (last>nc) call empty_knot_interval(err)
+    end subroutine
+
+    !> Expand the checked multiplicities into an exactly sized knot vector.
+    pure subroutine breakpoint_knots(nodes,p,continuity,total,knots)
+        real(rk), intent(in) :: nodes(:)
+        integer, intent(in) :: p,continuity(:),total
+        real(rk), allocatable, intent(out) :: knots(:)
+        integer :: i,j,m
+
+        allocate(knots(total))
+        j=0
+        do i=1,size(nodes)
+            m=p-continuity(i)
+            if (m==0) cycle
+            knots(j+1:j+m)=nodes(i)
+            j=j+m
+        end do
+    end subroutine
     !===============================================================================
 
 

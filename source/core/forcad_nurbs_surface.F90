@@ -82,6 +82,7 @@ module forcad_nurbs_surface
 
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use forcad_utils, only: check_refinement_source
+    use forcad_utils, only: check_tensor_count, uniform_space, uniform_knots, breakpoint_count, breakpoint_knots, check_axis_arguments
     use forcad_utils, only: check_knot_vector, update_knot_values, check_interior_parameter, invalid_knot_direction
     use forcad_utils, only: coordinate_frame,place_frame_controls,edit_coordinate,edit_coordinates, &
         initialize_weights,edit_weight,edit_weights,check_coordinates
@@ -90,7 +91,7 @@ module forcad_nurbs_surface
     use forcad_kinds, only: rk
     use forcad_nurbs_curve, only: nurbs_curve
     use forcad_utils, only: valid_trace_side, tensor_ansatz, tensor_ansatz_element, tensor_basis_jet, tensor_measure
-    use forcad_utils, only: elemConn_C0, ndgrid, compute_multiplicity, compute_knot_vector, basis_bspline_der, &
+    use forcad_utils, only: elemConn_C0, ndgrid, compute_multiplicity, basis_bspline_der, &
         geometry_derivative, tensor_basis_derivative_at, coarsen_control_lines, reduce_control_lines, refine_control_net, &
         get_array, tetragon_Xc, spline_connectivity, spline_span_plan, bezier_element_data, repelem, unique, rotate_points, &
         transform_geometry, export_vtk_legacy, valid_knot_vector, knot_start, knot_end, &
@@ -757,52 +758,23 @@ contains
         call check_coordinates(Xc,"set",this%err)
         if (.not.this%err%ok) return
 
-        wrap_parameters_ = .false.
-        if (present(wrap_parameters)) then
-            if (size(wrap_parameters) < 2) then
-                call this%err%set(&
-                    code       = 100,&
-                    severity   = debug_error,&
-                    category   = "forcad_nurbs_surface",&
-                    message    = "Surface parameter wrapping needs one value per parametric direction.",&
-                    location   = "set1",&
-                    suggestion = "Pass one logical value per parametric direction.")
-                return
-            end if
-            wrap_parameters_ = wrap_parameters(1:2)
-        end if
-
+        call check_axis_arguments(2,this%err,degree,wrapping=wrap_parameters)
+        if (.not.this%err%ok) return
+        wrap_parameters_=.false.
+        if (present(wrap_parameters)) wrap_parameters_=wrap_parameters(:2)
+        ncp=size(Xc,1)
         if (present(degree)) then
-            if (size(degree) < 2) then
-                call this%err%set(&
-                    code       = 103,&
-                    severity   = debug_error,&
-                    category   = "forcad_nurbs_surface",&
-                    message    = "Explicit surface degree must provide one entry per parametric direction.",&
-                    location   = "set1",&
-                    suggestion = "Pass degree=[p1,p2].")
-                return
-            end if
-            degree_ = degree(1:2)
-            nc_ = [size(knot1) - degree_(1) - 1, size(knot2) - degree_(2) - 1]
+            degree_=degree(:2)
+            nc_=[size(knot1),size(knot2)]-1-max(0,degree_)
             call check_knot_vector(knot1,nc_(1),degree_(1),ok,this%err)
             if (.not.ok) return
             call check_knot_vector(knot2,nc_(2),degree_(2),ok,this%err)
             if (.not.ok) return
+            call check_tensor_count(nc_,ncp,this%err,Xc)
         else
-            call infer_knot_shape(knot1, knot2, size(Xc,1), degree_, nc_, ok)
+            call infer_knot_shape(knot1,knot2,ncp,degree_,nc_,ok,this%err)
         end if
-        if (.not. ok .or. product(nc_) /= size(Xc,1)) then
-            call this%err%set(&
-                code       = 103,&
-                severity   = debug_error,&
-                category   = "forcad_nurbs_surface",&
-                message    = "Invalid or ambiguous knot vectors for the supplied control points.",&
-                location   = "set1",&
-                suggestion = "Use valid knot vectors and pass degree=[p1,p2] for non-open or ambiguous knot vectors.")
-            return
-        end if
-        ncp = product(nc_)
+        if (.not.this%err%ok) return
 
         call initialize_weights(this%Wc,Wc,ncp,this%rational,this%err)
         if (.not.this%err%ok) return
@@ -848,54 +820,26 @@ contains
             !! Optional flattened control net `[product(computed_nc),ncoord]`.
         real(rk), intent(in), contiguous, optional :: Wc(:)
             !! Optional positive weights `[product(computed_nc)]`.
-        real(rk), allocatable :: knot1_(:), knot2_(:)
-        integer :: degree_(2), nc_(2), ncp
+        real(rk), allocatable :: knot1_(:),knot2_(:)
+        integer :: degrees(2),counts(2),ncp
 
-        if (.not. this%err%ok) return
-
-        if (size(degree) < 2) then
-            call this%err%set(&
-                code       = 103,&
-                severity   = debug_error,&
-                category   = "forcad_nurbs_surface",&
-                message    = "Surface degree must provide one entry per parametric direction.",&
-                location   = "set2",&
-                suggestion = "Pass degree=[p1,p2].")
-            return
-        end if
-
-        degree_ = degree(1:2)
-        knot1_ = compute_knot_vector(Xth_dir1, degree_(1), continuity1)
-        knot2_ = compute_knot_vector(Xth_dir2, degree_(2), continuity2)
-        nc_ = [size(knot1_) - degree_(1) - 1, size(knot2_) - degree_(2) - 1]
-        if (.not. valid_knot_vector(knot1_, nc_(1), degree_(1)) .or. &
-            .not. valid_knot_vector(knot2_, nc_(2), degree_(2))) then
-            call this%err%set(&
-                code       = 103,&
-                severity   = debug_error,&
-                category   = "forcad_nurbs_surface",&
-                message    = "Invalid knot vector generated from parameter nodes, degree, and continuity.",&
-                location   = "set2",&
-                suggestion = "Use nondecreasing parameter nodes and knot multiplicity <= degree+1.")
-            return
-        end if
-        ncp = product(nc_)
-
-        if (present(Xc)) then
-            call this%set1(knot1_, knot2_, Xc, Wc, degree=degree_)
-            return
-        end if
-
-        call initialize_weights(this%Wc,Wc,ncp,this%rational,this%err)
         if (.not.this%err%ok) return
-
-        call invalidate_samples(this,space_changed=.true.)
-        this%knot1 = knot1_
-        this%knot2 = knot2_
-        this%degree = degree_
-        this%nc = nc_
-        this%wrap_parameters = .false.
-        if (allocated(this%Xc)) deallocate(this%Xc)
+        call check_axis_arguments(2,this%err,degree)
+        if (.not.this%err%ok) return
+        degrees=degree(:2)
+        call breakpoint_count(Xth_dir1,degrees(1),continuity1,counts(1),this%err)
+        if (.not.this%err%ok) return
+        call breakpoint_count(Xth_dir2,degrees(2),continuity2,counts(2),this%err)
+        if (.not.this%err%ok) return
+        call check_tensor_count(counts,ncp,this%err,Xc)
+        if (.not.this%err%ok) return
+        if (present(Xc)) then
+            call check_coordinates(Xc,"set",this%err)
+            if (.not.this%err%ok) return
+        end if
+        call breakpoint_knots(Xth_dir1,degrees(1),continuity1,counts(1)+degrees(1)+1,knot1_)
+        call breakpoint_knots(Xth_dir2,degrees(2),continuity2,counts(2)+degrees(2)+1,knot2_)
+        call install_space(this,knot1_,knot2_,counts,degrees,ncp,Xc,Wc)
     end subroutine
     !===============================================================================
 
@@ -913,39 +857,8 @@ contains
             !! Direction-1-fastest control net `[product(nc),ncoord]`.
         real(rk), intent(in), contiguous, optional :: Wc(:)
             !! Optional positive weights `[product(nc)]`.
-        integer :: nc_(2), ncp
-        real(rk), allocatable :: knot1_(:), knot2_(:)
 
-        if (.not. this%err%ok) return
-
-        if (size(nc) < 2) then
-            call this%err%set(&
-                code       = 103,&
-                severity   = debug_error,&
-                category   = "forcad_nurbs_surface",&
-                message    = "Bezier surface control-point count must provide one entry per parametric direction.",&
-                location   = "set3",&
-                suggestion = "Pass nc=[nc1,nc2].")
-            return
-        end if
-
-        nc_ = nc(1:2)
-        ncp = product(nc_)
-        if (any(nc_ <= 0) .or. size(Xc,1) /= ncp .or. size(Xc,2) < 1) then
-            call this%err%set(&
-                code       = 103,&
-                severity   = debug_error,&
-                category   = "forcad_nurbs_surface",&
-                message    = "Invalid Bezier surface dimensions.",&
-                location   = "set3",&
-                suggestion = "Require nc > 0 per direction, size(Xc,1) == product(nc), and at least one coordinate dimension.")
-            return
-        end if
-
-        allocate(knot1_(2*nc_(1)), knot2_(2*nc_(2)), source=0.0_rk)
-        knot1_(nc_(1)+1:) = 1.0_rk
-        knot2_(nc_(2)+1:) = 1.0_rk
-        call this%set1(knot1_, knot2_, Xc, Wc=Wc, degree=nc_-1)
+        call set_uniform(this,nc,Xc,Wc)
     end subroutine
     !===============================================================================
 
@@ -965,43 +878,47 @@ contains
             !! Direction-1-fastest control net `[product(nc),ncoord]`.
         real(rk), intent(in), contiguous, optional :: Wc(:)
             !! Optional positive weights `[product(nc)]`.
-        integer :: m(2), i
-        real(rk), allocatable :: knot1_(:), knot2_(:)
 
-        if (.not. this%err%ok) return
+        call set_uniform(this,nc,Xc,Wc,degree)
+    end subroutine
 
-        if (size(degree) < 2 .or. size(nc) < 2) then
-            call this%err%set(&
-                code       = 103,&
-                severity   = debug_error,&
-                category   = "forcad_nurbs_surface",&
-                message    = "Invalid surface rank for generated knot-vector construction.",&
-                location   = "set4",&
-                suggestion = "Provide degree and nc arrays with at least two entries.")
-            return
+    pure subroutine set_uniform(this,nc,Xc,Wc,degree)
+        class(nurbs_surface), intent(inout) :: this
+        integer, intent(in) :: nc(:)
+        real(rk), intent(in) :: Xc(:,:)
+        real(rk), optional, intent(in) :: Wc(:)
+        integer, optional, intent(in) :: degree(:)
+        integer :: degrees(2)
+        real(rk), allocatable :: knot1_(:),knot2_(:)
+
+        if (.not.this%err%ok) return
+        call uniform_space(nc,Xc,degrees,this%err,degree)
+        if (.not.this%err%ok) return
+        call uniform_knots(nc(1),degrees(1),knot1_)
+        call uniform_knots(nc(2),degrees(2),knot2_)
+        call install_space(this,knot1_,knot2_,nc(:2),degrees,size(Xc,1),Xc,Wc)
+    end subroutine
+
+    !> Adopt generated knots only after all inputs pass. An absent control net defines a spline space.
+    pure subroutine install_space(this,knot1_,knot2_,counts,degrees,ncp,Xc,Wc)
+        class(nurbs_surface), intent(inout) :: this
+        real(rk), allocatable, intent(inout) :: knot1_(:),knot2_(:)
+        integer, intent(in) :: counts(2),degrees(2),ncp
+        real(rk), optional, intent(in) :: Xc(:,:),Wc(:)
+
+        call initialize_weights(this%Wc,Wc,ncp,this%rational,this%err)
+        if (.not.this%err%ok) return
+        call invalidate_samples(this,space_changed=.true.)
+        call move_alloc(knot1_,this%knot1)
+        call move_alloc(knot2_,this%knot2)
+        this%degree=degrees
+        this%nc=counts
+        this%wrap_parameters=.false.
+        if (present(Xc)) then
+            this%Xc=Xc
+        else if (allocated(this%Xc)) then
+            deallocate(this%Xc)
         end if
-
-        if (any(degree(1:2) < 0) .or. any(nc(1:2) <= 0) .or. any(degree(1:2) >= nc(1:2)) .or. &
-            size(Xc, 1) /= nc(1)*nc(2) .or. size(Xc, 2) < 1) then
-            call this%err%set(&
-                code       = 103,&
-                severity   = debug_error,&
-                category   = "forcad_nurbs_surface",&
-                message    = "Invalid surface dimensions for generated knot-vector construction.",&
-                location   = "set4",&
-                suggestion = "Require degree >= 0, nc > degree per direction, size(Xc,1) == product(nc), and at least one coordinate dimension.")
-            return
-        end if
-
-        m = nc(1:2) + degree(1:2) + 1
-        allocate(knot1_(m(1)), knot2_(m(2)), source=0.0_rk)
-        knot1_(degree(1)+2:m(1)-degree(1)-1) = &
-            [(real(i,rk)/(nc(1)-degree(1)), i=1,nc(1)-degree(1)-1)]
-        knot2_(degree(2)+2:m(2)-degree(2)-1) = &
-            [(real(i,rk)/(nc(2)-degree(2)), i=1,nc(2)-degree(2)-1)]
-        knot1_(m(1)-degree(1):) = 1.0_rk
-        knot2_(m(2)-degree(2):) = 1.0_rk
-        call this%set1(knot1_, knot2_, Xc, Wc=Wc, degree=degree(1:2))
     end subroutine
     !===============================================================================
 

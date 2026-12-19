@@ -1,5 +1,7 @@
 ## Unreleased
 
+- NURBS constructors now distinguish ambiguous degrees from incompatible control nets. Studio’s Assistant can omit `degrees` when ForCAD can infer them and retry with explicit values if needed.
+- For `set`, incomplete wrapping flags now report 1141 (formerly 100). Dimension and knot failures previously grouped under 103 now identify the control net (1009–1012), knot vector (1101–1106), degree inference (1138–1140) or generated space (1142–1146).
 - Elevate the degree and subdivide knot spans in one `refine` call. Studio and the Assistant propagate tangential refinement across joined patches in one Undo step. Degree reduction can now report why it stopped, alongside the accepted count and error bound.
 - Check a proposed or stored multipatch connection with `check_connection`. Studio and the Assistant report the cause for each failed join. A local edit rechecks affected joins when the rest of the assembly is known to be valid.
 - Multipatch `connect` diagnostics now use 1417 for invalid patch IDs (formerly 201), 1418 for sides (202), 1419–1420 for continuity and reparameterization (203) and 1421 for incompatible traces (204). Interface evaluation, weight and homogeneous coefficient failures in `cmp_dof_constraint` now use 1422–1424 (formerly 204).

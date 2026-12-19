@@ -97,6 +97,25 @@ Check `patch%err%has_error()` before using a result. A warning can accompany a u
 
 Read the cause with `%get_code()`, `%get_category()`, `%get_location()`, `%get_message()`, `%get_suggestion()` and `%get_severity()`. Use `%format()` for plain text. A parametric model's `%message()` also includes the affected sample and feature when available.
 
+### Constructor dimensions
+
+With full knot vectors and `Xc`, `set` can infer the degrees. For a curve, subtract the number of point rows plus one from the knot count. For a surface or volume, ForCAD first tries each leading knot multiplicity minus one. If those degrees do not fit, exactly one valid combination must match the row count. The first parameter direction varies fastest.
+
+For example, two knot vectors of length six with distinct knots and twelve points can define either a \(4 \times 3\) or a \(3 \times 4\) net. Use `call surface%set(u,v,Xc,degree=[1,2])` for the first layout or `degree=[2,1]` for the second. In an Assistant `nurbs` step, the corresponding field is `degrees`.
+
+| Code | Cause | Correction |
+| --- | --- | --- |
+| 1009–1010 | Missing or nonpositive control counts | Supply a positive count per direction. |
+| 1011–1012 | The product of control counts overflows or differs from the point count | Split an oversized net or supply one row per control point. |
+| 1138 | Several degree combinations fit | Give the degree in each direction. |
+| 1139 | No degree combination fits | Check the knot lengths and the number of point rows. |
+| 1140–1141 | Incomplete degree or wrapping array | Supply one value per direction. |
+| 1142 | Knot count exceeds the index range | Reduce the number of controls or repeated knots. |
+| 1143–1145 | Inconsistent breakpoints or continuities | Supply strictly increasing breakpoints and a continuity from \(-1\) to \(p\) for each one. The value \(p\) omits that breakpoint. |
+| 1146 | Precision cannot distinguish the uniform spans | Reduce the span count or increase the real precision. |
+
+The breakpoint constructor also accepts a spline space without `Xc` for fitting. If weights are supplied, their count must still match the control count.
+
 ### Control edits
 
 Curves, surfaces and volumes use the same `geometry` diagnostics. The location identifies `set`, `modify_xc` or `modify_wc`. Control indices start at one.

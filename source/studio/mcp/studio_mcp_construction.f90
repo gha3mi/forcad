@@ -1,6 +1,4 @@
 module studio_mcp_construction
-    use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
-    use forcad_utils, only: valid_knot_vector
     use qt, only: QJsonValue_Double,QJsonValue_Bool, QJsonArray, QJsonObject, QJsonValue_Array, QJsonValue_Object
     use studio_construction_draft, only: construction_draft,prepare_draft,prepare_single_draft,section_preview,section_preview_spec
     use studio_mcp_design, only: linked_primitive,linked_profile
@@ -57,12 +55,12 @@ contains
         call linked_primitive(s,args,result,handled,error)
         if(handled)return
         if(args%contains('assembly').or.args%contains('expected'))then
-            call prepare_model_draft(s,args,draft,error)
+            call prepare_model_draft(s,args,draft,error,result)
             if(len(error)>0)return
         else
             allocate(draft)
             draft%assembly=''
-            call parse_construction(s,args,draft%patches,draft%names,error)
+            call parse_construction(s,args,draft%patches,draft%names,error,result)
             if(len(error)>0)return
             draft%ready=.true.
             draft%summary=''
@@ -71,7 +69,9 @@ contains
         if(len(error)==0)call describe_selection(s,result)
     end subroutine build_model
 
-    subroutine parse_construction(s,args,patches,names,error,specs,boundaries)
+    subroutine parse_construction(s,args,patches,names,error,result,specs,boundaries)
+        type(QJsonObject),intent(inout) :: result
+        type(debug) :: issue
         type(boundary_preview),allocatable,optional,intent(out) :: boundaries(:)
         type(boundary_preview),allocatable :: all_boundaries(:)
         type(section_preview_spec),allocatable,optional,intent(out) :: specs(:)
@@ -128,7 +128,7 @@ contains
             if(steps(outputs(i))%op=='existing'.or.any(outputs(:i-1)==outputs(i)))return
         end do
         if(present(boundaries))then
-            call build_model_plan(steps,candidates,labels,error,s%document%patches,all_boundaries)
+            call build_model_plan(steps,candidates,labels,error,s%document%patches,all_boundaries,issue)
             if(len(error)==0)then
                 allocate(boundaries(size(outputs)))
                 do i=1,size(outputs)
@@ -141,8 +141,9 @@ contains
                 end do
             end if
         else
-            call build_model_plan(steps,candidates,labels,error,s%document%patches)
+            call build_model_plan(steps,candidates,labels,error,s%document%patches,diagnostic=issue)
         end if
+        if(.not.issue%ok)call describe_diagnostic(result,issue)
         if(len(error)>0)return
         allocate(patches(size(outputs)))
         names=labels(outputs)
@@ -196,13 +197,14 @@ contains
         end if
         error='Supply steps, optional output step numbers, and an optional assembly name and intended joins.'
         if(.not.only_fields(args,'|steps|outputs|assembly|expected|offset|limit|'))return
-        call prepare_model_draft(s,args,draft,error)
+        call prepare_model_draft(s,args,draft,error,result)
         if(len(error)>0)return
         call display_construction_draft(s,draft)
         call describe_draft(s%construction,offset,limit,result)
     end subroutine
 
-    subroutine prepare_model_draft(s,args,draft,error)
+    subroutine prepare_model_draft(s,args,draft,error,result)
+        type(QJsonObject),intent(inout) :: result
         type(studio_t),intent(in) :: s
         type(QJsonObject),intent(in) :: args
         character(:),allocatable,intent(out) :: error
@@ -219,7 +221,7 @@ contains
         draft%assembly=trim(args%stringValue('assembly'))
         if(args%contains('assembly').and.len(draft%assembly)==0)return
         if(args%contains('expected').and.len(draft%assembly)==0)return
-        call parse_construction(s,args,patches,names,error,specs,boundaries)
+        call parse_construction(s,args,patches,names,error,result,specs,boundaries)
         if(len(error)>0)return
         call move_alloc(patches,draft%patches)
         call move_alloc(names,draft%names)
@@ -1033,38 +1035,39 @@ contains
         type(QJsonArray) :: knots,points,row,wrap
         integer,allocatable :: degrees(:)
         real(dp),allocatable :: xyz(:)
-        integer :: i,j,n,controls
+        integer :: i,j,n
         valid=.false.
         if(.not.only_fields(args,'|op|name|degrees|knots|points|weights|wrap|frame|'))return
-        if(.not.integer_array_arg(args,'degrees',degrees,1,3,huge(1)-1,minimum=0))return
         if(args%valueType('knots')/=QJsonValue_Array.or.args%valueType('points')/=QJsonValue_Array)return
-        step%rank=size(degrees)
+        if(args%contains('degrees'))then
+            if(.not.integer_array_arg(args,'degrees',degrees,1,3,huge(1)-1,minimum=0))return
+        end if
+        knots=args%arrayValue('knots')
+        step%rank=knots%size()
+        valid=step%rank>=1.and.step%rank<=3
+        if(allocated(degrees))valid=valid.and.size(degrees)==step%rank
+        if(.not.valid)then
+            call knots%delete()
+            return
+        end if
         allocate(step%spline)
         associate(data=>step%spline)
-            data%degree(:step%rank)=degrees
-            knots=args%arrayValue('knots')
-            n=1
-            valid=knots%size()==step%rank
+            data%infer_degrees=.not.allocated(degrees)
+            if(allocated(degrees))data%degree(:step%rank)=degrees
             do i=1,step%rank
-                if(.not.valid)exit
                 valid=knots%typeAt(i-1)==QJsonValue_Array
                 if(.not.valid)exit
                 row=knots%arrayAt(i-1)
-                controls=row%size()-degrees(i)-1
-                valid=controls>degrees(i).and.all([(row%typeAt(j)==QJsonValue_Double,j=0,row%size()-1)])
-                if(valid)then
-                    data%axes(i)%knots=row%toDoubles()
-                    valid=valid_knot_vector(data%axes(i)%knots,controls,degrees(i)).and.n<=huge(1)/controls
-                end if
+                valid=row%size()>=2.and.all([(row%typeAt(j)==QJsonValue_Double,j=0,row%size()-1)])
+                if(valid)data%axes(i)%knots=row%toDoubles()
                 call row%delete()
                 if(.not.valid)exit
-                data%counts(i)=controls
-                n=n*controls
             end do
             call knots%delete()
             if(.not.valid)return
             points=args%arrayValue('points')
-            valid=points%size()==n
+            n=points%size()
+            valid=n>0
             if(valid)allocate(data%points(n,3),source=0.0_dp)
             do i=1,n
                 if(.not.valid)exit
@@ -1075,7 +1078,6 @@ contains
                 if(valid)valid=all([(row%typeAt(j)==QJsonValue_Double,j=0,row%size()-1)])
                 if(valid)then
                     xyz=row%toDoubles()
-                    valid=all(ieee_is_finite(xyz))
                     data%points(i,:size(xyz))=xyz
                 end if
                 call row%delete()
@@ -1083,11 +1085,8 @@ contains
             call points%delete()
             if(.not.valid)return
             if(args%contains('weights'))then
-                valid=real_array_arg(args,'weights',xyz,n)
+                valid=real_array_arg(args,'weights',data%weights)
                 if(.not.valid)return
-                valid=all(xyz>0.0_dp)
-                if(.not.valid)return
-                data%weights=xyz
             end if
             if(args%contains('wrap'))then
                 valid=args%valueType('wrap')==QJsonValue_Array

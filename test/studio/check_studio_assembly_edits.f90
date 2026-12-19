@@ -101,6 +101,7 @@ contains
         call check_assistant_assembly_inspection()
         call check_assistant_mesh_preview()
         call check_connected_extension()
+        call check_nurbs_construction()
         call check_parameter_edits()
         call check_wrapped_volume()
         call check_mesh_split()
@@ -513,6 +514,72 @@ contains
             call json%delete()
             call state%window%delete()
         end subroutine
+
+        subroutine check_nurbs_construction()
+            type(studio_t),target :: state
+            type(QJsonDocument) :: json
+            type(QJsonObject) :: args,result,reported
+            type(nurbs_surface) :: surface
+            character(*),parameter :: start='{"steps":[{"op":"nurbs","name":"Panel",'
+            character(*),parameter :: net='"knots":[[0,1,2,3,4,5],[0,1,2,3,4,5]],'// &
+                '"points":[[0,0],[1,0],[2,0],[3,0],[0,1],[1,1],[2,1],[3,1],[0,2],[1,2],[2,2],[3,2]]}]}'
+            real(rk),parameter :: knots(6)=[0,1,2,3,4,5]
+            real(rk) :: xyz(12,3)
+            integer(int64) :: before
+            integer :: i
+
+            call initialize_state(state)
+            call build_ui(state,empty_document=.true.)
+            call new_studio_project(state,output_dir)
+            before=document_undo_stamp(state%document)
+            do i=1,12
+                xyz(i,:)=real([mod(i-1,4),(i-1)/4,0],rk)
+            end do
+            call surface%set(knots,knots,xyz)
+            json=QJsonDocument_fromJson(start//net)
+            args=json%object()
+            call execute_operation(state,'preview_model',args,result)
+            reported=result%objectValue('diagnostic')
+            associate(issue=>surface%err)
+                call check('An ambiguous preview returns the original core diagnostic',issue%get_code()==1138.and. &
+                    .not.result%boolValue('ok').and.reported%intValue('code')==issue%get_code().and. &
+                    reported%stringValue('category')==issue%get_category().and.reported%stringValue('location')==issue%get_location().and. &
+                    reported%stringValue('message')==issue%get_message().and.reported%stringValue('suggestion')==issue%get_suggestion().and. &
+                    reported%stringValue('severity')=='error'.and..not.allocated(state%construction))
+            end associate
+            call reported%delete()
+            call result%delete()
+            call execute_operation(state,'build_model',args,result)
+            reported=result%objectValue('diagnostic')
+            call check('Ambiguous direct construction leaves the project unchanged',.not.result%boolValue('ok').and. &
+                reported%intValue('code')==1138.and.document_undo_stamp(state%document)==before)
+            call reported%delete()
+            call result%delete()
+            call args%delete()
+            call json%delete()
+
+            json=QJsonDocument_fromJson(start//'"degrees":[1,2],'//net)
+            args=json%object()
+            call execute_operation(state,'build_model',args,result)
+            call check('Explicit degrees resolve the same control net',result%boolValue('ok').and. &
+                .not.result%contains('diagnostic').and.document_undo_stamp(state%document)/=before)
+            call result%delete()
+            call args%delete()
+            call json%delete()
+            call undo_document_edit(state%document,undone)
+            call check('One Undo removes the corrected surface',undone%changed.and.document_undo_stamp(state%document)==before)
+
+            json=QJsonDocument_fromJson(start//'"knots":[[0,0,1,1],[0,0,1,1]],"weights":[1,2,1,1],'// &
+                '"points":[[0,0],[1,0],[0,1],[1,1]]}]}')
+            args=json%object()
+            call execute_operation(state,'build_model',args,result)
+            call check('The Assistant can omit unambiguous degrees on a rational surface',result%boolValue('ok').and. &
+                document_undo_stamp(state%document)/=before)
+            call result%delete()
+            call args%delete()
+            call json%delete()
+            call state%window%delete()
+        end subroutine check_nurbs_construction
 
         subroutine check_parameter_edits()
             use studio_multipatch_refinement, only: edit_document_knots,move_document_knots
