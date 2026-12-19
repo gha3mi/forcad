@@ -38,12 +38,12 @@ extern "C" QLineEdit *studio_table_editor(QTableWidget *table, int row, int colu
     return qobject_cast<QLineEdit *>(table->cellWidget(row, column));
 }
 
-extern "C" void studio_persistent_editor(QTableWidget *table, int row, int column, bool open)
+extern "C" void studio_persistent_editor(QTableWidget *table, int row, int column, int open)
 {
     auto *item = table->item(row, column);
     if (!item)
         return;
-    if (open) {
+    if (open != 0) {
         table->openPersistentEditor(item);
     } else {
         // Qt can defer deletion until the next event loop iteration.

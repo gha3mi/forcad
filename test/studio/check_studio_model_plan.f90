@@ -4,7 +4,7 @@ module forcad_test_studio_model_plan
     use studio_forcad, only: radial_volume_station, stage_radial_volume
     use studio_forcad, only: multipatch_join
     use studio_mcp_construction, only: preview_model
-    use studio_state, only: studio_t
+    use studio_state, only: studio_t, initialize_state
     use qt, only: QJsonDocument, QJsonDocument_fromJson, QJsonObject
     use studio_model_plan, only: model_step, build_model_plan, model_plan_text
     use studio_forcad, only: native_patch_kind, stage_studio_construction, sweep_operation
@@ -41,6 +41,7 @@ contains
         real(rk), parameter :: knots(4) = [0.0_rk,0.0_rk,1.0_rk,1.0_rk]
         real(rk), allocatable :: endpoint(:)
 
+        call initialize_state(state)
         levels(1)%radius=2.0_rk
         levels(2)%z=1.0_rk
         levels(2)%radius=1.0_rk

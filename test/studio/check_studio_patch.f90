@@ -3,7 +3,7 @@ module forcad_test_studio_patch
     use forcad, only: rk
     use qt, only: QJsonObject, QJsonArray
     use studio_mcp_inspection, only: inspect_patch, query_closest_point, describe_probe
-    use studio_state, only: studio_t
+    use studio_state, only: studio_t, initialize_state
     use studio_single_patch, only: single_patch_info, single_patch_plot, read_single_patch, read_single_patch_plot, &
         single_patch_controls, read_single_patch_controls, &
         add_single_patch, commit_single_patch_interval, commit_single_patch_knot, set_active_patch
@@ -31,6 +31,7 @@ contains
         integer :: rank, id, inserted
         character(:), allocatable :: error
 
+        call initialize_state(studio)
         studio%home_active=.false.
         do rank = 1, 3
             call add_single_patch(rank, 1, trim(names(rank)), id, error, catalog=studio%document%patches)
@@ -144,6 +145,7 @@ contains
         logical :: changed,valid
         character(:),allocatable :: error
 
+        call initialize_state(studio)
         studio%home_active=.false.
         do i=1,3
             call construct_studio_primitive(shapes(i),'Query fixture',origin,extent,kind,id,error,catalog=studio%document%patches)

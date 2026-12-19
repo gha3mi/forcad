@@ -25,7 +25,7 @@ module forcad_test_studio_widgets
         orbit_live_viewport
     use studio_display_refinement, only: watch_panel_scroll, refined_frame_ready, connect_display_refinement, &
         request_display_refinement, finish_display_refinement, display_grid_current
-    use, intrinsic :: iso_c_binding, only: c_double
+    use, intrinsic :: iso_c_binding, only: c_double, c_ptr, c_associated
     use studio_signals, only: connect_notification
     use studio_canvas_construction, only: finish_canvas_construction, construction_click, construction_move, &
         construction_release, cancel_canvas_construction
@@ -37,7 +37,7 @@ module forcad_test_studio_widgets
         clear_selection_command, fit_scene_command, fit_around_panels_command, project_show_all_command, grid_snap, &
         home_command, resume_project_command, grid_spacing_command, view_ribbon_tab, project_ribbon_tab, quality_balanced, &
         frame_choice_command, construction_command, inspect_design_command, loft_command, project_rename_command, &
-        model_ribbon_tab, measure_geometry_command, apply_interval_command, mesh_sizing_command, &
+        model_ribbon_tab, measure_geometry_command, apply_interval_command, mesh_sizing_command, reset_controls_command, &
         toggle_patch_inspection_command, mesh_ribbon_tab, show_knots_command, domain_probe_command, domain_split_command, &
         edit_interval_axis_base, insert_knot_command, remove_knot_command, split_patch_command, refine_command, &
         elevate_degree_command, reduce_degree_command, insert_assembly_knot_command, elevate_assembly_degree_command, &
@@ -125,6 +125,7 @@ contains
         integer :: i
         logical :: present_tiles, thumbnails, captions
 
+        call initialize_state(studio)
         call check_shared_control_table(ut,ti,output_dir)
         studio%pages = QStackedWidget()
         wired = .false.
@@ -819,8 +820,20 @@ contains
         call project_loading()
         call viewport_actions()
         call compact_status()
+        call reset_controls()
         call w%window%delete()
     contains
+        subroutine reset_controls()
+            type(c_ptr) :: ribbon,header
+
+            ribbon=w%widgets%ribbon_tabs%ptr
+            header=w%inspector%headers(1)%ptr
+            w%zoom=2.0_rk
+            call invoke_command(w,reset_controls_command)
+            call check('Reset restores the view and retains the native controls',abs(w%zoom-1.0_rk)<tol.and. &
+                c_associated(ribbon,w%widgets%ribbon_tabs%ptr).and.c_associated(header,w%inspector%headers(1)%ptr))
+        end subroutine
+
         subroutine inline_units()
             integer(int64) :: before
             logical :: ok
@@ -3127,6 +3140,7 @@ contains
         type(QSettings) :: settings
         logical :: restored
 
+        call initialize_state(reopened)
         settings = QSettings(path)
         call settings%beginGroup('workspace-v1')
         call settings%setValue('version', 1)
@@ -3314,6 +3328,7 @@ contains
         type(QScrollBar) :: bar
         logical :: deferred
 
+        call initialize_state(studio)
         panel = QScrollArea()
         studio%viewport_quality = quality_presentation
         studio%display_cache%panel_scroll_timer = QTimer(panel)
@@ -3343,6 +3358,7 @@ contains
         integer(int64) :: started, now, rate, bytes
         logical :: complete, replaced
 
+        call initialize_state(studio)
         call curve%set(knot=[0,0,0,1,1,1]*1.0_rk, Xc=reshape([0,1,2,0,2,0]*1.0_rk,[3,2]), degree=2)
         do i=1,n
             write(names(i),'(a,i0)') 'Curve ',i
@@ -3788,6 +3804,7 @@ contains
         real(rk) :: x,y,point(3)
         integer :: kind,id,copy,mesh,part,cell,face
         logical :: ok
+        call initialize_state(state)
         call reset_project_document(state%document,.false.)
         call set_document_project_directory(state%document,directory)
         call make_coordinate_frame([3.0_rk,4.0_rk,5.0_rk],[1.0_rk,0.0_rk,1.0_rk],[-1.0_rk,0.0_rk,1.0_rk],f,ok)

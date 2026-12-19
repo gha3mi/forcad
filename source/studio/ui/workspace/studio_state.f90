@@ -371,40 +371,40 @@ module studio_state
     end type
 
     type :: studio_t
-        type(parameter_panel) :: parameters
+        type(parameter_panel), allocatable :: parameters
         type(studio_callback_t) :: callback
         type(construction_draft),allocatable :: construction
         type(QWidget) :: tool_strip,frame_row
-        type(tool_strip_controls) :: strip
-        type(frame_alignment) :: alignment
-        type(coordinate_fields) :: coordinates
-        type(unit_controls) :: unit_tool
+        type(tool_strip_controls), allocatable :: strip
+        type(frame_alignment), allocatable :: alignment
+        type(coordinate_fields), allocatable :: coordinates
+        type(unit_controls), allocatable :: unit_tool
         logical :: transform_visible=.false.
         type(interface_review),allocatable :: interfaces
         integer(int64) :: interface_serial=0
         integer(int64) :: construction_serial=0
-        type(viewport_deformation_editor) :: deformation
-        type(canvas_mesh_sizing) :: mesh_tool
+        type(viewport_deformation_editor), allocatable :: deformation
+        type(canvas_mesh_sizing), allocatable :: mesh_tool
         type(mesh_update_queue) :: mesh_updates
         type(measurement_annotation) :: annotation
-        type(ruler_extraction) :: extraction
-        type(canvas_construction) :: tool
-        type(patch_refinement_tool) :: refinement
-        type(offset_copy_tool) :: copy_tool
-        type(boundary_fill_tool) :: fill_tool
-        type(viewport_control_fields) :: control_fields
+        type(ruler_extraction), allocatable :: extraction
+        type(canvas_construction), allocatable :: tool
+        type(patch_refinement_tool), allocatable :: refinement
+        type(offset_copy_tool), allocatable :: copy_tool
+        type(boundary_fill_tool), allocatable :: fill_tool
+        type(viewport_control_fields), allocatable :: control_fields
         type(selection_set_t) :: selection
         type(selection_set_t) :: isolation
         type(selection_set_t) :: assistant_focus
         type(qt_string), allocatable :: isolation_mesh_names(:)
         logical :: applying_selection=.false.
-        type(workspace_widgets_t) :: widgets
+        type(workspace_widgets_t), allocatable :: widgets
         type(studio_action_binding_t) :: action_bindings(384)
         integer :: action_count=0
         type(studio_document_t) :: document
         type(studio_document_tabs_t) :: project_tabs
         type(workspace_diagnostic_t) :: diagnostic
-        type(studio_inspector_t) :: inspector
+        type(studio_inspector_t), allocatable :: inspector
         type(QMainWindow) :: window
         type(window_frame) :: frame
         type(QStackedWidget) :: pages
@@ -493,7 +493,7 @@ module studio_state
         integer :: selected_mesh=0, mesh_cell(3)=0
         type(interface_display) :: join_view
         type(interface_path),allocatable :: interface_paths(:)
-        type(interface_bar) :: join_bar
+        type(interface_bar), allocatable :: join_bar
         logical :: mesh_pick=.false., mesh_only=.false.
         logical :: mesh_shaded=.true.
         integer :: mesh_view=mesh_exterior, mesh_layer_axis=3, mesh_layer_index=1
@@ -670,6 +670,14 @@ contains
 
     subroutine initialize_state(s)
         type(studio_t), intent(inout) :: s
+        ! Keep the Qt control trees out of the inline workspace layout. They belong
+        ! to the window and must retain their handles when a project is reset.
+        if(.not.allocated(s%widgets))then
+            allocate(s%widgets,s%inspector,s%parameters,s%strip)
+            allocate(s%alignment,s%coordinates,s%unit_tool,s%control_fields)
+            allocate(s%tool,s%copy_tool,s%fill_tool,s%extraction)
+            allocate(s%deformation,s%mesh_tool,s%refinement,s%join_bar)
+        end if
         call initialize_studio_patch_catalog(s%document%patches)
         ! Reset presentation controls while retaining native patches and Qt handles.
         s%u=0.35_dp; s%v=0.70_dp; s%w=0.45_dp

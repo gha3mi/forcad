@@ -1,6 +1,6 @@
 module forcad_test_studio_diagnostics
     use forunittest, only: unit_tests
-    use studio_state, only: studio_t
+    use studio_state, only: studio_t, initialize_state
     use fordebug, only: debug,debug_warning,debug_info
     use studio_diagnostics, only: record_studio_diagnostic,studio_diagnostic_summary
     use studio_single_patch, only: set_active_patch, read_single_patch_scene
@@ -20,6 +20,8 @@ contains
         type(debug) :: issue
         logical :: repeated
 
+        call initialize_state(first)
+        call initialize_state(second)
         first%document%show_templates = .false.
         second%document%show_templates = .false.
         call issue%set(code=2055,category='workspace',location='edit_patch',message='First operation failed', &

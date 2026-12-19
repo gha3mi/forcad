@@ -201,6 +201,7 @@ contains
             real(rk) :: actual(3)
             logical :: ok
             character(:),allocatable :: file
+            call initialize_state(state)
             file=output_dir//'working-frames.fcad'
             call reset_project_document(project,.false.)
             call set_document_project_directory(project,output_dir)
@@ -314,6 +315,7 @@ contains
             type(mesh_publication_t) :: generated
             character(:),allocatable :: ticket
             integer :: prior_mesh
+            call initialize_state(state)
             call open_project_document(state%document,path,error)
             call check_error()
             target=read_document_mesh_source(state%document,kind,0,first,0)
@@ -426,6 +428,7 @@ contains
             integer :: group,id,rank,i
 
             ! Two square annuli. Increasing radius along V reverses the orientation.
+            call initialize_state(state)
             call reset_project_document(state%document,.false.)
             call set_document_project_directory(state%document,output_dir)
             xyz(:5,1)=[1,0,-1,0,1]
@@ -861,6 +864,7 @@ contains
             real(rk) :: normal(3),point(3),direction(3)
             real(rk),allocatable :: xyz(:)
 
+            call initialize_state(state)
             call open_project_document(state%document,path,error)
             call check_error()
             count=single_patch_count(3,catalog=state%document%patches)
@@ -977,6 +981,7 @@ contains
             type(debug) :: diagnostic
             integer(int64) :: before
             character(:),allocatable :: revision
+            call initialize_state(state)
             call reset_project_document(state%document,.false.)
             before=document_undo_stamp(state%document)
             json=QJsonDocument_fromJson('{"steps":[{"op":"box","name":"First","origin":[0,0,0],"values":[1,1,1]},'// &
@@ -1193,6 +1198,7 @@ contains
             type(QJsonObject) :: args,result
             character(:),allocatable :: original
 
+            call initialize_state(studio)
             studio%home_active=.false.
             call open_project_document(studio%document,path,error)
             call check_error()
@@ -1249,6 +1255,7 @@ contains
             type(studio_tool_effect) :: effect
             integer :: reviewed_id
 
+            call initialize_state(studio)
             studio%home_active=.false.
             call open_project_document(studio%document,path,error)
             call check_error()
@@ -1345,6 +1352,7 @@ contains
             type(mesh_publication_t) :: built
             type(document_undo_result_t) :: undo
             integer :: counts(3,2)
+            call initialize_state(studio)
             call open_project_document(studio%document,path,error)
             call check_error()
             revision=interface_preview_revision(studio)
@@ -1970,6 +1978,7 @@ contains
             catalog=studio_mcp_catalog()
             schema=studio_mcp_tool_schema(catalog,'preview_model')
             allocate(state)
+            call initialize_state(state)
             do i=1,size(requests)
                 json=QJsonDocument_fromJson(trim(requests(i)))
                 object=json%object()
@@ -2226,6 +2235,7 @@ contains
             type(QJsonArray) :: page,xyz
             integer :: axis
 
+            call initialize_state(studio)
             allocate(studio%deformation%draft,source=edit)
             studio%deformation%target='Test assembly'
             args=QJsonObject()

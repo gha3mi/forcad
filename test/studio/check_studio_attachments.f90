@@ -78,7 +78,7 @@ contains
         use qt, only: QPlainTextEdit, QListWidget, qt_string
         use studio_assistant_suggestions, only: populate_suggestions, insert_suggestion
         use studio_chat_attachment, only: prepare_studio_attachments
-        use studio_state, only: studio_t
+        use studio_state, only: studio_t, initialize_state
         type(unit_tests), intent(inout) :: ut
         integer, intent(inout) :: ti
         character(*), intent(in) :: output_dir
@@ -90,6 +90,7 @@ contains
         character(:), allocatable :: error
         integer :: i, unit
 
+        call initialize_state(studio)
         edit = QPlainTextEdit()
         choices = QListWidget()
         call edit%insertPlainText('/mes')

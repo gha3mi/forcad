@@ -20,11 +20,10 @@ submodule(studio_ui) studio_ui_parameters
             type(c_ptr) :: editor
         end function
         subroutine studio_persistent_editor(table,row,column,opened) bind(C)
-            use, intrinsic :: iso_c_binding, only: c_ptr,c_int,c_bool
+            use, intrinsic :: iso_c_binding, only: c_ptr,c_int
             implicit none(type,external)
             type(c_ptr),value :: table
-            integer(c_int),value :: row,column
-            logical(c_bool),value :: opened
+            integer(c_int),value :: row,column,opened
         end subroutine
     end interface
 contains
@@ -451,7 +450,7 @@ contains
     ! Keep both draft cells editable without relying on the platform's
     ! focus-out order. Existing rows still create editors only on demand.
     subroutine draft_editors(s,opened)
-        use, intrinsic :: iso_c_binding, only: c_bool
+        use, intrinsic :: iso_c_binding, only: c_int
         type(studio_t),intent(inout),target :: s
         logical,intent(in) :: opened
         type(QLineEdit) :: field
@@ -461,7 +460,7 @@ contains
         associate(v=>s%parameters)
             row=size(v%ids)
             do column=0,1
-                call studio_persistent_editor(v%table%ptr,row,column,logical(opened,c_bool))
+                call studio_persistent_editor(v%table%ptr,row,column,merge(1_c_int,0_c_int,opened))
             end do
             if(.not.opened)return
             call field%attach(studio_table_editor(v%table%ptr,row,0))
