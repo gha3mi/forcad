@@ -1,4 +1,6 @@
 module studio_mcp_design
+    use fordebug, only: debug
+    use studio_mcp_inspection, only: describe_diagnostic
     use qt, only: QJsonArray,QJsonObject,QJsonValue_String,QJsonValue_Object,QJsonValue_Array
     use forcad, only: rk,coordinate_frame,world_frame,design_definition
     use studio_dimensions, only: feature_action
@@ -251,8 +253,10 @@ contains
         type(QJsonObject) :: item
         type(QJsonArray) :: created
         integer :: id
+        type(debug) :: diagnostic
 
-        call create_design_patch(s%document%patches,edit,name,error)
+        call create_design_patch(s%document%patches,edit,name,error,diagnostic)
+        if(.not.diagnostic%ok)call describe_diagnostic(result,diagnostic)
         if(len(error)>0)return
         call on_assistant_model_created(s,0,edit%kind,edit%variant,0)
         id=s%document%patches%linked_feature(edit%kind,edit%variant)

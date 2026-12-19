@@ -2619,6 +2619,10 @@ contains
         vector=body%frame%axes(:,3)
         if (allocated(body%extra_values)) then
             axis=[body%lengths(2:),body%extra_values(1)]
+            if (all(axis==0)) then
+                vector=0
+                return
+            end if
             axis=axis/maxval(abs(axis))
             vector=body%frame%vector_to_world(axis/norm2(axis))
         end if
@@ -2758,12 +2762,6 @@ contains
             case(refinement,insertion,subdivision,extraction,section,control,weight,deformation)
                 call edit_shape(rule%op,rule%selector,x,self%nodes(parent)%output,frame,output,error)
             case(extrusion)
-                if (size(x)==4) then
-                    if (all(x(2:)==0)) then
-                        error='Choose a nonzero extrusion direction.'
-                        return
-                    end if
-                end if
                 vector=extrusion_vector(output)
                 associate(profile=>self%nodes(parent)%output)
                     if (allocated(profile%curve)) then
@@ -2913,9 +2911,6 @@ contains
         if (rule%op==filling) then
             error='Fill requires four curves or six surfaces.'
             if (n/=2*(rank+1)) return
-        else
-            error='Loft degree must be lower than the number of sections.'
-            if (int(x(1))>=n) return
         end if
         if (rank==1) then
             allocate(curves(n),output%surface)

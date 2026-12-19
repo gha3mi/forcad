@@ -115,7 +115,7 @@ contains
         integer :: kind
         kind=distance
         select case(op)
-        case(rectangle,circle,box,cylinder,tube,sweeping,fillet,chamfer)
+        case(rectangle,circle,box,cylinder,tube,fillet,chamfer)
             kind=positive
         case(sketch)
             if (angular) kind=angle
@@ -171,7 +171,6 @@ contains
                 error='Expected an integer in the supported range.'
             end if
         end if
-        if (op==extrusion.and.i==1.and.value==0) error='Use a nonzero signed extrusion distance.'
     end subroutine
 
     integer function dimension(body) result(n)
@@ -385,14 +384,10 @@ contains
         case(revolution)
             axis=frame%vector_to_world(x(:3))
             pivot=frame%point_to_world(x(5:7))
-            if (all(axis==0).or.x(4)==0.or.abs(x(4))>2*acos(-1.0_rk)) then
-                error='Use a nonzero axis and a signed angle of at most one turn.'
-                return
-            end if
             if (allocated(source%curve)) then
-                output%surface=revolve(source%curve,pivot,axis,x(4))
+                output%surface=revolve(source%curve,pivot,axis,x(4),single_turn=.true.)
             else
-                output%volume=revolve(source%surface,pivot,axis,x(4))
+                output%volume=revolve(source%surface,pivot,axis,x(4),single_turn=.true.)
             end if
         case(sweeping)
             if (.not.allocated(path%curve)) then

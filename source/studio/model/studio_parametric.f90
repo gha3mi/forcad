@@ -1,5 +1,6 @@
 ! Publish only changed Core outputs into a document's native patch catalog.
 module studio_parametric
+    use fordebug, only: debug
     use forcad, only: rk,coordinate_frame
     use studio_forcad, only: point_shape,line_shape,circle_shape,arc_shape,rectangle_shape,box_shape,cylinder_shape, &
         tube_shape,revolve_operation
@@ -94,7 +95,8 @@ contains
         edit%origin=frame%point_to_local(origin)
     end subroutine
 
-    subroutine create_design_patch(catalog,edit,name,error)
+    subroutine create_design_patch(catalog,edit,name,error,diagnostic)
+        type(debug),optional,intent(out) :: diagnostic
         type(studio_patch_catalog),intent(inout) :: catalog
         type(dimension_edit),intent(inout) :: edit
         character(*),intent(in) :: name
@@ -109,7 +111,7 @@ contains
         if(edit%variant/=catalog%patch_count(edit%kind)+1)return
         associate(design=>catalog%design)
             edit%keep=design%model%definition_count()
-            call apply_design_change(design,edit,.true.,error)
+            call apply_design_change(design,edit,.true.,error,diagnostic=diagnostic)
             if(len(error)>0)return
             output=design%model%definition_count()
             call read_design_geometry(design,output,edit%kind,objects(1),error)

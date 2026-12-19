@@ -79,6 +79,12 @@ contains
         call design%set_parameter('Height','2*Width')
         call design%get_parameter('Height',x,editable=driving)
         call design%rectangle('Face','Width','Height')
+        rev=design%revision()
+        call design%extrude('Plate','Face',5,direction=[0,0,0])
+        call ut%test(ti)%check(name='Rejected extrusion keeps its cause and revision',group=group, &
+            res=design%err%get_code()==1206.and.design%revision()==rev.and.design%id('Plate')==0,expected=.true.)
+        ti=ti+1
+        call design%err%reset()
         call design%extrude('Plate','Face',5,direction=[3,0,4])
         call design%end_face('Top','Plate')
         call design%get_frame('Top',frame)
@@ -1759,6 +1765,12 @@ contains
         call design%rectangle('Lower',4,3)
         call design%set_frame('Axes')
         call design%move('Upper','Lower',[character(4) :: '0','0','Gap'],frame_name='Axes')
+        rev=design%revision()
+        call design%loft('Block',['Lower','Upper'],2)
+        call ut%test(ti)%check(name='Rejected loft degree keeps its cause and revision',group=group, &
+            res=design%err%get_code()==1231.and.design%revision()==rev.and.design%id('Block')==0,expected=.true.)
+        ti=ti+1
+        call design%err%reset()
         call design%loft('Block',['Lower','Upper'],1)
         call design%set_value('Gap',6.0_rk)
         call design%get_volume('Block',solid)

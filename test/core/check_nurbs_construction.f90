@@ -4073,6 +4073,80 @@ contains
     end subroutine forcad_nurbs_construction_0064
 
 
+    subroutine check_profile_errors(ut,ti)
+        use forcad_nurbs_construction, only: loft_matched_checked
+        use fordebug, only: debug_error
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(nurbs_curve) :: line,upper,path,bad
+        type(nurbs_surface) :: face,ruled
+        type(nurbs_volume) :: solid
+        real(rk),parameter :: zero(3)=0,up(3)=[0,0,1],pi=acos(-1.0_rk)
+        real(rk),parameter :: x(2,3)=reshape([1,2,0,0,0,0],[2,3])
+        character(:),allocatable :: detail
+        logical :: ok
+
+        call line%set(Xc=x)
+        face=extrude(line,[0.0_rk,1.0_rk,0.0_rk])
+        ruled=extrude(line,zero)
+        solid=extrude(face,zero)
+        ok=ruled%err%get_code()==1206.and.solid%err%get_code()==1206.and.solid%err%get_severity()==debug_error
+        ok=ok.and.solid%err%get_location()=='extrude'.and.solid%err%get_category()=='construction'
+        ok=ok.and.solid%err%get_suggestion()==ruled%err%get_suggestion().and.all(line%get_Xc()==x)
+        call ut%test(ti)%check(name='profile displacement',res=ok,expected=.true., &
+            msg='Curve and surface extrusion should give the same cause.',group='forcad_nurbs_construction')
+        ti=ti+1
+
+        ruled=revolve(line,zero,zero,-pi)
+        solid=revolve(face,zero,up,0.0_rk)
+        ok=ruled%err%get_code()==1208.and.solid%err%get_code()==1209
+        ruled=revolve(line,zero,up,3*pi,single_turn=.true.)
+        solid=revolve(face,zero,up,3*pi)
+        ok=ok.and.ruled%err%get_code()==1210.and.solid%err%ok
+        ruled=revolve(line,zero,up,-pi/2)
+        if (ruled%err%ok) ok=ok.and.norm2(ruled%cmp_Xg([1.0_rk,1.0_rk])-[0,-2,0])<100*epsilon(pi)
+        call ut%test(ti)%check(name='signed profile revolution',res=ok.and.ruled%err%ok,expected=.true., &
+            msg='Axis, angle, signed direction or optional single-turn limit was lost.',group='forcad_nurbs_construction')
+        ti=ti+1
+
+        call bad%set(Xc=x,Wc=[1.0_rk,-1.0_rk])
+        ruled=sweep(line,bad)
+        solid=sweep_follow(face,bad,0.1_rk)
+        ok=.not.bad%err%ok.and.ruled%err%get_code()==bad%err%get_code().and.solid%err%get_code()==bad%err%get_code()
+        call loft_matched_checked([line,bad],result=ruled,detail=detail)
+        ok=ok.and.ruled%err%get_message()==bad%err%get_message().and.ruled%err%get_location()==bad%err%get_location()
+        ok=ok.and.index(detail,trim(bad%err%get_message()))>0.and.index(detail,'Section 2')>0
+        ruled=extrude(bad,up)
+        ok=ok.and.ruled%err%get_code()==bad%err%get_code()
+        call ut%test(ti)%check(name='original construction cause',res=ok,expected=.true., &
+            msg='Construction replaced the rejected input diagnostic.',group='forcad_nurbs_construction')
+        ti=ti+1
+
+        call path%set(Xc=0*x)
+        ruled=sweep_follow(line,path,0.01_rk)
+        solid=sweep_follow(face,line,0.0_rk)
+        ok=ruled%err%get_code()==1215.and.solid%err%get_code()==1214
+        ruled=sweep_follow(line,line,0.01_rk,reference=[1.0_rk,0.0_rk,0.0_rk])
+        call ut%test(ti)%check(name='sweep tangent and reference',res=ok.and.ruled%err%get_code()==1216,expected=.true., &
+            msg='Path, tolerance and reference failures need different corrections.',group='forcad_nurbs_construction')
+        ti=ti+1
+
+        upper=line
+        call upper%translate_Xc(up)
+        call upper%insert_knots([0.25_rk],[1])
+        ruled=loft([line,upper])
+        ok=ruled%err%get_code()==1237
+        call loft_matched_checked([line,upper],[1.0_rk,1.0_rk],result=ruled,detail=detail)
+        ok=ok.and.ruled%err%get_code()==1233.and.detail==ruled%err%get_message()
+        call loft_matched_checked([line,upper],axes=[1,2],result=ruled,detail=detail)
+        ok=ok.and.ruled%err%get_code()==1147.and.ruled%err%get_location()=='reparameterize'
+        call loft_matched_checked([line,upper],result=ruled,detail=detail)
+        ok=ok.and.len(detail)==0.and.ruled%err%ok.and.line%get_nc()==2.and.upper%get_nc()==3
+        call ut%test(ti)%check(name='loft section retry',res=ok,expected=.true., &
+            msg='Check section order before matching and preserve the original sections.',group='forcad_nurbs_construction')
+        ti=ti+1
+    end subroutine
+
     subroutine check_general_construction(ut,ti)
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
@@ -4567,6 +4641,7 @@ contains
         call forcad_nurbs_construction_0063(ut, ti)
         call forcad_nurbs_construction_0064(ut, ti)
         call check_general_construction(ut,ti)
+        call check_profile_errors(ut,ti)
         call check_spatial_corners(ut,ti)
         call check_spatial_patterns(ut,ti)
         call check_profile_frames(ut,ti)

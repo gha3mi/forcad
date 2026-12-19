@@ -457,9 +457,13 @@ contains
                     do i=1,3
                         if(.not.input_value(t%axis_vector(i),vector(i)))return
                     end do
-                    if(maxval(abs(vector))==0)return
-                    vector=vector/maxval(abs(vector))
-                    t%direction=t%frame%vector_to_world(vector/norm2(vector))
+                    if(all(vector==0))then
+                        if(.not.any(t%command==[extrude_command,revolve_command,sweep_command]))return
+                        t%direction=0
+                    else
+                        vector=vector/maxval(abs(vector))
+                        t%direction=t%frame%vector_to_world(vector/norm2(vector))
+                    end if
                 end select
             end if
             t%axis_valid=.true.
@@ -588,7 +592,6 @@ contains
                 if(t%attach%isChecked())settings%attachment=t%reference_origin
                 if(t%sweep_mode%currentIndex()>0)then
                     if(.not.input_value(t%tolerance,tolerance))return
-                    if(tolerance<=0)return
                     settings%tolerance=model_length(tolerance,s%document%model_unit,t%unit)
                     if(t%sweep_mode%currentIndex()==2)settings%reference=t%direction
                 end if

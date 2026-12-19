@@ -122,7 +122,7 @@ contains
                     end if
                     call stage_studio_primitive(primitive,step%origin,step%values,objects(i),error,step%normal,step%frame)
                 else if(construction>0)then
-                    call stage_derived_step(step,construction,objects(:i-1),objects(i),error)
+                    call stage_derived_step(step,construction,objects(:i-1),objects(i),error,diagnostic)
                 else
                     error='This modeling operation is unavailable.'
                 end if
@@ -150,7 +150,8 @@ contains
         call extract_native_side(source%geometry,step%side,result%geometry,error)
     end subroutine
 
-    subroutine stage_derived_step(step,construction,earlier,result,error)
+    subroutine stage_derived_step(step,construction,earlier,result,error,diagnostic)
+        type(debug),optional,intent(out) :: diagnostic
         type(model_step), intent(in) :: step
         integer, intent(in) :: construction
         type(studio_native_patch), intent(in) :: earlier(:)
@@ -170,10 +171,10 @@ contains
             end do
             if(step%degree==0)then
                 call stage_studio_construction(construction,earlier(step%sections),result,error,match_sections=step%match_sections,orientations=step%orientations, &
-                    parameters=step%parameters,profile_frame=step%profile_frame)
+                    parameters=step%parameters,profile_frame=step%profile_frame,diagnostic=diagnostic)
             else
                 call stage_studio_construction(construction,earlier(step%sections),result,error,degree=step%degree,match_sections=step%match_sections,orientations=step%orientations, &
-                    parameters=step%parameters,profile_frame=step%profile_frame)
+                    parameters=step%parameters,profile_frame=step%profile_frame,diagnostic=diagnostic)
             end if
             return
         end if
@@ -190,7 +191,7 @@ contains
                 if(allocated(reference))reference=step%frame%vector_to_world(reference)
             end if
             call stage_studio_construction(construction,earlier(step%source:step%source),result,error, &
-                spine=earlier(step%spine),attachment=attachment,follow_tolerance=step%follow_tolerance,reference=reference,profile_frame=step%profile_frame)
+                spine=earlier(step%spine),attachment=attachment,follow_tolerance=step%follow_tolerance,reference=reference,profile_frame=step%profile_frame,diagnostic=diagnostic)
         else
             vector=step%values
             origin=step%origin
@@ -199,7 +200,7 @@ contains
                 origin=step%frame%point_to_world(origin)
             end if
             call stage_studio_construction(construction,earlier(step%source:step%source),result,error, &
-                vector=vector,axis_point=origin,angle_degrees=step%angle,profile_frame=step%profile_frame)
+                vector=vector,axis_point=origin,angle_degrees=step%angle,profile_frame=step%profile_frame,diagnostic=diagnostic)
         end if
     end subroutine stage_derived_step
 

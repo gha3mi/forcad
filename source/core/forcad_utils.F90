@@ -2524,7 +2524,7 @@ contains
         if (.not.err%ok) return
         ! Count signed matches directly so the most negative integer is safe to reject.
         if (size(axes)/=size(nc) .or. any([(count(axes==d .or. axes==-d)/=1,d=1,size(nc))])) then
-            call err%set(code=100,severity=debug_error,category="forcad_utils",location="reparameterize", &
+            call err%set(code=1147,severity=debug_error,category="parameterization",location="reparameterize", &
                 message="Axes must be a signed permutation of the patch directions.",suggestion="Use each direction exactly once.")
             return
         end if

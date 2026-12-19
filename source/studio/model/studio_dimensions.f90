@@ -1,6 +1,7 @@
 ! The patch catalog owns a lazy Core design. Bind by handle and geometry
 ! revision, never by a user-visible patch name or its position in the tree.
 module studio_dimensions
+    use fordebug, only: debug
     use, intrinsic :: iso_fortran_env, only: int64
     use forcad, only: parametric_model, coordinate_frame, nurbs_curve, nurbs_surface, nurbs_volume, rk
     use forcad_model_operations, only: rectangle,circle,box,polyline,arc,cylinder,tube,extrusion,revolution,translation
@@ -157,16 +158,19 @@ contains
         end if
     end function
 
-    subroutine take_design_error(design,error)
+    subroutine take_design_error(design,error,diagnostic)
+        type(debug),optional,intent(out) :: diagnostic
         class(studio_design_t),intent(inout) :: design
         character(:),allocatable,intent(out) :: error
         error=''
         if(design%model%err%ok)return
         error=design%model%message()
+        if(present(diagnostic))diagnostic=design%model%err
         call design%model%err%reset()
     end subroutine
 
-    subroutine bind_fields(design,fields,error,values)
+    subroutine bind_fields(design,fields,error,values,diagnostic)
+        type(debug),optional,intent(out) :: diagnostic
         class(studio_design_t),intent(inout) :: design
         type(dimension_field),intent(in) :: fields(:)
         character(:),allocatable,intent(out) :: error
@@ -194,7 +198,7 @@ contains
         else
             call design%model%set_parameters(names,formulas)
         end if
-        call take_design_error(design,error)
+        call take_design_error(design,error,diagnostic)
         if(len(error)>0.or..not.present(values))return
         do i=1,size(fields)
             if(all(powers(:,i)==0))cycle
@@ -285,7 +289,8 @@ contains
 
     ! Evaluate one append or one edit. Undo/redo use the very same Core
     ! definitions as creation, and the patch history owns the NURBS snapshots.
-    subroutine apply_design_change(design,edit,forward,error,changed)
+    subroutine apply_design_change(design,edit,forward,error,changed,diagnostic)
+        type(debug),optional,intent(out) :: diagnostic
         class(studio_design_t),intent(inout) :: design
         type(dimension_edit),intent(in) :: edit
         logical,intent(in) :: forward
@@ -300,14 +305,14 @@ contains
                     error='This parameter name is already in use.'
                     if(model%id(edit%parameter)/=0)return
                     call model%set_parameter(edit%parameter,edit%after)
-                    call take_design_error(design,error)
+                    call take_design_error(design,error,diagnostic)
                     if(len(error)>0)return
                     id=model%id(edit%parameter)
                     call reserve_links(design,id)
                     design%links(id)=design_binding(independent=.true.,angle=edit%angle,number=edit%number)
                 else
                     call model%discard_appended(edit%keep)
-                    call take_design_error(design,error)
+                    call take_design_error(design,error,diagnostic)
                 end if
                 return
             case(rename_parameter)
@@ -316,7 +321,7 @@ contains
                 else
                     call model%rename(edit%after,edit%parameter)
                 end if
-                call take_design_error(design,error)
+                call take_design_error(design,error,diagnostic)
                 return
             case(delete_parameter)
                 if(forward)then
@@ -324,7 +329,7 @@ contains
                 else
                     call model%restore_parameter(edit%source,edit%parameter,edit%before)
                 end if
-                call take_design_error(design,error)
+                call take_design_error(design,error,diagnostic)
                 if(len(error)>0)return
                 design%links(edit%source)%kind=merge(retired,0,forward)
                 design%removed=design%removed+merge(1,-1,forward)
@@ -334,7 +339,7 @@ contains
             end select
             if(edit%freeze)then
                 call model%freeze_features(edit%outputs,forward)
-                call take_design_error(design,error)
+                call take_design_error(design,error,diagnostic)
                 if(len(error)==0)design%links(edit%outputs)%frozen=forward
                 return
             end if
@@ -345,7 +350,7 @@ contains
                 else
                     call model%set_frame(key,edit%old_frame,changed=changed)
                 end if
-                call take_design_error(design,error)
+                call take_design_error(design,error,diagnostic)
                 return
             end if
             if(allocated(edit%parameter))then
@@ -354,12 +359,12 @@ contains
                 else
                     call model%set_parameter(edit%parameter,edit%before,changed)
                 end if
-                call take_design_error(design,error)
+                call take_design_error(design,error,diagnostic)
                 return
             end if
             if(.not.forward)then
                 call model%discard_appended(edit%keep)
-                call take_design_error(design,error)
+                call take_design_error(design,error,diagnostic)
                 return
             end if
             key=feature_name(edit%kind,edit%variant)
@@ -374,13 +379,13 @@ contains
                 frame=model%id(reference)
                 if(frame==0)then
                     call model%set_frame(reference,edit%base)
-                    call take_design_error(design,error)
+                    call take_design_error(design,error,diagnostic)
                     if(len(error)>0)return
                     frame=model%id(reference)
                 end if
             end if
-            call bind_fields(design,f,error)
-            if(len(error)==0)call construct(design,edit,key,error,reference)
+            call bind_fields(design,f,error,diagnostic=diagnostic)
+            if(len(error)==0)call construct(design,edit,key,error,reference,diagnostic)
             id=model%id(key)
             if(len(error)>0.or.id<=edit%keep+size(f))then
                 if(len(error)==0)error='Choose a parameter name distinct from the feature.'
@@ -415,7 +420,8 @@ contains
         call move_alloc(grown,design%links)
     end subroutine
 
-    subroutine construct(design,edit,key,error,reference)
+    subroutine construct(design,edit,key,error,reference,diagnostic)
+        type(debug),optional,intent(out) :: diagnostic
         class(studio_design_t),intent(inout) :: design
         type(dimension_edit),intent(in) :: edit
         character(*),intent(in) :: key
@@ -460,7 +466,7 @@ contains
                 error='Unsupported linked feature.'
                 return
             end select
-            call take_design_error(design,error)
+            call take_design_error(design,error,diagnostic)
         end associate
     end subroutine
 

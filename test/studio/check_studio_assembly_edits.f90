@@ -1438,6 +1438,7 @@ contains
                 '"spine":2,"follow_tolerance":0.001,"reference":[0,0,1]}],"outputs":[3]}',1.0_rk,[0.0_rk,0.0_rk,0.0_rk],0,'parallel')
             call verify_profile_preview(state,'{"steps":['//profile//','//middle//','//last//',{"op":"loft","name":"Through",'// &
                 '"sections":[1,2,3],"parameters":[0,0,1]}],"outputs":[4]}',0.0_rk,[0.0_rk,0.0_rk,0.0_rk],0,'increasing')
+            call verify_construction_retry(state,profile)
             call verify_boundary_previews(state)
             call verify_pattern_previews(state)
             call verify_assistant_lattice_frames(state,path)
@@ -1721,6 +1722,64 @@ contains
             call result%delete()
         end subroutine
 
+        subroutine verify_construction_retry(state,profile)
+            use forcad, only: extrude
+            type(studio_t),intent(inout),target :: state
+            character(*),intent(in) :: profile
+            type(nurbs_curve) :: edge
+            type(nurbs_surface) :: failed
+            type(QJsonDocument) :: json
+            type(QJsonObject) :: args,result,reported
+            integer :: id,rank,prior,i
+            integer(int64) :: stamp,source_revision
+            character(:),allocatable :: request,tool
+            real(rk),parameter :: zero(3)=0,endpoint(3)=[2,0,0]
+            logical :: ok
+
+            call construct_studio_primitive(line_shape,'Source',zero,endpoint,rank,id,error,catalog=state%document%patches)
+            call check_error()
+            call edge%set(Xc=reshape([0.0_rk,2.0_rk,0.0_rk,0.0_rk,0.0_rk,0.0_rk],[2,3]))
+            failed=extrude(edge,zero)
+            stamp=document_undo_stamp(state%document)
+            source_revision=state%document%patches%patch_revision(1,id)
+            prior=single_patch_count(2,state%document%patches)
+            do i=1,3
+                if(i==1)then
+                    tool='preview_model'
+                    request='{"steps":['//profile//',{"op":"extrude","name":"Wall","source":1,"values":[0,0,0]}]}'
+                else
+                    tool='construct'
+                    request='{"op":"extrude","kind":"curve","profiles":['//integer_text(id)// &
+                        '],"name":"Wall","vector":[0,0,'//merge('0','5',i==2)//']}'
+                end if
+                json=QJsonDocument_fromJson(request)
+                args=json%object()
+                call execute_operation(state,tool,args,result)
+                ok=state%document%patches%patch_revision(1,id)==source_revision
+                if(i<3)then
+                    reported=result%objectValue('diagnostic')
+                    call check(tool//' preserves all six extrusion fields and leaves the source untouched', &
+                        ok.and..not.result%boolValue('ok').and.document_undo_stamp(state%document)==stamp.and. &
+                        reported%intValue('code')==failed%err%get_code().and.reported%stringValue('severity')=='error'.and. &
+                        reported%stringValue('category')==failed%err%get_category().and. &
+                        reported%stringValue('location')==failed%err%get_location().and. &
+                        reported%stringValue('message')==failed%err%get_message().and. &
+                        reported%stringValue('suggestion')==failed%err%get_suggestion())
+                    call reported%delete()
+                else
+                    ok=ok.and.result%boolValue('ok').and..not.result%contains('diagnostic').and. &
+                        single_patch_count(2,state%document%patches)==prior+1
+                    call undo_document_edit(state%document,undone)
+                    call check('Retrying the extrusion publishes one surface in one Undo',ok.and.undone%changed.and. &
+                        document_undo_stamp(state%document)==stamp.and.single_patch_count(2,state%document%patches)==prior)
+                end if
+                call result%delete()
+                call args%delete()
+                call json%delete()
+            end do
+            call undo_document_edit(state%document,undone)
+        end subroutine
+
         subroutine verify_profile_preview(state,request,station,expected,guides,rejection)
             character(*),intent(in) :: request
             real(rk),intent(in) :: station,expected(3)
@@ -1728,7 +1787,7 @@ contains
             character(*),optional,intent(in) :: rejection
             type(studio_t),intent(inout),target :: state
             type(QJsonDocument) :: json
-            type(QJsonObject) :: args,result
+            type(QJsonObject) :: args,result,cause
             integer(int64) :: before
             integer :: prior,i
             real(rk),allocatable :: xyz(:)
@@ -1741,7 +1800,11 @@ contains
             call preview_model(state,args,result,error)
             call check('Profile preview preserves the Undo history', document_undo_stamp(state%document)==before)
             if(present(rejection))then
-                call check('Construction diagnoses '//rejection, index(error,rejection)>0)
+                cause=result%objectValue('diagnostic')
+                call check('Construction diagnoses '//rejection,index(error,rejection)>0.and. &
+                    cause%intValue('code')==merge(1216,1233,rejection=='parallel').and. &
+                    index(cause%stringValue('message'),rejection)>0.and.len(cause%stringValue('suggestion'))>0)
+                call cause%delete()
             else
                 call check_error()
                 call check('Valid profile construction must be applicable', result%boolValue('can_apply'))

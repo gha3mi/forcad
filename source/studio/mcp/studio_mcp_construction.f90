@@ -703,7 +703,6 @@ contains
             if(args%contains('follow_tolerance'))then
                 allocate(tolerance)
                 if(.not.number_arg(args,'follow_tolerance',tolerance))return
-                if(tolerance<=0.0_dp)return
             end if
             if(args%contains('reference'))then
                 if(.not.allocated(tolerance))return
@@ -716,7 +715,7 @@ contains
                 error='Supply a numeric loft parameter for each section, in increasing order.'
                 if(.not.real_array_arg(args,'parameters',parameters,size(profiles)))return
             end if
-            degree=bounded_integer(args,'degree',0,size(profiles)-1,fallback=0)
+            degree=bounded_integer(args,'degree',0,huge(1),fallback=0)
             error='Choose zero for automatic degree or a positive loft degree lower than the section count.'
             if(degree<0)return
             if(degree>0)loft_degree=degree
@@ -750,7 +749,8 @@ contains
             created_kind=3
         else
             call publish_selected_construction(operation,profiles,name,created_kind,error,vector,center,angle,path,loft_degree, &
-                s%document%patches,attachment,tolerance,matched,reference,orientations,candidate,parameters,profile_frame)
+                s%document%patches,attachment,tolerance,matched,reference,orientations,candidate,parameters,profile_frame,diagnostic)
+            if(.not.diagnostic%ok)call describe_diagnostic(result,diagnostic)
             if(len(error)>0)return
             created_id=active_patch_id(created_kind,catalog=s%document%patches)
         end if
@@ -972,7 +972,6 @@ contains
                 if(args%contains('follow_tolerance'))then
                     allocate(step%follow_tolerance)
                     if(.not.number_arg(args,'follow_tolerance',step%follow_tolerance))return
-                    if(step%follow_tolerance<=0.0_dp)return
                 end if
                 if(args%contains('reference'))then
                     if(.not.allocated(step%follow_tolerance))return
@@ -987,7 +986,7 @@ contains
                 if(args%contains('orientations'))then
                     if(.not.step%match_sections.or..not.read_loft_axes(args,step%orientations))return
                 end if
-                step%degree=bounded_integer(args,'degree',0,model_plan_max_steps,fallback=0)
+                step%degree=bounded_integer(args,'degree',0,huge(1),fallback=0)
                 if(step%degree<0)return
                 if(.not.integer_array_arg(args,'sections',step%sections,2,model_plan_max_steps,model_plan_max_steps))return
                 if(args%contains('parameters'))then

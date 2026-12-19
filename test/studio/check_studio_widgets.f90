@@ -1162,7 +1162,7 @@ contains
 
         subroutine linked_dimensions()
             type(single_patch_controls) :: controls
-            integer(int64) :: before,created,edited,unrelated
+            integer(int64) :: before,created,edited,unrelated,prior
             type(QHeaderView) :: rows
             type(QTableWidgetItem) :: cell
             type(QLineEdit) :: field
@@ -1226,7 +1226,14 @@ contains
                 call v%inspect%click()
                 call select_patch(profile,2)
                 call invoke_command(w,construction_command+extrude_operation-1)
+                prior=document_undo_stamp(w%document)
+                call w%tool%value%setText('0')
+                call check('A zero live extrusion shows the core message without changing the model', &
+                    .not.w%tool%ready.and.w%diagnostic%cause%get_code()==1206.and. &
+                    w%status%currentMessage()==w%diagnostic%cause%get_message().and.document_undo_stamp(w%document)==prior)
                 call w%tool%value%setText('Depth = 5')
+                call check('Correcting a live extrusion clears its diagnostic before publication', &
+                    w%tool%ready.and.w%diagnostic%cause%ok.and.document_undo_stamp(w%document)==prior)
                 call finish_canvas_construction(w)
                 solid=w%live_scene%variant
                 created=document_undo_stamp(w%document)

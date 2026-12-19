@@ -1,5 +1,6 @@
 ! Stage and publish patches produced by the native ForCAD construction operators.
 module studio_construction
+    use fordebug, only: debug
     use studio_forcad, only: rk, studio_native_patch, construction_names, construction_actions, stage_studio_construction, &
         extrude_operation, loft_operation, stage_studio_primitive
     use forcad, only: coordinate_frame,make_coordinate_frame,frame_from_points,nurbs_curve,nurbs_surface,nurbs_volume
@@ -88,7 +89,8 @@ contains
         options=options(:used)
     end function
 
-    subroutine publish_construction(operation,kind,sections,name,created_kind,error,vector,axis_point,angle_degrees,spine,degree,catalog)
+    subroutine publish_construction(operation,kind,sections,name,created_kind,error,vector,axis_point,angle_degrees,spine,degree,catalog,diagnostic)
+        type(debug),optional,intent(out) :: diagnostic
         integer, intent(in) :: operation,kind,sections(:)
         character(*), intent(in) :: name
         integer, intent(out) :: created_kind
@@ -102,7 +104,8 @@ contains
 
         targets=[(selection_target_t(selection_patch,sections(i),kind),i=1,size(sections))]
         if(present(spine))path=selection_target_t(selection_patch,spine,1)
-        call publish_selected_construction(operation,targets,name,created_kind,error,vector,axis_point,angle_degrees,path,degree,catalog)
+        call publish_selected_construction(operation,targets,name,created_kind,error,vector,axis_point,angle_degrees,path,degree,catalog, &
+            diagnostic=diagnostic)
     end subroutine publish_construction
 
     pure integer function profile_dimension(target) result(rank)
@@ -287,7 +290,8 @@ contains
     end subroutine resolve_pattern_reference
 
     subroutine publish_selected_construction(operation,targets,name,created_kind,error,vector,axis_point,angle_degrees,spine,degree,catalog, &
-        attachment,follow_tolerance,match_sections,reference,orientations,candidate,parameters,profile_frame)
+        attachment,follow_tolerance,match_sections,reference,orientations,candidate,parameters,profile_frame,diagnostic)
+        type(debug),optional,intent(out) :: diagnostic
         integer,intent(in) :: operation
         type(selection_target_t),intent(in) :: targets(:)
         character(*),intent(in) :: name
@@ -323,7 +327,7 @@ contains
             end if
         end if
         call stage_studio_construction(operation,profiles,objects(1),error,vector,axis_point,angle_degrees,path,degree, &
-            attachment,follow_tolerance,match_sections,reference,orientations,parameters,profile_frame)
+            attachment,follow_tolerance,match_sections,reference,orientations,parameters,profile_frame,diagnostic)
         if(len(error)>0)return
         if(present(candidate))then
             created_kind=profile_dimension(targets(1))+1

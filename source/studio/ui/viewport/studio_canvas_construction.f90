@@ -258,6 +258,7 @@ contains
         type(studio_t),intent(inout) :: s
         associate(t=>s%tool)
             if(t%command==0)return
+            call clear_studio_diagnostic(s,'construct')
             if(canvas_feature(t%command))then
                 call s%surface%QtfWidget%update()
             else
@@ -1091,24 +1092,33 @@ contains
                         error=''
                     else
                         call publish_selected_construction(op,t%sources,t%name,kind,error,vector=values, &
-                            catalog=s%document%patches,candidate=candidate,profile_frame=settings%placement)
+                            catalog=s%document%patches,candidate=candidate,profile_frame=settings%placement, &
+                        diagnostic=diagnostic)
                     end if
                 case(revolve_operation)
                     call publish_selected_construction(op,t%sources,t%name,kind,error,vector=t%direction,axis_point=t%reference_origin, &
-                        angle_degrees=t%amount,catalog=s%document%patches,candidate=candidate,profile_frame=settings%placement)
+                        angle_degrees=t%amount,catalog=s%document%patches,candidate=candidate,profile_frame=settings%placement, &
+                        diagnostic=diagnostic)
                 case(sweep_operation)
                     if(n/=2)return
                     call publish_selected_construction(op,t%sources(:1),t%name,kind,error,spine=t%sources(2), &
                         catalog=s%document%patches,candidate=candidate,attachment=settings%attachment, &
-                        follow_tolerance=settings%tolerance,reference=settings%reference,profile_frame=settings%placement)
+                        follow_tolerance=settings%tolerance,reference=settings%reference,profile_frame=settings%placement, &
+                        diagnostic=diagnostic)
                 case(loft_operation)
                     if(n<2)return
                     call publish_selected_construction(op,t%sources,t%name,kind,error,match_sections=t%match_sections%isChecked(), &
                         degree=settings%degree,orientations=settings%orientations,parameters=settings%parameters, &
-                        catalog=s%document%patches,candidate=candidate,profile_frame=settings%placement)
+                        catalog=s%document%patches,candidate=candidate,profile_frame=settings%placement, &
+                        diagnostic=diagnostic)
                 case default
                     return
                 end select
+                if(diagnostic%has_error())then
+                    call show_studio_diagnostic(s,diagnostic,2500,'construct')
+                    return
+                end if
+                call clear_studio_diagnostic(s,'construct')
             else
                 op=t%command-primitive_command
                 primitive=op
@@ -1427,7 +1437,12 @@ contains
                 return
             end if
             if(allocated(edit%fields))then
-                call create_design_patch(s%document%patches,edit,name,error)
+                call create_design_patch(s%document%patches,edit,name,error,diagnostic)
+                if(diagnostic%has_error())then
+                    call show_studio_diagnostic(s,diagnostic,5000,'construct')
+                    call clear_candidate(s)
+                    return
+                end if
                 kind=edit%kind
             else
                 call move_alloc(t%candidate%geometry,patches(1)%geometry)

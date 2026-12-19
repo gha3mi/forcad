@@ -116,6 +116,40 @@ For example, two knot vectors of length six with distinct knots and twelve point
 
 The breakpoint constructor also accepts a spline space without `Xc` for fitting. If weights are supplied, their count must still match the control count.
 
+### Profile construction
+
+Extrude or revolve a curve to create a surface, or a surface to create a volume. The displacement vector sets the extrusion direction and distance. `revolve` takes a signed angle in radians. Pass `single_turn=.true.` to limit the angle to one turn, as Studio and named features do.
+
+Check the result's `%err` before using the geometry. A rejected input keeps its original diagnostic. For a strict loft, retry with section matching only when the spline spaces differ.
+
+```fortran
+! sections contains NURBS curves in their intended order.
+type(nurbs_surface) :: skin
+
+skin = loft(sections)
+if (skin%err%get_code() == 1237) skin = loft_matched(sections)
+if (.not. skin%err%ok) call skin%err%print()
+```
+
+Matching adjusts copies of the input sections. It does not choose their order or orientation. Supply signed axis maps when the parameter directions differ.
+
+| Code | What to check | How to proceed |
+| --- | --- | --- |
+| 1147 | Signed parameter axes | Use each direction once. A negative sign reverses it. |
+| 1201–1202 | Profile placement or coordinates | Place an XY profile in the working frame. Use one to three coordinates per control point. |
+| 1203–1204 | Control count or memory | Reduce the number of controls or split the construction. |
+| 1205–1206 | Extrusion displacement | Give a finite, nonzero vector with at least as many components as the profile. |
+| 1207–1211 | Revolution axis, angle or arc count | Supply a 3D point, a nonzero axis and a nonzero signed angle within the requested limit. |
+| 1212–1214 | Sweep origin, path or tolerance | Check the path and origin. For a following sweep, give a positive absolute tolerance in model units. |
+| 1215–1218 | Tangent, reference or attachment | Avoid stationary points and parallel references. Supply a 3D attachment or omit it to use the start of the path. |
+| 1219–1221 | Path join or closed seam | Smooth the join or split the path. For a rotational seam, use a fixed reference. |
+| 1222–1224 | Sweep resolution | Increase the tolerance or use a shorter path. |
+| 1230–1233 | Loft sections, degree or parameters | Use at least two sections, a positive degree below their count and strictly increasing parameters. |
+| 1234–1236 | Section axes and control nets | Supply one signed axis per curve or two per surface. Use the same coordinate dimension throughout. |
+| 1237 | Incompatible spline spaces | Match the wrapping, then use `loft_matched` to align degrees and knots. |
+| 1238–1240 | Loft size, interpolation or weights | Simplify oversized sections. For interpolation failures, improve parameter spacing or try degree one. |
+| 1241 | Exterior knots or end multiplicities | Clamp the inputs or match the exterior knots and multiplicities before lofting or filling. |
+
 ### Affine transforms
 
 Use `transform` to move control points and cached samples together. For a multipatch, call it once on the assembly. A failed operation leaves every member unchanged. Read `assembly%err` and reset it before retrying.
