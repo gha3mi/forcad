@@ -21,7 +21,7 @@ jobs:
       matrix:
         include:
           - {os: ubuntu-latest, compiler: gnu}
-          - {os: ubuntu-latest, compiler: intel, jobs: 1}
+          - {os: ubuntu-latest, compiler: intel}
           - {os: ubuntu-latest, compiler: flang}
           - {os: ubuntu-latest, compiler: lfortran}
           - {os: ubuntu-latest, compiler: nvhpc}
@@ -34,7 +34,6 @@ jobs:
           - {os: windows-latest, compiler: lfortran}
     env:
       COMPILER: ${{ matrix.compiler }}
-      FPM_JOBS: ${{ matrix.jobs || 0 }}
     defaults:
       run:
         shell: bash
