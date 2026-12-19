@@ -407,7 +407,7 @@ contains
             sketch_constraint('dx',1,2,driver=1),length_rule],[character(6) :: 'Length'])
         rev=design%revision()
         call design%set_value('Length',-3.0_rk)
-        ok=.not.design%err%ok.and.index(design%message(),'Constraint 4')>0.and.design%revision()==rev
+        ok=design%err%get_code()==1691.and.index(design%message(),'Constraint 4')>0.and.design%revision()==rev
         call design%err%reset()
         call design%get_sketch('Span',p)
         if (design%err%ok) ok=ok.and.norm2(p(2,:)-[5,0])<tol
@@ -1079,6 +1079,17 @@ contains
         call ut%test(ti)%check(name='Reject malformed, nonfinite and incompatible expressions',group=group,res=ok,expected=.true.)
         ti=ti+1
         call design%err%reset()
+        call design%set_parameter('Bad','1/0')
+        ok=design%err%get_code()==1615.and.design%revision('Bad')==0
+        call design%err%reset()
+        call design%set_parameter(repeat('L',180),'unknown_name + 1')
+        ok=ok.and.design%err%get_code()==1608.and.design%err%get_location()=='compile_expression'.and. &
+            index(design%message(),repeat('L',180))>0
+        call design%err%reset()
+        call design%set_parameter('Retry','2+2')
+        call ut%test(ti)%check(name='Expression errors preserve the cause and local context before retry',group=group, &
+            res=ok.and.design%err%ok.and.design%revision('Retry')>0,expected=.true.)
+        ti=ti+1
         call design%set_parameter('Bad',repeat('(',200)//'1'//repeat(')',200))
         call ut%test(ti)%check(name='Reject excessive expression depth',group=group,res=design%err%ok,expected=.false.)
         ti=ti+1
@@ -1107,7 +1118,7 @@ contains
         call design%set_parameter('Length','Width + Width')
         before=design%revision()
         call design%set_parameter('Width','Length/2')
-        ok=.not.design%err%ok.and.index(design%message(),'Circular')/=0
+        ok=design%err%get_code()==1620.and.index(design%message(),'Circular')/=0
         call design%get_parameter('Width',value,formula)
         call ut%test(ti)%check(name='Cycle keeps earlier value, formula and revision',group=group, &
             res=ok.and.formula=='20 mm'.and.value==20.and.design%revision()==before,expected=.true.)
@@ -1982,10 +1993,13 @@ contains
         call design%err%reset()
         call design%get_volume('Raw',solid)
         original=solid%get_Xc()
+        call design%deform('Invalid','Raw',10,[character(3) :: '0','0','Dz'],nc=[2,2,2],row=1)
+        ok=design%err%get_code()==1046.and.design%err%get_location()=='edit_handle'
+        call design%err%reset()
         call design%deform('Bent','Raw',1,[character(3) :: '0','0','Dz'],nc=[2,2,2],row=1)
         call design%get_volume('Bent',solid)
         moved=solid%get_Xc()
-        ok=design%err%ok
+        ok=ok.and.design%err%ok
         if (ok) ok=norm2(moved-original)>1.and.maxval(abs(matmul(moved-original,base%axes(:,:2))))<100*tol
         call ut%test(ti)%check(name='A lattice row moves only along the local normal',group=group,res=ok,expected=.true.)
         ti=ti+1
@@ -2207,12 +2221,12 @@ contains
         call design%err%reset()
         call design%assembly('Bad',['D','C','C'],join)
         call ut%test(ti)%check(name='Reject duplicate assembly members',group=group, &
-            res=.not.design%err%ok.and.design%revision()==rev,expected=.true.)
+            res=design%err%get_code()==1467.and.design%revision()==rev,expected=.true.)
         ti=ti+1
         call design%err%reset()
         call design%assembly('Bad',['A','C'],join)
         call ut%test(ti)%check(name='Reject mixed assembly ranks',group=group, &
-            res=.not.design%err%ok.and.design%revision()==rev,expected=.true.)
+            res=design%err%get_code()==1469.and.design%revision()==rev,expected=.true.)
         ti=ti+1
         call design%err%reset()
         call design%get_mesh('Quads',saved,old)

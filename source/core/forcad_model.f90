@@ -124,7 +124,7 @@ module forcad_model
     use forcad_nurbs_curve, only: nurbs_curve
     use forcad_nurbs_surface, only: nurbs_surface
     use forcad_nurbs_volume, only: nurbs_volume
-    use forcad_utils, only: fill_count_error
+    use forcad_utils, only: fill_count_error, invalid_frame
     use forcad_nurbs_construction, only: extrude, geometry_pattern, linear_pattern, loft_matched_checked, fill_matched_checked
     use forcad_model_operations, only: geometry, dimension, control_layout, domain, valid_layout, check_input, build_primitive, &
         construct_profile, transform_shape, edit_shape, resolve_pattern, place_copy, &
@@ -134,7 +134,7 @@ module forcad_model
         section, control, weight, deformation, assembly, member_patch, meshing, sketch, sketch_edge, &
         build_sketch, select_sketch_edge, measure_geometry
     use forcad_model_sketch, only: sketch_constraint, sketch_layout, check_sketch, same_sketch
-    use forcad_model_assemblies, only: same_joins, write_joins, read_joins, fits_stream
+    use forcad_model_assemblies, only: same_joins, write_joins, read_joins, fits_stream, group_error
     use forcad_multipatch, only: connection_side, multipatch_connection
     use forcad_multipatch_curve, only: nurbs_multipatch_curve
     use forcad_multipatch_surface, only: nurbs_multipatch_surface
@@ -334,22 +334,27 @@ contains
         self%count=self%count-1
     end subroutine
 
-    subroutine fail(self,detail)
+    ! Preserve a more specific cause. Extended context belongs to message(),
+    ! not to the bounded diagnostic sent to every client.
+    subroutine fail(self,detail,code,location,suggestion)
         class(parametric_model), intent(inout) :: self
-        character(*), intent(in) :: detail
-        ! Keep a lower-level cause intact. Only allocate text for extra context.
+        character(*), intent(in) :: detail,location,suggestion
+        integer, intent(in) :: code
+        character(128) :: summary
+
         if (allocated(self%diagnostic_detail)) deallocate(self%diagnostic_detail)
         if (.not.self%err%has_error()) then
-            if (len_trim(detail)<=len(self%err%get_message())) then
-                call self%err%set(code=100,category='design',location='parametric_model', &
-                    message=detail,suggestion='Correct the definition and retry the edit.',severity=debug_error)
-                return
-            end if
-            call self%err%set(code=100,category='design',location='parametric_model', &
-                message='The design definition could not be evaluated.', &
-                suggestion='Check the full definition and dependency chain in model%message().',severity=debug_error)
+            summary='The design definition could not be evaluated.'
+            if (len_trim(detail)<=len(summary)) summary=detail
+            call self%err%set( &
+                code=code, &
+                category='design', &
+                location=location, &
+                message=summary, &
+                suggestion=suggestion, &
+                severity=debug_error)
         end if
-        self%diagnostic_detail=detail
+        if (detail/=self%err%get_message()) self%diagnostic_detail=detail
     end subroutine
 
     function message(self) result(detail)
@@ -437,21 +442,43 @@ contains
 
         if (.not.self%err%ok) return
         if (len_trim(name)==0.or.index(name,' ')==1.or.self%id(name)/=0) then
-            call fail(self,'Choose a distinct name for the fixed input.')
+            call fail(self,'Choose a distinct name for the fixed input.',1621,'add_snapshot', &
+                'Use an unused name without leading spaces.')
             return
         end if
         allocate(body)
         if (present(frame)) body%frame=frame
         select type(patch)
         type is(nurbs_curve)
-            if (patch%err%ok.and.patch%is_valid()) body%curve=patch
+            if (patch%err%has_error()) then
+                self%err=patch%err
+                if (allocated(self%diagnostic_detail)) deallocate(self%diagnostic_detail)
+                return
+            end if
+            if (patch%is_valid()) body%curve=patch
         type is(nurbs_surface)
-            if (patch%err%ok.and.patch%is_valid()) body%surface=patch
+            if (patch%err%has_error()) then
+                self%err=patch%err
+                if (allocated(self%diagnostic_detail)) deallocate(self%diagnostic_detail)
+                return
+            end if
+            if (patch%is_valid()) body%surface=patch
         type is(nurbs_volume)
-            if (patch%err%ok.and.patch%is_valid()) body%volume=patch
+            if (patch%err%has_error()) then
+                self%err=patch%err
+                if (allocated(self%diagnostic_detail)) deallocate(self%diagnostic_detail)
+                return
+            end if
+            if (patch%is_valid()) body%volume=patch
         end select
-        if (dimension(body)==0.or..not.body%frame%valid()) then
-            call fail(self,'A fixed input needs a valid native patch and frame.')
+        if (.not.body%frame%valid()) then
+            call invalid_frame(self%err,'add_snapshot')
+            if (allocated(self%diagnostic_detail)) deallocate(self%diagnostic_detail)
+            return
+        end if
+        if (dimension(body)==0) then
+            call fail(self,'A fixed input needs a valid native patch and frame.',1622,'add_snapshot', &
+                'Build a valid NURBS curve, surface or volume.')
             return
         end if
         call reserve(self,self%count+1)
@@ -477,7 +504,8 @@ contains
         integer :: id
         id=self%id(name)
         if (id==0) then
-            call fail(self,'Unknown definition '//trim(name))
+            call fail(self,'Unknown definition '//trim(name),1623,'parametric_model', &
+                'Choose an existing definition.')
             return
         end if
         associate(item=>self%nodes(id))
@@ -501,16 +529,19 @@ contains
         id=self%id(name)
         other=self%id(new_name)
         if (id==0) then
-            call fail(self,'Unknown definition '//trim(name))
+            call fail(self,'Unknown definition '//trim(name),1623,'parametric_model', &
+                'Choose an existing definition.')
             return
         end if
         if (other/=0.and.other/=id) then
-            call fail(self,'Name already in use '//trim(new_name))
+            call fail(self,'Name already in use '//trim(new_name),1624,'parametric_model', &
+                'Choose a unique name or reference the existing definition.')
             return
         end if
         if (len_trim(new_name)==0.or.index(new_name,' ')==1.or. &
             (self%nodes(id)%rule%op==scalar.and..not.valid_parameter_name(new_name))) then
-            call fail(self,'Invalid name '//trim(new_name))
+            call fail(self,'Invalid name '//trim(new_name),1625,'rename', &
+                'Use a valid parameter name without leading spaces.')
             return
         end if
         if (self%name(id)==new_name) return
@@ -538,7 +569,8 @@ contains
         if (id>0) then
             if (self%nodes(id)%rule%op==scalar) then
                 if (self%nodes(id)%users%count>0) then
-                    call fail(self,'Parameter '//trim(name)//' is still in use.')
+                    call fail(self,'Parameter '//trim(name)//' is still in use.',1626,'remove_parameter', &
+                        'Remove the dependent expressions first.')
                     return
                 end if
                 ! Disconnect any inputs through the usual graph transaction.
@@ -550,7 +582,8 @@ contains
                 return
             end if
         end if
-        call fail(self,'Unknown parameter '//trim(name))
+        call fail(self,'Unknown parameter '//trim(name),1608,'parametric_model', &
+            'Define the parameter first or correct the reference.')
     end subroutine
 
     !> Restore a retired parameter to its original handle and rebind its inputs.
@@ -560,11 +593,13 @@ contains
         character(*), intent(in) :: name,formula
         if (.not.self%err%ok) return
         if (id<1.or.id>self%count.or..not.valid_parameter_name(name).or.self%id(name)/=0) then
-            call fail(self,'Invalid parameter handle or name.')
+            call fail(self,'Invalid parameter handle or name.',1627,'restore_parameter', &
+                'Restore the original parameter identity and name.')
             return
         end if
         if (self%names%active(id)) then
-            call fail(self,'Parameter handle is still active.')
+            call fail(self,'Parameter handle is still active.',1628,'restore_parameter', &
+                'Choose a removed parameter.')
             return
         end if
         call self%names%rename(id,name)
@@ -585,7 +620,8 @@ contains
         self%rebuilt=0
         id=self%id(name)
         if (id==0) then
-            call fail(self,'Unknown reference '//trim(name))
+            call fail(self,'Unknown reference '//trim(name),1629,'detach', &
+                'Select a linked feature.')
             return
         end if
         associate(rule=>self%nodes(id)%rule)
@@ -594,7 +630,8 @@ contains
             case(end_face,boundary,point,instance,work_frame,member_patch,sketch_edge)
                 if (rule%source==0) return
             case default
-                call fail(self,'Detach a face, boundary, point, instance, member, sketch edge or linked frame.')
+                call fail(self,'Detach a face, boundary, point, instance, member, sketch edge or linked frame.',1630,'detach', &
+                    'Select a feature with an active reference.')
                 return
             end select
             change%id=id
@@ -636,7 +673,8 @@ contains
         end do
         if (i>1) self%nodes(ids(:i-1))%editing=.false.
         if (i<=size(ids)) then
-            call fail(self,'Choose distinct, active features to detach or restore.')
+            call fail(self,'Choose distinct, active features to detach or restore.',1631,'freeze_features', &
+                'Check the feature IDs and their frozen state.')
             return
         end if
         allocate(changes(size(ids)))
@@ -683,9 +721,11 @@ contains
         if (.not.self%err%ok) return
         scale=length_scale(unit)
         if (scale<0) then
-            call fail(self,'Choose mm, cm, m, in, ft or unitless.')
+            call fail(self,'Choose mm, cm, m, in, ft or unitless.',1632,'set_length_unit', &
+                'Use a supported model unit.')
         else if (self%count/=0.and.self%unit_scale/=scale) then
-            call fail(self,'Choose the model unit before adding definitions.')
+            call fail(self,'Choose the model unit before adding definitions.',1633,'set_length_unit', &
+                'Start a new model to change the length unit.')
         else
             self%unit_scale=scale
             self%unit=unit
@@ -735,14 +775,16 @@ contains
 
         if (.not.self%err%ok.or.keep==self%count) return
         if (keep<0.or.keep>self%count) then
-            call fail(self,'Invalid design boundary.')
+            call fail(self,'Invalid design boundary.',1634,'discard_appended', &
+                'Keep a count from zero to the current definition count.')
             return
         end if
         do i=keep+1,self%count
             associate(users=>self%nodes(i)%users)
                 if (users%count==0) cycle
                 if (any(users%ids(:users%count)<=keep)) then
-                    call fail(self,'A retained definition uses '//self%name(i))
+                    call fail(self,'A retained definition uses '//self%name(i),1635,'discard_appended', &
+                        'Remove the dependent feature first.')
                     return
                 end if
             end associate
@@ -777,7 +819,8 @@ contains
         if (.not.self%err%ok) return
         do i=1,size(names)
             if (self%id(names(i))==0) cycle
-            call fail(self,'Name already in use. Enter '//trim(names(i))//' to reference it.')
+            call fail(self,'Name already in use. Enter '//trim(names(i))//' to reference it.',1624,'parametric_model', &
+                'Choose a unique name or reference the existing definition.')
             return
         end do
         n=self%count
@@ -819,7 +862,8 @@ contains
         self%evaluated=0
         self%rebuilt=0
         if (size(names)/=size(formulas).or.size(names)==0) then
-            call fail(self,'Supply a name and a definition for each parameter.')
+            call fail(self,'Supply a name and a definition for each parameter.',1636,'set_parameters', &
+                'Provide equal nonempty name and expression arrays.')
             return
         end if
         old_count=self%count
@@ -895,7 +939,7 @@ contains
                 call replace_literal(rule%args(i),quantity(formulas(i)%number,[0,0]))
                 cycle
             end if
-            call compile_expression(formulas(i)%text,self%names,self%unit_scale,rule%args(i),refs,error)
+            call compile_expression(formulas(i)%text,self%names,self%unit_scale,rule%args(i),refs,error,self%err)
             if (len(error)/=0) return
             do j=1,size(refs)
                 id=refs(j)
@@ -948,15 +992,18 @@ contains
         self%rebuilt=0
         id=self%names%find(name)
         if (id==0.or..not.ieee_is_finite(value)) then
-            call fail(self,'Supply a known parameter and a finite value.')
+            call fail(self,'Supply a known parameter and a finite value.',1637,'set_value', &
+                'Use an existing literal and a finite number.')
             return
         end if
         if (self%nodes(id)%rule%op/=scalar) then
-            call fail(self,'Expected a numerical parameter '//trim(name))
+            call fail(self,'Expected a numerical parameter '//trim(name),1638,'set_value', &
+                'Choose a scalar parameter.')
             return
         end if
         if (.not.self%nodes(id)%rule%args(1)%editable) then
-            call fail(self,'Edit the expression or its driving parameters for '//trim(name))
+            call fail(self,'Edit the expression or its driving parameters for '//trim(name),1639,'set_value', &
+                'Change a driving literal or use set_parameter.')
             return
         end if
         if (value==self%numbers(id)%value) return
@@ -981,7 +1028,8 @@ contains
         call self%get_parameter(name,value,powers=powers)
         if (.not.self%err%ok) return
         if (any(powers/=0).or.value<1.or.value/=aint(value).or.value>=real(huge(1),rk)+1.0_rk) then
-            call fail(self,'Expected a positive integer count for '//trim(name))
+            call fail(self,'Expected a positive integer count for '//trim(name),1640,'get_count', &
+                'Use a positive whole number without units.')
             return
         end if
         count=int(value)
@@ -1026,7 +1074,8 @@ contains
         value=0
         if (present(formula)) formula=''
         if (present(powers)) powers=0
-        call fail(self,'Unknown parameter '//trim(name))
+        call fail(self,'Unknown parameter '//trim(name),1608,'parametric_model', &
+            'Define the parameter first or correct the reference.')
     end subroutine
 
 
@@ -1053,7 +1102,8 @@ contains
                 return
             end if
         end if
-        call fail(self,'Expected one working frame for '//trim(name))
+        call fail(self,'Expected one working frame for '//trim(name),1641,'get_frame', &
+            'Select an existing coordinate frame.')
     end subroutine
 
     !> Select a parametric side by meaning, independent of display order.
@@ -1090,7 +1140,8 @@ contains
             end if
         end if
         xyz=0
-        call fail(self,'Expected a point named '//trim(name))
+        call fail(self,'Expected a point named '//trim(name),1642,'get_point', &
+            'Select a point feature.')
     end subroutine
 
 
@@ -1117,7 +1168,8 @@ contains
         class(*), optional, intent(in) :: xyz(:)
         if (.not.present(xyz).or..not.self%err%ok) return
         if (size(xyz)/=3) then
-            call fail(self,'Supply three coordinates for X, Y and Z.')
+            call fail(self,'Supply three coordinates for X, Y and Z.',1643,'location', &
+                'Use a vector with X, Y and Z components.')
             return
         end if
         call bind_input(args,xyz)
@@ -1183,7 +1235,8 @@ contains
         integer :: i
         if (.not.self%err%ok) return
         if (size(points,2)/=3.or.size(points,1)<2) then
-            call fail(self,'Supply at least two XYZ vertices, one per row.')
+            call fail(self,'Supply at least two XYZ vertices, one per row.',1644,'polyline', &
+                'Use a matrix with three columns and at least two rows.')
             return
         end if
         allocate(a(size(points)))
@@ -1221,7 +1274,8 @@ contains
         if (present(closed)) layout%closed=closed
         call check_sketch(layout,n,m,error)
         if (len(error)/=0) then
-            call fail(self,trim(name)//' - '//error)
+            call fail(self,trim(name)//' - '//error,1682,'sketch', &
+                'Check the vertex indices, constraints and driving dimensions.')
             return
         end if
         allocate(a(ndim*n+m))
@@ -1271,7 +1325,8 @@ contains
                 return
             end if
         end if
-        call fail(self,'Expected a sketch named '//trim(name))
+        call fail(self,'Expected a sketch named '//trim(name),1645,'get_sketch', &
+            'Select an existing sketch.')
     end subroutine
 
     subroutine define_arc(self,name,radius,start,angle,frame,frame_name)
@@ -1345,7 +1400,8 @@ contains
         type(argument) :: a(1)
         if (.not.self%err%ok) return
         if (size(sections)<2) then
-            call fail(self,'Choose at least two sections.')
+            call fail(self,'Choose at least two sections.',1646,'loft', &
+                'Supply two or more profiles of the same kind.')
             return
         end if
         a(1)%number=min(size(sections)-1,3)
@@ -1443,7 +1499,8 @@ contains
         integer :: i
         if (.not.self%err%ok) return
         if (any(shape(linear)/=3)) then
-            call fail(self,'Supply a 3 by 3 affine matrix.')
+            call fail(self,'Supply a 3 by 3 affine matrix.',1647,'affine', &
+                'Set all nine entries of the spatial matrix.')
             return
         end if
         do i=1,3
@@ -1491,7 +1548,8 @@ contains
         if (.not.self%err%ok) return
         part=connection_side(side,1)
         if (part==0.or.axis<1.or.axis>3) then
-            call fail(self,'Choose a valid axis and the left or right part of a split.')
+            call fail(self,'Choose a valid axis and the left or right part of a split.',1648,'split', &
+                'Specify the split direction and which part to keep.')
             return
         end if
         call bind_input(a(1),at)
@@ -1527,7 +1585,8 @@ contains
         type(multipatch_connection), intent(in) :: joins(:)
         if (.not.self%err%ok) return
         if (size(members)<2.or.size(joins)==0) then
-            call fail(self,'Supply at least two members and their oriented joins.')
+            call fail(self,'Supply at least two members and their oriented joins.',1649,'assembly', &
+                'Provide the member names and their boundary joins.')
             return
         end if
         call define_feature(self,name,assembly,[argument ::],source=members(1),others=members(2:),joins=joins)
@@ -1550,13 +1609,15 @@ contains
         integer :: n
         if (.not.self%err%ok) return
         if (present(counts).eqv.present(target_size)) then
-            call fail(self,'Choose either cell counts or a target size.')
+            call fail(self,'Choose either cell counts or a target size.',1650,'mesh', &
+                'Set exactly one sizing method.')
             return
         end if
         if (present(counts)) then
             n=size(counts)
             if (n<1.or.n>3) then
-                call fail(self,'Supply one cell count per parameter direction.')
+                call fail(self,'Supply one cell count per parameter direction.',1651,'mesh', &
+                    'Match the counts to the assembly dimension.')
                 return
             end if
             call bind_input(a(:n),counts)
@@ -1599,7 +1660,8 @@ contains
                 end if
             end if
         end if
-        call fail(self,'Expected a multipatch of the requested dimension named '//trim(name))
+        call fail(self,'Expected a multipatch of the requested dimension named '//trim(name),1652,'get_assembly', &
+            'Choose an assembly of the requested rank.')
     end subroutine
 
     !> Request only the arrays needed. Counts have shape (direction,member).
@@ -1620,7 +1682,8 @@ contains
                 return
             end if
         end if
-        call fail(self,'Expected a conforming mesh named '//trim(name))
+        call fail(self,'Expected a conforming mesh named '//trim(name),1653,'get_mesh', &
+            'Choose a generated mesh.')
     end subroutine
 
     subroutine define_move_control(self,name,source,index,offset,frame_name,member)
@@ -1760,17 +1823,20 @@ contains
         self%rebuilt=0
         if (present(changed)) allocate(changed(0))
         if (len_trim(name)==0.or.index(name,' ')==1) then
-            call fail(self,'Choose a feature name without leading spaces.')
+            call fail(self,'Choose a feature name without leading spaces.',1654,'parametric_model', &
+                'Use a nonempty name without leading spaces.')
             return
         end if
         id=self%names%find(name)
         if (id/=0) then
             if (allocated(self%nodes(id)%suspended)) then
-                call fail(self,'Restore the feature before redefining it.')
+                call fail(self,'Restore the feature before redefining it.',1655,'parametric_model', &
+                    'Restore or rename the detached feature.')
                 return
             end if
             if (self%nodes(id)%rule%op/=op) then
-                call fail(self,'Name belongs to another operation '//trim(name))
+                call fail(self,'Name belongs to another operation '//trim(name),1656,'parametric_model', &
+                    'Choose a new feature name.')
                 return
             end if
         end if
@@ -1780,7 +1846,8 @@ contains
             if (present(selector)) rule%selector=selector
             if (present(parameters)) then
                 if (size(parameters)<1.or.size(parameters)>3) then
-                    call fail(self,'Specify one parameter per direction.')
+                    call fail(self,'Specify one parameter per direction.',1657,'point', &
+                        'Match the number of parameters to the source rank.')
                     return
                 end if
                 rule%selector=size(parameters)
@@ -1790,12 +1857,14 @@ contains
             if (present(joins)) rule%joins=joins
             if (present(layout)) rule%layout=layout
             if (present(frame).and.present(source).and..not.relative_placement(op)) then
-                call fail(self,'Choose either a fixed or a linked frame.')
+                call fail(self,'Choose either a fixed or a linked frame.',1658,'set_frame', &
+                    'Supply one placement frame.')
                 return
             end if
             if (present(frame)) then
                 if (.not.frame%valid()) then
-                    call fail(self,'Use a finite right-handed coordinate frame.')
+                    call invalid_frame(self%err,'set_frame')
+                    if (allocated(self%diagnostic_detail)) deallocate(self%diagnostic_detail)
                     return
                 end if
                 rule%frame=frame
@@ -1805,16 +1874,19 @@ contains
             if (present(source)) then
                 parent=self%names%find(source)
                 if (parent==0) then
-                    call fail(self,'Unknown feature '//trim(source))
+                    call fail(self,'Unknown feature '//trim(source),1659,'parametric_model', &
+                        'Create the referenced feature first.')
                     return
                 end if
                 if (self%nodes(parent)%rule%op==scalar) then
-                    call fail(self,'Expected source geometry for '//trim(name))
+                    call fail(self,'Expected source geometry for '//trim(name),1660,'parametric_model', &
+                        'Reference a geometry feature instead of a parameter.')
                     return
                 end if
                 if (present(frame)) then
                     if (self%nodes(parent)%rule%op/=work_frame) then
-                        call fail(self,'A relative placement requires a named frame.')
+                        call fail(self,'A relative placement requires a named frame.',1661,'set_frame', &
+                            'Choose a named frame as the reference.')
                         return
                     end if
                     rule%frame_id=parent
@@ -1828,7 +1900,8 @@ contains
                     if (self%nodes(rule%frame_id)%rule%op/=work_frame) rule%frame_id=0
                 end if
                 if (rule%frame_id==0) then
-                    call fail(self,'Unknown working frame '//trim(frame_name))
+                    call fail(self,'Unknown working frame '//trim(frame_name),1662,'set_frame', &
+                        'Define or select an existing frame.')
                     return
                 end if
             end if
@@ -1842,19 +1915,22 @@ contains
                         if (self%nodes(parent)%rule%op==scalar) parent=0
                     end if
                     if (parent==0) then
-                        call fail(self,'Expected source geometry for '//trim(others(i)))
+                        call fail(self,'Expected source geometry for '//trim(others(i)),1660,'parametric_model', &
+                            'Reference a geometry feature instead of a parameter.')
                         return
                     end if
                     rule%others(i)=parent
                 end do
             end if
             if (.not.valid_layout(op,size(formulas),n,rule%selector)) then
-                call fail(self,trim(name)//' - Check the input count, axis and selection index.')
+                call fail(self,trim(name)//' - Check the input count, axis and selection index.',1663,'parametric_model', &
+                    'Match the arguments to the requested feature.')
                 return
             end if
             call compile_inputs(self,rule,formulas,error)
             if (len(error)/=0) then
-                call fail(self,trim(name)//' - '//error)
+                call fail(self,trim(name)//' - '//error,1683,'parametric_model', &
+                    'Check the feature expression and referenced parameters.')
                 return
             end if
             if (id/=0) then
@@ -1984,7 +2060,8 @@ contains
         self%count=old_count
         self%evaluated=0
         self%rebuilt=0
-        call fail(self,error)
+        call fail(self,error,1684,'parametric_model', &
+            'Correct the definition or its dependencies and retry.')
     end subroutine
 
     ! Collect the downstream closure and sort only that subgraph. Neither
@@ -2043,6 +2120,13 @@ contains
             id=affected%ids(i)
             if (self%nodes(id)%pending>0) then
                 error='Circular dependency affecting '//self%names%label(id)
+                call self%err%set( &
+                    code=1620, &
+                    category='design', &
+                    location='set_parameters', &
+                    message='The definitions form a circular dependency.', &
+                    suggestion='Remove one reference in the cycle or replace it with an independent parameter.', &
+                    severity=debug_error)
                 return
             end if
         end do
@@ -2095,14 +2179,14 @@ contains
                     cycle
                 end if
                 if (item%rule%op==scalar) then
-                    call evaluate_expression(item%rule%args(1),self%numbers,value,error)
+                    call evaluate_expression(item%rule%args(1),self%numbers,value,error,self%err)
                     if (len(error)/=0) exit
                     self%numbers(id)=value
                 else
                     call build_output(self,id,output,error,issue)
                     if (issue%has_error()) self%err=issue
                     if (len(error)/=0) then
-                        if (allocated(output)) then
+                        if (allocated(output).and..not.issue%has_error()) then
                             if (allocated(output%curve)) then
                                 if (output%curve%err%has_error()) self%err=output%curve%err
                             else if (allocated(output%surface)) then
@@ -2195,7 +2279,8 @@ contains
 
         if (.not.self%err%ok) return
         if (size(samples,1)==0.or.size(samples,2)/=size(parameters)) then
-            call fail(self,'Supply sample rows with one column per driving parameter.')
+            call fail(self,'Supply sample rows with one column per driving parameter.',1664,'design_sweep', &
+                'Match the sample columns to the driving parameters.')
             return
         end if
         call study_inputs(self,parameters,targets,drivers,ids)
@@ -2215,7 +2300,8 @@ contains
             if (len(error)==0) cycle
             deallocate(results)
             write(row,'(i0)') i
-            call fail(self,'Sample '//trim(row)//' - '//error)
+            call fail(self,'Sample '//trim(row)//' - '//error,1665,'design_sweep', &
+                'Check the driving values at the failed sample.')
             return
         end do
     end subroutine
@@ -2262,7 +2348,8 @@ contains
         if (.not.self%err%ok) return
         if (present(steps)) then
             if (size(steps)/=size(parameters)) then
-                call fail(self,'Supply one sensitivity step per driving parameter.')
+                call fail(self,'Supply one sensitivity step per driving parameter.',1666,'sensitivity', &
+                    'Match the steps to the driving parameters.')
                 return
             end if
         end if
@@ -2270,7 +2357,8 @@ contains
         if (.not.self%err%ok) return
         call read_responses(self,targets,ids,baseline,error)
         if (len(error)/=0) then
-            call fail(self,error)
+            call fail(self,error,1685,'sensitivity', &
+                'Check the baseline response and quadrature order.')
             return
         end if
         allocate(jacobian(size(ids),size(drivers)))
@@ -2310,7 +2398,8 @@ contains
         end do
         if (len(error)>0) then
             deallocate(jacobian)
-            call fail(self,'Sensitivity to '//trim(parameters(j))//' - '//error)
+            call fail(self,'Sensitivity to '//trim(parameters(j))//' - '//error,1667,'sensitivity', &
+                'Check the step and the response on both sides.')
         end if
     end subroutine
 
@@ -2360,7 +2449,8 @@ contains
         character(:), allocatable :: error
 
         if (size(parameters)==0.or.size(targets)==0) then
-            call fail(self,'Choose at least one driver and one response.')
+            call fail(self,'Choose at least one driver and one response.',1668,'design_sweep', &
+                'Provide one or more drivers and responses.')
             return
         end if
         do i=1,size(parameters)
@@ -2373,7 +2463,8 @@ contains
                 end if
             end if
             if (id==0) then
-                call fail(self,'Expected a driving literal for '//trim(parameters(i)))
+                call fail(self,'Expected a driving literal for '//trim(parameters(i)),1669,'design_sweep', &
+                    'Choose an independent numerical parameter.')
                 return
             end if
             drivers(i)=id
@@ -2385,23 +2476,27 @@ contains
             end do
             self%nodes(drivers(:i-1))%pending=-1
             if (i<=size(drivers)) then
-                call fail(self,'Repeated driving parameter '//trim(parameters(i)))
+                call fail(self,'Repeated driving parameter '//trim(parameters(i)),1670,'design_sweep', &
+                    'List each driver only once.')
                 return
             end if
         end if
         do i=1,size(targets)
             if (.not.allocated(targets(i)%name)) then
-                call fail(self,'Supply a response name.')
+                call fail(self,'Supply a response name.',1671,'design_sweep', &
+                    'Name the quantity to measure.')
                 return
             end if
             ids(i)=self%id(targets(i)%name)
             if (ids(i)==0) then
-                call fail(self,'Unknown response '//targets(i)%name)
+                call fail(self,'Unknown response '//targets(i)%name,1672,'design_sweep', &
+                    'Choose an existing parameter or feature.')
                 return
             end if
             call check_response(self%nodes(ids(i)),targets(i),error)
             if (len(error)==0) cycle
-            call fail(self,targets(i)%name//' - '//error)
+            call fail(self,targets(i)%name//' - '//error,1673,'design_sweep', &
+                'Match the coordinate or quadrature options to the response.')
             return
         end do
     end subroutine
@@ -2471,7 +2566,8 @@ contains
         do i=1,affected%count
             self%nodes(affected%ids(i))%pending=-1
         end do
-        if (len(error)/=0) call fail(self,error)
+        if (len(error)/=0) call fail(self,error,1620,'set_parameters', &
+            'Remove a circular reference.')
     end subroutine
 
     subroutine observe(self,drivers,original,sample,order,saved,targets,ids,result,error,baseline)
@@ -2646,7 +2742,7 @@ contains
         lengths=0
         associate(item=>self%nodes(id),rule=>self%nodes(id)%rule)
             do i=1,size(rule%args)
-                call evaluate_expression(rule%args(i),self%numbers,q,error)
+                call evaluate_expression(rule%args(i),self%numbers,q,error,issue)
                 if (len(error)/=0) return
                 angular=.false.
                 if (rule%op==sketch) then
@@ -2657,7 +2753,16 @@ contains
                 if (rule%op==pattern.and.i>=2.and.i<=4) then
                     if (rule%placement%mode/=linear_pattern.and.any(q%powers/=0)) error='Use a dimensionless direction.'
                 end if
-                if (len(error)/=0) return
+                if (len(error)/=0) then
+                    call issue%set( &
+                        code=1687, &
+                        category='design', &
+                        location='parametric_model', &
+                        message=error, &
+                        suggestion='Match the units, sign and integer requirements of this feature input.', &
+                        severity=debug_error)
+                    return
+                end if
                 x(i)=q%value
             end do
             n=min(3,size(x))
@@ -2708,19 +2813,19 @@ contains
             if (rule%op/=pattern) frame=output%frame
             if (rule%frame_id>0) frame=self%nodes(rule%frame_id)%output%frame
             if (any(rule%op==[control,weight]).and.allocated(rule%others)) then
-                call build_group_result(self,rule,x,output,error)
+                call build_group_result(self,rule,x,output,error,issue)
                 return
             end if
             select case(rule%op)
             case(sketch)
-                call build_sketch(rule%layout,rule%selector,x,output,error)
+                call build_sketch(rule%layout,rule%selector,x,output,error,issue)
             case(sketch_edge)
                 call select_sketch_edge(self%nodes(parent)%output,rule%selector,output,error)
             case(assembly)
-                call build_group(self,id,output,error)
+                call build_group(self,id,output,error,issue)
                 return
             case(member_patch,meshing)
-                call build_group_result(self,rule,x,output,error)
+                call build_group_result(self,rule,x,output,error,issue)
                 return
             case(work_frame)
                 return
@@ -2761,7 +2866,7 @@ contains
             case(translation,rotation,scaling,reflection,affine)
                 call transform_shape(rule%op,x,self%nodes(parent)%output,frame,output,error,issue)
             case(refinement,insertion,subdivision,extraction,section,control,weight,deformation)
-                call edit_shape(rule%op,rule%selector,x,self%nodes(parent)%output,frame,output,error)
+                call edit_shape(rule%op,rule%selector,x,self%nodes(parent)%output,frame,output,error,issue)
             case(extrusion)
                 vector=extrusion_vector(output)
                 associate(profile=>self%nodes(parent)%output)
@@ -2805,7 +2910,8 @@ contains
     end subroutine
 
 
-    subroutine build_group(self,id,output,error)
+    subroutine build_group(self,id,output,error,issue)
+        type(debug), intent(out) :: issue
         class(parametric_model), intent(in) :: self
         integer, intent(in) :: id
         type(geometry), intent(inout) :: output
@@ -2814,13 +2920,19 @@ contains
         allocate(output%group)
         associate(rule=>self%nodes(id)%rule,g=>output%group)
             n=1+size(rule%others)
-            error='An assembly needs distinct, named members.'
-            if (size(rule%parents)/=n) return
+            if (size(rule%parents)/=n) then
+                error='An assembly needs distinct, named members.'
+                call group_error(issue,1467,'assembly',error,'Use each member only once in the assembly.')
+                return
+            end if
             g%definition_id=id
             g%members=[rule%source,rule%others]
             d=dimension(self%nodes(rule%source)%output)
-            error='Assembly members must be all curves, all surfaces or all volumes.'
-            if (d==0) return
+            if (d==0) then
+                error='The selected member does not produce a patch.'
+                call group_error(issue,1468,'assembly',error,'Select a curve, surface or volume definition.')
+                return
+            end if
             select case(d)
             case(1)
                 allocate(g%curves)
@@ -2831,25 +2943,42 @@ contains
             end select
             do i=1,n
                 associate(body=>self%nodes(g%members(i))%output)
-                    if (dimension(body)/=d) return
+                    if (dimension(body)/=d) then
+                        error='Assembly members must be all curves, all surfaces or all volumes.'
+                        call group_error(issue,1469,'assembly',error,'Select members of one rank.')
+                        return
+                    end if
                     select case(d)
                     case(1)
                         call g%curves%add_patch(body%curve)
-                        if (.not.g%curves%err%ok) return
+                        if (g%curves%err%has_error()) then
+                            issue=g%curves%err
+                            error=trim(issue%get_message())
+                            return
+                        end if
                     case(2)
                         call g%surfaces%add_patch(body%surface)
-                        if (.not.g%surfaces%err%ok) return
+                        if (g%surfaces%err%has_error()) then
+                            issue=g%surfaces%err
+                            error=trim(issue%get_message())
+                            return
+                        end if
                     case default
                         call g%volumes%add_patch(body%volume)
-                        if (.not.g%volumes%err%ok) return
+                        if (g%volumes%err%has_error()) then
+                            issue=g%volumes%err
+                            error=trim(issue%get_message())
+                            return
+                        end if
                     end select
                 end associate
             end do
-            call g%connect(rule%joins,error)
+            call g%connect(rule%joins,error,issue)
         end associate
     end subroutine
 
-    subroutine build_group_result(self,rule,x,output,error)
+    subroutine build_group_result(self,rule,x,output,error,issue)
+        type(debug), intent(out) :: issue
         class(parametric_model), intent(in) :: self
         type(definition), intent(in) :: rule
         real(rk), intent(in) :: x(:)
@@ -2864,12 +2993,14 @@ contains
         associate(g=>self%nodes(rule%source)%output%group)
             if (rule%op==meshing) then
                 allocate(output%mesh)
-                call g%sample(self%nodes(g%definition_id)%rule%joins,rule%selector==1,x,output%mesh,error)
+                call g%sample(self%nodes(g%definition_id)%rule%joins,rule%selector==1,x,output%mesh,error,issue)
                 return
             end if
             member=rule%others(1)
             part=findloc(g%members,member,dim=1)
             if (part==0) then
+                call group_error(issue,1476,'assembly','The referenced patch is no longer an assembly member.', &
+                    'Reattach the missing member before editing.')
                 error='Missing assembly member '//self%name(member)//'. Reattach it before editing.'
                 return
             end if
@@ -2886,7 +3017,7 @@ contains
             values=x
             if (rule%op==control) values=frame%vector_to_world(x)
             allocate(output%group)
-            call g%edit_control(part,rule%selector,values,self%nodes(g%definition_id)%rule%joins,output%group,error)
+            call g%edit_control(part,rule%selector,values,self%nodes(g%definition_id)%rule%joins,output%group,error,issue)
             output%group%definition_id=g%definition_id
         end associate
     end subroutine
@@ -2947,7 +3078,8 @@ contains
                 end if
             end if
         end if
-        call fail(self,'Expected a curve named '//trim(name))
+        call fail(self,'Expected a curve named '//trim(name),1674,'get_curve', &
+            'Choose an existing curve feature.')
     end subroutine
 
     subroutine get_surface(self,name,surface)
@@ -2964,7 +3096,8 @@ contains
                 end if
             end if
         end if
-        call fail(self,'Expected a surface named '//trim(name))
+        call fail(self,'Expected a surface named '//trim(name),1675,'get_surface', &
+            'Choose an existing surface feature.')
     end subroutine
 
     subroutine get_volume(self,name,volume)
@@ -2981,7 +3114,8 @@ contains
                 end if
             end if
         end if
-        call fail(self,'Expected a volume named '//trim(name))
+        call fail(self,'Expected a volume named '//trim(name),1676,'get_volume', &
+            'Choose an existing volume feature.')
     end subroutine
 
     !> Revision of a named result (zero if absent) or the complete design.
@@ -3022,7 +3156,8 @@ contains
             map(i)=n
         end do
         call write_rules(self,unit,ids(:n),map,status)
-        if (status/=0) call fail(self,'Could not write the design stream.')
+        if (status/=0) call fail(self,'Could not write the design stream.',1677,'write_design', &
+            'Check the output unit and available storage.')
     end subroutine
 
     !> Copy only the requested outputs and their transitive inputs, once each.
@@ -3169,13 +3304,16 @@ contains
         self%rebuilt=0
         call decode_design(incoming,unit,error,accept)
         if (len(error)/=0) then
-            call fail(self,error)
+            if (incoming%err%has_error()) self%err=incoming%err
+            call fail(self,error,1686,'read_design', &
+                'Open a complete design stream with valid definitions.')
             return
         end if
         old_count=self%count
         n=incoming%count
         if (old_count>0.and.self%unit_scale/=incoming%unit_scale) then
-            call fail(self,'Import requires matching model units.')
+            call fail(self,'Import requires matching model units.',1678,'read_design', &
+                'Convert both models to the same units.')
             return
         end if
         base=''
@@ -3183,16 +3321,19 @@ contains
         do i=1,n
             label=base//incoming%name(i)
             if (self%id(label)/=0.or.index(label,' ')==1) then
-                call fail(self,'Choose a distinct name prefix for '//label)
+                call fail(self,'Choose a distinct name prefix for '//label,1679,'read_design', &
+                    'Set a prefix that avoids existing definitions.')
                 return
             end if
             if (incoming%nodes(i)%rule%op==scalar.and..not.valid_parameter_name(label)) then
-                call fail(self,'Invalid imported parameter name '//label)
+                call fail(self,'Invalid imported parameter name '//label,1680,'read_design', &
+                    'Choose a valid parameter name prefix.')
                 return
             end if
         end do
         if (n>shiftr(huge(n),1)-old_count) then
-            call fail(self,'Too many definitions for this model.')
+            call fail(self,'Too many definitions for this model.',1681,'read_design', &
+                'Import a smaller set of definitions.')
             return
         end if
         last=old_count+n

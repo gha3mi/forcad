@@ -3,6 +3,7 @@
 module forcad_model_sketch
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use forcad_kinds, only: rk
+    use fordebug, only: debug,debug_error
     use forcad_utils, only: minimum_constraint_correction, disjoint_set_union, disjoint_set_map
     use forcad_utils, only: coordinate_frame, frame_from_normal, cross=>frame_cross, plane_xy, plane_xz, plane_yz, plane_axes
     implicit none
@@ -186,7 +187,22 @@ contains
         shift(i)=distance
     end subroutine
 
-    subroutine solve_sketch(layout,n,x,xyz,report,error)
+    ! Keep the constraint index in the local detail. Do not copy expressions into a diagnostic.
+    subroutine sketch_error(error,diagnostic,code,message,suggestion,context)
+        character(:),allocatable,intent(out) :: error
+        type(debug),optional,intent(out) :: diagnostic
+        integer,intent(in) :: code
+        character(*),intent(in) :: message,suggestion
+        character(*),optional,intent(in) :: context
+
+        error=message
+        if (present(context)) error=context//message
+        if (present(diagnostic)) call diagnostic%set(code=code,category='design',location='solve_sketch', &
+            message=message,suggestion=suggestion,severity=debug_error)
+    end subroutine
+
+    subroutine solve_sketch(layout,n,x,xyz,report,error,diagnostic)
+        type(debug),optional,intent(out) :: diagnostic
         type(sketch_layout), intent(in) :: layout
         integer, intent(in) :: n
         real(rk), intent(in) :: x(:)
@@ -240,11 +256,15 @@ contains
                     if (ndim==3.and.r%kind/='along_z') call tie(a+2,b+2,0.0_rk)
                 case default
                     if (index(r%kind,'distance')>0.and.target<=0) then
-                        error=identify(i,r)//'Use a positive length.'
+                        call sketch_error(error,diagnostic,1691, &
+                            'A distance constraint has a nonpositive length.', &
+                            'Enter a positive length.',identify(i,r))
                         return
                     end if
                     if (ndim==3.and.r%kind=='angle'.and.(target<0.or.target>pi)) then
-                        error=identify(i,r)//'Use a spatial angle from 0 to 180 degrees.'
+                        call sketch_error(error,diagnostic,1692, &
+                            'The spatial angle is outside 0 to 180 degrees.', &
+                            'Use an unsigned angle within this range.',identify(i,r))
                         return
                     end if
                     k=k+1
@@ -266,17 +286,24 @@ contains
             values(root)=values(root)+(seed(i)-shift(i)-values(root))/members(root)
         end do
         if (k>0) then
-            call solve_remaining(layout,nonlinear(:k),drivers,parent,shift,values,report%free,redundant,error)
+            call solve_remaining(layout,nonlinear(:k),drivers,parent,shift,values,report%free,redundant,error,diagnostic)
             if (len(error)/=0) return
         end if
         report%redundant=pack([(i,i=1,size(redundant))],redundant)
         seed=values(parent(1:))+shift(1:)
-        error='The solved sketch exceeds the coordinate range.'
         if (scale>1) then
-            if (maxval(abs(seed))>huge(scale)/scale) return
+            if (maxval(abs(seed))>huge(scale)/scale) then
+                call sketch_error(error,diagnostic,1688,'The solved sketch exceeds the coordinate range.', &
+                    'Reduce the magnitude of the sketch coordinates.')
+                return
+            end if
         end if
         seed=seed*scale
-        if (.not.all(ieee_is_finite(seed))) return
+        if (.not.all(ieee_is_finite(seed))) then
+            call sketch_error(error,diagnostic,1689,'The solved sketch has nonfinite coordinates.', &
+                'Check the scale of the starting vertices and driving dimensions.')
+            return
+        end if
         allocate(xyz(3*(n+merge(1,0,layout%closed))),source=0.0_rk)
         do j=1,ndim
             xyz(j:3*n:3)=seed(j::ndim)
@@ -294,7 +321,9 @@ contains
             delta=difference+shift(first)-shift(last)
             if (u==v) then
                 if (abs(delta)>tol*max(abs(difference),abs(shift(first)),abs(shift(last)))) then
-                    error=identify(i,layout%rules(i))//'Conflicting dimensions.'
+                    call sketch_error(error,diagnostic,1693, &
+                        'Conflicting dimensions.', &
+                        'Remove the conflicting coordinate or change its target.',identify(i,layout%rules(i)))
                 else
                     redundant(i)=.true.
                 end if
@@ -313,7 +342,8 @@ contains
 
     ! Rows interact only if they share a free coordinate. Partition them
     ! before allocating a Jacobian, even for one long connected outline.
-    subroutine solve_remaining(layout,ids,drivers,parent,shift,values,free,redundant,error)
+    subroutine solve_remaining(layout,ids,drivers,parent,shift,values,free,redundant,error,diagnostic)
+        type(debug),optional,intent(out) :: diagnostic
         type(sketch_layout), intent(in) :: layout
         integer, intent(in) :: ids(:),parent(0:)
         real(rk), intent(in) :: drivers(:),shift(0:)
@@ -377,14 +407,15 @@ contains
                 end do
             end do
             call solve_group(layout,ids(order(starts(g)+1:starts(g+1))),drivers,parent,shift,values, &
-                             owner,unknowns(:n),free,redundant,error)
+                             owner,unknowns(:n),free,redundant,error,diagnostic)
             if (len(error)/=0) return
         end do
     end subroutine
 
     ! Damped Gauss-Newton in the independent coordinates. Reuse the Core
     ! minimum-norm QR path used for multipatch continuity corrections.
-    subroutine solve_group(layout,ids,drivers,parent,shift,values,column,unknowns,free,redundant,error)
+    subroutine solve_group(layout,ids,drivers,parent,shift,values,column,unknowns,free,redundant,error,diagnostic)
+        type(debug),optional,intent(out) :: diagnostic
         type(sketch_layout), intent(in) :: layout
         integer, intent(in) :: ids(:),parent(0:),column(0:),unknowns(:)
         real(rk), intent(in) :: drivers(:),shift(0:)
@@ -422,11 +453,18 @@ contains
         m=first(size(first))-1
         n=size(unknowns)
         allocate(jac(m,n),stat=status)
-        error='Insufficient memory for coupled sketch dimensions.'
-        if (status/=0) return
-        allocate(rhs(m,1),dependent(m),current(n),delta(0:n),measure(m))
+        if (status==0) allocate(rhs(m,1),stat=status)
+        if (status==0) allocate(dependent(m),stat=status)
+        if (status==0) allocate(current(n),stat=status)
+        if (status==0) allocate(delta(0:n),stat=status)
+        if (status==0) allocate(measure(m),stat=status)
+        if (status==0.and.spatial_angle) allocate(bend(3,m),stat=status)
+        if (status/=0) then
+            call sketch_error(error,diagnostic,1690,'Insufficient memory for coupled sketch dimensions.', &
+                'Reduce the number of coupled constraints.')
+            return
+        end if
         delta=0
-        if (spatial_angle) allocate(bend(3,m))
         error=''
         do iteration=1,64
             call equations(.true.,valid)
@@ -443,7 +481,9 @@ contains
             merit=norm2(rhs)
             if (converged) rhs=0
             if (.not.minimum_constraint_correction(jac,rhs,tol,step,dependent)) then
-                error='Could not resolve the sketch constraint directions.'
+                call sketch_error(error,diagnostic,1694, &
+                    'Could not resolve the sketch constraint directions.', &
+                    'Separate coincident vertices or remove conflicting constraints.')
                 return
             end if
             if (converged) then
@@ -467,7 +507,9 @@ contains
             if (i>20) exit
         end do
         i=ids(findloc(first>worst,.true.,dim=1)-1)
-        error=identify(i,layout%rules(i))//'Conflicting dimensions or no convergence from these starting points.'
+        call sketch_error(error,diagnostic,1695, &
+            'Conflicting dimensions or no convergence from these starting points.', &
+            'Check the indicated constraint and move the starting vertices closer to a solution.',identify(i,layout%rules(i)))
 
     contains
 
@@ -507,14 +549,18 @@ contains
                             exit
                         end do
                     else
-                        if (linearize) error=identify(ids(j),r)//'A direction needs distinct endpoints in the measurement space.'
+                        if (linearize) call sketch_error(error,diagnostic,1696, &
+                            'A direction needs distinct endpoints in the measurement space.', &
+                            'Separate the projected endpoints.',identify(ids(j),r))
                         return
                     end if
                     if (c>=0) then
                         v=difference(c,d,skip)
                         lv=norm2(v)
                         if (lv==0) then
-                            if (linearize) error=identify(ids(j),r)//'The second direction is undefined.'
+                            if (linearize) call sketch_error(error,diagnostic,1696, &
+                                'A direction needs distinct endpoints in the measurement space.', &
+                                'Separate the projected endpoints.',identify(ids(j),r))
                             return
                         end if
                         v=v/lv
@@ -555,7 +601,9 @@ contains
                         if (r%kind=='angle') orientation=merge(1,-1,target==0)
                         call parallel_rows(row,a,b,c,d,u,orientation*v,lu,lv,orientation,linearize,aligned)
                         if (.not.aligned) then
-                            if (linearize) error=identify(ids(j),r)//'Start closer to the requested direction.'
+                            if (linearize) call sketch_error(error,diagnostic,1697, &
+                                'The starting direction is incompatible with the constraint.', &
+                                'Start closer to the requested direction.',identify(ids(j),r))
                             return
                         end if
                         cycle
@@ -565,13 +613,17 @@ contains
                         select case(r%kind)
                         case('coplanar','line_distance')
                             if (target>0.and.sine<=tol) then
-                                if (linearize) error=identify(ids(j),r)//'Line distance needs nonparallel directions.'
+                                if (linearize) call sketch_error(error,diagnostic,1698, &
+                                    'Line distance needs nonparallel directions.', &
+                                    'Rotate one line or constrain a point to the other line.',identify(ids(j),r))
                                 return
                             end if
                             call line_gap(row,a,c,u,v,lu,lv,normal,sine,target,linearize,residual,du,dv)
                         case default
                             if (sine<=tol) then
-                                if (linearize) error=identify(ids(j),r)//'Start the angle with noncollinear directions.'
+                                if (linearize) call sketch_error(error,diagnostic,1699, &
+                                    'The two directions are collinear.', &
+                                    'Start the angle with noncollinear directions.',identify(ids(j),r))
                                 return
                             end if
                             if (r%kind=='perpendicular') then

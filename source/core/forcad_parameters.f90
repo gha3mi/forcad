@@ -4,6 +4,7 @@ module forcad_parameters
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use, intrinsic :: iso_fortran_env, only: int64
     use forcad_kinds, only: rk
+    use fordebug, only: debug,debug_error
     implicit none
     private
     public :: name_index, quantity, expression, compile_expression, evaluate_expression
@@ -289,7 +290,8 @@ contains
 
     !> Compile the arithmetic grammar into postfix instructions. The depth
     !! guard bounds parser stack use for malformed interactive input.
-    subroutine compile_expression(text,names,scale,formula,references,error)
+    subroutine compile_expression(text,names,scale,formula,references,error,diagnostic)
+        type(debug), optional, intent(out) :: diagnostic
         character(*), intent(in) :: text
         type(name_index), intent(in) :: names
         real(rk), intent(in) :: scale
@@ -307,7 +309,8 @@ contains
         call parse(1,1)
         if (len(error)>0) return
         if (pos<=last) then
-            error='Unexpected input near '//text(pos:last)
+            call expression_error(error,diagnostic,1601,'compile_expression', &
+                'Unexpected input.','Remove the extra input or insert a missing operator.',text(pos:last))
             return
         end if
         formula%text=text(:last)
@@ -353,7 +356,8 @@ contains
             integer, intent(in) :: priority,depth
             integer :: op,level
             if (depth>128) then
-                error='Expression nesting is too deep.'
+                call expression_error(error,diagnostic,1602,'compile_expression', &
+                    'Expression nesting is too deep.','Split the expression into named parameters.')
                 return
             end if
             if (take('-')) then
@@ -364,9 +368,11 @@ contains
             else if (take('(')) then
                 call parse(1,depth+1)
                 if (len(error)>0) return
-                if (.not.take(')')) error='Missing closing parenthesis.'
+                if (.not.take(')')) call expression_error(error,diagnostic,1603,'compile_expression', &
+                    'Missing closing parenthesis.','Close every parenthesis in the expression.')
             else if (pos>last) then
-                error='Expected a number or parameter.'
+                call expression_error(error,diagnostic,1604,'compile_expression', &
+                    'Expected a number or parameter.','Enter a literal or an existing parameter name.')
             else if (index(digits//'.',text(pos:pos))>0) then
                 call read_number()
             else
@@ -408,28 +414,32 @@ contains
                 pos=pos+1
             end do
             if (pos==start) then
-                error='Expected a number or parameter near '//text(pos:last)
+                call expression_error(error,diagnostic,1604,'compile_expression', &
+                    'Expected a number or parameter.','Enter a literal or an existing parameter name.',text(pos:last))
                 return
             end if
             name=lower(text(start:pos-1))
             if (take('(')) then
                 op=findloc(functions,name,dim=1)+sine-1
                 if (op<sine) then
-                    error='Unknown function '//name
+                    call expression_error(error,diagnostic,1605,'compile_expression', &
+                        'Unknown function.','Use a supported function such as sqrt, sin or min.',name)
                     return
                 end if
                 call parse(1,depth+1)
                 if (len(error)>0) return
                 if (op==minimum.or.op==maximum) then
                     if (.not.take(',')) then
-                        error='Expected two arguments for '//name
+                        call expression_error(error,diagnostic,1606,'compile_expression', &
+                            'Expected two arguments.','Separate the two arguments with a comma.',name)
                         return
                     end if
                     call parse(1,depth+1)
                     if (len(error)>0) return
                 end if
                 if (.not.take(')')) then
-                    error='Check the arguments of '//name
+                    call expression_error(error,diagnostic,1607,'compile_expression', &
+                        'Invalid function arguments.','Check the argument count and closing parenthesis.',name)
                     return
                 end if
                 call emit(op)
@@ -438,7 +448,8 @@ contains
             else
                 id=names%find(name)
                 if (id==0) then
-                    error='Unknown parameter '//name
+                    call expression_error(error,diagnostic,1608,'compile_expression', &
+                        'Unknown parameter.','Define the parameter first or correct the reference.',name)
                     return
                 end if
                 call emit(reference,id=id)
@@ -464,7 +475,8 @@ contains
                 end if
             end if
             if (.not.has_digits) then
-                error='Expected digits.'
+                call expression_error(error,diagnostic,1609,'compile_expression', &
+                    'Expected digits.','Enter a number on either side of the decimal point.')
                 return
             end if
             if (pos<=last) then
@@ -475,14 +487,16 @@ contains
                     end if
                     call scan_digits(has_digits)
                     if (.not.has_digits) then
-                        error='Expected exponent digits.'
+                        call expression_error(error,diagnostic,1610,'compile_expression', &
+                            'Expected exponent digits.','Include a signed or unsigned integer after the exponent marker.')
                         return
                     end if
                 end if
             end if
             call read_literal(text(start:pos-1),q%value,status)
             if (status/=0) then
-                error='Invalid number.'
+                call expression_error(error,diagnostic,1611,'compile_expression', &
+                    'Invalid number.','Enter a finite decimal value.')
                 return
             end if
             call skip_spaces()
@@ -500,13 +514,15 @@ contains
             case default
                 factor=length_scale(unit)
                 if (factor<=0.or.scale<=0) then
-                    error='Invalid length unit for this model '//unit
+                    call expression_error(error,diagnostic,1612,'compile_expression', &
+                        'Invalid length unit for this model.','Use a supported length unit or omit the unit for a unitless model.',unit)
                     return
                 end if
                 factor=factor/scale
                 if (factor>1) then
                     if (q%value>huge(factor)/factor) then
-                        error='Number is outside the supported range.'
+                        call expression_error(error,diagnostic,1613,'compile_expression', &
+                            'Number is outside the supported range.','Reduce the magnitude or change the unit.')
                         return
                     end if
                 end if
@@ -514,7 +530,8 @@ contains
                 q%powers(1)=1
             end select
             if (.not.ieee_is_finite(q%value)) then
-                error='Number is outside the supported range.'
+                call expression_error(error,diagnostic,1613,'compile_expression', &
+                    'Number is outside the supported range.','Reduce the magnitude or change the unit.')
                 return
             end if
             formula%editable=.true.
@@ -533,6 +550,25 @@ contains
         end subroutine
     end subroutine compile_expression
 
+    ! Keep source text in the local detail. Do not copy expressions into a shared diagnostic.
+    subroutine expression_error(error,diagnostic,code,location,message,suggestion,context)
+        character(:), allocatable, intent(out) :: error
+        type(debug), optional, intent(out) :: diagnostic
+        integer, intent(in) :: code
+        character(*), intent(in) :: location,message,suggestion
+        character(*), optional, intent(in) :: context
+
+        error=message
+        if (present(context)) error=message//' '//context
+        if (present(diagnostic)) call diagnostic%set( &
+            code=code, &
+            category='design', &
+            location=location, &
+            message=message, &
+            suggestion=suggestion, &
+            severity=debug_error)
+    end subroutine
+
     !> Store the typed number directly. Its expression is formatted on demand
     !! so a stream of drag events requires no decimal conversion or parsing.
     subroutine replace_literal(formula,number)
@@ -545,7 +581,8 @@ contains
 
     !> Evaluate only a previously compiled expression. Angles are in radians.
     !! Addition preserves dimensions, products and ratios combine exponents.
-    subroutine evaluate_expression(formula,values,result,error)
+    subroutine evaluate_expression(formula,values,result,error,diagnostic)
+        type(debug), optional, intent(out) :: diagnostic
         type(expression), intent(in) :: formula
         type(quantity), intent(in) :: values(:)
         type(quantity), intent(out) :: result
@@ -579,7 +616,8 @@ contains
                 n=n-1
                 if (op/=product.and.op/=quotient) then
                     if (any(stack(n)%powers/=b%powers)) then
-                        error='Incompatible dimensions.'
+                        call expression_error(error,diagnostic,1614,'evaluate_expression', &
+                            'Incompatible dimensions.','Use operands with matching units.')
                         return
                     end if
                 end if
@@ -606,21 +644,24 @@ contains
                     a%powers=a%powers+b%powers
                 case(quotient)
                     if (b%value==0.0_rk) then
-                        error='Division by zero.'
+                        call expression_error(error,diagnostic,1615,'evaluate_expression', &
+                            'Division by zero.','Choose a nonzero denominator.')
                         return
                     end if
                     a%value=a%value/b%value
                     a%powers=a%powers-b%powers
                 case(root)
                     if (a%value<0.or.any(mod(a%powers,2)/=0)) then
-                        error='Square root needs a nonnegative value and even unit powers.'
+                        call expression_error(error,diagnostic,1616,'evaluate_expression', &
+                            'Square root needs a nonnegative value and even unit powers.','Check the sign and units of the argument.')
                         return
                     end if
                     a%value=sqrt(a%value)
                     a%powers=a%powers/2
                 case(sine,cosine,tangent)
                     if (a%powers(1)/=0.or.a%powers(2)<0.or.a%powers(2)>1) then
-                        error='Expected an angle or a scalar in radians.'
+                        call expression_error(error,diagnostic,1617,'evaluate_expression', &
+                            'Expected an angle or a scalar in radians.','Use an angle in degrees or radians, or a dimensionless number.')
                         return
                     end if
                     a%powers=0
@@ -633,11 +674,13 @@ contains
                         a%value=tan(a%value)
                     end select
                 case default
-                    error='Invalid arithmetic operation.'
+                    call expression_error(error,diagnostic,1618,'evaluate_expression', &
+                        'Invalid arithmetic operation.','Rebuild the expression with supported operators.')
                     return
                 end select
                 if (.not.ieee_is_finite(a%value).or.any(abs(a%powers)>ishft(huge(1),-1))) then
-                    error='Result is outside the supported range.'
+                    call expression_error(error,diagnostic,1619,'evaluate_expression', &
+                        'Result is outside the supported range.','Scale the expression or simplify the unit powers.')
                     return
                 end if
             end associate

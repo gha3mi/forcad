@@ -163,6 +163,7 @@ contains
             case default
                 error='Expected a dimensionless input.'
             end select
+            if (len(error)/=0) return
         end if
         if (kind==positive.or.kind==ratio) then
             if (value<=0) error='Expected a positive value.'
@@ -283,7 +284,8 @@ contains
     end subroutine
 
 
-    subroutine build_sketch(layout,n,x,output,error)
+    subroutine build_sketch(layout,n,x,output,error,diagnostic)
+        type(debug),optional,intent(out) :: diagnostic
         type(sketch_layout), intent(in) :: layout
         integer, intent(in) :: n
         real(rk), intent(in) :: x(:)
@@ -291,7 +293,7 @@ contains
         character(:), allocatable, intent(out) :: error
         real(rk), allocatable :: xyz(:)
         allocate(output%report)
-        call solve_sketch(layout,n,x,xyz,output%report,error)
+        call solve_sketch(layout,n,x,xyz,output%report,error,diagnostic)
         if (len(error)==0) call build_primitive(polyline,xyz,output,error)
     end subroutine
 
@@ -546,7 +548,9 @@ contains
 
     ! Ordered edits work on a new named output. The previous node is never
     ! mutated. Restrict evaluates just the requested half of a split.
-    subroutine edit_shape(op,selector,x,source,frame,output,error)
+    subroutine edit_shape(op,selector,x,source,frame,output,error,issue)
+        use forcad_utils, only: check_parameter_range,check_interior_parameter,invalid_knot_direction
+        type(debug), intent(out) :: issue
         integer, intent(in) :: op,selector
         real(rk), contiguous, intent(in) :: x(:)
         type(geometry), intent(in) :: source
@@ -559,16 +563,20 @@ contains
 
         n=dimension(source)
         if (n==0) then
-            error='Choose a curve, surface or volume to edit.'
+            call issue%set(code=1055,category='geometry',location='edit_shape', &
+                message='The selected feature has no editable patch.', &
+                suggestion='Choose a curve, surface or volume to edit.',severity=debug_error)
+            error=trim(issue%get_message())
             return
         end if
         if (op==control.or.op==weight.or.op==deformation) then
-            call edit_controls(op,selector,x,source,frame,output,error)
+            call edit_controls(op,selector,x,source,frame,output,error,issue)
             return
         end if
         axis=abs(selector)
         if (axis<1.or.axis>n) then
-            error='This patch does not have the requested parameter direction.'
+            call invalid_knot_direction(issue,'edit_shape')
+            error=trim(issue%get_message())
             return
         end if
         if (op==refinement) then
@@ -584,7 +592,10 @@ contains
             return
         end if
         if (x(1)<0.or.x(1)>1) then
-            error='The normalized position must lie in [0,1].'
+            call issue%set(code=1150,category='parameterization',location='edit_shape', &
+                message='The normalized position lies outside [0,1].', &
+                suggestion='Enter a fraction between zero and one.',severity=debug_error)
+            error=trim(issue%get_message())
             return
         end if
         call domain(source,axis,lo,hi,wrapped)
@@ -597,25 +608,31 @@ contains
             case(3)
                 output%surface=source%volume%slice(axis,a)
             case default
-                error='Choose a surface or volume for a section.'
+                call issue%set(code=1056,category='geometry',location='section', &
+                    message='A curve has no section patch.', &
+                    suggestion='Choose a surface or volume for a section.',severity=debug_error)
+                error=trim(issue%get_message())
             end select
         case(insertion)
-            if (a<=lo.or.a>=hi) then
-                error='Insert an interior knot.'
+            call check_interior_parameter(a,lo,hi,'insert_knots',issue)
+            if (issue%has_error()) then
+                error=trim(issue%get_message())
                 return
             end if
             call copy_shape(source,output)
             call insert(output,axis,[a],[int(x(2))])
         case(extraction,subdivision)
             if (op==extraction) then
-                if (x(2)>1.or.x(2)<=x(1)) then
-                    error='Choose increasing bounds in [0,1].'
+                call check_parameter_range(x(1),x(2),issue,[0.0_rk,1.0_rk])
+                if (issue%has_error()) then
+                    error=trim(issue%get_message())
                     return
                 end if
                 b=(1-x(2))*lo+x(2)*hi
             else
-                if (a<=lo.or.a>=hi) then
-                    error='Split at an interior position.'
+                call check_interior_parameter(a,lo,hi,'split',issue)
+                if (issue%has_error()) then
+                    error=trim(issue%get_message())
                     return
                 end if
                 b=merge(a,hi,selector<0)
@@ -625,7 +642,10 @@ contains
             if (n==2) output%surface=source%surface%restrict(axis,a,b)
             if (n==3) output%volume=source%volume%restrict(axis,a,b)
         case default
-            error='Unsupported patch edit.'
+            call issue%set(code=1057,category='geometry',location='edit_shape', &
+                message='The requested patch edit is unsupported.', &
+                suggestion='Choose an available patch operation.',severity=debug_error)
+            error=trim(issue%get_message())
         end select
     end subroutine
 
@@ -639,7 +659,8 @@ contains
         if (allocated(body%volume)) call body%volume%insert_knots(axis,knots,multiplicity)
     end subroutine
 
-    subroutine edit_controls(op,index,x,source,frame,output,error)
+    subroutine edit_controls(op,index,x,source,frame,output,error,issue)
+        type(debug), intent(out) :: issue
         integer, intent(in) :: op,index
         real(rk), contiguous, intent(in) :: x(:)
         type(geometry), intent(in) :: source
@@ -651,22 +672,18 @@ contains
         integer :: i
 
         if (op==deformation) then
-            if (x(4)>3) then
-                error='Choose a single handle or a U, V or W row.'
-                return
-            end if
             if (allocated(source%curve)) xyz=source%curve%get_Xc()
             if (allocated(source%surface)) xyz=source%surface%get_Xc()
             if (allocated(source%volume)) xyz=source%volume%get_Xc()
-            call lattice%fit(xyz,error,nc=int(x(:3)),frame=frame,spatial=.true.)
+            call lattice%fit(xyz,error,nc=int(x(:3)),frame=frame,spatial=.true.,diagnostic=issue)
             if (len(error)/=0) return
             if (size(x)==8) then
-                call lattice%edit_handle(index,error,row=int(x(4)),offset=x(5:7),weight=x(8),frame=frame)
+                call lattice%edit_handle(index,error,row=int(x(4)),offset=x(5:7),weight=x(8),frame=frame,diagnostic=issue)
             else
-                call lattice%edit_handle(index,error,row=int(x(4)),offset=x(5:7),frame=frame)
+                call lattice%edit_handle(index,error,row=int(x(4)),offset=x(5:7),frame=frame,diagnostic=issue)
             end if
             if (len(error)/=0) return
-            call lattice%evaluate(moved,error)
+            call lattice%evaluate(moved,error,diagnostic=issue)
             if (len(error)/=0) return
             call copy_shape(source,output)
             if (allocated(output%curve)) call output%curve%modify_Xc(moved,spatial=.true.)
@@ -674,25 +691,29 @@ contains
             if (allocated(output%volume)) call output%volume%modify_Xc(moved,spatial=.true.)
             return
         end if
+        if (op==weight) then
+            call copy_shape(source,output)
+            if (allocated(output%curve)) call output%curve%modify_Wc(x(1),index)
+            if (allocated(output%surface)) call output%surface%modify_Wc(x(1),index)
+            if (allocated(output%volume)) call output%volume%modify_Wc(x(1),index)
+            return
+        end if
         if (allocated(source%curve)) position=source%curve%get_Xc(index)
         if (allocated(source%surface)) position=source%surface%get_Xc(index)
         if (allocated(source%volume)) position=source%volume%get_Xc(index)
         if (size(position)/=3) then
-            error='The selected control point is unavailable.'
+            call issue%set(code=1058,category='geometry',location='move_control', &
+                message='The selected XYZ control point is unavailable.', &
+                suggestion='Choose an existing control on a patch with three coordinates.',severity=debug_error)
+            error=trim(issue%get_message())
             return
         end if
         call copy_shape(source,output)
-        if (op==weight) then
-            if (allocated(output%curve)) call output%curve%modify_Wc(x(1),index)
-            if (allocated(output%surface)) call output%surface%modify_Wc(x(1),index)
-            if (allocated(output%volume)) call output%volume%modify_Wc(x(1),index)
-        else
-            position=position+frame%vector_to_world(x)
-            do i=1,3
-                if (allocated(output%curve)) call output%curve%modify_Xc(position(i),index,i)
-                if (allocated(output%surface)) call output%surface%modify_Xc(position(i),index,i)
-                if (allocated(output%volume)) call output%volume%modify_Xc(position(i),index,i)
-            end do
-        end if
+        position=position+frame%vector_to_world(x)
+        do i=1,3
+            if (allocated(output%curve)) call output%curve%modify_Xc(position(i),index,i)
+            if (allocated(output%surface)) call output%surface%modify_Xc(position(i),index,i)
+            if (allocated(output%volume)) call output%volume%modify_Xc(position(i),index,i)
+        end do
     end subroutine
 end module forcad_model_operations
