@@ -44,15 +44,23 @@ submodule(studio_ui) studio_ui_layout
     integer, parameter :: viewer_button_width=27, viewport_button_width=34, viewer_button_height=26, viewer_icon_size=18
 contains
     subroutine on_fill_clicked(data)
+        use fordebug, only: debug
+        use studio_diagnostics, only: show_studio_diagnostic
         use studio_construction_draft, only: construction_draft
         class(*),intent(inout),optional :: data
         type(studio_t),pointer :: s
         type(construction_draft),allocatable :: draft
+        type(debug) :: issue
         character(:),allocatable :: error
 
         s=>callback_workspace(data)
         if(.not.associated(s))return
-        call prepare_boundary_fill(s,draft,error)
+        call prepare_boundary_fill(s,draft,error,issue)
+        if(issue%has_error())then
+            call show_studio_diagnostic(s,issue,6000,'fill')
+            return
+        end if
+        call clear_studio_diagnostic(s,'fill')
         if(allocated(draft).and.len(error)==0)call finish_gui_construction(s,draft,error)
         if(len(error)>0)then
             call s%status%showMessage(error,6000,warning=.true.)

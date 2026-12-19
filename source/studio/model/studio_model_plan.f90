@@ -8,6 +8,7 @@ module studio_model_plan
         native_patch_kind
     use studio_forcad_transforms,only: affine_transform_t,transform_patch
     use studio_forcad_parameter_parts, only: extract_native_side
+    use studio_construction_draft, only: boundary_result
     use studio_boundary_operations, only: boundary_action,stage_boundary_feature
     use studio_selection,only: selection_target_t
     use studio_single_patch,only: studio_patch_catalog
@@ -15,14 +16,9 @@ module studio_model_plan
     use studio_presentation_text, only: integer_text, number_text
     implicit none(type, external)
     private
-    public :: boundary_preview, model_step, build_model_plan, model_plan_text, model_plan_max_steps
+    public :: model_step, build_model_plan, model_plan_text, model_plan_max_steps
 
     integer, parameter :: model_plan_max_steps=huge(1)
-
-    type :: boundary_preview
-        integer :: mode=0,side_sources(6)=0,side_axes(2,6)=0
-        real(rk),allocatable :: trim_points(:,:,:)
-    end type
 
     type :: model_step
         character(12) :: op=''
@@ -51,8 +47,8 @@ contains
     subroutine build_model_plan(steps,patches,names,error,catalog,boundaries,diagnostic)
         type(debug), optional, intent(out) :: diagnostic
         type(debug) :: issue
-        type(boundary_preview),allocatable,optional,intent(out) :: boundaries(:)
-        type(boundary_preview) :: boundary
+        type(boundary_result),allocatable,optional,intent(out) :: boundaries(:)
+        type(boundary_result) :: boundary
         type(studio_patch_catalog),intent(in),optional :: catalog
         type(model_step), intent(in) :: steps(:)
         type(studio_native_patch), allocatable, intent(out) :: patches(:)
@@ -107,12 +103,20 @@ contains
                         boundary%mode=findloc(boundary_action,step%op,dim=1)
                         call stage_boundary_feature(boundary%mode,objects(:i-1),step%sections,step%corner,step%corner_size,objects(i),error, &
                             corners=step%corners,second_distance=step%second_distance,auto_arrange=step%auto_arrange,anchor=step%anchor, &
-                            side_sources=boundary%side_sources,side_axes=boundary%side_axes,trim_points=boundary%trim_points)
+                            side_sources=boundary%side_sources,side_axes=boundary%side_axes,trim_points=boundary%trim_points, &
+                            diagnostic=diagnostic)
                         if(present(boundaries))then
                             boundaries(i)%mode=boundary%mode
                             boundaries(i)%side_sources=boundary%side_sources
                             boundaries(i)%side_axes=boundary%side_axes
-                            call move_alloc(boundary%trim_points,boundaries(i)%trim_points)
+                            if(allocated(boundary%trim_points))then
+                                if(allocated(step%corners))then
+                                    boundaries(i)%corner_ids=step%corners
+                                else
+                                    boundaries(i)%corner_ids=[step%corner]
+                                end if
+                                call move_alloc(boundary%trim_points,boundaries(i)%trim_points)
+                            end if
                         end if
                     end if
                 else if(primitive>0)then
@@ -222,6 +226,7 @@ contains
                 case('fillet','chamfer')
                     details='Corners '
                     if(allocated(step%corners))then
+                        if(size(step%corners)==1)details='Corner '
                         do j=1,size(step%corners)
                             if(j>1)details=details//', '
                             details=details//integer_text(step%corners(j))

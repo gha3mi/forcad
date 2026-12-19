@@ -1741,7 +1741,12 @@ contains
         before=design%revision('Slide')
         call design%set_value('Depth',100.0_rk)
         call ut%test(ti)%check(name='Oversized fillet rolls back linked primitives and sweeps',group=group, &
-            res=.not.design%err%ok.and.design%revision('Slide')==before,expected=.true.)
+            res=design%err%get_code()==1249.and.design%revision('Slide')==before,expected=.true.)
+        ti=ti+1
+        call design%err%reset()
+        call design%chamfer('Invalid','Corner',2,1,0)
+        call ut%test(ti)%check(name='Named chamfer preserves the core distance error',group=group, &
+            res=design%err%get_code()==1243.and.design%id('Invalid')==0,expected=.true.)
         ti=ti+1
         call design%err%reset()
         call design%arc('Bad',1,0,'Depth')

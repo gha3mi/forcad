@@ -1,6 +1,6 @@
 module studio_mcp_construction
     use qt, only: QJsonValue_Double,QJsonValue_Bool, QJsonArray, QJsonObject, QJsonValue_Array, QJsonValue_Object
-    use studio_construction_draft, only: construction_draft,prepare_draft,prepare_single_draft,section_preview,section_preview_spec
+    use studio_construction_draft, only: construction_draft,boundary_result,prepare_draft,prepare_single_draft,section_preview,section_preview_spec
     use studio_mcp_design, only: linked_primitive,linked_profile
     use studio_mcp_schema, only: construction_step_hint
     use studio_mcp_interfaces, only: read_expected,interface_item
@@ -12,7 +12,7 @@ module studio_mcp_construction
     use studio_state, only: repaint_all, studio_t, dp, studio_mesh_count, append_studio_mesh
     use studio_scene, only: project_patch_exists
     use studio_single_patch, only: studio_native_patch, single_patch_count, active_patch_id, publish_native_patches
-    use studio_model_plan, only: boundary_preview, model_step, build_model_plan, model_plan_max_steps
+    use studio_model_plan, only: model_step, build_model_plan, model_plan_max_steps
     use studio_construction, only: construction_actions, publish_selected_construction,construction_axis,profile_dimension,construction_normal
     use studio_selection, only: selection_target_t, selection_patch,pick_face
     use studio_mcp_selection, only: read_target
@@ -43,6 +43,7 @@ contains
         character(:),allocatable,intent(out) :: error
         type(construction_draft),allocatable :: draft
         logical :: handled
+        type(boundary_result),allocatable :: outputs(:)
 
         if(args%contains('preview_revision'))then
             call apply_construction(s,args,result,error)
@@ -60,20 +61,26 @@ contains
         else
             allocate(draft)
             draft%assembly=''
-            call parse_construction(s,args,draft%patches,draft%names,error,result)
+            call parse_construction(s,args,draft%patches,draft%names,error,result,boundaries=outputs)
             if(len(error)>0)return
             draft%ready=.true.
             draft%summary=''
         end if
         call publish_construction(s,draft,result,error)
-        if(len(error)==0)call describe_selection(s,result)
+        if(len(error)>0)return
+        if(allocated(outputs))then
+            call describe_boundary_outputs(outputs,result)
+        else if(allocated(draft%outlines))then
+            call describe_boundary_outputs(draft%outlines,result)
+        end if
+        call describe_selection(s,result)
     end subroutine build_model
 
     subroutine parse_construction(s,args,patches,names,error,result,specs,boundaries)
         type(QJsonObject),intent(inout) :: result
         type(debug) :: issue
-        type(boundary_preview),allocatable,optional,intent(out) :: boundaries(:)
-        type(boundary_preview),allocatable :: all_boundaries(:)
+        type(boundary_result),allocatable,optional,intent(out) :: boundaries(:)
+        type(boundary_result),allocatable :: all_boundaries(:)
         type(section_preview_spec),allocatable,optional,intent(out) :: specs(:)
         type(studio_t),intent(in) :: s
         type(QJsonObject),intent(in) :: args
@@ -127,7 +134,7 @@ contains
         do i=1,size(outputs)
             if(steps(outputs(i))%op=='existing'.or.any(outputs(:i-1)==outputs(i)))return
         end do
-        if(present(boundaries))then
+        if(present(boundaries).and.any([(any(steps(i)%op==boundary_action),i=1,n)]))then
             call build_model_plan(steps,candidates,labels,error,s%document%patches,all_boundaries,issue)
             if(len(error)==0)then
                 allocate(boundaries(size(outputs)))
@@ -136,11 +143,13 @@ contains
                         o%mode=b%mode
                         o%side_sources=b%side_sources
                         o%side_axes=b%side_axes
+                        call move_alloc(b%corner_ids,o%corner_ids)
                         call move_alloc(b%trim_points,o%trim_points)
                     end associate
                 end do
             end if
         else
+            if(present(boundaries))allocate(boundaries(0))
             call build_model_plan(steps,candidates,labels,error,s%document%patches,diagnostic=issue)
         end if
         if(.not.issue%ok)call describe_diagnostic(result,issue)
@@ -209,7 +218,7 @@ contains
         type(QJsonObject),intent(in) :: args
         character(:),allocatable,intent(out) :: error
         type(section_preview_spec),allocatable :: specs(:)
-        type(boundary_preview),allocatable :: boundaries(:)
+        type(boundary_result),allocatable :: boundaries(:)
         type(construction_draft),allocatable,intent(out) :: draft
         type(studio_native_patch),allocatable :: patches(:)
         character(96),allocatable :: names(:)
@@ -232,7 +241,7 @@ contains
         if(len(error)>0)return
         do i=1,size(boundaries)
             associate(b=>boundaries(i))
-                if(b%mode>0)call annotate_boundary_draft(draft,b%mode,b%side_sources,b%side_axes,b%trim_points,i)
+                if(b%mode>0)call annotate_boundary_draft(draft,b%mode,b%side_sources,b%side_axes,b%trim_points,i,b%corner_ids)
             end associate
         end do
     end subroutine
@@ -265,7 +274,7 @@ contains
         call result%insert('summary',draft%summary)
         call result%insert('output_count',size(draft%patches))
         if(allocated(draft%pattern))call describe_pattern(draft,result)
-        call describe_boundary_outputs(draft,result)
+        call describe_boundary_outputs(draft%outlines,result)
         items=QJsonArray()
         members=[(i,i=1,size(draft%patches))]
         total=0
@@ -320,17 +329,21 @@ contains
         end associate
     end subroutine
 
-    subroutine describe_boundary_outputs(draft,result)
-        type(construction_draft),intent(in) :: draft
+    subroutine describe_boundary_outputs(outputs,result)
+        class(boundary_result),intent(in) :: outputs(:)
         type(QJsonObject),intent(inout) :: result
         type(QJsonObject) :: row
         type(QJsonArray) :: sides,trims,vector
         integer :: i,j,rank
+        real(dp) :: xyz(3)
+        if(all(outputs%mode==0))return
         sides=QJsonArray()
         trims=QJsonArray()
-        do i=1,size(draft%outlines)
-            associate(o=>draft%outlines(i))
-                rank=native_patch_kind(draft%patches(i)%geometry)
+        do i=1,size(outputs)
+            associate(o=>outputs(i))
+                if(o%mode==0)cycle
+                rank=0
+                if(o%mode<=2)rank=boundary_input_rank(o%mode)+1
                 do j=1,2*rank
                     if(o%side_sources(j)==0)cycle
                     row=QJsonObject()
@@ -345,15 +358,19 @@ contains
                     call row%delete()
                 end do
                 if(.not.allocated(o%trim_points))cycle
+                xyz=0.0_dp
                 do j=1,size(o%trim_points,3)
                     row=QJsonObject()
                     call row%insert('output',i)
                     vector=QJsonArray()
-                    call vector%appendDoubles(o%trim_points(:,1,j))
+                    if(allocated(o%corner_ids))call row%insert('corner',o%corner_ids(j))
+                    xyz(:size(o%trim_points,1))=o%trim_points(:,1,j)
+                    call vector%appendDoubles(xyz)
                     call row%insert('incoming',vector)
                     call vector%delete()
                     vector=QJsonArray()
-                    call vector%appendDoubles(o%trim_points(:,2,j))
+                    xyz(:size(o%trim_points,1))=o%trim_points(:,2,j)
+                    call vector%appendDoubles(xyz)
                     call row%insert('outgoing',vector)
                     call vector%delete()
                     call trims%append(row)
@@ -381,6 +398,7 @@ contains
         if(len(error)>0)then
             call move_alloc(draft,s%construction)
         else
+            if(allocated(draft%outlines))call describe_boundary_outputs(draft%outlines,result)
             call discard_draft(s)
         end if
     end subroutine
@@ -467,7 +485,8 @@ contains
         type(studio_native_patch),allocatable :: candidate
         type(construction_draft),allocatable :: draft
         type(model_step) :: step
-        type(boundary_preview) :: boundary
+        type(boundary_result) :: boundary(1)
+        type(debug) :: issue
         integer,allocatable :: ids(:)
         type(selection_target_t),allocatable :: targets(:)
         integer :: i,n,rank,kind,id
@@ -492,14 +511,21 @@ contains
         end if
         if(.not.boundary_options(args,mode,step,.true.,error))return
         if(args%boolValue('preview',.false.))allocate(candidate)
+        boundary(1)%mode=mode
         call publish_boundary_feature(s%document%patches,mode,targets,step%corner,step%corner_size,name,kind,id,error, &
             corners=step%corners,second_distance=step%second_distance,auto_arrange=step%auto_arrange,anchor=step%anchor, &
-            side_sources=boundary%side_sources,side_axes=boundary%side_axes,trim_points=boundary%trim_points,candidate=candidate)
+            side_sources=boundary(1)%side_sources,side_axes=boundary(1)%side_axes,trim_points=boundary(1)%trim_points, &
+            candidate=candidate,diagnostic=issue)
+        if(allocated(step%corners))call move_alloc(step%corners,boundary(1)%corner_ids)
+        if(.not.allocated(candidate).or.len(error)>0)call describe_boundary_outputs(boundary,result)
+        if(.not.issue%ok)call describe_diagnostic(result,issue)
         if(len(error)>0)return
         if(allocated(candidate))then
             call prepare_single_draft(draft,candidate,name,0,multipatch_join(),error)
             if(len(error)>0)return
-            call annotate_boundary_draft(draft,mode,boundary%side_sources,boundary%side_axes,boundary%trim_points)
+            associate(b=>boundary(1))
+                call annotate_boundary_draft(draft,mode,b%side_sources,b%side_axes,b%trim_points,corner_ids=b%corner_ids)
+            end associate
             call display_construction_draft(s,draft)
             call describe_draft(s%construction,0,default_scene_page,result)
             return
@@ -547,15 +573,14 @@ contains
             else
                 step%corner=bounded_integer(args,'corner',2,huge(1))
                 if(step%corner<2)return
+                step%corners=[step%corner]
             end if
             error='arguments.size: supply a positive radius or incoming setback in model units.'
             if(.not.number_arg(args,'size',step%corner_size))return
-            if(step%corner_size<=0)return
             if(args%contains('second_distance'))then
                 error='arguments.second_distance: supply a positive outgoing setback in model units.'
                 allocate(step%second_distance)
                 if(.not.number_arg(args,'second_distance',step%second_distance))return
-                if(step%second_distance<=0)return
             end if
         end if
         error=''

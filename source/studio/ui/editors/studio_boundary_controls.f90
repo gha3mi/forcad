@@ -3,6 +3,8 @@ module studio_boundary_controls
     use qt_core, only: qt_slot
     use studio_tool_style, only: tool_row,tool_field,tool_shortcuts,exit_fill
     use studio_theme, only: studio_style_primary
+    use fordebug, only: debug
+    use studio_diagnostics, only: clear_studio_diagnostic
     use studio_signals, only: connect_notification
     use studio_status_hints, only: set_status_hint
     use studio_state, only: studio_t,sync_tool_row
@@ -126,6 +128,7 @@ contains
         type is(studio_t)
             associate(t=>s%fill_tool)
                 if(.not.t%active)return
+                call clear_studio_diagnostic(s,'fill')
                 index=max(0,t%side%currentIndex())
                 call t%side%clear()
                 do i=1,t%n
@@ -166,6 +169,7 @@ contains
                 side=t%side%currentIndex()+1
                 if(side<1.or.side>t%n)return
                 if(t%picks(side)==index+1)return
+                call clear_studio_diagnostic(s,'fill')
                 t%picks(side)=index+1
                 call validate_fill(s)
             end associate
@@ -195,7 +199,8 @@ contains
         end select
     end subroutine
 
-    subroutine prepare_boundary_fill(s,draft,error)
+    subroutine prepare_boundary_fill(s,draft,error,diagnostic)
+        type(debug),optional,intent(out) :: diagnostic
         type(studio_t),intent(inout) :: s
         type(construction_draft),allocatable,intent(out) :: draft
         character(:),allocatable,intent(out) :: error
@@ -219,7 +224,7 @@ contains
             selected=t%available(t%picks(:t%n))
             name=trim(adjustl(t%name%text()))
             call publish_boundary_feature(s%document%patches,t%mode,selected,0,0.0_rk,name,kind,created,error, &
-                auto_arrange=t%automatic%isChecked(),side_sources=side_sources,side_axes=side_axes,candidate=candidate)
+                auto_arrange=t%automatic%isChecked(),side_sources=side_sources,side_axes=side_axes,candidate=candidate,diagnostic=diagnostic)
             if(len(error)==0)call prepare_single_draft(draft,candidate,name,0,multipatch_join(),error)
             if(len(error)==0)call annotate_boundary_draft(draft,t%mode,side_sources,side_axes)
         end associate
@@ -232,6 +237,7 @@ contains
         type is(studio_t)
             associate(t=>s%fill_tool)
                 if(.not.t%active)return
+                call clear_studio_diagnostic(s,'fill')
                 t%active=.false.
                 call t%side%clear()
                 call t%source%clear()

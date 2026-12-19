@@ -87,6 +87,7 @@ module forcad_nurbs_surface
     use forcad_utils, only: coordinate_frame,place_frame_controls,edit_coordinate,edit_coordinates, &
         initialize_weights,edit_weight,edit_weights,check_coordinates
     use forcad_utils, only: basis_bspline_der_all_active, tensor_basis_derivative_local
+    use forcad_utils, only: wrapped_boundary,fill_count_error,invalid_boundary
     use forcad_utils, only: fill_side,fill_axis,transfinite_controls
     use forcad_kinds, only: rk
     use forcad_nurbs_curve, only: nurbs_curve
@@ -345,24 +346,18 @@ contains
         integer :: i,degree(2)
         if (present(detail)) detail=''
         if (size(edges)/=4) then
-            call this%err%set(code=108,severity=debug_error,category="forcad_nurbs_surface",location="fill_boundary", &
-                message="Expected 4 oriented edges.",suggestion="Supply both boundaries for each parameter axis.")
-            if (present(detail)) detail="Expected 4 oriented edges."
+            call fill_count_error(this%err,'fill_boundary',detail)
             return
         end if
         do i=1,4
             if (.not.edges(i)%is_valid()) then
-                call this%err%set(code=108,severity=debug_error,category="forcad_nurbs_surface",location="fill_boundary", &
-                    message="An input boundary is invalid.",suggestion="Check the boundary geometry and its error state.")
-                if (present(detail)) detail="An input boundary is invalid."
+                call invalid_boundary(this%err,edges(i)%err,i,'fill_boundary',detail)
                 return
             end if
             sides(i)%points=edges(i)%get_Xc()
             sides(i)%weights=edges(i)%get_Wc()
             if (edges(i)%get_parameter_wrapping()) then
-                call this%err%set(code=108,severity=debug_error,category="forcad_nurbs_surface",location="fill_boundary", &
-                    message="A parameter of a supplied boundary is wrapped.",suggestion="Use an open boundary.")
-                if (present(detail)) detail="A parameter of a supplied boundary is wrapped."
+                call wrapped_boundary(this%err,detail)
                 return
             end if
             sides(i)%basis(1)%degree=edges(i)%get_degree()

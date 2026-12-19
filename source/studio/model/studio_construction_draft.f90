@@ -20,12 +20,17 @@ module studio_construction_draft
         logical :: sweep=.false.
     end type
 
-    type :: draft_outline
+    type, public :: boundary_result
+        integer :: mode=0,side_sources(6)=0,side_axes(2,6)=0
+        integer,allocatable :: corner_ids(:)
+        real(rk),allocatable :: trim_points(:,:,:)
+    end type
+
+    type, extends(boundary_result) :: draft_outline
         real(rk),allocatable :: points(:,:)
         real(rk),allocatable :: sections(:,:,:)
         logical :: sweep=.false.
-        integer :: counts(3)=1,status(6)=0,side_sources(6)=0,side_axes(2,6)=0
-        real(rk),allocatable :: trim_points(:,:,:)
+        integer :: counts(3)=1,status(6)=0
     end type
 
     type :: pattern_publication

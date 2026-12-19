@@ -3197,13 +3197,33 @@ contains
         call ut%test(ti)%check(name="Ordered fill matches spline spaces and preserves supplied directions",res=ok,expected=.true.,group="forcad_nurbs_construction")
         ti=ti+1
 
+        call fill_matched_checked(shuffled,surface,error,anchor=0,side_sources=sources)
+        ok=surface%err%get_code()==1259.and.all(sources==0)
+        call fill_matched_checked(shuffled,surface,error,side_sources=sources,side_axes=axes(:,:3))
+        ok=ok.and.surface%err%get_code()==1261.and.all(sources==0)
+        call fill_matched_checked(shuffled(:3),surface,error)
+        ok=ok.and.surface%err%get_code()==1254
+        input(4)=surface
+        call fill_matched_checked(input,volume,error)
+        ok=ok.and.volume%err%get_code()==1254.and.index(error,'Section 4')>0
+        call volume%fill_boundary(input,error)
+        ok=ok.and.volume%err%get_code()==1254.and.volume%err%get_location()=='fill_matched'
+        call ut%test(ti)%check(name='Boundary maps are atomic and retain the original input error',res=ok,expected=.true., &
+            group='forcad_nurbs_construction')
+        ti=ti+1
+
+        do i=1,3
+            call shuffled(4)%modify_Xc(shuffled(4)%get_Xc(1,i),shuffled(4)%get_nc(),i)
+        end do
+        call fill_matched_checked(shuffled,surface,error)
+        ok=surface%err%get_code()==1264
         shuffled(4)=shuffled(2)
         call fill_matched_checked(shuffled,surface,error)
-        ok=.not.surface%err%ok.and.len(error)>0
+        ok=ok.and.surface%err%get_code()==1265
         call shuffled(4)%translate_Xc([0.1_rk,0.3_rk,0.8_rk])
         call fill_matched_checked(shuffled,surface,error)
-        ok=ok.and..not.surface%err%ok.and.len(error)>0
-        call ut%test(ti)%check(name="Automatic fill rejects duplicate and disconnected boundaries",res=ok,expected=.true.,group="forcad_nurbs_construction")
+        ok=ok.and.surface%err%get_code()==1263
+        call ut%test(ti)%check(name="Automatic fill rejects ambiguous, duplicate and disconnected boundaries",res=ok,expected=.true.,group="forcad_nurbs_construction")
         ti=ti+1
 
         call box%finalize()
@@ -3233,11 +3253,11 @@ contains
         input=face
         call input(1)%modify_Xc(input(1)%get_Xc(2,1)+0.01_rk,2,1)
         call fill_matched_checked(input,volume,error)
-        ok=.not.volume%err%ok.and.index(error,'shared')>0
+        ok=volume%err%get_code()==1280.and.index(error,'shared')>0
         input=face
         call input(1)%modify_Wc(input(1)%get_Wc(2)*1.1_rk,2)
         call fill_matched_checked(input,volume,error)
-        ok=ok.and..not.volume%err%ok.and.index(error,'shared')>0
+        ok=ok.and.volume%err%get_code()==1282.and.index(error,'shared')>0
         call ut%test(ti)%check(name="Matching corners cannot hide unequal edge traces or weights",res=ok,expected=.true.,group="forcad_nurbs_construction")
         ti=ti+1
     end subroutine

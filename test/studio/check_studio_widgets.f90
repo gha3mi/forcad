@@ -3480,7 +3480,7 @@ contains
         integer,parameter :: order(6)=[1,4,2,3,6,5],sources(6)=[1,3,4,2,6,5]
         integer(int64) :: stamp
         character(:),allocatable :: error
-        logical :: ready,committed
+        logical :: ready,committed,rejected
 
         call initialize_state(s)
         call build_ui(s,empty_document=.true.)
@@ -3490,6 +3490,7 @@ contains
         call QApplication_processEvents()
         ready=.true.
         committed=.true.
+        rejected=.true.
         do mode=1,2
             call construct_studio_primitive(merge(rectangle_shape,box_shape,mode==1),merge('Face','Body',mode==1), &
                 [0,0,0]*1.0_rk,[3,2,1]*1.0_rk,kind,id,error,s%document%patches)
@@ -3509,6 +3510,9 @@ contains
             associate(t=>s%fill_tool)
                 ready=ready.and.t%active.and.t%bar%isVisible().and.t%automatic%isChecked().and.t%source%accessibleName()=='U min'
                 call t%automatic%setChecked(.false.)
+                call t%create%click()
+                rejected=rejected.and.t%active.and.s%diagnostic%cause%get_code()==1280.and. &
+                    s%status%currentMessage()==s%diagnostic%cause%get_message().and.document_undo_stamp(s%document)==stamp
                 call t%side%setCurrentIndex(n-1)
                 ready=ready.and.t%source%currentIndex()==n-1.and.t%source%accessibleName()==merge('V max','W max',n==4)
                 call t%automatic%setChecked(.true.)
@@ -3524,12 +3528,14 @@ contains
                 if(.not.allocated(draft))error stop 'No fill result'
                 ready=ready.and.draft%ready.and.all(draft%outlines(1)%side_sources(:n)==sources(:n)).and.document_undo_stamp(s%document)==stamp
                 call t%create%click()
-                committed=committed.and..not.t%active.and.single_patch_count(kind,s%document%patches)==before+1
+                committed=committed.and..not.t%active.and.s%diagnostic%cause%ok.and.single_patch_count(kind,s%document%patches)==before+1
                 call invoke_command(s,undo_patch_command)
                 committed=committed.and.document_undo_stamp(s%document)==stamp.and.single_patch_count(kind,s%document%patches)==before
             end associate
         end do
         call ut%test(ti)%check(name='Surface and volume fills map unordered edges and faces before publishing',group='studio_widgets',res=ready,expected=.true.)
+        ti=ti+1
+        call ut%test(ti)%check(name='Ordered fills retain the core mismatch and the source geometry',group='studio_widgets',res=rejected,expected=.true.)
         ti=ti+1
         call ut%test(ti)%check(name='Boundary fill bar creates one patch in one Undo',group='studio_widgets',res=committed,expected=.true.)
         ti=ti+1
@@ -3704,14 +3710,24 @@ contains
         call invoke_command(w,chamfer_command)
         call w%tool%asymmetric%setChecked(.true.)
         call w%tool%value%setText('0.5')
+        call w%tool%outgoing%setText('4.75')
+        call check('Overlapping chamfers report the shared span without a publication', &
+            .not.w%tool%ready.and..not.allocated(w%tool%feature_draft).and.w%diagnostic%cause%get_code()==1252.and. &
+            w%status%currentMessage()==w%diagnostic%cause%get_message().and.document_undo_stamp(w%document)==stamp)
         call w%tool%outgoing%setText('2.5e-9')
-        ready=w%tool%ready
+        ready=w%tool%ready.and.w%diagnostic%cause%ok
         if(ready)then
             associate(points=>w%tool%feature_draft%outlines(1)%trim_points)
                 ready=size(points,3)==2.and.abs(points(1,1,1)-4.5_rk)<1.0e-14_rk.and.abs(points(2,2,1)-2.5e-9_rk)<1.0e-20_rk
             end associate
         end if
-        call check_live('Chamfer uses both selected controls with independent setbacks',ready)
+        call check('Chamfer uses both selected controls with independent setbacks',ready.and.document_undo_stamp(w%document)==stamp)
+        before=single_patch_count(1,w%document%patches)
+        call finish_canvas_construction(w)
+        ready=single_patch_count(1,w%document%patches)==before+1
+        call invoke_command(w,undo_patch_command)
+        call check('One Undo restores the original profile after correcting the chamfer',ready.and. &
+            single_patch_count(1,w%document%patches)==before.and.document_undo_stamp(w%document)==stamp)
         call w%window%delete()
     contains
         subroutine add_line(label,start,finish,patch)

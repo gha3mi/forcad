@@ -1,6 +1,8 @@
 module studio_canvas_features
     use qt,only: QPainter,QColor,QPen,QIcon
     use studio_state,only: studio_t,dp
+    use fordebug,only: debug
+    use studio_diagnostics,only: show_studio_diagnostic,clear_studio_diagnostic
     use forcad,only: pattern_full,pattern_extent
     use studio_construction_controls,only: read_axis,input_value
     use studio_commands,only: mirror_command,linear_pattern_command,circular_pattern_command,fillet_command,chamfer_command
@@ -171,6 +173,7 @@ contains
         type(studio_t),intent(inout) :: s
         type(geometry_pattern) :: pattern
         type(studio_native_patch) :: candidate
+        type(debug) :: issue
         integer :: kind,id,mode
         real(rk),allocatable :: trims(:,:,:)
         real(rk) :: outgoing
@@ -212,7 +215,10 @@ contains
                 end select
                 call prepare_pattern_draft(s%document,t%sources,pattern,t%feature_draft,error)
             else
-                if(size(t%chosen)==0)return
+                if(size(t%chosen)==0)then
+                    call clear_studio_diagnostic(s,'construct')
+                    return
+                end if
                 name=trim(adjustl(t%object_name%text()))
                 if(len(name)==0)return
                 outgoing=t%amount
@@ -222,9 +228,15 @@ contains
                 mode=t%command-fillet_command+3
                 call publish_boundary_feature(s%document%patches,mode,t%sources,t%chosen(1), &
                     model_length(t%amount,s%document%model_unit,t%unit),name,kind,id,error, &
-                    corners=t%chosen,candidate=candidate,trim_points=trims,second_distance=model_length(outgoing,s%document%model_unit,t%unit))
+                    corners=t%chosen,candidate=candidate,trim_points=trims, &
+                    second_distance=model_length(outgoing,s%document%model_unit,t%unit),diagnostic=issue)
+                if(issue%has_error())then
+                    call show_studio_diagnostic(s,issue,3000,'construct')
+                    return
+                end if
+                call clear_studio_diagnostic(s,'construct')
                 if(len(error)==0)call prepare_single_draft(t%feature_draft,candidate,name,0,multipatch_join(),error)
-                if(len(error)==0)call annotate_boundary_draft(t%feature_draft,mode,[integer::],reshape([integer::],[0,0]),trims)
+                if(len(error)==0)call annotate_boundary_draft(t%feature_draft,mode,[integer::],reshape([integer::],[0,0]),trims,corner_ids=t%chosen)
             end if
             if(len(error)>0)then
                 if(allocated(t%feature_draft))deallocate(t%feature_draft)

@@ -416,7 +416,8 @@ module forcad_utils
     end type
 
     public :: frame_from_normal,frame_cross,plane_edge_fraction,hex_plane_section
-    public :: transfinite_controls
+    public :: transfinite_controls, construction_error, section_error, net_size_error
+    public :: fill_count_error, invalid_boundary, wrapped_boundary, fill_dimension_error, unclamped_boundary
 
     integer, parameter, public :: plane_xy=1,plane_xz=2,plane_yz=3
     integer, parameter, public :: plane_axes(3,3)=reshape([1,2,3, 1,3,-2, 2,3,1],[3,3])
@@ -771,26 +772,33 @@ contains
         character(:),allocatable,optional,intent(out) :: detail
         type(debug), intent(out) :: err
         real(rk), allocatable :: homogeneous(:,:),knots(:),origin(:),h(:),blend(:,:),accum(:)
-        integer :: nc(3),stride(3),idx(3),dims(3),rank,ndim,nctrl,t(2),n,d,i,j,k,l,m,side,axis,p,id,b,mask,pick,ref
+        integer :: nc(3),stride(3),idx(3),dims(3),rank,ndim,nctrl,t(2),n,d,i,j,k,l,m,side,axis,p,id,mask,pick,ref
         integer, parameter :: visit(6)=[1,3,2,4,5,6]
+        integer :: term,terms,choice(3,26),node(0:2,3),x,y,z
+        real(rk) :: signs(26),coeff(0:2,3)
         real(rk) :: gauge,anchor_weight,lo,hi,rel,w,geometry_scale,factor,span
         logical :: ready,polynomial
+        character(5),parameter :: side_name(6)=[character(5)::"U min","U max","V min","V max","W min","W max"]
 
         if (present(detail)) detail=''
         polynomial=.true.
         rank=size(basis)
         if ((rank/=2.and.rank/=3).or.size(sides)/=2*rank) then
-            call fill_error(err,'Supply four edges or six faces.',detail)
+            call fill_count_error(err,'fill_boundary',detail)
             return
         end if
         do side=1,2*rank
             if (.not.allocated(sides(side)%points).or..not.allocated(sides(side)%weights)) then
-                call fill_error(err,'A boundary is missing control coordinates or weight data.',detail)
+                call construction_error(err,'fill_boundary',1271, &
+                    'A boundary is missing control coordinates or weight data.', &
+                    'Supply control coordinates and weights for each side.',detail)
                 return
             end if
             if (size(sides(side)%points,1)==0.or..not.all(ieee_is_finite(sides(side)%points)).or. &
                     .not.all(ieee_is_finite(sides(side)%weights)).or.any(sides(side)%weights<=0.0_rk)) then
-                call fill_error(err,'Boundary coordinates must be finite and weights must be positive and finite.',detail)
+                call construction_error(err,'fill_boundary',1272, &
+                    'Boundary coordinates must be finite and weights must be positive and finite.', &
+                    'Replace nonfinite coordinates and use positive finite weights.',detail)
                 return
             end if
             if (nonuniform_weights(sides(side)%weights)) polynomial=.false.
@@ -802,30 +810,36 @@ contains
             axis=(side+1)/2
             t=pack(dims,dims/=axis)
             if (size(sides(side)%points,2)/=ndim.or.ndim<rank) then
-                call fill_error(err,'Boundary coordinate dimensions disagree or are too small.',detail)
+                call fill_dimension_error(err,'fill_boundary',detail)
                 return
             end if
             do j=1,rank-1
                 d=t(j)
                 p=sides(side)%basis(j)%degree
                 if (.not.allocated(sides(side)%basis(j)%knots)) then
-                    call fill_error(err,'A boundary knot vector is missing.',detail)
+                    call construction_error(err,'fill_boundary',1273, &
+                        'A boundary knot vector is missing.', &
+                        'Provide a knot vector in every boundary direction.',detail)
                     return
                 end if
                 knots=sides(side)%basis(j)%knots
                 n=size(knots)-p-1
                 if (p<1.or.n<=p) then
-                    call fill_error(err,'The fill requires positive degrees and valid boundary bases.',detail)
+                    call construction_error(err,'fill_boundary',1274, &
+                        'The fill requires positive degrees and valid boundary bases.', &
+                        'Choose a degree of at least one with more controls than the degree.',detail)
                     return
                 end if
                 if (.not.valid_knot_vector(knots,n,p)) then
-                    call fill_error(err,'Invalid boundary knot vector.',detail)
+                    call construction_error(err,'fill_boundary',1275, &
+                        'Invalid boundary knot vector.', &
+                        'Check knot order, multiplicities and the active interval.',detail)
                     return
                 end if
                 lo=knots(p+1)
                 hi=knots(n+1)
                 if (any(knots(:p+1)/=lo).or.any(knots(n+1:)/=hi).or.hi<=lo) then
-                    call fill_error(err,'The fill requires open clamped boundary parameters.',detail)
+                    call unclamped_boundary(err,'fill_boundary',detail)
                     return
                 end if
                 knots=interval_ratio(lo,knots,lo,hi)
@@ -835,12 +849,16 @@ contains
                     nc(d)=n
                 else
                     if (p/=basis(d)%degree.or.n/=nc(d)) then
-                        call fill_error(err,'Corresponding boundary degrees or control counts differ.',detail)
+                        call construction_error(err,'fill_boundary',1276, &
+                            'Corresponding boundary degrees or control counts differ.', &
+                            'Match the degrees and control counts or use fill_matched_checked.',detail)
                         return
                     end if
                     span=minval(knots(2:)-knots(:size(knots)-1),mask=knots(2:)>knots(:size(knots)-1))
                     if (maxval(abs(knots-basis(d)%knots))>32*epsilon(lo)*span) then
-                        call fill_error(err,'The knot vectors of corresponding boundary directions differ.',detail)
+                        call construction_error(err,'fill_boundary',1277, &
+                            'The knot vectors of corresponding boundary directions differ.', &
+                            'Align the knot vectors or use fill_matched_checked.',detail)
                         return
                     end if
                 end if
@@ -850,7 +868,7 @@ contains
         nctrl=1
         do d=1,rank
             if (nctrl>huge(nctrl)/nc(d)) then
-                call fill_error(err,'The requested control net exceeds the index range.',detail)
+                call net_size_error(err,'fill_boundary',detail)
                 return
             end if
             stride(d)=nctrl
@@ -859,7 +877,9 @@ contains
         do side=1,2*rank
             n=nctrl/nc((side+1)/2)
             if (size(sides(side)%points,1)/=n.or.(size(sides(side)%weights)/=0.and.size(sides(side)%weights)/=n)) then
-                call fill_error(err,'Control and weight counts do not match the boundary basis.',detail)
+                call construction_error(err,'fill_boundary',1278, &
+                    'Control and weight counts do not match the boundary basis.', &
+                    'Supply one point per basis function and one weight per point for rational sides.',detail)
                 return
             end if
         end do
@@ -899,14 +919,23 @@ contains
                         h(ndim+1)=scale(fraction(w)*fraction(gauge)/fraction(anchor_weight), &
                             exponent(w)+exponent(gauge)-exponent(anchor_weight))
                         if (.not.ieee_is_finite(h(ndim+1)).or.h(ndim+1)<=0.0_rk) then
-                            call fill_error(err,'Boundary weights cannot be represented in a common positive gauge.',detail)
+                            call construction_error(err,'fill_boundary',1279, &
+                                'Boundary weights cannot be represented in a common positive gauge.', &
+                                'Rescale the weights of each boundary without changing their ratios.',detail)
                             return
                         end if
                         h(:ndim)=(sides(side)%points(j,:)-origin)*h(ndim+1)
                         if (homogeneous(ndim+1,id)>0.0_rk) then
-                            if (abs(h(ndim+1)-homogeneous(ndim+1,id))>rel*max(h(ndim+1),homogeneous(ndim+1,id)).or. &
-                                maxval(abs(sides(side)%points(j,:)-origin-homogeneous(:ndim,id)/homogeneous(ndim+1,id)))>rel*geometry_scale) then
-                                call fill_error(err,'Boundary controls or relative weights disagree on a shared edge or corner.',detail)
+                            if (abs(h(ndim+1)-homogeneous(ndim+1,id))>rel*max(h(ndim+1),homogeneous(ndim+1,id))) then
+                                call construction_error(err,'fill_boundary',1282, &
+                                    side_name(side)//' has incompatible relative weights on a shared edge or corner.', &
+                                    'Match weight ratios along the entire shared boundary.',detail)
+                                return
+                            end if
+                            if (maxval(abs(sides(side)%points(j,:)-origin-homogeneous(:ndim,id)/homogeneous(ndim+1,id)))>rel*geometry_scale) then
+                                call construction_error(err,'fill_boundary',1280, &
+                                    side_name(side)//' has incompatible control points on a shared edge or corner.', &
+                                    'Match the control points and orientation along the entire shared boundary.',detail)
                                 return
                             end if
                         else
@@ -922,30 +951,48 @@ contains
                 blend(i,d)=sum(basis(d)%knots(i+1:i+p))/p
             end do
         end do
+        ! Each term uses the current coordinate (0), minimum (1) or maximum (2)
+        ! on each axis. Keep the inclusion-exclusion order for reproducible sums.
+        terms=0
+        choice=0
+        do mask=1,2**rank-1
+            do pick=0,2**rank-1
+                if (iand(pick,mask)/=pick) cycle
+                terms=terms+1
+                signs(terms)=merge(1.0_rk,-1.0_rk,mod(popcnt(mask),2)==1)
+                do d=1,rank
+                    if (btest(mask,d-1)) choice(d,terms)=1+ibits(pick,d-1,1)
+                end do
+            end do
+        end do
+        node=0
+        node(2,:)=(nc-1)*stride
+        coeff=1.0_rk
         do id=1,nctrl
             if (homogeneous(ndim+1,id)>0.0_rk) cycle
             idx=mod((id-1)/stride,nc)+1
+            node(0,:)=(idx-1)*stride
+            do d=1,rank
+                coeff(2,d)=blend(idx(d),d)
+                coeff(1,d)=1.0_rk-coeff(2,d)
+            end do
             accum=0.0_rk
-            do mask=1,2**rank-1
-                do pick=0,2**rank-1
-                    if (iand(pick,mask)/=pick) cycle
-                    ref=id
-                    factor=merge(1.0_rk,-1.0_rk,mod(popcnt(mask),2)==1)
-                    do d=1,rank
-                        if (.not.btest(mask,d-1)) cycle
-                        b=merge(nc(d),1,btest(pick,d-1))
-                        ref=ref+(b-idx(d))*stride(d)
-                        factor=factor*merge(blend(idx(d),d),1.0_rk-blend(idx(d),d),btest(pick,d-1))
-                    end do
-                    accum=accum+factor*homogeneous(:,ref)
-                end do
+            do term=1,terms
+                x=choice(1,term)
+                y=choice(2,term)
+                z=choice(3,term)
+                ref=1+node(x,1)+node(y,2)+node(z,3)
+                factor=signs(term)*coeff(x,1)*coeff(y,2)*coeff(z,3)
+                accum=accum+factor*homogeneous(:,ref)
             end do
             if (polynomial) accum(ndim+1)=1.0_rk
             homogeneous(:,id)=accum
         end do
         weights=homogeneous(ndim+1,:)
         if (minval(weights)<=0.0_rk.or..not.all(ieee_is_finite(homogeneous))) then
-            call fill_error(err,'The transfinite blend produced nonpositive weights or unrepresentable controls.',detail)
+            call construction_error(err,'fill_boundary',1281, &
+                'The transfinite blend produced nonpositive weights or unrepresentable controls.', &
+                'Check boundary orientation and reduce extreme differences in weights.',detail)
             return
         end if
         allocate(points(nctrl,ndim))
@@ -954,14 +1001,88 @@ contains
         end do
     end subroutine transfinite_controls
 
-    pure subroutine fill_error(err,message,detail)
-        type(debug), intent(out) :: err
-        character(*), intent(in) :: message
+    pure subroutine construction_error(err,location,code,message,suggestion,detail)
+        type(debug),intent(out) :: err
+        character(*),intent(in) :: location,message,suggestion
+        integer,intent(in) :: code
         character(:),allocatable,optional,intent(out) :: detail
+
+        call err%set(code=code,category="construction",location=location,message=message, &
+            suggestion=suggestion,severity=debug_error)
         if (present(detail)) detail=message
-        call err%set(code=108,severity=debug_error,category="forcad",location="fill_boundary",message=message, &
-            suggestion="Use compatible, consistently oriented open boundaries in min/max order for each axis.")
-    end subroutine fill_error
+    end subroutine
+
+    pure subroutine section_error(err,cause,i,detail,sources)
+        type(debug),intent(out) :: err
+        type(debug),intent(in) :: cause
+        character(:),allocatable,optional,intent(out) :: detail
+        integer,intent(in) :: i
+        integer,optional,intent(in) :: sources(:)
+        integer :: source
+        character(32) :: buffer
+        err=cause
+        if(present(detail))then
+            source=i
+            if(present(sources))source=sources(i)
+            write(buffer,'(i0)')source
+            detail='Section '//trim(buffer)//'. '//trim(cause%get_message())
+        end if
+    end subroutine
+
+    pure subroutine net_size_error(err,location,detail)
+        type(debug),intent(out) :: err
+        character(*),intent(in) :: location
+        character(:),allocatable,optional,intent(out) :: detail
+        call construction_error(err,location,1203,'The requested control net exceeds the index range.', &
+            'Reduce the control count or construct the shape in smaller sections.',detail)
+    end subroutine
+
+    pure subroutine wrapped_boundary(err,detail)
+        type(debug),intent(out) :: err
+        character(:),allocatable,optional,intent(out) :: detail
+        call construction_error(err,'fill_boundary',1256,'A boundary parameter is wrapped.', &
+            'Use open boundaries in every direction.',detail)
+    end subroutine
+
+    pure subroutine fill_dimension_error(err,location,detail)
+        type(debug),intent(out) :: err
+        character(*),intent(in) :: location
+        character(:),allocatable,optional,intent(out) :: detail
+        call construction_error(err,location,1257,'Boundary coordinate dimensions disagree or are too small.', &
+            'Use one dimension throughout, at least two coordinates for curves or three for faces.',detail)
+    end subroutine
+
+    pure subroutine unclamped_boundary(err,location,detail)
+        type(debug),intent(out) :: err
+        character(*),intent(in) :: location
+        character(:),allocatable,optional,intent(out) :: detail
+        call construction_error(err,location,1258,'A boundary parameter is not open and clamped.', &
+            'Use positive degrees and clamp both ends of each open parameter interval.',detail)
+    end subroutine
+
+    pure subroutine fill_count_error(err,location,detail)
+        type(debug),intent(out) :: err
+        character(*),intent(in) :: location
+        character(:),allocatable,optional,intent(out) :: detail
+        call construction_error(err,location,1254,'The number of boundaries does not match the fill.', &
+            'Use four curves for a surface or six surfaces for a volume.',detail)
+    end subroutine
+
+    pure subroutine invalid_boundary(err,cause,i,location,detail)
+        type(debug),intent(out) :: err
+        type(debug),intent(in) :: cause
+        integer,intent(in) :: i
+        character(*),intent(in) :: location
+        character(:),allocatable,optional,intent(out) :: detail
+        character(32) :: label
+        if (.not.cause%ok) then
+            call section_error(err,cause,i,detail)
+            return
+        end if
+        write(label,'(i0)') i
+        call construction_error(err,location,1255,'Boundary '//trim(label)//' has no valid control net.', &
+            'Construct a valid open boundary before filling.',detail)
+    end subroutine
 
     !> Stream finite metric rows and compare distances as fraction*radix**power.
     !! Each coordinate pair is scaled before subtraction, so a huge common

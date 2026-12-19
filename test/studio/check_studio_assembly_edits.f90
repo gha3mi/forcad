@@ -1600,6 +1600,11 @@ contains
         end subroutine check_pattern_request
 
         subroutine verify_boundary_previews(state)
+            use forcad, only: chamfer_corners_checked
+            type(nurbs_curve) :: profile,failed
+            integer :: i
+            integer(int64) :: revision
+            character(:),allocatable :: tool
             type(studio_t),intent(inout),target :: state
             type(QJsonDocument) :: json
             type(QJsonObject) :: args,result,row
@@ -1641,6 +1646,34 @@ contains
             call args%delete()
             call result%delete()
             call json%delete()
+            revision=state%document%patches%patch_revision(1,source)
+            call profile%set([0,0,1,2,3,3]*1.0_rk,reshape([0,4,4,4,0,0,4,4,0,0,0,4],[4,3])*1.0_rk,degree=1)
+            call chamfer_corners_checked(profile,[2,3],2.0_rk,failed,distance_out=2.5_rk)
+            do i=1,2
+                if(i==1)then
+                    tool='construct'
+                    request='{"op":"chamfer","name":"Overrun","kind":"curve","profiles":['//integer_text(source)// &
+                        '],"corners":[2,3],"size":2,"second_distance":2.5}'
+                else
+                    tool='preview_model'
+                    request='{"steps":['//polyline//',{"op":"chamfer","name":"Overrun","source":1,'// &
+                        '"corners":[2,3],"size":2,"second_distance":2.5}],"outputs":[2]}'
+                end if
+                json=QJsonDocument_fromJson(request)
+                args=json%object()
+                call execute_operation(state,tool,args,result)
+                row=result%objectValue('diagnostic')
+                call check(tool//' preserves the shared corner failure without changing the source', &
+                    .not.result%boolValue('ok').and.document_undo_stamp(state%document)==before.and. &
+                    state%document%patches%patch_revision(1,source)==revision.and.row%intValue('code')==failed%err%get_code().and. &
+                    row%stringValue('severity')=='error'.and.row%stringValue('category')==failed%err%get_category().and. &
+                    row%stringValue('location')==failed%err%get_location().and.row%stringValue('message')==failed%err%get_message().and. &
+                    row%stringValue('suggestion')==failed%err%get_suggestion())
+                call row%delete()
+                call args%delete()
+                call result%delete()
+                call json%delete()
+            end do
             request='{"op":"chamfer","name":"Bevels","kind":"curve","profiles":['//integer_text(source)// &
                 '],"corners":[2,3],"size":0.5,"second_distance":1,"preview":true}'
             json=QJsonDocument_fromJson(request)
@@ -1654,7 +1687,7 @@ contains
             row=array%objectAt(0)
             position=row%arrayValue('outgoing')
             coords=position%toDoubles()
-            call check('Preview needs the outgoing trim point in XYZ', size(coords)==3)
+            call check('Preview identifies the corner and outgoing trim in XYZ',row%intValue('corner')==2.and.size(coords)==3)
             call check('Preview computes the outgoing setback', maxval(abs(coords-[4.0_rk,1.0_rk,0.0_rk]))<=1.0e-10_rk)
             call position%delete()
             call row%delete()
@@ -1684,6 +1717,11 @@ contains
             call args%insert('preview_revision',ticket)
             call build_model(state,args,result,error)
             call check_error()
+            array=result%arrayValue('corner_trims')
+            row=array%objectAt(1)
+            call check('Commit keeps the second trim tied to its source control',array%size()==2.and.row%intValue('corner')==3)
+            call row%delete()
+            call array%delete()
             call check('Multiple corners must create one curve', single_patch_count(1,state%document%patches)==prior+1)
             call undo_document_edit(state%document,undone)
             call check('Multiple corners must undo together', &
@@ -1691,6 +1729,18 @@ contains
             call args%delete()
             call result%delete()
 
+            request=batch_fill(:index(batch_fill,'"anchor":2')-1)//'"auto_arrange":false}],"outputs":[8]}'
+            json=QJsonDocument_fromJson(request)
+            args=json%object()
+            call execute_operation(state,'preview_model',args,result)
+            row=result%objectValue('diagnostic')
+            call check('The Assistant reports an incompatible ordered face without publishing the plan', &
+                .not.result%boolValue('ok').and.row%intValue('code')==1280.and.row%stringValue('location')=='fill_boundary'.and. &
+                document_undo_stamp(state%document)==before)
+            call row%delete()
+            call args%delete()
+            call result%delete()
+            call json%delete()
             json=QJsonDocument_fromJson(batch_fill)
             args=json%object()
             result=QJsonObject()
@@ -1714,6 +1764,9 @@ contains
             call args%insert('preview_revision',ticket)
             call build_model(state,args,result,error)
             call check_error()
+            array=result%arrayValue('boundary_sides')
+            call check('Applying the staged volume preserves all six oriented sides',array%size()==6)
+            call array%delete()
             call check('Batch fill must publish only its requested volume', &
                 single_patch_count(3,state%document%patches)==prior+1)
             call undo_document_edit(state%document,undone)

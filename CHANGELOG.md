@@ -1,5 +1,6 @@
 ## Unreleased
 
+- Fillet, Chamfer and boundary fills preserve the original ForDebug diagnostic in named features, Studio and the Assistant. Construction codes 1242–1252 and 1254–1282 identify corner and fill failures, including overlapping trims and mismatched shared edges. Assistant trim results include the selected control index.
 - Extrude, Revolve, Sweep and Loft preserve the original profile error in ForCAD, Studio and the Assistant. Signed axis errors from `reparameterize` now report 1147 (formerly 100). Construction codes 1201–1224 and 1230–1241 distinguish invalid directions, path tangents, section order and incompatible spline spaces. Minimum-twist sweeps reuse path samples during subdivision.
 - Affine edits check all members before changing a multipatch. Studio and the Assistant share the core diagnostics for rejected transforms. Codes 1013–1025 distinguish transform errors previously grouped under 100, 101 or 207 and identify overflow, singular maps and invalid axes.
 - NURBS constructors now distinguish ambiguous degrees from incompatible control nets. Studio’s Assistant can omit `degrees` when ForCAD can infer them and retry with explicit values if needed.

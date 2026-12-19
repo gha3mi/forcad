@@ -115,7 +115,7 @@ contains
         integer :: kind
         kind=distance
         select case(op)
-        case(rectangle,circle,box,cylinder,tube,fillet,chamfer)
+        case(rectangle,circle,box,cylinder,tube)
             kind=positive
         case(sketch)
             if (angular) kind=angle

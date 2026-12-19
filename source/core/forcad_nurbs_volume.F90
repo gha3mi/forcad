@@ -84,6 +84,7 @@ module forcad_nurbs_volume
     use forcad_utils, only: check_knot_vector, update_knot_values, check_interior_parameter, invalid_knot_direction
     use forcad_utils, only: coordinate_frame,place_frame_controls,edit_coordinate,edit_coordinates, &
         initialize_weights,edit_weight,edit_weights,check_coordinates
+    use forcad_utils, only: wrapped_boundary,fill_count_error,invalid_boundary
     use forcad_utils, only: fill_side,fill_axis,transfinite_controls,hex_face_perimeters,quad_perimeter
     use forcad_kinds, only: rk
     use forcad_utils, only: basis_bspline_der_all_active, tensor_basis_derivative_local
@@ -359,25 +360,19 @@ contains
         integer :: i,degree(3),d
         if (present(detail)) detail=''
         if (size(faces)/=6) then
-            call this%err%set(code=108,severity=debug_error,category="forcad_nurbs_volume",location="fill_boundary", &
-                message="Expected 6 oriented faces.",suggestion="Supply both boundaries for each parameter axis.")
-            if (present(detail)) detail="Expected 6 oriented faces."
+            call fill_count_error(this%err,'fill_boundary',detail)
             return
         end if
         do i=1,6
             if (.not.faces(i)%is_valid()) then
-                call this%err%set(code=108,severity=debug_error,category="forcad_nurbs_volume",location="fill_boundary", &
-                    message="An input boundary is invalid.",suggestion="Check the boundary geometry and its error state.")
-                if (present(detail)) detail="An input boundary is invalid."
+                call invalid_boundary(this%err,faces(i)%err,i,'fill_boundary',detail)
                 return
             end if
             sides(i)%points=faces(i)%get_Xc()
             sides(i)%weights=faces(i)%get_Wc()
             do d=1,2
                 if (faces(i)%get_parameter_wrapping(d)) then
-                    call this%err%set(code=108,severity=debug_error,category="forcad_nurbs_volume",location="fill_boundary", &
-                        message="A parameter of a supplied boundary is wrapped.",suggestion="Use an open boundary.")
-                    if (present(detail)) detail="A parameter of a supplied boundary is wrapped."
+                    call wrapped_boundary(this%err,detail)
                     return
                 end if
                 sides(i)%basis(d)%degree=faces(i)%get_degree(d)

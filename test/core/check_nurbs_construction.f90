@@ -4387,11 +4387,23 @@ contains
         ti=ti+1
 
         call chamfer_corners_checked(profile,[2,3],0.8_rk,rejected,detail,1.3_rk,ends)
-        ok=.not.rejected%err%ok.and.index(detail,'combined')>0.and..not.allocated(ends)
+        ok=rejected%err%get_code()==1252.and.index(detail,'span 2')>0.and..not.allocated(ends)
         call fillet_corners_checked(profile,[3,2],1.0_rk,rejected,detail)
-        ok=ok.and..not.rejected%err%ok.and.index(detail,'combined')>0
+        ok=ok.and.rejected%err%get_code()==1252.and.index(detail,'combined')>0
         call ut%test(ti)%check(name='shared span trim budget',res=ok,expected=.true., &
             msg='Adjacent modifications consumed their shared span without a diagnostic.',group='forcad_nurbs_construction')
+        ti=ti+1
+
+        call fillet_corners_checked(profile,[2],0.0_rk,rejected,detail,ends)
+        ok=rejected%err%get_code()==1243.and.rejected%err%get_location()=='fillet_corner'.and..not.allocated(ends)
+        call chamfer_corners_checked(profile,[2],0.5_rk,rejected,detail,-1.0_rk)
+        ok=ok.and.rejected%err%get_code()==1243.and.rejected%err%get_location()=='chamfer_corner'
+        call fillet_corners_checked(profile,[integer ::],0.5_rk,rejected,detail)
+        ok=ok.and.rejected%err%get_code()==1242.and.rejected%err%get_category()=='construction'
+        call chamfer_corners_checked(rejected,[2],0.5_rk,repeated,detail)
+        ok=ok.and.repeated%err%get_code()==1242.and.repeated%err%get_location()=='fillet_corner'
+        call ut%test(ti)%check(name='Corner sizes, missing selection and original error',res=ok,expected=.true., &
+            group='forcad_nurbs_construction')
         ti=ti+1
 
         call fillet_corners_checked(rounded,[3],0.25_rk,rejected,detail)
@@ -4399,7 +4411,7 @@ contains
         call fillet_corners_checked(rounded,[4],0.25_rk,rejected,detail)
         ok=ok.and..not.rejected%err%ok.and.index(detail,'endpoint')>0
         call chamfer_corners_checked(profile,[2,2],0.25_rk,rejected,detail)
-        ok=ok.and..not.rejected%err%ok.and.index(detail,'twice')>0
+        ok=ok.and.rejected%err%get_code()==1247.and.index(detail,'twice')>0
         call ut%test(ti)%check(name='invalid corner selections',res=ok,expected=.true., &
             msg='Curved incident spans, interior Bezier handles or repeated controls were accepted.',group='forcad_nurbs_construction')
         ti=ti+1

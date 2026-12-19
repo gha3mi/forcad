@@ -150,6 +150,24 @@ Matching adjusts copies of the input sections. It does not choose their order or
 | 1238–1240 | Loft size, interpolation or weights | Simplify oversized sections. For interpolation failures, improve parameter spacing or try degree one. |
 | 1241 | Exterior knots or end multiplicities | Clamp the inputs or match the exterior knots and multiplicities before lofting or filling. |
 
+### Corners and boundary fills
+
+Use [corner candidates](../fortran/round-a-profile-corner.html) to select interior control indices. For two adjacent corners, the outgoing setback of the first and the incoming setback of the second must add up to less than the length of their shared span. On success, `trim_points(:,:,i)` belongs to the **i**th requested corner, even if the indices are out of order.
+
+For a [boundary fill](../fortran/fill-from-boundaries.html), inspect the result's `%err` and the returned `error` text. A rejected input keeps its original diagnostic. The text includes its one-based section number. After arrangement, `side_sources` maps U min, U max, V min, V max and, for volumes, W min and W max back to the inputs. If a shared edge fails, check both sides of that edge.
+
+| Code | What to check | How to proceed |
+| --- | --- | --- |
+| 1242–1248 | Corner selection, size or profile | Select distinct turns between straight spans of an open, clamped Bézier chain. Use positive sizes. |
+| 1249–1251 | Radius or setback | Keep each trim point strictly inside its span and distinct from both ends at the working precision. |
+| 1252 | Overlapping trims | Reduce the two setbacks on the indicated span. |
+| 1254–1258 | Boundaries | Supply four open curves or six open surfaces with compatible coordinate dimensions and clamped knots. |
+| 1259–1261 | Anchor and output arrays | Use a valid input position for U min. Reserve one source index and one or two signed axes per side. |
+| 1262–1270 | Gaps, duplicate sides or ambiguous orientation | Check that every corner meets two curves or three faces. Check the order of corners on each face. |
+| 1271–1278 | Boundary data or basis | Check the controls, weights and knots. Use `fill_matched_checked` to align different degrees or knot vectors. |
+| 1279, 1281 | Weight scaling or interior blend | Rescale boundary weights by a common factor per side or adjust boundary geometry to keep interior weights positive. |
+| 1280, 1282 | Shared edge or corner | Compare the oriented control points (1280) and relative weights (1282) along the entire shared edge. |
+
 ### Affine transforms
 
 Use `transform` to move control points and cached samples together. For a multipatch, call it once on the assembly. A failed operation leaves every member unchanged. Read `assembly%err` and reset it before retrying.

@@ -70,9 +70,10 @@
 module forcad_nurbs_construction
 
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
-    use fordebug, only: debug, debug_error
+    use fordebug, only: debug
     use forcad_kinds, only: rk
-    use forcad_utils, only: axis_rotation,plane_reflection
+    use forcad_utils, only: axis_rotation,plane_reflection,construction_error,section_error,net_size_error
+    use forcad_utils, only: fill_count_error,invalid_boundary,fill_dimension_error,unclamped_boundary
     use forcad_multipatch, only: opposite_side
     use forcad_nurbs_curve, only: nurbs_curve
     use forcad_nurbs_surface, only: nurbs_surface
@@ -550,20 +551,9 @@ contains
     !===============================================================================
     !> author: Seyed Ali Ghasemi
     !> license: BSD 3-Clause
-    pure subroutine profile_error(err,location,code,message,suggestion,detail)
-        type(debug),intent(out) :: err
-        character(*),intent(in) :: location,message,suggestion
-        integer,intent(in) :: code
-        character(:),allocatable,optional,intent(out) :: detail
-
-        call err%set(code=code,category="construction",location=location,message=message, &
-            suggestion=suggestion,severity=debug_error)
-        if (present(detail)) detail=message
-    end subroutine
-
     pure subroutine invalid_placement(err)
         type(debug),intent(out) :: err
-        call profile_error(err,'place_profile',1201,'The profile is empty or outside its local XY plane.', &
+        call construction_error(err,'place_profile',1201,'The profile is empty or outside its local XY plane.', &
             'Choose a planar XY profile before placing it in the working frame.')
     end subroutine
 
@@ -573,7 +563,7 @@ contains
         type(debug),intent(inout) :: err
         character(:),allocatable,optional,intent(inout) :: detail
         if (size(Xc,1)==0.or.size(Xc,2)<1.or.size(Xc,2)>3) then
-            call profile_error(err,location,1202,'The profile needs control points in one to three dimensions.', &
+            call construction_error(err,location,1202,'The profile needs control points in one to three dimensions.', &
                 'Construct a curve or surface with one to three coordinates per control point.',detail)
         end if
     end subroutine
@@ -585,8 +575,7 @@ contains
         type(debug),intent(inout) :: err
         integer :: stat
         if (layers<=0.or.n>huge(n)/max(1,layers)) then
-            call profile_error(err,location,1203,'The requested control net exceeds the index range.', &
-                'Reduce the control count or construct the shape in smaller sections.')
+            call net_size_error(err,location)
             return
         end if
         allocate(Xc(n*layers,ndim),stat=stat)
@@ -597,7 +586,7 @@ contains
     pure subroutine net_memory_error(err,location)
         type(debug),intent(out) :: err
         character(*),intent(in) :: location
-        call profile_error(err,location,1204,'Insufficient memory for the requested control net.', &
+        call construction_error(err,location,1204,'Insufficient memory for the requested control net.', &
             'Free memory or use fewer control points.')
     end subroutine
 
@@ -611,12 +600,12 @@ contains
         if (.not.err%ok) return
         dim=size(vector)
         if (dim<size(Xc,2).or.dim>3) then
-            call profile_error(err,'extrude',1205,'The displacement dimension does not fit the profile.', &
+            call construction_error(err,'extrude',1205,'The displacement dimension does not fit the profile.', &
                 'Supply at least one component per profile coordinate and at most three components.')
             return
         end if
         if (.not.all(ieee_is_finite(vector)).or.all(vector==0)) then
-            call profile_error(err,'extrude',1206,'The extrusion displacement must be finite and nonzero.', &
+            call construction_error(err,'extrude',1206,'The extrusion displacement must be finite and nonzero.', &
                 'Choose a nonzero direction and signed distance.')
             return
         end if
@@ -680,23 +669,23 @@ contains
         call check_profile(Xc,'revolve',err)
         if (.not.err%ok) return
         if (size(axis_point)/=3.or..not.all(ieee_is_finite(axis_point))) then
-            call profile_error(err,'revolve',1207,'The revolution axis point is invalid.', &
+            call construction_error(err,'revolve',1207,'The revolution axis point is invalid.', &
                 'Supply three finite coordinates for a point on the axis.')
             return
         end if
         if (size(axis_direction)/=3.or..not.all(ieee_is_finite(axis_direction)).or.all(axis_direction==0)) then
-            call profile_error(err,'revolve',1208,'The revolution axis direction is invalid.', &
+            call construction_error(err,'revolve',1208,'The revolution axis direction is invalid.', &
                 'Choose a nonzero axis with three finite components.')
             return
         end if
         if (.not.ieee_is_finite(angle).or.angle==0) then
-            call profile_error(err,'revolve',1209,'The signed revolution angle must be finite and nonzero.', &
+            call construction_error(err,'revolve',1209,'The signed revolution angle must be finite and nonzero.', &
                 'Use a nonzero angle. Reverse its sign to change direction.')
             return
         end if
         if (present(single_turn)) then
             if (single_turn.and.abs(angle)>2*pi) then
-                call profile_error(err,'revolve',1210,'The signed revolution angle exceeds one turn.', &
+                call construction_error(err,'revolve',1210,'The signed revolution angle exceeds one turn.', &
                     'Reduce the absolute angle to at most one full turn.')
                 return
             end if
@@ -704,7 +693,7 @@ contains
         nc=size(Xc,1)
         arc_count=abs(angle)/(0.5_rk*pi)
         if (arc_count>=real(shiftr(huge(narc)-4,1)+1,rk)) then
-            call profile_error(err,'revolve',1211,'The revolution exceeds the representable arc count.', &
+            call construction_error(err,'revolve',1211,'The revolution exceeds the representable arc count.', &
                 'Reduce the angle or split the revolution into multiple parts.')
             return
         end if
@@ -766,7 +755,7 @@ contains
         offset=0
         if (present(origin)) then
             if (size(origin)<1.or.size(origin)>3.or..not.all(ieee_is_finite(origin))) then
-                call profile_error(err,'sweep',1212,'The translation origin is invalid.', &
+                call construction_error(err,'sweep',1212,'The translation origin is invalid.', &
                     'Supply one to three finite coordinates for the origin.')
                 return
             end if
@@ -802,7 +791,7 @@ contains
         character(*),intent(in) :: location
         type(debug),intent(inout) :: err
         character(:),allocatable,optional,intent(inout) :: detail
-        if (dim<1.or.dim>3) call profile_error(err,location,1213,'The sweep path is empty or exceeds three dimensions.', &
+        if (dim<1.or.dim>3) call construction_error(err,location,1213,'The sweep path is empty or exceeds three dimensions.', &
             'Choose a curve with one to three coordinates per control point.',detail)
     end subroutine
 
@@ -952,25 +941,25 @@ contains
 
         if (present(detail)) detail=''
         if (n<2) then
-            call profile_error(err,'loft',1230,'A loft requires at least two sections.', &
+            call construction_error(err,'loft',1230,'A loft requires at least two sections.', &
                 'Select two or more curves or two or more surfaces.',detail)
             return
         end if
         p=min(3,n-1)
         if (present(degree)) p=degree
         if (p<1.or.p>=n) then
-            call profile_error(err,'loft',1231,'The loft degree must be positive and lower than the section count.', &
+            call construction_error(err,'loft',1231,'The loft degree must be positive and lower than the section count.', &
                 'Reduce the degree or provide more sections.',detail)
             return
         end if
         if (present(parameters)) then
             if (size(parameters)/=n.or..not.all(ieee_is_finite(parameters))) then
-                call profile_error(err,'loft',1232,'Loft parameters need one finite value per section.', &
+                call construction_error(err,'loft',1232,'Loft parameters need one finite value per section.', &
                     'Supply one parameter per section or omit the list for uniform spacing.',detail)
                 return
             end if
             if (any(parameters(2:)<=parameters(:n-1))) then
-                call profile_error(err,'loft',1233,'Loft parameters must be strictly increasing.', &
+                call construction_error(err,'loft',1233,'Loft parameters must be strictly increasing.', &
                     'Remove duplicate parameters and order the sections along the loft direction.',detail)
                 return
             end if
@@ -986,28 +975,28 @@ contains
     pure subroutine axis_map_error(err,detail)
         type(debug),intent(out) :: err
         character(:),allocatable,optional,intent(out) :: detail
-        call profile_error(err,'loft_matched',1234,'The axis maps do not fit the loft sections.', &
+        call construction_error(err,'loft_matched',1234,'The axis maps do not fit the loft sections.', &
             'Supply one signed axis per curve or a pair of signed axes per surface.',detail)
     end subroutine
 
     pure subroutine empty_section_error(err,detail)
         type(debug),intent(out) :: err
         character(:),allocatable,optional,intent(out) :: detail
-        call profile_error(err,'loft',1235,'A loft section has no valid control net.', &
+        call construction_error(err,'loft',1235,'A loft section has no valid control net.', &
             'Construct each section before lofting.',detail)
     end subroutine
 
     pure subroutine section_dimension_error(err,detail)
         type(debug),intent(out) :: err
         character(:),allocatable,optional,intent(out) :: detail
-        call profile_error(err,'loft',1236,'Loft sections have different coordinate dimensions.', &
+        call construction_error(err,'loft',1236,'Loft sections have different coordinate dimensions.', &
             'Use the same number of coordinates per control point in every section.',detail)
     end subroutine
 
     pure subroutine section_space_error(err,detail)
         type(debug),intent(out) :: err
         character(:),allocatable,optional,intent(out) :: detail
-        call profile_error(err,'loft',1237,'The sections do not share a compatible spline space.', &
+        call construction_error(err,'loft',1237,'The sections do not share a compatible spline space.', &
             'Use the same parameter wrapping and match degrees, knots and control counts or enable section matching.',detail)
     end subroutine
 
@@ -1024,7 +1013,7 @@ contains
         n=size(Xc,1)
         dim=size(Xc,2)
         if (n>huge(n)/max(sections,dim+1)) then
-            call profile_error(err,'loft',1238,'The loft exceeds the representable control count.', &
+            call construction_error(err,'loft',1238,'The loft exceeds the representable control count.', &
                 'Use fewer sections or simplify their control nets.',detail)
             return
         end if
@@ -1065,7 +1054,7 @@ contains
 
         call interpolate_loft(t,p,data,knot,control,ok)
         if (.not.ok) then
-            call profile_error(err,'loft',1239,'The loft interpolation could not be solved accurately.', &
+            call construction_error(err,'loft',1239,'The loft interpolation could not be solved accurately.', &
                 'Improve parameter spacing, lower the degree or remove duplicate sections.',detail)
             return
         end if
@@ -1078,7 +1067,7 @@ contains
             Wc(i+(j-1)*n)=control(j,i*(dim+1))
         end do
         if (.not.all(ieee_is_finite(Wc).and.Wc>0)) then
-            call profile_error(err,'loft',1240,'Loft interpolation produced an invalid homogeneous weight.', &
+            call construction_error(err,'loft',1240,'Loft interpolation produced an invalid homogeneous weight.', &
                 'Use degree one or vary the section weights more gradually.',detail)
             return
         end if
@@ -1477,11 +1466,12 @@ contains
         type(debug),intent(out) :: err
         character(*),intent(in) :: location
         character(:),allocatable,optional,intent(out) :: detail
-        call profile_error(err,location,1241,'Incompatible exterior knots or end multiplicities.', &
+        call construction_error(err,location,1241,'Incompatible exterior knots or end multiplicities.', &
             'Clamp the sections or make their exterior knots and end multiplicities agree.',detail)
     end subroutine
 
-    pure subroutine match_curve_space(work,a,b,err,detail,location)
+    pure subroutine match_curve_space(work,a,b,err,detail,location,sources)
+        integer,optional,intent(in) :: sources(:)
         character(*),intent(in) :: location
         type(nurbs_curve),intent(inout) :: work(:)
         real(rk),intent(in) :: a,b
@@ -1500,14 +1490,14 @@ contains
             if(max(abs(knot(p+1)-a),abs(knot(n+1)-b))>0.0_rk)then
                 work(i)=work(i)%reparameterize(a,b)
                 if(.not.work(i)%err%ok)then
-                    call section_error(err,work(i)%err,i,detail)
+                    call section_error(err,work(i)%err,i,detail,sources)
                     return
                 end if
             end if
             if(target>p)then
                 call work(i)%elevate_degree(target-p)
                 if(.not.work(i)%err%ok)then
-                    call section_error(err,work(i)%err,i,detail)
+                    call section_error(err,work(i)%err,i,detail,sources)
                     return
                 end if
             end if
@@ -1529,13 +1519,14 @@ contains
             end if
             call work(i)%insert_knots(inserted,copies)
             if(.not.work(i)%err%ok)then
-                call section_error(err,work(i)%err,i,detail)
+                call section_error(err,work(i)%err,i,detail,sources)
                 return
             end if
         end do
     end subroutine
 
-    pure subroutine match_face_space(work,directions,a,b,err,detail,location)
+    pure subroutine match_face_space(work,directions,a,b,err,detail,location,sources)
+        integer,optional,intent(in) :: sources(:)
         character(*),intent(in) :: location
         type(nurbs_surface),intent(inout) :: work(:)
         integer,intent(in) :: directions(:)
@@ -1561,14 +1552,14 @@ contains
             if(max(abs(knot(p+1)-a),abs(knot(n+1)-b))>0.0_rk)then
                 work(i)=work(i)%reparameterize(axis,a,b)
                 if(.not.work(i)%err%ok)then
-                    call section_error(err,work(i)%err,i,detail)
+                    call section_error(err,work(i)%err,i,detail,sources)
                     return
                 end if
             end if
             if(target>p)then
                 call work(i)%elevate_degree(axis,target-p)
                 if(.not.work(i)%err%ok)then
-                    call section_error(err,work(i)%err,i,detail)
+                    call section_error(err,work(i)%err,i,detail,sources)
                     return
                 end if
             end if
@@ -1594,7 +1585,7 @@ contains
             end if
             call work(i)%insert_knots(axis,inserted,copies)
             if(.not.work(i)%err%ok)then
-                call section_error(err,work(i)%err,i,detail)
+                call section_error(err,work(i)%err,i,detail,sources)
                 return
             end if
         end do
@@ -1615,34 +1606,33 @@ contains
         if (present(side_sources)) side_sources=0
         if (present(side_axes)) side_axes=0
         if (size(boundaries)/=4) then
-            call construction_error(output%err,'fill_matched','Supply four open boundary curves.',error)
+            call fill_count_error(output%err,'fill_matched',error)
             return
         end if
         do i=1,4
-            if (.not.boundaries(i)%err%ok.or..not.boundaries(i)%is_valid()) then
-                call construction_error(output%err,'fill_matched','An input curve is invalid.',error)
+            if (.not.boundaries(i)%is_valid()) then
+                call invalid_boundary(output%err,boundaries(i)%err,i,'fill_matched',error)
                 return
             end if
             ndim=size(boundaries(i)%get_Xc(1))
             if (i==1) allocate(corners(ndim,2,4))
             if (ndim/=size(corners,1).or.ndim<2) then
-                call construction_error(output%err,'fill_matched','Boundary coordinate dimensions must agree and be at least two.',error)
+                call fill_dimension_error(output%err,'fill_matched',error)
                 return
             end if
             p=boundaries(i)%get_degree()
             n=boundaries(i)%get_nc()
             knots=boundaries(i)%get_knot()
             if (.not.fill_clamped(knots,n,p).or.boundaries(i)%get_parameter_wrapping()) then
-                call construction_error(output%err,'fill_matched','A boundary curve must be open and clamped.',error)
+                call unclamped_boundary(output%err,'fill_matched',error)
                 return
             end if
             corners(:,1,i)=boundaries(i)%get_Xc(1)
             corners(:,2,i)=boundaries(i)%get_Xc(n)
         end do
-        call arrange_boundaries(corners,auto_arrange,anchor,sources,axes,error)
-        if (len(error)==0) call return_boundary_map(sources,axes,side_sources,side_axes,error)
-        if (len(error)>0) then
-            call set_fill_failure(output%err,error)
+        call arrange_boundaries(corners,auto_arrange,anchor,sources,axes,side_sources,side_axes,output%err)
+        if (.not.output%err%ok) then
+            error=trim(output%err%get_message())
             return
         end if
         do i=1,4
@@ -1653,11 +1643,11 @@ contains
             end if
         end do
         do i=1,4,2
-            call match_curve_space(work(i:i+1),0.0_rk,1.0_rk,output%err,error,'fill_matched')
+            call match_curve_space(work(i:i+1),0.0_rk,1.0_rk,output%err,error,'fill_matched',sources(i:i+1))
             if (.not.output%err%ok) return
         end do
         call output%fill_boundary(work,error)
-        if (.not.output%err%ok.and.len(error)==0) error='Could not construct a valid patch from the supplied boundaries.'
+        if (.not.output%err%ok.and.len(error)==0) error=trim(output%err%get_message())
     end subroutine
 
     pure subroutine fill_matched_surfaces(boundaries, output, error, auto_arrange, anchor, side_sources, side_axes)
@@ -1675,18 +1665,18 @@ contains
         if (present(side_sources)) side_sources=0
         if (present(side_axes)) side_axes=0
         if (size(boundaries)/=6) then
-            call construction_error(output%err,'fill_matched','Supply six open boundary surfaces.',error)
+            call fill_count_error(output%err,'fill_matched',error)
             return
         end if
         do i=1,6
-            if (.not.boundaries(i)%err%ok.or..not.boundaries(i)%is_valid()) then
-                call construction_error(output%err,'fill_matched','An input face is invalid.',error)
+            if (.not.boundaries(i)%is_valid()) then
+                call invalid_boundary(output%err,boundaries(i)%err,i,'fill_matched',error)
                 return
             end if
             ndim=size(boundaries(i)%get_Xc(1))
             if (i==1) allocate(corners(ndim,4,6))
             if (ndim/=size(corners,1).or.ndim<3) then
-                call construction_error(output%err,'fill_matched','Boundary coordinate dimensions must agree and be at least three.',error)
+                call fill_dimension_error(output%err,'fill_matched',error)
                 return
             end if
             do d=1,2
@@ -1694,7 +1684,7 @@ contains
                 n=boundaries(i)%get_nc(d)
                 knots=boundaries(i)%get_knot(d)
                 if (.not.fill_clamped(knots,n,p).or.boundaries(i)%get_parameter_wrapping(d)) then
-                    call construction_error(output%err,'fill_matched','Each boundary face must have two open clamped directions.',error)
+                    call unclamped_boundary(output%err,'fill_matched',error)
                     return
                 end if
             end do
@@ -1705,10 +1695,9 @@ contains
             corners(:,3,i)=boundaries(i)%get_Xc(1+nu*(nv-1))
             corners(:,4,i)=boundaries(i)%get_Xc(nu*nv)
         end do
-        call arrange_boundaries(corners,auto_arrange,anchor,sources,axes,error)
-        if (len(error)==0) call return_boundary_map(sources,axes,side_sources,side_axes,error)
-        if (len(error)>0) then
-            call set_fill_failure(output%err,error)
+        call arrange_boundaries(corners,auto_arrange,anchor,sources,axes,side_sources,side_axes,output%err)
+        if (.not.output%err%ok) then
+            error=trim(output%err%get_message())
             return
         end if
         do i=1,6
@@ -1725,11 +1714,11 @@ contains
                 if (d<normal) local_axis(i)=d
                 if (d>normal) local_axis(i)=d-1
             end do
-            call match_face_space(work,local_axis,0.0_rk,1.0_rk,output%err,error,'fill_matched')
+            call match_face_space(work,local_axis,0.0_rk,1.0_rk,output%err,error,'fill_matched',sources)
             if (.not.output%err%ok) return
         end do
         call output%fill_boundary(work,error)
-        if (.not.output%err%ok.and.len(error)==0) error='Could not construct a valid patch from the supplied boundaries.'
+        if (.not.output%err%ok.and.len(error)==0) error=trim(output%err%get_message())
     end subroutine
 
     pure logical function fill_clamped(knots,n,p) result(ok)
@@ -1739,40 +1728,13 @@ contains
         if (ok) ok=all(knots(:p+1)==knots(p+1)).and.all(knots(n+1:)==knots(n+1)).and.knots(p+1)<knots(n+1)
     end function
 
-    pure subroutine set_fill_failure(status,message)
-        type(debug),intent(inout) :: status
-        character(*),intent(in) :: message
-        call construction_error(status,'fill_matched',message)
-    end subroutine
-
-    pure subroutine return_boundary_map(sources,axes,side_sources,side_axes,error)
-        integer,intent(in) :: sources(:),axes(:,:)
-        integer,optional,intent(out) :: side_sources(:),side_axes(:,:)
-        character(:),allocatable,intent(inout) :: error
-        if (present(side_sources)) then
-            if (size(side_sources)<size(sources)) then
-                error='The side-source output is too small for the fill.'
-                return
-            end if
-            side_sources=0
-            side_sources(:size(sources))=sources
-        end if
-        if (present(side_axes)) then
-            if (any(shape(side_axes)<shape(axes))) then
-                error='The side-axis output is too small for the fill.'
-                return
-            end if
-            side_axes=0
-            side_axes(:size(axes,1),:size(axes,2))=axes
-        end if
-    end subroutine
-
-    pure subroutine arrange_boundaries(corners,auto_arrange,anchor,sources,axes,error)
+    pure subroutine arrange_boundaries(corners,auto_arrange,anchor,sources,axes,side_sources,side_axes,err)
         real(rk),intent(in) :: corners(:,:,:)
         logical,optional,intent(in) :: auto_arrange
         integer,optional,intent(in) :: anchor
         integer,intent(out) :: sources(:),axes(:,:)
-        character(:),allocatable,intent(out) :: error
+        integer,optional,intent(inout) :: side_sources(:),side_axes(:,:)
+        type(debug),intent(out) :: err
         real(rk) :: span
         integer :: first,i,d,rank,nside
         logical :: automatic
@@ -1783,32 +1745,50 @@ contains
         if (present(anchor)) first=anchor
         automatic=.true.
         if (present(auto_arrange)) automatic=auto_arrange
-        error=''
         if (first<1.or.first>nside.or.(.not.automatic.and.first/=1)) then
-            error='Choose an input boundary as U min in automatic mode. Ordered mode uses the first boundary.'
+            call construction_error(err,'fill_matched',1259,'The U min boundary index is invalid for this ordering.', &
+                'Select an input boundary in automatic mode or use the first boundary in ordered mode.')
             return
         end if
-        if (.not.automatic) then
+        if (present(side_sources)) then
+            if (size(side_sources)<nside) then
+                call construction_error(err,'fill_matched',1260,'The side-source output is too small.', &
+                    'Reserve one entry per input boundary.')
+                return
+            end if
+        end if
+        if (present(side_axes)) then
+            if (any(shape(side_axes)<shape(axes))) then
+                call construction_error(err,'fill_matched',1261,'The side-axis output is too small.', &
+                    'Reserve one column per input and one row per local parameter direction.')
+                return
+            end if
+        end if
+        if (automatic) then
+            call match_boundary_corners(corners,first,0.0_rk,sources,axes,err)
+            if (.not.err%ok) then
+                span=0.0_rk
+                do d=1,size(corners,1)
+                    span=max(span,maxval(corners(d,:,:))-minval(corners(d,:,:)))
+                end do
+                call match_boundary_corners(corners,first,256*epsilon(span)*span,sources,axes,err)
+                if (.not.err%ok) return
+            end if
+        else
             sources=[(i,i=1,nside)]
             do i=1,nside
                 axes(:,i)=[(d,d=1,rank-1)]
             end do
-            return
         end if
-        call match_boundary_corners(corners,first,0.0_rk,sources,axes,error)
-        if (len(error)==0) return
-        span=0.0_rk
-        do d=1,size(corners,1)
-            span=max(span,maxval(corners(d,:,:))-minval(corners(d,:,:)))
-        end do
-        call match_boundary_corners(corners,first,256*epsilon(span)*span,sources,axes,error)
+        if (present(side_sources)) side_sources(:nside)=sources
+        if (present(side_axes)) side_axes(:rank-1,:nside)=axes
     end subroutine
 
-    pure subroutine match_boundary_corners(corners,first,tol,sources,axes,error)
+    pure subroutine match_boundary_corners(corners,first,tol,sources,axes,err)
         real(rk),intent(in) :: corners(:,:,:),tol
         integer,intent(in) :: first
         integer,intent(out) :: sources(:),axes(:,:)
-        character(:),allocatable,intent(out) :: error
+        type(debug),intent(out) :: err
         real(rk) :: vertices(size(corners,1),2*size(corners,2))
         integer :: ids(size(corners,2),size(sources)),codes(2*size(corners,2))
         logical :: shared(size(corners,2)),wanted(size(corners,2)),used(2*size(corners,2))
@@ -1817,7 +1797,6 @@ contains
         rank=size(axes,1)+1
         nside=size(sources)
         nlocal=size(corners,2)
-        error=''
         nvert=0
         do side=1,nside
             do i=1,nlocal
@@ -1825,14 +1804,18 @@ contains
                 do j=1,nvert
                     if (maxval(abs(corners(:,i,side)-vertices(:,j)))>tol) cycle
                     if (v/=0) then
-                        error='Ambiguous boundary corners coincide within the matching tolerance.'
+                        call construction_error(err,'fill_matched',1262, &
+                            'Ambiguous boundary corners coincide within the matching tolerance.', &
+                            'Separate the vertices or supply the boundaries in explicit min/max order.')
                         return
                     end if
                     v=j
                 end do
                 if (v==0) then
                     if (nvert==size(vertices,2)) then
-                        error='A boundary corner is disconnected. Check for a gap or a missing side.'
+                        call construction_error(err,'fill_matched',1263, &
+                            'Boundary '//index_text(side)//' has a disconnected corner.', &
+                            'Close the gap and include each side exactly once.')
                         return
                     end if
                     nvert=nvert+1
@@ -1840,14 +1823,18 @@ contains
                     v=nvert
                 end if
                 if (any(ids(:i-1,side)==v)) then
-                    error='A boundary has coincident corners. Its orientation is ambiguous.'
+                    call construction_error(err,'fill_matched',1264, &
+                        'Boundary '//index_text(side)//' has coincident corners. Its orientation is ambiguous.', &
+                        'Use distinct endpoints or face corners to define each direction.')
                     return
                 end if
                 ids(i,side)=v
             end do
         end do
         if (nvert/=size(vertices,2).or.any([(count(ids==v)/=rank,v=1,nvert)])) then
-            error='A corner has the wrong number of incident boundaries. Check for missing or duplicate sides.'
+            call construction_error(err,'fill_matched',1265, &
+                'A corner has the wrong number of incident boundaries. Check for missing or duplicate sides.', &
+                'Check for a duplicated side or a missing connection.')
             return
         end if
         sources=0
@@ -1868,11 +1855,15 @@ contains
                 end do
             end do
             if (role==0) then
-                error='The boundaries do not form the sides of a single tensor-product patch.'
+                call construction_error(err,'fill_matched',1266, &
+                    'The boundaries do not form the sides of a single tensor-product patch.', &
+                    'Choose the sides of one quadrilateral or one six-sided block.')
                 return
             end if
             if (sources(role)/=0) then
-                error='Multiple boundaries match the same side of the anchor.'
+                call construction_error(err,'fill_matched',1267, &
+                    'Multiple boundaries match the same side of the anchor.', &
+                    'Select a single adjacent boundary for each side of the U min anchor.')
                 return
             end if
             sources(role)=side
@@ -1882,13 +1873,17 @@ contains
             code=0
             do d=1,rank
                 if (any(ids(:,sources(2*d-1))==v).eqv.any(ids(:,sources(2*d))==v)) then
-                    error='The corner adjacency does not define a unique opposite side.'
+                    call construction_error(err,'fill_matched',1268, &
+                        'The corner adjacency does not define a unique opposite side.', &
+                        'Connect each vertex to one side of every opposite pair.')
                     return
                 end if
                 if (any(ids(:,sources(2*d))==v)) code=ibset(code,d-1)
             end do
             if (used(1+code)) then
-                error='Two corners map to the same patch corner.'
+                call construction_error(err,'fill_matched',1269, &
+                    'Two corners map to the same patch corner.', &
+                    'Use distinct corners with one boundary per parameter direction.')
                 return
             end if
             used(1+code)=.true.
@@ -1905,7 +1900,9 @@ contains
             do d=1,rank-1
                 delta=ieor(corner(0),corner(2**(d-1)))
                 if (popcnt(delta)/=1) then
-                    error='A boundary has inconsistent corner ordering along a shared edge.'
+                    call construction_error(err,'fill_matched',1270, &
+                        'A boundary has inconsistent corner ordering along a shared edge.', &
+                        'Check the order of the four corners on each face.')
                     return
                 end if
                 k=trailz(delta)+1
@@ -1914,28 +1911,6 @@ contains
         end do
     end subroutine
 
-
-    pure subroutine section_error(err,cause,i,detail)
-        type(debug),intent(out) :: err
-        type(debug),intent(in) :: cause
-        character(:),allocatable,optional,intent(inout) :: detail
-        integer,intent(in) :: i
-        character(32) :: buffer
-        err=cause
-        if(present(detail))then
-            write(buffer,'(i0)')i
-            detail='Section '//trim(buffer)//'. '//trim(cause%get_message())
-        end if
-    end subroutine
-
-    pure subroutine construction_error(err,location,message,detail)
-        character(:),allocatable,optional,intent(inout) :: detail
-        type(debug),intent(inout) :: err
-        character(*),intent(in) :: location,message
-        call err%set(code=101,severity=debug_error,category='forcad_nurbs_construction',location=location, &
-            message=message,suggestion='Check the operation inputs and try again.')
-        if(present(detail))detail=message
-    end subroutine
 
     pure real(rk) function matching_knot_tolerance(knots) result(tolerance)
         real(rk),intent(in) :: knots(:)
@@ -2110,7 +2085,7 @@ contains
     pure subroutine tangent_error(err,detail)
         type(debug),intent(out) :: err
         character(:),allocatable,optional,intent(out) :: detail
-        call profile_error(err,'sweep_follow',1215,'The path has an undefined tangent.', &
+        call construction_error(err,'sweep_follow',1215,'The path has an undefined tangent.', &
             'Use a regular path with a nonzero first derivative.',detail)
     end subroutine
 
@@ -2144,7 +2119,7 @@ contains
         end if
         length=norm2(frame(:,1))
         if(length<=sqrt(epsilon(t)))then
-            call profile_error(err,'sweep_follow',1216,'The reference direction is parallel to a path tangent.', &
+            call construction_error(err,'sweep_follow',1216,'The reference direction is parallel to a path tangent.', &
                 'Choose a nonparallel direction or use minimum twist.',detail)
             return
         end if
@@ -2173,7 +2148,7 @@ contains
         call check_spine(size(spine%get_Xc(1)),'sweep_follow',err,detail)
         if (.not.err%ok) return
         if (.not.ieee_is_finite(tolerance).or.tolerance<=0) then
-            call profile_error(err,'sweep_follow',1214,'The sweep tolerance must be positive and finite.', &
+            call construction_error(err,'sweep_follow',1214,'The sweep tolerance must be positive and finite.', &
                 'Set a positive absolute tolerance in model units.',detail)
             return
         end if
@@ -2186,7 +2161,7 @@ contains
         end if
         if(present(reference))then
             if(size(reference)/=3.or..not.all(ieee_is_finite(reference)).or.all(reference==0))then
-                call profile_error(err,'sweep_follow',1217,'The sweep reference direction is invalid.', &
+                call construction_error(err,'sweep_follow',1217,'The sweep reference direction is invalid.', &
                     'Supply three finite components with at least one nonzero value.',detail)
                 return
             end if
@@ -2198,7 +2173,7 @@ contains
         anchor=left(:,4)
         if(present(origin))then
             if(size(origin)/=3.or..not.all(ieee_is_finite(origin)))then
-                call profile_error(err,'sweep_follow',1218,'The sweep attachment point is invalid.', &
+                call construction_error(err,'sweep_follow',1218,'The sweep attachment point is invalid.', &
                     'Supply three finite coordinates or omit the attachment to use the start of the path.',detail)
                 return
             end if
@@ -2224,7 +2199,7 @@ contains
                 if(.not.err%ok)return
                 if(norm2(left(:,3)-last(:,3))>sqrt(epsilon(radius)).or. &
                     norm2(left(:,4)-last(:,4))>64.0_rk*epsilon(radius)*max(tiny(radius),norm2(left(:,4)),radius))then
-                    call profile_error(err,'sweep_follow',1219,'The path has a discontinuous tangent or position.', &
+                    call construction_error(err,'sweep_follow',1219,'The path has a discontinuous tangent or position.', &
                         'Split the path at the break or smooth the join.',detail)
                     return
                 end if
@@ -2238,13 +2213,13 @@ contains
         if(spine%get_parameter_wrapping())then
             if(norm2(frames(:,3,n)-frames(:,3,1))>sqrt(epsilon(radius)).or. &
                 norm2(frames(:,4,n)-frames(:,4,1))>64.0_rk*epsilon(radius)*max(tiny(radius),norm2(frames(:,4,1)),radius))then
-                call profile_error(err,'sweep_follow',1220,'The wrapped path has a discontinuous seam.', &
+                call construction_error(err,'sweep_follow',1220,'The wrapped path has a discontinuous seam.', &
                     'Match the endpoint positions and tangent directions.',detail)
                 return
             end if
             if (.not.present(reference)) then
                 if (radius*norm2(frames(:,1,n)-frames(:,1,1))>max(tolerance,64*epsilon(radius)*radius)) then
-                    call profile_error(err,'sweep_follow',1221,'Minimum twist has a rotational seam on this closed path.', &
+                    call construction_error(err,'sweep_follow',1221,'Minimum twist has a rotational seam on this closed path.', &
                         'Supply a fixed reference direction.',detail)
                     return
                 end if
@@ -2252,7 +2227,7 @@ contains
             end if
         end if
         if(n>huge(n)/np.or.n>huge(n)-2)then
-            call profile_error(err,'sweep_follow',1222,'The requested tolerance exceeds the representable control count.', &
+            call construction_error(err,'sweep_follow',1222,'The requested tolerance exceeds the representable control count.', &
                 'Increase the tolerance or simplify the profile.',detail)
             return
         end if
@@ -2339,7 +2314,7 @@ contains
         end do
         if(.not.regular.or.error>tolerance)then
             if(mid<=a.or.mid>=b)then
-                call profile_error(err,'sweep_follow',1223,'The tangent or requested tolerance cannot be resolved at this precision.', &
+                call construction_error(err,'sweep_follow',1223,'The tangent or requested tolerance cannot be resolved at this precision.', &
                     'Increase the tolerance or smooth the path.',detail)
                 return
             end if
@@ -2353,7 +2328,7 @@ contains
         end if
         if(n==size(ts))then
             if(n>=huge(n)-n)then
-                call profile_error(err,'sweep_follow',1224,'The requested tolerance exceeds the representable section count.', &
+                call construction_error(err,'sweep_follow',1224,'The requested tolerance exceeds the representable section count.', &
                     'Increase the tolerance or use a shorter path.',detail)
                 return
             end if
@@ -2507,17 +2482,32 @@ contains
         integer,allocatable :: selected(:)
         real(rk),allocatable :: points(:,:),w(:),trimmed(:,:,:),setbacks(:,:),arc_weight(:),controls(:,:),weights(:),knots(:)
         real(rk) :: directions(3,2),lengths(2),angle,limit,tangent,unit(3)
-        character(80) :: label,available
+        character(80) :: available
+        character(14) :: operation
         integer :: degree,spans,p,dim,i,j,k,c,vertex,total,first,last,offset
         logical :: too_large
         if(present(detail))detail=''
-        if(size(corners)==0.or..not.all(ieee_is_finite([incoming,outgoing])).or.min(incoming,outgoing)<=0.0_rk)then
-            call construction_error(result%err,'modify_corners','Select one or more corners and supply finite positive sizes.',detail)
+        if (.not.profile%err%ok) then
+            result%err=profile%err
+            if (present(detail)) detail=trim(result%err%get_message())
+            return
+        end if
+        operation=merge('fillet_corner ','chamfer_corner',rounded)
+        if (size(corners)==0) then
+            call construction_error(result%err,operation,1242,'No corners were selected.', &
+                'Select at least one interior span endpoint.',detail)
+            return
+        end if
+        if (.not.all(ieee_is_finite([incoming,outgoing])).or.min(incoming,outgoing)<=0.0_rk) then
+            call construction_error(result%err,operation,1243,'Corner sizes must be finite and positive.', &
+                'Use a positive radius or positive incoming and outgoing chamfer distances.',detail)
             return
         end if
         call corner_layout(profile,degree,spans)
         if(spans<2)then
-            call construction_error(result%err,'modify_corners','Choose an open, clamped curve of connected Bezier spans.',detail)
+            call construction_error(result%err,operation,1244, &
+                'Choose an open, clamped curve of connected Bezier spans.', &
+                'Use a chain with at least two Bezier spans and two or three coordinates per control.',detail)
             return
         end if
         points=profile%get_Xc()
@@ -2527,32 +2517,35 @@ contains
             deallocate(w)
             allocate(w(size(points,1)),source=1.0_rk)
         end if
-        if(any(w<=0.0_rk).or..not.all(ieee_is_finite(w)).or..not.all(ieee_is_finite(points)))then
-            call construction_error(result%err,'modify_corners','The profile requires finite controls and positive finite weights.',detail)
-            return
-        end if
         allocate(selected(0:spans),source=0)
         allocate(trimmed(dim,2,size(corners)),setbacks(2,0:spans),arc_weight(size(corners)))
         setbacks=0.0_rk
         do c=1,size(corners)
             vertex=corners(c)
-            write(label,'(i0)')vertex
             if(vertex<=1.or.vertex>=size(points,1))then
-                call construction_error(result%err,'modify_corners','Control '//trim(label)//' is outside the interior of the profile.',detail)
+                call construction_error(result%err,operation,1245, &
+                    'Control '//index_text(vertex)//' is outside the interior of the profile.', &
+                    'Choose an interior control index from the profile.',detail)
                 return
             end if
             if(mod(vertex-1,degree)/=0)then
-                call construction_error(result%err,'modify_corners','Control '//trim(label)//' is not a span endpoint.',detail)
+                call construction_error(result%err,operation,1246, &
+                    'Control '//index_text(vertex)//' is not a span endpoint.', &
+                    'Choose a control where two Bezier spans meet.',detail)
                 return
             end if
             j=(vertex-1)/degree
             if(selected(j)/=0)then
-                call construction_error(result%err,'modify_corners','Control '//trim(label)//' was selected twice.',detail)
+                call construction_error(result%err,operation,1247, &
+                    'Control '//index_text(vertex)//' was selected twice.', &
+                    'List each corner only once.',detail)
                 return
             end if
             call corner_geometry(points,vertex,degree,directions,lengths,angle)
             if(angle<=0.0_rk)then
-                call construction_error(result%err,'modify_corners','Control '//trim(label)//' must join two straight, noncollinear spans of positive length.',detail)
+                call construction_error(result%err,operation,1248, &
+                    'Control '//index_text(vertex)//' must join two straight, noncollinear spans of positive length.', &
+                    'Pick a turn between two straight spans of positive length.',detail)
                 return
             end if
             selected(j)=c
@@ -2566,21 +2559,27 @@ contains
                 end if
                 if(too_large)then
                     write(available,'(g0.8)')minval(lengths)*tangent
-                    call construction_error(result%err,'modify_corners','At control '//trim(label)//' the radius must be below '//trim(available)//'.',detail)
+                    call construction_error(result%err,operation,1249, &
+                        'At control '//index_text(vertex)//' the radius must be below '//trim(available)//'.', &
+                        'Reduce the radius so both trim points lie inside the adjacent spans.',detail)
                     return
                 end if
                 setbacks(:,j)=incoming/tangent
                 arc_weight(c)=sin(angle/2)
             else if(any(setbacks(:,j)>=lengths))then
                 write(available,'(2(g0.7,1x))')lengths
-                call construction_error(result%err,'modify_corners','At control '//trim(label)//' incoming and outgoing setbacks must be below '//trim(available)//'.',detail)
+                call construction_error(result%err,operation,1250, &
+                    'At control '//index_text(vertex)//' incoming and outgoing setbacks must be below '//trim(available)//'.', &
+                    'Reduce each distance to less than the length of its adjacent span.',detail)
                 return
             end if
             do k=1,2
                 trimmed(:,k,c)=points(vertex,:)+setbacks(k,j)*directions(:dim,k)
                 if(dot_product(trimmed(:,k,c)-points(vertex,:),directions(:dim,k))<=0.0_rk.or. &
                     dot_product(points(vertex+(2*k-3)*degree,:)-trimmed(:,k,c),directions(:dim,k))<=0.0_rk)then
-                    call construction_error(result%err,'modify_corners','The trim point at control '//trim(label)//' is indistinguishable from an endpoint at this precision.',detail)
+                    call construction_error(result%err,operation,1251, &
+                        'The trim point at control '//index_text(vertex)//' is indistinguishable from an endpoint at this precision.', &
+                        'Choose a size that leaves both trim points distinct from the endpoints.',detail)
                     return
                 end if
             end do
@@ -2593,15 +2592,16 @@ contains
             unit(:dim)=(points(last,:)-points(first,:))/limit
             if(setbacks(2,j-1)>=limit-setbacks(1,j).or. &
                 dot_product(trimmed(:,1,selected(j))-trimmed(:,2,selected(j-1)),unit(:dim))<=0.0_rk)then
-                write(label,'(i0)')j
                 write(available,'(g0.8)')limit
-                call construction_error(result%err,'modify_corners','The combined setbacks on span '//trim(label)//' must be below '//trim(available)//'.',detail)
+                call construction_error(result%err,operation,1252, &
+                    'The combined setbacks on span '//index_text(j)//' must be below '//trim(available)//'.', &
+                    'Reduce the adjacent corner sizes to leave part of the shared span intact.',detail)
                 return
             end if
         end do
         p=max(degree,merge(2,1,rounded))
         if(spans>(huge(total)-p-2)/p-size(corners))then
-            call construction_error(result%err,'modify_corners','The resulting control count is too large to represent.',detail)
+            call net_size_error(result%err,operation,detail)
             return
         end if
         total=spans+size(corners)
@@ -2653,8 +2653,20 @@ contains
         else
             call result%set(knots,controls,weights,p)
         end if
-        if(result%err%ok.and.present(trim_points))call move_alloc(trimmed,trim_points)
+        if (.not.result%err%ok) then
+            if (present(detail)) detail=trim(result%err%get_message())
+        else if (present(trim_points)) then
+            call move_alloc(trimmed,trim_points)
+        end if
     end subroutine
+
+    pure function index_text(index) result(text)
+        integer,intent(in) :: index
+        character(:),allocatable :: text
+        character(32) :: buffer
+        write(buffer,'(i0)') index
+        text=trim(buffer)
+    end function
 
     pure subroutine linear_bezier_controls(controls,weights)
         real(rk),intent(inout) :: controls(:,:),weights(:)

@@ -124,6 +124,7 @@ module forcad_model
     use forcad_nurbs_curve, only: nurbs_curve
     use forcad_nurbs_surface, only: nurbs_surface
     use forcad_nurbs_volume, only: nurbs_volume
+    use forcad_utils, only: fill_count_error
     use forcad_nurbs_construction, only: extrude, geometry_pattern, linear_pattern, loft_matched_checked, fill_matched_checked
     use forcad_model_operations, only: geometry, dimension, control_layout, domain, valid_layout, check_input, build_primitive, &
         construct_profile, transform_shape, edit_shape, resolve_pattern, place_copy, &
@@ -1357,7 +1358,7 @@ contains
         character(*), intent(in) :: name,boundaries(:)
         if (.not.self%err%ok) return
         if (size(boundaries)/=4.and.size(boundaries)/=6) then
-            call fail(self,'Choose four bounding curves or six bounding surfaces.')
+            call fill_count_error(self%err,'fill_matched')
             return
         end if
         call define_feature(self,name,filling,[argument ::],source=boundaries(1),others=boundaries(2:))
@@ -2908,10 +2909,6 @@ contains
         do i=2,n
             if (dimension(self%nodes(ids(i))%output)/=rank) return
         end do
-        if (rule%op==filling) then
-            error='Fill requires four curves or six surfaces.'
-            if (n/=2*(rank+1)) return
-        end if
         if (rank==1) then
             allocate(curves(n),output%surface)
             do i=1,n
