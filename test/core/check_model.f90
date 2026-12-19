@@ -1029,12 +1029,14 @@ contains
     subroutine check_parameters(ut,ti)
         type(unit_tests), intent(inout) :: ut
         integer, intent(inout) :: ti
-        type(parametric_model) :: design,unitless
+        type(parametric_model) :: design,unitless,limits
         real(rk) :: value
         integer :: powers(2)
         character(:), allocatable :: formula
         logical :: ok
         integer :: i
+        character(20) :: order
+        character(52) :: largest
         character(32), parameter :: invalid(*)=[character(32) :: '', '(', '1 +', '2 ** 3', '1e-', '1.2.3', '3 2', &
             '1/0', 'min(1)', 'sin(1,2)', 'sqrt(-1)', 'sqrt(1 mm)', 'tan(10 cm)', '1 mm + 1 rad', '1/unknown', &
             '2 yard', '4;5', 'oops(7)', '3.2e10000', 'pi()', '.', '+.', '1,2', '1 mm)']
@@ -1079,6 +1081,25 @@ contains
         call ut%test(ti)%check(name='Reject malformed, nonfinite and incompatible expressions',group=group,res=ok,expected=.true.)
         ti=ti+1
         call design%err%reset()
+        write(order,'(i0)') int(log10(huge(1.0_rk)))
+        call limits%set_parameter('Magnitude','10e'//trim(order))
+        ok=limits%err%get_code()==1613
+        call limits%err%reset()
+        call limits%set_parameter('Magnitude','9.99e'//trim(order))
+        ok=ok.and.limits%err%get_code()==1613
+        call limits%err%reset()
+        call limits%set_parameter('Magnitude','1e9999999999999999999999999')
+        ok=ok.and.limits%err%get_code()==1613
+        call limits%err%reset()
+        call limits%set_parameter('Magnitude','001.0e+'//trim(order))
+        call limits%get_parameter('Magnitude',value)
+        ok=ok.and.limits%err%ok.and.value>huge(value)/10
+        write(largest,'(es50.39e4)') huge(value)
+        call limits%set_parameter('Magnitude',trim(adjustl(largest)))
+        call limits%get_parameter('Magnitude',value)
+        call ut%test(ti)%check(name='Decimal range checks reject overflow and round-trip HUGE',group=group, &
+            res=ok.and.limits%err%ok.and.value==huge(value),expected=.true.)
+        ti=ti+1
         call design%set_parameter('Bad','1/0')
         ok=design%err%get_code()==1615.and.design%revision('Bad')==0
         call design%err%reset()

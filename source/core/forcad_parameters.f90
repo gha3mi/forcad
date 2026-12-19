@@ -264,28 +264,84 @@ contains
         end select
     end function
 
-    ! An overflowing decimal can raise SIGFPE inside formatted input, before
-    ! IOSTAT is returned. Preserve the caller's floating-point environment.
-    subroutine read_literal(text,value,status)
-        use, intrinsic :: ieee_exceptions, only: ieee_overflow, ieee_support_halting, ieee_get_halting_mode, &
-            ieee_set_halting_mode, ieee_get_flag, ieee_set_flag
+    ! Formatted input can trap before returning IOSTAT. Check the decimal
+    ! order first, leaving the caller's floating-point environment untouched.
+    ! The scanner has already validated the syntax and stripped the sign.
+    subroutine read_literal(text,value,status,overflow)
         character(*), intent(in) :: text
         real(rk), intent(out) :: value
         integer, intent(out) :: status
-        logical :: halting,overflow
+        logical, intent(out) :: overflow
+        integer, parameter :: max_order=int(log10(huge(1.0_rk)))
+        integer :: i,point,marker,first
+        integer(int64) :: order,power
+        logical :: negative
 
-        halting=.false.
-        if (ieee_support_halting(ieee_overflow)) call ieee_get_halting_mode(ieee_overflow,halting)
-        if (halting) then
-            call ieee_get_flag(ieee_overflow,overflow)
-            call ieee_set_halting_mode(ieee_overflow,.false.)
+        status=0
+        value=0
+        overflow=.false.
+        marker=scan(text,'eE')
+        if (marker>0.or.len(text)>max_order) then
+            if (marker==0) marker=len(text)+1
+            first=verify(text(:marker-1),'0.')
+            if (first==0) return
+            point=index(text(:marker-1),'.')
+            if (point==0) point=marker
+            order=point-first
+            if (first<point) order=order-1
+            if (marker<=len(text)) then
+                i=marker+1
+                negative=text(i:i)=='-'
+                if (negative.or.text(i:i)=='+') i=i+1
+                power=0
+                do while (i<=len(text))
+                    if (power>len(text,kind=int64)+max_order) exit
+                    power=10*power+iachar(text(i:i))-iachar('0')
+                    i=i+1
+                end do
+                order=order+merge(-power,power,negative)
+            end if
+            overflow=order>max_order
+            if (overflow) return
+            if (order==max_order) then
+                call read_at_limit(text(first:marker-1),max_order,value,status,overflow)
+                return
+            end if
         end if
         read(text,*,iostat=status) value
-        if (halting) then
-            call ieee_set_flag(ieee_overflow,overflow)
-            call ieee_set_halting_mode(ieee_overflow,.true.)
-        end if
         if (status/=0) value=0
+    end subroutine
+
+    ! At the largest decimal order, divide the normalized decimal by 16
+    ! exactly before conversion. Four extra places suffice. Restoring the
+    ! binary exponent preserves rounding even for a round trip through HUGE.
+    subroutine read_at_limit(mantissa,order,value,status,overflow)
+        character(*), intent(in) :: mantissa
+        integer, intent(in) :: order
+        real(rk), intent(out) :: value
+        integer, intent(out) :: status
+        logical, intent(out) :: overflow
+        character(len(mantissa)+18) :: scaled
+        integer :: i,n,carry
+
+        scaled(1:2)='0.'
+        n=3
+        carry=10*(iachar(mantissa(1:1))-iachar('0'))
+        do i=2,len(mantissa)+4
+            if (i<=len(mantissa)) then
+                if (mantissa(i:i)=='.') cycle
+                carry=carry+iachar(mantissa(i:i))-iachar('0')
+            end if
+            scaled(n:n)=achar(iachar('0')+carry/16)
+            n=n+1
+            carry=10*mod(carry,16)
+        end do
+        write(scaled(n:),'(a,i0)') 'e',order
+        read(scaled,*,iostat=status) value
+        overflow=.false.
+        if (status/=0) return
+        overflow=value>huge(value)/16
+        if (.not.overflow) value=value*16
     end subroutine
 
     !> Compile the arithmetic grammar into postfix instructions. The depth
@@ -463,7 +519,7 @@ contains
             character(:), allocatable :: unit
             integer :: start,status
             real(rk) :: factor
-            logical :: has_digits,fraction
+            logical :: has_digits,fraction,overflow
 
             start=pos
             call scan_digits(has_digits)
@@ -493,7 +549,12 @@ contains
                     end if
                 end if
             end if
-            call read_literal(text(start:pos-1),q%value,status)
+            call read_literal(text(start:pos-1),q%value,status,overflow)
+            if (overflow) then
+                call expression_error(error,diagnostic,1613,'compile_expression', &
+                    'Number is outside the supported range.','Reduce the magnitude or change the unit.')
+                return
+            end if
             if (status/=0) then
                 call expression_error(error,diagnostic,1611,'compile_expression', &
                     'Invalid number.','Enter a finite decimal value.')
