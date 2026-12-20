@@ -1,7 +1,8 @@
 module forcad_raster
     use forcad_texture, only: raster_texture,raster_mapping,move_texture,texture_binding,bind_texture, &
         texture_quad,map_texture_quad,texture_color,projection_name,projection_code,projection_lengths, &
-        projection_uv,projection_planar,projection_cylindrical,projection_spherical,projection_box,projection_triplanar
+        projection_uv,projection_planar,projection_cylindrical,projection_spherical,projection_box,projection_triplanar, &
+        projection_uvw,valid_uvw_extent
     use forcad_utils, only: quad_grid_offsets
     use, intrinsic :: iso_fortran_env, only: int8,int32,int64,dp=>real64
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
@@ -10,7 +11,7 @@ module forcad_raster
 
     public :: raster_texture,raster_mapping,move_texture,texture_binding,bind_texture
     public :: projection_name,projection_code,projection_lengths,projection_uv,projection_planar,projection_cylindrical, &
-        projection_spherical,projection_box,projection_triplanar
+        projection_spherical,projection_box,projection_triplanar,projection_uvw,valid_uvw_extent
     public :: bounds_occluded, shade_grid_colors, prepare_raster_order
     public :: projected_face_light,shade_sample_grid,render_grid
     public :: quad_may_cover_sample, projected_face_hit

@@ -167,6 +167,44 @@ Two routines in `forcad_parameters` work without sampling pixels.
 
 Pass an allocated image's `pixels` array directly to `sample_field`, then call `prepare` on success. Discard the output on error. Keep the image when changing projection or view.
 
+### Use a field on six volume faces
+
+Pass `volume=.true.` to sample the boundary of the normalized parameter cube. Set the image shape to `(6*n,n)`, where `n` is a power of two from 2 to 1024. The six square tiles share one image and include both endpoints of each axis.
+
+```fortran
+program volume_field
+    use forcad_parameters, only: sample_field
+    use forcad_raster, only: raster_texture, raster_mapping, projection_uvw, &
+        texture_binding, bind_texture
+    implicit none
+    type(raster_texture) :: images(1)
+    type(texture_binding) :: binding
+    integer :: status
+    character(:), allocatable :: error
+
+    allocate(images(1)%pixels(6*256,256))
+    call sample_field('mix(u,v,w)', images(1)%pixels, error, volume=.true.)
+    if (len(error) > 0) error stop error
+    call images(1)%prepare(status)
+    if (status /= 0) error stop 'Cannot prepare image'
+
+    ! The U-minimum face has a 17 by 33 grid in V and W.
+    call bind_texture(binding, 1, raster_mapping(projection=projection_uvw, &
+        repeat=.false.), [17,33], face=1)
+    print *, binding%image
+end program volume_field
+```
+
+Reuse the image for each face. Set `face` to match the supplied grid, then pass the binding and images to `render_grid` as in the textured quad example.
+
+| Face | Fixed coordinate | Grid axes |
+| --- | --- | --- |
+| 1, 2 | U at 0, 1 | V, W |
+| 3, 4 | V at 0, 1 | W, U |
+| 5, 6 | W at 0, 1 | U, V |
+
+Omitting `face` selects face 5, the surface at `w = 0`. Keep the default scale, offset, rotation and frame. Pass `volume=.true.` to `valid_field_name`, `field_references` and `rewrite_field` for the same name rules.
+
 ## Position a light
 
 Pass `raster_light(point=.true., position=xyz, range=r)` as the `light` argument of `shade_sample_grid` with metallic or roughness set. Use the same coordinates as the projected grid for `xyz` (screen X and Y, model depth Z), a positive distance in model units for `r`, and pixels per model unit for `scale`. The point light has half its initial strength at distance `r`.

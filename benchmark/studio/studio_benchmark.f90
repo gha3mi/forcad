@@ -5,7 +5,7 @@ program studio_benchmark
         QTemporaryDir,QDir_exists,QDir_mkpath,QMouseEvent,QWheelEvent,QEvent_MouseButtonPress, &
         QEvent_MouseMove,QEvent_MouseButtonRelease,Qt_RightButton,Qt_NoButton
     use forcad_raster, only: projection_code,projection_name,projection_lengths,projection_cylindrical,projection_spherical, &
-        projection_uv,raster_light
+        projection_uv,projection_uvw,raster_light
     use studio_state, only: studio_t,dp,initialize_state,scene_patch_drawn
     use studio_presentation_text, only: studio_version
     use studio_ui, only: build_ui,load_project_workspace,has_visible_meshes
@@ -102,7 +102,7 @@ contains
             if(key=='--help')then
                 print '(a)', 'studio_benchmark [--project FILE] [--case all|fit|close] [--repeat N]', &
                     '                 [--csv NEW_FILE] [--capture NEW_DIRECTORY]', &
-                    '                 [--texture uv|planar|cylindrical|spherical|box|triplanar]', &
+                    '                 [--texture uv|planar|cylindrical|spherical|box|triplanar|uvw]', &
                     '                 [--field] [--light camera|point]', &
                     'Defaults to Chess, both views, three measured passes after warm-up.'
                 stop
@@ -123,7 +123,7 @@ contains
                 light=value
             case('--texture')
                 projection=projection_code(value)
-                if(projection<0)error stop 'Expected uv, planar, cylindrical, spherical, box or triplanar'
+                if(projection<0)error stop 'Expected uv, planar, cylindrical, spherical, box, triplanar or uvw'
             case('--case')
                 if(value/='all'.and.value/='fit'.and.value/='close')error stop 'Expected all, fit or close'
                 filter=value
@@ -141,6 +141,7 @@ contains
             end select
             i=i+2
         end do
+        if(projection==projection_uvw)field=.true.
         if(field.and.projection<0)projection=projection_uv
     end subroutine options
 
@@ -170,20 +171,14 @@ contains
     ! One shared finish for every surface and volume in this temporary
     ! workspace. Prepare it before warm-up and keep the source project intact.
     subroutine apply_finish()
-        use forcad_parameters, only: sample_field
         use forcad_raster, only: raster_texture
         use studio_textures, only: intern_texture
-        use studio_materials, only: material_definition,append_material,material_slots
+        use studio_materials, only: material_definition,append_material,material_slots,generate_field
         type(raster_texture) :: tile
         type(material_definition) :: material
         integer :: i,j,kind,id
 
-        if(field)then
-            material%field='mix(u,v,noise(4*u,4*v))'
-            allocate(tile%pixels(256,256))
-            call sample_field(material%field,tile%pixels,error)
-            if(len(error)>0)call fail(error)
-        else if(projection>=0)then
+        if(.not.field.and.projection>=0)then
             allocate(tile%pixels(512,512))
             do j=1,512
                 do i=1,512
@@ -195,9 +190,16 @@ contains
             material%name='Benchmark'
             material%value%rgb=255
             if(projection>=0)then
-                call intern_texture(model%textures,tile,material%texture,error)
-                if(len(error)>0)call fail(error)
                 mapping%projection=projection
+                if(projection==projection_uvw)then
+                    mapping%repeat=.false.
+                    call generate_field(material,'mix(u,v,w)',textures=model%textures,error=error)
+                else if(field)then
+                    call generate_field(material,'mix(u,v,noise(4*u,4*v))',textures=model%textures,error=error)
+                else
+                    call intern_texture(model%textures,tile,material%texture,error)
+                end if
+                if(len(error)>0)call fail(error)
                 where(projection_lengths(projection))mapping%scale=model%radius/2
                 if(projection==projection_cylindrical.or.projection==projection_spherical)mapping%origin=model%center
                 if(any(projection_lengths(projection)))mapping%rotation=15

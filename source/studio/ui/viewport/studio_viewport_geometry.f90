@@ -542,7 +542,7 @@ contains
                         lighting=face_lighting(s,patch,batch%face,camera%scale,key,.true.)
                         call bind_texture(textures(next),finish%texture, &
                             finish%mapping,face_counts,patch%source_counts(axes),camera%center,camera%basis, &
-                            camera%screen,camera%scale,lighting%amount*lighting%tint)
+                            camera%screen,camera%scale,lighting%amount*lighting%tint,face=merge(batch%face,5,patch%kind==3))
                         batch%texture=>textures(next)
                     end associate
                 end associate

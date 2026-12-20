@@ -112,6 +112,7 @@ contains
         ti=ti+1
 
         call field_dependencies(ut,ti)
+        call volume_fields(ut,ti)
     end subroutine run_field_tests
 
     subroutine field_dependencies(ut,ti)
@@ -208,5 +209,86 @@ contains
             res=issue%get_code()==1602.and.len(text)==0,expected=.true.)
         ti=ti+1
     end subroutine field_dependencies
+
+    subroutine volume_fields(ut,ti)
+        use, intrinsic :: iso_fortran_env, only: real64
+        use forcad_texture, only: grayscale
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        integer(int32) :: atlas(24,4),other(24,4),corners(12,2),colors(0:7)
+        type(field_input) :: inputs(2)
+        type(debug) :: issue
+        integer,allocatable :: used(:)
+        character(:),allocatable :: error,text
+        integer :: i
+        logical :: ok
+
+        colors=[(grayscale(real(i,real64)/8),i=0,7)]
+        call sample_field('(u+2*v+4*w)/8',corners,error,volume=.true.)
+        ok=len(error)==0
+        if(ok)ok=all(corners(1:12,1)==colors([4,6,5,7,1,5,3,7,2,3,6,7]))
+        if(ok)ok=all(corners(1:12,2)==colors([0,2,1,3,0,4,2,6,0,1,4,5]))
+        call ut%test(ti)%check(name='UVW faces use ordered VW, WU and UV axes with exact endpoints', &
+            group='forcad_parameters',res=ok,expected=.true.)
+        ti=ti+1
+
+        call sample_field('(u+2*v+4*w)/8',atlas,error,volume=.true.)
+        ok=len(error)==0
+        if(ok)ok=all(atlas(4,4:1:-1)==atlas(13:16,4)).and.all(atlas(12,4:1:-1)==atlas(21:24,4)).and. &
+            all(atlas(20,4:1:-1)==atlas(5:8,4))
+        call ut%test(ti)%check(name='Volume edges agree when their varying coordinate changes image direction', &
+            group='forcad_parameters',res=ok,expected=.true.)
+        ti=ti+1
+
+        inputs(1)=field_input('W',0.25_rk)
+        call sample_field('w',atlas,error,inputs=inputs(:1))
+        ok=len(error)==0.and.valid_field_name('w').and..not.valid_field_name('W',volume=.true.)
+        if(ok)ok=all(atlas==colors(2))
+        call sample_field('W',atlas,error,issue,inputs(:1),volume=.true.)
+        call ut%test(ti)%check(name='An existing W parameter remains valid in 2D and is reserved in UVW fields', &
+            group='forcad_parameters',res=ok.and.issue%get_code()==1620,expected=.true.)
+        ti=ti+1
+
+        inputs(1)=field_input('Other',0.0_rk)
+        inputs(2)=field_input('Bands',2.0_rk)
+        call field_references('frac(Bands*w)',inputs,used,error,volume=.true.)
+        ok=len(error)==0
+        if(ok)ok=size(used)==1.and.all(used==2)
+        call sample_field('frac(Bands*w)',atlas,error,inputs=inputs,used=used,volume=.true.)
+        ok=ok.and.len(error)==0
+        if(ok)ok=size(used)==1.and.all(used==2)
+        call rewrite_field('frac(Bands*w)',inputs,['(0)','(2)'],text,error,volume=.true.)
+        ok=ok.and.len(error)==0.and.text=='frac((2)*w)'
+        call sample_field(text,other,error,volume=.true.)
+        ok=ok.and.len(error)==0
+        if(ok)ok=all(atlas==other)
+        call rewrite_field('Bands*w',inputs(2:),['W'],text,error,issue,volume=.true.)
+        call ut%test(ti)%check(name='UVW links freeze as numbers and cannot be renamed to W', &
+            group='forcad_parameters',res=ok.and.issue%get_code()==1620,expected=.true.)
+        ti=ti+1
+
+        call sample_field('w',atlas,error,volume=.true.)
+        ok=len(error)==0
+        if(ok)ok=all(atlas(1:4,:)==atlas(5:8,:)).and.all(atlas(9:12,:)==atlas(13:16,:)).and. &
+            all(atlas(17:20,:)==0).and.all(atlas(21:24,:)==16777215).and.atlas(1,2)>atlas(1,3)
+        call sample_field('0.25',other,error,volume=.true.)
+        call ut%test(ti)%check(name='Single-axis and constant fields span all six faces', &
+            group='forcad_parameters',res=ok.and.len(error)==0.and.all(other==colors(2)),expected=.true.)
+        ti=ti+1
+
+        call sample_field('1',atlas(:18,:3),error,issue,volume=.true.)
+        ok=issue%get_code()==1619
+        call sample_field('1',atlas(:6,:1),error,issue,volume=.true.)
+        ok=ok.and.issue%get_code()==1619
+        call sample_field('1',atlas(:20,:),error,issue,volume=.true.)
+        call ut%test(ti)%check(name='UVW fields require six square power-of-two faces with at least two samples per axis', &
+            group='forcad_parameters',res=ok.and.issue%get_code()==1619,expected=.true.)
+        ti=ti+1
+
+        call sample_field('0/(1-u)',atlas,error,issue,used=used,volume=.true.)
+        call ut%test(ti)%check(name='An invalid UVW boundary fails before releasing field dependencies', &
+            group='forcad_parameters',res=issue%get_code()==1615.and..not.allocated(used),expected=.true.)
+        ti=ti+1
+    end subroutine volume_fields
 
 end module forcad_test_fields

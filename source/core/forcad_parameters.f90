@@ -83,9 +83,14 @@ contains
     end function
 
     !> Tile coordinates take precedence over equally named design parameters.
-    pure logical function valid_field_name(name)
+    pure logical function valid_field_name(name,volume)
         character(*), intent(in) :: name
+        logical, optional, intent(in) :: volume
+
         valid_field_name=valid_parameter_name(name).and.lower(name)/='u'.and.lower(name)/='v'
+        if (present(volume)) then
+            if (volume.and.lower(name)=='w') valid_field_name=.false.
+        end if
     end function
 
     pure integer function bucket(name,n)
@@ -854,15 +859,16 @@ contains
     end function
 
     ! Reserve the first slots for the caller's inputs so bound reference IDs
-    ! are indices into inputs. Append the two tile coordinates last.
-    subroutine compile_field(text,inputs,formula,references,u,v,error,diagnostic)
+    ! are indices into inputs. Append normalized U, V and optionally W last.
+    subroutine compile_field(text,inputs,formula,references,axis,error,diagnostic,volume)
         character(*), intent(in) :: text
         type(field_input), optional, intent(in) :: inputs(:)
         type(expression), intent(out) :: formula
         integer, allocatable, intent(out) :: references(:)
-        integer, intent(out) :: u,v
+        integer, intent(out) :: axis(3)
         character(:), allocatable, intent(out) :: error
         type(debug), optional, intent(out) :: diagnostic
+        logical, optional, intent(in) :: volume
         type(name_index) :: names
         integer :: i,id
         logical :: valid
@@ -875,10 +881,10 @@ contains
         if (present(inputs)) then
             do i=1,size(inputs)
                 valid=allocated(inputs(i)%name)
-                if (valid) valid=valid_field_name(inputs(i)%name).and.names%find(inputs(i)%name)==0
+                if (valid) valid=valid_field_name(inputs(i)%name,volume).and.names%find(inputs(i)%name)==0
                 if (.not.valid) then
                     call expression_error(error,diagnostic,1620,'compile_field', &
-                        'Invalid or repeated field name.','Use distinct parameter names other than u, v and pi.')
+                        'Invalid or repeated field name.','Use distinct names other than pi and the field coordinates.')
                     return
                 end if
                 if (.not.ieee_is_finite(inputs(i)%value)) then
@@ -889,8 +895,12 @@ contains
                 call names%insert(inputs(i)%name,id)
             end do
         end if
-        call names%insert('u',u)
-        call names%insert('v',v)
+        call names%insert('u',axis(1))
+        call names%insert('v',axis(2))
+        axis(3)=0
+        if (present(volume)) then
+            if (volume) call names%insert('w',axis(3))
+        end if
         call compile_expression(text,names,1.0_rk,formula,references,error,diagnostic,field=.true.)
     end subroutine
 
@@ -911,18 +921,19 @@ contains
     end subroutine
 
     !> Check a field's names and grammar without executing it or generating pixels.
-    subroutine field_references(text,inputs,used,error,diagnostic)
+    subroutine field_references(text,inputs,used,error,diagnostic,volume)
         character(*), intent(in) :: text
         type(field_input), intent(in) :: inputs(:)
         integer, allocatable, intent(out) :: used(:)
         character(:), allocatable, intent(out) :: error
         type(debug), optional, intent(out) :: diagnostic
+        logical, optional, intent(in) :: volume
         type(expression) :: formula
         integer, allocatable :: refs(:)
-        integer :: u,v
+        integer :: axis(3)
 
-        call compile_field(text,inputs,formula,refs,u,v,error,diagnostic)
-        if (len(error)==0) call used_inputs(refs,u,used)
+        call compile_field(text,inputs,formula,refs,axis,error,diagnostic,volume)
+        if (len(error)==0) call used_inputs(refs,axis(1),used)
     end subroutine
 
     ! Reuse the arithmetic compiler to accept a signed decimal, excluding
@@ -947,15 +958,16 @@ contains
     !> Rename input references or freeze them as parenthesized numeric literals.
     !! Match by input index. A function, unit or coordinate with the same spelling
     !! as part of a name stays intact. No texels are generated here.
-    subroutine rewrite_field(text,inputs,replacements,rewritten,error,diagnostic)
+    subroutine rewrite_field(text,inputs,replacements,rewritten,error,diagnostic,volume)
         character(*), intent(in) :: text,replacements(:)
         type(field_input), intent(in) :: inputs(:)
         character(:), allocatable, intent(out) :: rewritten,error
         type(debug), optional, intent(out) :: diagnostic
+        logical, optional, intent(in) :: volume
         type(name_index) :: names
         type(expression) :: formula
         integer, allocatable :: refs(:)
-        integer :: u,v,i,id
+        integer :: axis(3),i,id
         logical :: valid
 
         rewritten=''
@@ -964,10 +976,10 @@ contains
                 'Field input count mismatch.','Provide one replacement for each input.')
             return
         end if
-        call compile_field(text,inputs,formula,refs,u,v,error,diagnostic)
+        call compile_field(text,inputs,formula,refs,axis,error,diagnostic,volume)
         if (len(error)>0) return
         do i=1,size(inputs)
-            valid=valid_field_name(replacements(i))
+            valid=valid_field_name(replacements(i),volume)
             if (valid) then
                 valid=names%find(replacements(i))==0
             else
@@ -991,59 +1003,107 @@ contains
 
     !> Bake a scalar expression into opaque sRGB texels (0x00RRGGBB). U and V
     !! span the unit tile, with (0,0) at bottom left and row one at the top.
+    !! By default sample at texel centers. For volume=.true. use pixels(6*n,n)
+    !! with n a power of two from 2 to 1024. The six boundary tiles are U min/max
+    !! (V,W), V min/max (W,U) and W min/max (U,V). Sample both endpoints so
+    !! adjacent faces agree along the edges of the normalized parameter cube.
     !! Intensities are linear and dimensionless. Discard output on error.
     !! On success used lists the unique input indices in first reference order.
-    subroutine sample_field(text,pixels,error,diagnostic,inputs,used)
-        use forcad_texture, only: grayscale
+    subroutine sample_field(text,pixels,error,diagnostic,inputs,used,volume)
+        use forcad_texture, only: grayscale, valid_uvw_extent
         character(*), intent(in) :: text
         integer(int32), intent(out) :: pixels(:,:)
         character(:), allocatable, intent(out) :: error
         type(debug), optional, intent(out) :: diagnostic
         type(field_input), optional, intent(in) :: inputs(:)
         integer, allocatable, optional, intent(out) :: used(:)
+        logical, optional, intent(in) :: volume
         type(expression) :: formula
-        type(quantity) :: value
         type(quantity), allocatable :: stack(:),coords(:)
         integer, allocatable :: references(:)
-        integer :: u,v,i,j,nx,ny,w,h
+        integer :: axis(3),face,normal,first,width,height
+        logical :: uvw,varies(3)
 
-        w=size(pixels,1)
-        h=size(pixels,2)
-        if (min(w,h)<1.or.max(w,h)>1024) then
+        uvw=.false.
+        if (present(volume)) uvw=volume
+        width=size(pixels,1)
+        height=size(pixels,2)
+        if (uvw) then
+            if (.not.valid_uvw_extent(shape(pixels))) then
+                call expression_error(error,diagnostic,1619,'sample_field', &
+                    'Invalid UVW field resolution.','Use six square tiles, each a power of two from 2 to 1024.')
+                return
+            end if
+            width=height
+        else if (min(width,height)<1.or.max(width,height)>1024) then
             call expression_error(error,diagnostic,1619,'sample_field', &
                 'Invalid field resolution.','Choose 1 to 1024 texels on each axis.')
             return
         end if
-        call compile_field(text,inputs,formula,references,u,v,error,diagnostic)
+        call compile_field(text,inputs,formula,references,axis,error,diagnostic,uvw)
         if (len(error)>0) return
-        allocate(stack(size(formula%code)),coords(v))
-        if (present(inputs)) coords(:u-1)%value=inputs%value
-        ! Constants need one sample. One-dimensional fields need only a row or column.
-        nx=merge(w,1,any(references==u))
-        ny=merge(h,1,any(references==v))
-        do j=1,ny
-            coords(v)%value=(h-j+0.5_rk)/h
-            do i=1,nx
-                coords(u)%value=(i-0.5_rk)/w
-                call execute_expression(formula,coords,stack,value,error,diagnostic)
+        allocate(stack(size(formula%code)),coords(maxval(axis)))
+        if (present(inputs)) coords(:axis(1)-1)%value=inputs%value
+        varies=[(any(references==axis(face)),face=1,3)]
+        if (uvw) then
+            do face=1,6
+                normal=(face+1)/2
+                first=1+(face-1)*width
+                if (mod(face,2)==0.and..not.varies(normal)) then
+                    ! Opposite faces coincide when the field ignores the fixed axis.
+                    pixels(first:first+width-1,:)=pixels(first-width:first-1,:)
+                    cycle
+                end if
+                coords(axis(normal))%value=mod(face-1,2)
+                call sample_tile(first,mod(normal,3)+1,mod(normal+1,3)+1)
                 if (len(error)>0) return
-                if (any(value%powers/=0)) then
-                    call expression_error(error,diagnostic,1614,'sample_field', &
-                        'The field result has units.','Return a dimensionless intensity, for example a ratio of two lengths.')
-                    return
+                if (.not.any(varies)) then
+                    pixels(width+1:,:)=pixels(1,1)
+                    exit
                 end if
-                if (value%value<0.or.value%value>1) then
-                    call expression_error(error,diagnostic,1619,'sample_field', &
-                        'Field intensity is outside 0 to 1.','Scale the expression or bound it with min and max.')
-                    return
-                end if
-                pixels(i,j)=grayscale(real(value%value,real64))
             end do
-            if (nx<w) pixels(2:,j)=pixels(1,j)
-        end do
-        do j=ny+1,h
-            pixels(:,j)=pixels(:,1)
-        end do
-        if (present(used)) call used_inputs(references,u,used)
-    end subroutine
+        else
+            call sample_tile(1,1,2)
+            if (len(error)>0) return
+        end if
+        if (present(used)) call used_inputs(references,axis(1),used)
+    contains
+        subroutine sample_tile(start,x,y)
+            integer, intent(in) :: start,x,y
+            type(quantity) :: value
+            integer :: i,j,nx,ny,last
+            real(rk) :: inset,dx,dy
+
+            ! Only sample a row or column when the other coordinate is unused.
+            nx=merge(width,1,varies(x))
+            ny=merge(height,1,varies(y))
+            last=start+width-1
+            inset=merge(0.0_rk,0.5_rk,uvw)
+            dx=merge(width-1,width,uvw)
+            dy=merge(height-1,height,uvw)
+            do j=1,ny
+                coords(axis(y))%value=(height-j+inset)/dy
+                do i=1,nx
+                    coords(axis(x))%value=(i-1+inset)/dx
+                    call execute_expression(formula,coords,stack,value,error,diagnostic)
+                    if (len(error)>0) return
+                    if (any(value%powers/=0)) then
+                        call expression_error(error,diagnostic,1614,'sample_field', &
+                            'The field result has units.','Return a dimensionless intensity, for example a ratio of two lengths.')
+                        return
+                    end if
+                    if (value%value<0.or.value%value>1) then
+                        call expression_error(error,diagnostic,1619,'sample_field', &
+                            'Field intensity is outside 0 to 1.','Scale the expression or bound it with min and max.')
+                        return
+                    end if
+                    pixels(start+i-1,j)=grayscale(real(value%value,real64))
+                end do
+                if (nx<width) pixels(start+1:last,j)=pixels(start,j)
+            end do
+            do j=ny+1,height
+                pixels(start:last,j)=pixels(start:last,1)
+            end do
+        end subroutine sample_tile
+    end subroutine sample_field
 end module forcad_parameters

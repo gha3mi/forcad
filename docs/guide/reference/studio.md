@@ -127,7 +127,16 @@ Renaming the parameter updates the formula. Only independent project **Number** 
 - `frac(x)` repeats a ramp, `mix(a,b,t)` blends from a to b as t goes from 0 to 1, and `noise(x,y)` gives smooth, repeatable variation.
 - Use up to 256 characters and return a unitless intensity from 0 (black) to 1 (the material color). For a mottled gradient try `mix(u,v,noise(4*u,4*v))`.
 
-Studio generates a 256 × 256 image when the formula or an input changes. [Map it](#map-a-texture) like an imported image. Invalid edits keep the previous texture. Clear the formula to remove the field.
+With **Tile UV**, Studio generates one 256 × 256 image. [Map it](#map-a-texture) like an imported image. Invalid edits keep the previous texture. Clear the formula to remove the field.
+
+#### Follow a volume across its faces
+
+In **View → Material → Field**, select **Volume UVW** and enter `mix(u,v,w)`. The gradient follows U on the bottom face and V on the top face. The four connecting faces blend between them.
+
+- Each volume uses its own normalized U, V and W axes. Surfaces use `w = 0`. The name `w` is reserved only in **Volume UVW**.
+- Studio samples all six faces when the formula or a referenced Number changes. The field follows the patch without a projection frame, wrapping or tile controls.
+- Coordinates restart on each volume. For one pattern across a multipatch, use **Tile UV** with a shared planar or other spatial projection.
+- To return to **Tile UV**, remove any reference to the W coordinate first. If a tile uses a Number called `W`, rename it before switching to **Volume UVW**.
 
 ### Adjust project lighting
 

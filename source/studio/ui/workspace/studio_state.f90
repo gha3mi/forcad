@@ -132,7 +132,7 @@ module studio_state
         type(QLineEdit) :: formula
         character(256) :: formula_text=''
         type(QPushButton) :: import_image
-        type(QComboBox) :: texture,projection,texture_frame,wrap
+        type(QComboBox) :: texture,projection,texture_frame,wrap,field_space
         type(QLabel) :: mapping_label(5)
         type(QLineEdit) :: mapping(5)
         character(40) :: mapping_text(5)=''

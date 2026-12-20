@@ -6,8 +6,9 @@ module forcad_texture
     private
 
     integer,parameter,public :: projection_uv=0,projection_planar=1,projection_cylindrical=2,projection_spherical=3, &
-        projection_box=4,projection_triplanar=5
-    character(11),parameter :: projections(0:5)=[character(11) :: 'uv','planar','cylindrical','spherical','box','triplanar']
+        projection_box=4,projection_triplanar=5,projection_uvw=6
+    character(11),parameter :: projections(0:projection_uvw)=[character(11) :: &
+        'uv','planar','cylindrical','spherical','box','triplanar','uvw']
     real(dp),parameter :: pi=acos(-1.0_dp)
     ! Local YZ, XZ and XY. Opposite normals and reversed face parameterizations agree.
     integer,parameter :: planes(2,3)=reshape([2,3,1,3,1,2],[2,3])
@@ -37,7 +38,7 @@ module forcad_texture
         private
         integer,public :: image=0
         logical :: wrap
-        integer :: width,projection
+        integer :: width,projection,face=0
         real(dp) :: frame(3,3),origin(3),tile(2,2),offset(2),step(2),intervals(2),highlight(3)
     end type
 
@@ -59,7 +60,7 @@ module forcad_texture
         1.055_dp*(real(channel,dp)/levels)**(1/2.4_dp)-0.055_dp,channel<=12)),channel=0,levels)]
 
     public :: grayscale,move_texture,bind_texture,map_texture_quad,texture_color
-    public :: projection_name,projection_code,projection_lengths
+    public :: projection_name,projection_code,projection_lengths,valid_uvw_extent
 
 contains
 
@@ -76,7 +77,7 @@ contains
         character(len(projections)) :: name
 
         name=''
-        if(projection>=projection_uv.and.projection<=projection_triplanar)name=projections(projection)
+        if(projection>=projection_uv.and.projection<=projection_uvw)name=projections(projection)
     end function
 
     pure integer function projection_code(name) result(projection)
@@ -100,13 +101,27 @@ contains
         end select
     end function
 
+    !> Six square faces in one row. Each 2:1 reduction must preserve all six boundaries.
+    pure logical function valid_uvw_extent(dims) result(valid)
+        integer,intent(in) :: dims(2)
+
+        valid=.false.
+        if(dims(2)<2.or.dims(2)>1024)return
+        valid=dims(1)==6*dims(2).and.popcnt(dims(2))==1
+    end function
+
     pure logical function valid_mapping(self) result(valid)
         class(raster_mapping),intent(in) :: self
         real(dp),parameter :: tol=1.0e-10_dp
 
         valid=.false.
-        if(self%projection<projection_uv.or.self%projection>projection_triplanar)return
+        if(self%projection<projection_uv.or.self%projection>projection_uvw)return
         if(.not.all(ieee_is_finite([self%scale,self%offset,self%rotation,self%origin,self%x,self%y])))return
+        if(self%projection==projection_uvw)then
+            valid=.not.self%repeat.and.all(self%scale==1).and.all(self%offset==0).and.self%rotation==0.and. &
+                all(self%origin==0).and.all(self%x==[1,0,0]).and.all(self%y==[0,1,0])
+            return
+        end if
         if(any(self%scale<tiny(1.0_dp)).or.any(abs(self%x)>1+tol).or.any(abs(self%y)>1+tol))return
         valid=abs(dot_product(self%x,self%y))<=tol.and.abs(dot_product(self%x,self%x)-1)<=tol.and. &
             abs(dot_product(self%y,self%y)-1)<=tol
@@ -210,15 +225,16 @@ contains
         c=[a(2)*b(3)-a(3)*b(2),a(3)*b(1)-a(1)*b(3),a(1)*b(2)-a(2)*b(1)]
     end function
 
-    subroutine bind_texture(binding,image,mapping,counts,source_counts,center,basis,screen,scale,highlight)
+    subroutine bind_texture(binding,image,mapping,counts,source_counts,center,basis,screen,scale,highlight,face)
         !! Use the index of the prepared image in the texture array supplied at draw time.
         !! An omitted camera uses world XYZ directly. The default mapping uses normalized
         !! NURBS parameters in the supplied face grid order (UV, VW or WU).
+        !! For UVW, face 1 to 6 selects U min/max, V min/max or W min/max. A surface uses W min.
         type(texture_binding),intent(out) :: binding
         integer,intent(in) :: image
         type(raster_mapping),intent(in) :: mapping
         integer,intent(in) :: counts(2)
-        integer,intent(in),optional :: source_counts(2)
+        integer,intent(in),optional :: source_counts(2),face
         real(dp),intent(in),optional :: center(3),basis(3,3),screen(2),scale,highlight(3)
         real(dp) :: c,s,angle
 
@@ -232,6 +248,12 @@ contains
         binding%step=binding%intervals/(counts-1)
         binding%projection=mapping%projection
         binding%wrap=mapping%repeat
+        if(mapping%projection==projection_uvw)then
+            binding%face=5
+            if(present(face))binding%face=face
+            if(binding%face<1.or.binding%face>6)return
+            binding%projection=projection_uv
+        end if
         angle=mod(mapping%rotation,360.0_dp)*(pi/180)
         c=cos(angle)
         s=sin(angle)
@@ -244,7 +266,7 @@ contains
             binding%tile(:,1)=[c,-s]/mapping%scale
             binding%tile(:,2)=[s,c]/mapping%scale
         end if
-        if(mapping%projection/=projection_uv)then
+        if(binding%projection/=projection_uv)then
             binding%frame(1,:)=mapping%x
             binding%frame(2,:)=mapping%y
             binding%frame(3,:)=cross(mapping%x,mapping%y)
@@ -371,7 +393,7 @@ contains
         integer,intent(out) :: level
         real(dp) :: xy(2),lo(2),hi(2),du(2),dv(2),a(2),b(2),extent(2),footprint,det
         real(dp) :: weight(3),factor,u(3),v(3),uv(3)
-        integer :: i
+        integer :: i,side
 
         level=-1
         if(binding%image<1.or.binding%image>size(images))return
@@ -380,6 +402,11 @@ contains
         extent=real(shape(images(binding%image)%pixels),dp)*pixel_step
         ! Only spatial projections need the third local coordinate.
         if(binding%projection==projection_uv)then
+            if(binding%face>0)then
+                if(.not.valid_uvw_extent(shape(images(binding%image)%pixels)))return
+                ! The baked endpoints are texel centers, so a face spans n-1 intervals.
+                extent=real(size(images(binding%image)%pixels,2)-1,dp)*pixel_step
+            end if
             ! Recover the original sample indices even for a decimated navigation grid.
             xy=[mod(base-1,binding%width),(base-1)/binding%width]
             lo=anint(xy*binding%step)/binding%intervals
@@ -452,6 +479,17 @@ contains
             else if(footprint>=2)then
                 level=min(size(images(binding%image)%mips),exponent(footprint)/2)
             end if
+        end if
+        if(binding%face>0)then
+            ! Fit the UV coefficients to this face at the chosen level. Never sample
+            ! a level that merges adjacent faces, or interpolate across a face border.
+            side=size(images(binding%image)%pixels,2)
+            level=min(level,trailz(side))
+            factor=1.0_dp/shiftr(side,level)
+            xy=[1.0_dp/6,1.0_dp]
+            quad%origin(:2)=([binding%face-1,0]+0.5_dp*factor+(1-factor)*quad%origin(:2))*xy
+            quad%u(:2)=quad%u(:2)*(1-factor)*xy
+            quad%v(:2)=quad%v(:2)*(1-factor)*xy
         end if
         quad%highlight=binding%highlight
         quad%wrap=binding%wrap

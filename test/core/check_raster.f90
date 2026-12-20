@@ -251,6 +251,7 @@ contains
         call check_point_light(ut,ti)
         call check_texture(ut,ti)
         call check_projections(ut,ti)
+        call check_volume_projection(ut,ti)
         call band%initialize(12,7,rows=[8,9])
         call ut%test(ti)%check(name='A band entirely outside the viewport has no pixel storage', &
             group='forcad_raster',res=band%ready(),expected=.false.)
@@ -652,7 +653,7 @@ contains
     subroutine check_projections(ut,ti)
         use forcad_raster, only: raster_texture,raster_mapping,texture_binding,bind_texture,face_raster,render_grid, &
             projection_uv,projection_planar,projection_cylindrical,projection_spherical,projection_box,projection_triplanar, &
-            projection_code,projection_name,projection_lengths
+            projection_code,projection_name,projection_lengths,projection_uvw
         use forcad_texture, only: texture_quad,map_texture_quad,texture_color
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
@@ -670,12 +671,12 @@ contains
 
         image(1)%pixels=reshape([16711680,65280,255,16777215],[2,2])
         call image(1)%prepare()
-        mapping%projection=projection_triplanar+1
+        mapping%projection=projection_uvw+1
         ok=.not.mapping%valid().and.projection_code('custom')==-1.and.projection_name(-1)==''
-        do mode=projection_uv,projection_triplanar
+        do mode=projection_uv,projection_uvw
             ok=ok.and.projection_code(projection_name(mode))==mode
-            ok=ok.and.all(projection_lengths(mode).eqv.[mode==projection_planar.or.mode>=projection_box, &
-                mode/=projection_uv.and.mode/=projection_spherical])
+            ok=ok.and.all(projection_lengths(mode).eqv.[mode==projection_planar.or.mode==projection_box.or. &
+                mode==projection_triplanar,mode/=projection_uv.and.mode/=projection_spherical.and.mode/=projection_uvw])
         end do
         call ut%test(ti)%check(name='Projection names round trip and only physical tile axes use model units', &
             group='forcad_raster',res=ok,expected=.true.)
@@ -817,6 +818,92 @@ contains
             color=texture_color(quad,image(1)%pixels,uv,light)
         end function
     end subroutine check_projections
+
+    subroutine check_volume_projection(ut,ti)
+        use forcad_raster, only: raster_texture,raster_mapping,texture_binding,bind_texture,projection_uvw,valid_uvw_extent
+        use forcad_texture, only: texture_quad,map_texture_quad,texture_color
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(raster_texture) :: image(1)
+        type(raster_mapping) :: mapping
+        type(texture_binding) :: texture
+        type(texture_quad) :: quad
+        real(real64),parameter :: white(3)=[255,255,255],lo(2)=[0,0],hi(2)=[1,1]
+        real(real64) :: grid(3,4)
+        integer :: side,col,row,level
+        logical :: ok
+
+        mapping=raster_mapping(projection=projection_uvw)
+        ok=.not.mapping%valid().and.valid_uvw_extent([12,2]).and.valid_uvw_extent([6144,1024]).and. &
+            .not.valid_uvw_extent([6,1]).and..not.valid_uvw_extent([18,3]).and..not.valid_uvw_extent([25,4])
+        mapping%repeat=.false.
+        mapping%offset(1)=1
+        ok=ok.and..not.mapping%valid()
+        mapping%offset=0
+        call bind_texture(texture,1,mapping,[2,2],face=7)
+        ok=ok.and.texture%image==0
+        grid(1,:)=[0,6,6,0]
+        grid(2,:)=[0,0,6,6]
+        grid(3,:)=0
+        call bind_texture(texture,1,mapping,[2,2])
+        allocate(image(1)%pixels(4,4),source=0_int32)
+        call image(1)%prepare()
+        call map_texture_quad(texture,image,grid,1,1,quad,level)
+        call ut%test(ti)%check(name='UVW fields require an unshifted, clamped six-face image and a valid face index', &
+            group='forcad_raster',res=ok.and.level==-1,expected=.true.)
+        ti=ti+1
+
+        ! Red identifies the face. Green and blue encode its two varying coordinates.
+        deallocate(image(1)%pixels)
+        allocate(image(1)%pixels(24,4))
+        do side=1,6
+            do row=1,4
+                do col=1,4
+                    image(1)%pixels((side-1)*4+col,row)=shiftl(side*40,16)+shiftl((col-1)*85,8)+(4-row)*85
+                end do
+            end do
+        end do
+        call image(1)%prepare()
+        call map_texture_quad(texture,image,grid,1,1,quad,level)
+        ok=level==0.and.all(texture_color(quad,image(1)%pixels,lo,white)==[200,0,0])
+        do side=1,6
+            call bind_texture(texture,1,mapping,[2,2],face=side)
+            call map_texture_quad(texture,image,grid,1,1,quad,level)
+            ok=ok.and.level==0.and.all(texture_color(quad,image(1)%pixels,lo,white)==[40*side,0,0]).and. &
+                all(texture_color(quad,image(1)%pixels,hi,white)==[40*side,255,255])
+        end do
+        call ut%test(ti)%check(name='UVW reaches both endpoints on each volume face and defaults to W min for surfaces', &
+            group='forcad_raster',res=ok,expected=.true.)
+        ti=ti+1
+
+        call bind_texture(texture,1,mapping,[3,2],[4,2],face=4)
+        call map_texture_quad(texture,image,grid,2,1,quad,level)
+        ok=level==0.and.all(texture_color(quad,image(1)%pixels,[0.0_real64,1.0_real64],white)==[160,170,255])
+        call ut%test(ti)%check(name='Decimated volume grids keep the original column index and face orientation', &
+            group='forcad_raster',res=ok,expected=.true.)
+        ti=ti+1
+
+        ok=.true.
+        do side=1,6
+            call bind_texture(texture,1,mapping,[2,2],face=side)
+            call map_texture_quad(texture,image,grid,1,4,quad,level)
+            ok=ok.and.level==1.and.nint(texture_color_red(1,lo))==side*40.and.nint(texture_color_red(1,hi))==side*40
+            call map_texture_quad(texture,image,grid,1,64,quad,level)
+            ok=ok.and.level==2.and.nint(texture_color_red(2,lo))==side*40.and.nint(texture_color_red(2,hi))==side*40
+        end do
+        call ut%test(ti)%check(name='Filtered UVW levels isolate adjacent faces down to one texel per face', &
+            group='forcad_raster',res=ok,expected=.true.)
+        ti=ti+1
+    contains
+        pure real(real64) function texture_color_red(mip,uv)
+            integer,intent(in) :: mip
+            real(real64),intent(in) :: uv(2)
+            real(real64) :: rgb(3)
+
+            rgb=texture_color(quad,image(1)%mips(mip)%pixels,uv,white)
+            texture_color_red=rgb(1)
+        end function
+    end subroutine check_volume_projection
 
     subroutine draw_test_faces(buffer)
         use forcad_raster, only: face_raster

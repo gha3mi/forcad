@@ -158,13 +158,9 @@ contains
     ! Never deduplicate on dimensions or fingerprint alone.
     subroutine verify_texture_match(image)
         type(texture_import),intent(inout) :: image
-        type(raster_texture) :: candidate
         character(:),allocatable :: error
 
-        call restore_image(image%backup,candidate,error)
-        if(len(error)==0)then
-            if(all(candidate%pixels==image%pixels))return
-        end if
+        if(matches_png(image%backup,image%pixels,error))return
         deallocate(image%backup%png)
         call cache_png(image%pixels,image%backup,max_file)
     end subroutine
@@ -206,15 +202,17 @@ contains
         call trim_backups(store)
     end subroutine
 
-    subroutine decode_texture(source,length,from_file,available,image,error)
+    ! Borrow the validated opaque ARGB32 buffer. On success the caller owns
+    ! the Qt handle and must release it after consuming the pixels.
+    subroutine decode_pixels(source,length,from_file,available,handle,pixels,error)
         integer,intent(in) :: length
         character(kind=c_char),intent(in) :: source(length)
         logical,intent(in) :: from_file
         integer,intent(in) :: available
-        type(raster_texture),intent(out) :: image
+        type(c_ptr),intent(out) :: handle
+        integer(c_int32_t),pointer,contiguous,intent(out) :: pixels(:,:)
         character(:),allocatable,intent(out) :: error
-        type(c_ptr) :: handle,data
-        integer(c_int32_t),pointer :: pixels(:,:)
+        type(c_ptr) :: data
         integer :: status,w,h
 
         status=studio_texture_decode(source,length,merge(1,0,from_file),max_file,max_axis, &
@@ -223,18 +221,11 @@ contains
         case(0)
             error=''
             if(image_bytes([w,h])>available)then
+                call studio_texture_free(handle)
                 error=full_message
             else
-                allocate(image%pixels(w,h),stat=status)
-                if(status==0)then
-                    call c_f_pointer(data,pixels,[w,h])
-                    image%pixels=iand(pixels,int(z'00ffffff',c_int32_t))
-                end if
+                call c_f_pointer(data,pixels,[w,h])
             end if
-            call studio_texture_free(handle)
-            if(len(error)>0)return
-            if(status==0)call image%prepare(status)
-            if(status/=0)error='Could not prepare the texture. Use a smaller image.'
         case(1)
             error='Could not read the texture. Choose a local PNG or JPEG file.'
         case(2)
@@ -244,7 +235,47 @@ contains
         case default
             error='Choose a valid, still 8-bit PNG or JPEG image.'
         end select
+    end subroutine decode_pixels
+
+    subroutine decode_texture(source,length,from_file,available,image,error)
+        integer,intent(in) :: length
+        character(kind=c_char),intent(in) :: source(length)
+        logical,intent(in) :: from_file
+        integer,intent(in) :: available
+        type(raster_texture),intent(out) :: image
+        character(:),allocatable,intent(out) :: error
+        type(c_ptr) :: handle
+        integer(c_int32_t),pointer,contiguous :: pixels(:,:)
+        integer :: status
+
+        call decode_pixels(source,length,from_file,available,handle,pixels,error)
+        if(len(error)>0)return
+        allocate(image%pixels(size(pixels,1),size(pixels,2)),stat=status)
+        if(status==0)image%pixels=iand(pixels,int(z'00ffffff',c_int32_t))
+        call studio_texture_free(handle)
+        if(status==0)call image%prepare(status)
+        if(status/=0)error='Could not prepare the texture. Use a smaller image.'
     end subroutine decode_texture
+
+    ! Compare the candidate in Qt memory. Only the image that actually enters
+    ! the store needs its own raster and mip levels.
+    logical function matches_png(entry,expected,error) result(matched)
+        type(texture_record),intent(in) :: entry
+        integer(c_int32_t),contiguous,intent(in) :: expected(:,:)
+        character(:),allocatable,intent(out) :: error
+        type(c_ptr) :: handle
+        integer(c_int32_t),pointer,contiguous :: pixels(:,:)
+
+        matched=.false.
+        call decode_pixels(entry%png,size(entry%png),.false.,entry%bytes,handle,pixels,error)
+        if(len(error)>0)return
+        if(any(shape(pixels)/=entry%dims).or.any(shape(expected)/=entry%dims))then
+            error='Could not restore a project texture.'
+        else
+            matched=all(iand(pixels,int(z'00ffffff',c_int32_t))==expected)
+        end if
+        call studio_texture_free(handle)
+    end function matches_png
 
     ! A row-weighted sum cheaply excludes unrelated images. Only exact pixel
     ! equality can identify a duplicate, including for permutations in one row.
@@ -413,11 +444,10 @@ contains
 
     ! Compare immutable decoded pixels, independent of file encoding and metadata.
     subroutine inspect_texture(store,image,id,error)
-        type(texture_store),intent(inout) :: store
+        type(texture_store),intent(in) :: store
         type(raster_texture),intent(in) :: image
         integer,intent(out) :: id
         character(:),allocatable,intent(out) :: error
-        type(raster_texture) :: restored
         integer(int64) :: key
         integer :: dims(2),i
 
@@ -436,11 +466,10 @@ contains
             else
                 if(key<0)key=fingerprint(image%pixels)
                 if(store%cache(i)%fingerprint/=key)cycle
-                call restore_image(store%cache(i),restored,error)
-                if(len(error)/=0)return
-                if(any(restored%pixels/=image%pixels))cycle
-                call move_texture(restored,store%items(i))
-                call trim_backups(store)
+                if(.not.matches_png(store%cache(i),image%pixels,error))then
+                    if(len(error)/=0)return
+                    cycle
+                end if
             end if
             id=i
             error=''
@@ -485,7 +514,11 @@ contains
         end select
         ! Other encodings and direct callers still compare the decoded pixels.
         call inspect_texture(store,image,id,error)
-        if(id==0.and.len(error)==0)call append_texture(store,image,id,error)
+        if(len(error)/=0)return
+        if(id/=0)then
+            if(allocated(store%items(id)%pixels))return
+        end if
+        call install_texture(store,image,id,error)
     end subroutine intern_texture
 
     subroutine copy_texture(store,source,id,error)
@@ -497,27 +530,40 @@ contains
         integer :: status
 
         call inspect_texture(store,source,id,error)
-        if(id/=0.or.len(error)>0)return
+        if(len(error)/=0)return
+        if(id/=0)then
+            if(allocated(store%items(id)%pixels))return
+        end if
         allocate(image%pixels,source=source%pixels,stat=status)
         if(status/=0)then
+            id=0
             error=full_message
             return
         end if
-        call append_texture(store,image,id,error)
+        call install_texture(store,image,id,error)
     end subroutine copy_texture
 
-    subroutine append_texture(store,image,id,error)
+    ! Either revive a verified dormant slot or append a new immutable image.
+    subroutine install_texture(store,image,id,error)
         type(texture_store),intent(inout) :: store
         class(raster_texture),intent(inout) :: image
-        integer,intent(out) :: id
+        integer,intent(inout) :: id
         character(:),allocatable,intent(out) :: error
         integer :: status
 
         error=full_message
-        id=0
         if(.not.allocated(image%mips))then
             call image%prepare(status)
-            if(status/=0)return
+            if(status/=0)then
+                id=0
+                return
+            end if
+        end if
+        if(id/=0)then
+            call move_texture(image,store%items(id))
+            call trim_backups(store)
+            error=''
+            return
         end if
         call resize_store(store,texture_count(store)+1,status)
         if(status/=0)return
@@ -536,7 +582,7 @@ contains
         end select
         call trim_backups(store)
         error=''
-    end subroutine append_texture
+    end subroutine install_texture
 
     subroutine resize_store(store,n,status)
         type(texture_store),intent(inout) :: store

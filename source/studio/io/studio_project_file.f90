@@ -1,7 +1,8 @@
 module studio_project_file
     use, intrinsic :: iso_c_binding, only: c_null_char,c_double,c_int
     use, intrinsic :: iso_fortran_env, only: int64,iostat_end
-    use forcad_raster, only: raster_light,projection_planar
+    use forcad_raster, only: raster_light,projection_planar,projection_uvw
+    use forcad_texture, only: valid_uvw_extent
     use studio_forcad, only: rk,studio_native_patch
     use studio_project_design, only: write_project_design,read_project_design,valid_design_frames
     use studio_dimensions, only: read_design_geometry
@@ -15,7 +16,7 @@ module studio_project_file
     use studio_materials, only: material_definition,material_count,material_slots,write_materials,read_materials, &
         resolve_materials,resolve_definition,resolve_field,material_is_driven,valid_links,read_light,write_light,same_light,has_position, &
         write_material_maps,read_material_maps
-    use studio_textures, only: read_textures,write_textures,texture_count,texture_exists
+    use studio_textures, only: read_textures,write_textures,texture_count,texture_exists,texture_dimensions
     use studio_multipatch, only: multipatch_draft
     use studio_multipatch_stream, only: write_group,read_group
     use studio_multipatch_collection, only: multipatch_collection,count_multipatches,restore_multipatch_definitions,clear_multipatch_history
@@ -55,9 +56,9 @@ module studio_project_file
     end type patch_record
 
     character(*), parameter :: signature='ForCAD Studio project'
-    integer, parameter :: version=9,endian_marker=int(z'01020304')
+    integer, parameter :: version=10,endian_marker=int(z'01020304')
     integer, parameter :: fields_by_version(version)=[5,5,7,appearance_fields,appearance_fields,appearance_fields, &
-        appearance_fields,appearance_fields,appearance_fields]
+        appearance_fields,appearance_fields,appearance_fields,appearance_fields]
 
 contains
     subroutine reset_project_document(document,include_templates)
@@ -216,6 +217,9 @@ contains
             id=scene%library%items(i)%texture
             if(id==0)cycle
             if(.not.texture_exists(scene%textures,id))return
+            if(scene%library%items(i)%mapping%projection==projection_uvw)then
+                if(.not.valid_uvw_extent(texture_dimensions(scene%textures,id)))return
+            end if
             used(id)=.true.
         end do
         status=0
@@ -262,21 +266,21 @@ contains
         type(studio_scene_t),intent(in) :: scene
         integer :: i
 
-        number=9
-        do i=1,material_slots(scene%library)
-            if(allocated(scene%library%items(i)%inputs))return
-        end do
-        number=8
-        if(has_position(scene%light))return
-        number=0
+        number=merge(8,0,has_position(scene%light))
         do i=1,material_slots(scene%library)
             associate(item=>scene%library%items(i))
                 if(item%texture==0)cycle
-                if(item%field/='')then
-                    number=8
+                if(item%mapping%projection==projection_uvw)then
+                    number=10
                     return
                 end if
-                number=max(number,merge(7,6,item%mapping%projection>projection_planar))
+                if(allocated(item%inputs))then
+                    number=max(number,9)
+                else if(item%field/='')then
+                    number=max(number,8)
+                else
+                    number=max(number,merge(7,6,item%mapping%projection>projection_planar))
+                end if
             end associate
         end do
     end function image_version

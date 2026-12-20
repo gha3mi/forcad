@@ -283,6 +283,10 @@ contains
                 '{"action":"texture","name":"Panel","field":"u","texture_id":1}', &
                 '{"action":"texture","name":"Panel","texture_id":0,"repeat":false}', &
                 '{"action":"texture","name":"Panel","projection":"uv","frame":"World"}', &
+                '{"action":"texture","name":"Panel","projection":"uvw","field":"w","repeat":false}', &
+                '{"action":"texture","name":"Panel","projection":"uvw","scale":[1,1]}', &
+                '{"action":"texture","name":"Panel","projection":"uvw","texture_id":1}', &
+                '{"action":"texture","name":"Panel","projection":"uvw","working_frame":true}', &
                 '{"action":"bind","name":"Panel","channel":"roughness"}', &
                 '{"action":"bind","name":"Panel","channel":"rgb","parameter":1}']
             type(QJsonObject) :: selection
@@ -745,8 +749,8 @@ contains
             type(QJsonObject) :: item,links,inputs
             type(QJsonArray) :: entries
             integer,allocatable :: faces(:)
-            integer :: id,driver,cap
-            integer(int64) :: stamp
+            integer :: id,driver,cap,volume_id
+            integer(int64) :: stamp,volume_stamp
 
             call issue('{"command":"design.inspect"}')
             revision=result%stringValue('design_revision')
@@ -878,6 +882,39 @@ contains
             call activate_command(w,undo_patch_command)
             call check('Undo restores both the imported image and projection',document_undo_stamp(w%document)==stamp.and. &
                 w%document%scene%library%items(1)%texture==1.and.len_trim(w%document%scene%library%items(1)%field)==0)
+            call issue(start//'"action":"texture","name":"Base","projection":"uvw"}}')
+            call check('UVW needs a field instead of an imported image',.not.result%boolValue('ok').and. &
+                document_undo_stamp(w%document)==stamp)
+            call result%delete()
+            call submit(start//'"action":"texture","name":"Base","field":"w*Finish/100","projection":"uvw"}}')
+            call wait_for_review()
+            call check('Volume field approval shows its expression and projection',index(review,'w*Finish/100')>0.and. &
+                index(review,'uvw')>0.and.document_undo_stamp(w%document)==stamp)
+            call decide_studio_mcp_approval(.true.)
+            call receive()
+            item=result%objectValue('material')
+            links=item%objectValue('texture')
+            inputs=links%objectValue('parameters')
+            volume_id=links%intValue('id')
+            volume_stamp=document_undo_stamp(w%document)
+            call check('UVW inspection exposes the driving Number and omits tile and frame settings', &
+                result%boolValue('ok').and.links%stringValue('projection')=='uvw'.and.inputs%intValue('Finish')==driver.and. &
+                .not.links%contains('scale').and..not.links%contains('repeat').and..not.links%contains('origin'))
+            call inputs%delete()
+            call links%delete()
+            call item%delete()
+            call result%delete()
+            call issue(start//'"action":"texture","name":"Base","texture_id":'//integer_text(volume_id)//'}}')
+            call check('Reapplying a volume texture ID preserves W and creates no Undo',result%boolValue('ok').and. &
+                .not.result%boolValue('changed').and.document_undo_stamp(w%document)==volume_stamp.and. &
+                w%document%scene%library%items(1)%texture==volume_id)
+            call result%delete()
+            call issue(start//'"action":"texture","name":"Base","offset":[1,0]}}')
+            call check('Omitting projection cannot apply a tile transform to a volume field',.not.result%boolValue('ok'))
+            call result%delete()
+            call activate_command(w,undo_patch_command)
+            call check('One Undo restores the image and frame after a volume field',document_undo_stamp(w%document)==stamp.and. &
+                w%document%scene%library%items(1)%texture==1.and.w%document%scene%library%items(1)%field=='')
             call issue(start//'"action":"texture","name":"Base","field":"u+2"}}')
             call check('Invalid fields do not write history',.not.result%boolValue('ok').and.document_undo_stamp(w%document)==stamp)
             call result%delete()

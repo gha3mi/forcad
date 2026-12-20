@@ -158,7 +158,7 @@ contains
         type(texture_store) :: store,parked
         type(QImage) :: image
         character(:),allocatable :: error
-        integer :: id,raster,backup,unit
+        integer :: id,raster,backup,unit,status
         logical :: ok
 
         image=QImage(769,513)
@@ -171,9 +171,20 @@ contains
         if(len(error)/=0)error stop error
         call texture_storage(store,raster,backup)
         ok=backup_pending(pending).and.raster>0.and.backup==0
+        open(newunit=unit,status='scratch',access='stream',form='unformatted')
+        call write_textures(unit,store,[.true.],status)
+        rewind(unit)
+        if(status==0)call read_textures(unit,parked,status)
+        close(unit)
+        ok=ok.and.status==0.and.texture_count(parked)==1.and.backup_pending(pending)
+        if(ok)ok=all(texture_dimensions(parked,1)==[769,513]).and.allocated(parked%items(1)%mips)
+        if(ok)ok=all(parked%items(1)%pixels==store%items(id)%pixels)
+        call ut%test(ti)%check(name='Save while the image backup is pending reopens losslessly without consuming the job', &
+            group='studio_textures',res=ok,expected=.true.)
+        ti=ti+1
         call release_textures(store,[integer::])
         call ut%test(ti)%check(name='An early Undo keeps decoded pixels until background compression finishes', &
-            group='studio_textures',res=ok.and.allocated(store%items(id)%pixels),expected=.true.)
+            group='studio_textures',res=backup_pending(pending).and.allocated(store%items(id)%pixels),expected=.true.)
         ti=ti+1
         call move_textures(store,parked)
         call compress_import(pending)
@@ -211,6 +222,17 @@ contains
         if(len(error)/=0)error stop error
         call ut%test(ti)%check(name='A fingerprint collision never substitutes different image pixels', &
             group='studio_textures',res=id==2.and.store%items(id)%pixels(1,1)==int(z'235399'),expected=.true.)
+        ti=ti+1
+        call release_textures(store,[integer::])
+        call load_texture(path,pending,error)
+        if(len(error)/=0)error stop error
+        if(.not.stage_texture_match(store,pending))error stop 'Expected first fingerprint candidate'
+        call verify_texture_match(pending)
+        call intern_texture(store,pending,id,error)
+        ok=len(error)==0.and.id==2.and.texture_count(store)==2.and..not.allocated(store%items(1)%pixels)
+        if(ok)ok=allocated(store%items(id)%mips).and.store%items(id)%pixels(2,1)==int(z'235397')
+        call ut%test(ti)%check(name='A duplicate after a collision revives only the second matching image', &
+            group='studio_textures',res=ok,expected=.true.)
         ti=ti+1
         open(newunit=unit,file=path,status='old')
         close(unit,status='delete')

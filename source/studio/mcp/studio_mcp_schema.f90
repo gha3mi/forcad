@@ -702,12 +702,13 @@ module studio_mcp_schema
         'Direction switches back to camera. Reset with reset=true alone. Inspect via inspect_view. '// &
         'Use action texture with name to map an existing project image. Read texture.id from inspect scope materials. '// &
         'Set texture_id to that ID, omit to adjust the current mapping or use 0 alone to clear it. No paths or image uploads. '// &
-        'Or give field instead of texture_id. A field maps u,v in [0,1] to linear intensity [0,1]. '// &
-        'Use independent project Numbers by name, e.g. frac(Bands*u). Reserve u, v and pi. '// &
-        'Read linked IDs in texture.parameters. Use arithmetic, frac(x), mix(a,b,t) and noise(x,y). Set projection and scale in the same call. '// &
+        'Or supply field instead of texture_id. Map u,v in [0,1] and Numbers to linear intensity [0,1], e.g. frac(Bands*u). '// &
+        'Use projection uvw with a new or existing field for normalized u,v,w on all volume faces (w=0 on surfaces). '// &
+        'UVW excludes texture_id, frame and tile settings. Reserve u, v, pi and also w in UVW. '// &
+        'Read linked IDs in texture.parameters. Use arithmetic, frac(x), mix(a,b,t) and noise(x,y). '// &
         'Scale is tile size. UV uses normalized face coordinates. Planar (XY), box and triplanar use model lengths. '// &
         'Cylindrical and spherical U use turns from X toward Y. V uses local Z length or south-to-north fraction respectively. '// &
-        'Non-UV projections share a captured frame. Supply frame or working_frame to replace it, otherwise keep it (initially World). '// &
+        'Only spatial projections use a frame. Set frame or working_frame to replace the current one (initially World). '// &
         'Offset in tiles, rotation in degrees CCW. Set repeat=false to clamp. '// &
         'For appearance select one patch or multipatch. '// &
         'Without action, edit unlinked appearance only. RGB and opacity are bytes (255 opaque). Metallic and roughness '// &
@@ -726,7 +727,8 @@ module studio_mcp_schema
     character(*), parameter :: tool_set_material_suffix = &
         '"light_type":{"type":"string","enum":["camera","point"]},"position":'//construct_xyz//','// &
         '"range":{"type":"number","exclusiveMinimum":0},"field":{"type":"string","minLength":1,"maxLength":256},'// &
-        '"texture_id":{"type":"integer","minimum":0,"maximum":2147483647},"projection":{"type":"string","enum":["uv",'//spatial_maps//']},'// &
+        '"texture_id":{"type":"integer","minimum":0,"maximum":2147483647},'// &
+        '"projection":{"type":"string","enum":["uv","uvw",'//spatial_maps//']},'// &
         coordinate_fields//',"repeat":{"type":"boolean"},"rotation":{"type":"number"},'// &
         '"scale":{"type":"array","items":{"type":"number","exclusiveMinimum":0},"minItems":2,"maxItems":2},'// &
         '"offset":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":2},'// &
@@ -746,6 +748,8 @@ module studio_mcp_schema
         '"propertyNames":{"enum":["action","name","field","texture_id","projection",'// &
         '"scale","offset","rotation","repeat","frame","working_frame"]},'//exclusive_frame//','// &
         '"allOf":[{"not":{"required":["field","texture_id"]}},'// &
+        '{"if":{"required":["projection"],"properties":{"projection":{"type":"string","enum":["uvw"]}}},'// &
+        '"then":{"propertyNames":{"enum":["action","name","projection","field"]}}},'// &
         '{"if":{"anyOf":[{"required":["frame"]},{"required":["working_frame"]}]},"then":{"required":["projection"],'// &
         '"properties":{"projection":{"type":"string","enum":['//spatial_maps//']}}}},'// &
         '{"if":{"required":["texture_id"],"properties":{"texture_id":{"type":"integer","maximum":0}}},'// &
@@ -1464,8 +1468,11 @@ contains
             has_overrides=rule%contains('properties')
             if(has_overrides)overrides=rule%objectValue('properties')
             valid=valid_field_groups(object,rule,problem)
-            if(valid.and.rule%contains('allOf'))valid=valid_constraints(object,rule,problem)
         else
+            ! A nested condition can narrow the permitted keys without
+            ! repeating the parent schema's property types.
+            restricted=schema%contains('propertyNames')
+            if(restricted)names=schema%objectValue('propertyNames')
             valid=.true.
         end if
         if(valid)then
@@ -1473,12 +1480,12 @@ contains
             properties=schema%objectValue('properties')
             do i=1,size(keys)
                 key=keys(i)%s
-                valid=properties%contains(key)
-                if(.not.valid.and.present(partial))then
-                    valid=partial
+                if(restricted)valid=valid_string(key,names)
+                if(valid.and..not.properties%contains(key))then
+                    valid=.false.
+                    if(present(partial))valid=partial
                     if(valid)cycle
                 end if
-                if(valid.and.restricted)valid=valid_string(key,names)
                 if(.not.valid)then
                     problem=field_path(key)//': unrecognized field.'
                     exit
@@ -1511,12 +1518,18 @@ contains
                     exit
                 end do
                 problem=problem//' Allowed fields for '//object%stringValue('op',object%stringValue('action','this operation'))// &
-                    ': '//schema_strings(names,'enum')//'. '//rule%stringValue('description')
+                    ': '//schema_strings(names,'enum')//'.'
+                if(has_rules)problem=problem//' '//rule%stringValue('description')
             end if
             call names%delete()
         end if
         if(has_overrides)call overrides%delete()
-        if(has_rules)call rule%delete()
+        if(has_rules)then
+            ! Validate nested choices last so their more specific field list
+            ! is not overwritten by the general action's diagnostic.
+            if(valid.and.rule%contains('allOf'))valid=valid_constraints(object,rule,problem)
+            call rule%delete()
+        end if
     end function valid_object
 
     subroutine add_property_constraints(schema,overrides,key)

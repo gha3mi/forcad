@@ -1,6 +1,6 @@
 submodule(studio_ui) studio_ui_model_tools
     use forcad, only: coordinate_frame
-    use forcad_raster, only: raster_light,raster_mapping,projection_uv,projection_triplanar,projection_lengths
+    use forcad_raster, only: raster_light,raster_mapping,projection_uv,projection_uvw,projection_lengths
     use studio_textures, only: load_texture,texture_count,texture_dimensions,stage_texture_match, &
         verify_texture_match,backup_pending,compress_import
     use studio_construction, only: profile_dimension,selected_coordinate_frame
@@ -31,13 +31,15 @@ submodule(studio_ui) studio_ui_model_tools
     use studio_workspace_widgets, only: set_menu_heading
     implicit none(type, external)
     real(dp),parameter :: light_radians=acos(-1.0_dp)/180.0_dp
-    character(80),parameter :: projection_hints(projection_uv:projection_triplanar)=[character(80):: &
+    character(*),parameter :: volume_label='Volume UVW'
+    character(80),parameter :: projection_hints(projection_uv:projection_uvw)=[character(80):: &
         'Surface UV starts a new tile on each face.', &
         'Planar uses the XY plane of the selected frame.', &
         'Cylindrical wraps around Z and measures height along Z.', &
         'Spherical wraps around Z and spans the south and north poles.', &
         'Box uses the YZ, XZ or XY plane closest to the surface orientation.', &
-        'Triplanar blends the YZ, XZ and XY projections using the surface normal.']
+        'Triplanar blends the YZ, XZ and XY projections using the surface normal.', &
+        'UVW uses normalized volume coordinates. Edit the expression on the Field page.']
     character(len=6),parameter :: transform_captions(3)=[character(len=6)::'Move','Rotate','Scale']
 contains
     module procedure sync_interface_display
@@ -1495,11 +1497,18 @@ contains
             call row%addWidget(m%link)
             call build_texture_controls(s)
             row=material_row(m%pages(7))
-            call row%addWidget(QLabel('Gray (u, v)'))
+            m%field_space=QComboBox()
+            call m%field_space%setAccessibleName('Field coordinates')
+            call m%field_space%setFixedWidth(126)
+            call m%field_space%addItem('Tile UV')
+            call m%field_space%addItem(volume_label)
+            call set_status_hint(m%field_space,'Tile UV maps an image. Volume UVW follows the patch and uses w = 0 on surfaces.')
+            call m%field_space%currentIndexChanged%connect(field_space_changed,s)
+            call row%addWidget(m%field_space)
             m%formula=QLineEdit(parent=m%pages(7))
             call m%formula%setAccessibleName('Grayscale texture expression')
-            call m%formula%setPlaceholderText('u, v and project Numbers · result from 0 to 1')
-            call set_status_hint(m%formula,'Use u, v and independent Numbers, e.g. frac(Bands*u). Clear to remove.')
+            call m%formula%setPlaceholderText('Grayscale expression · result from 0 to 1')
+            call set_status_hint(m%formula,'Use u, v and project Numbers. Volume UVW adds w. Clear to remove the field.')
             call tool_field(m%formula)
             call m%formula%setFixedWidth(410)
             call m%formula%editingFinished%connect(finish_texture_formula,s)
@@ -1651,9 +1660,21 @@ contains
                     call m%texture%addItem(text)
                 end do
                 call m%texture%setCurrentIndex(item%texture)
+                ! Volume coordinates are selected on Field. Never offer them for a regular image.
+                call set_status_hint(m%projection,trim(projection_hints(item%mapping%projection)))
+                if(item%mapping%projection==projection_uvw)then
+                    if(m%projection%count()==projection_uvw)call m%projection%addItem(volume_label)
+                    call m%projection%setCurrentIndex(projection_uvw)
+                    call m%projection%setEnabled(.false.)
+                    call m%texture_frame%hide()
+                    call m%wrap%hide()
+                    return
+                end if
+                if(m%projection%count()>projection_uvw)call m%projection%removeItem(projection_uvw)
                 call m%projection%setCurrentIndex(item%mapping%projection)
                 call m%projection%setEnabled(item%texture>0)
-                call set_status_hint(m%projection,trim(projection_hints(item%mapping%projection)))
+                call m%texture_frame%show()
+                call m%wrap%show()
                 call m%texture_frame%clear()
                 frame_id=merge(0,-1,item%mapping%projection==projection_uv)
                 do i=0,frames%count()
@@ -1724,11 +1745,23 @@ contains
         end select
     end subroutine
 
+    subroutine field_space_changed(index,data)
+        integer,intent(in) :: index
+        class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        if(index<0.or.s%material%syncing.or.s%material%formula_text=='')return
+        call finish_texture_formula(data)
+    end subroutine
+
     subroutine finish_texture_formula(data)
         class(*),intent(inout),optional :: data
         type(studio_t),pointer :: s
         character(:),allocatable :: text,name,error
-        logical :: changed
+        type(raster_mapping) :: mapping
+        logical :: changed,volume
 
         s=>callback_workspace(data)
         if(.not.associated(s))return
@@ -1736,14 +1769,23 @@ contains
         associate(m=>s%material)
             if(m%syncing.or.m%linked<=0.or.m%mode%currentText()/='Field')return
             text=trim(adjustl(m%formula%text()))
-            if(text==m%formula_text)return
+            mapping=s%document%scene%library%items(m%linked)%mapping
+            volume=m%field_space%currentIndex()==1
+            if(text==m%formula_text)then
+                if(text==''.or.(volume.eqv.(mapping%projection==projection_uvw)))return
+            end if
             name=trim(s%document%scene%library%items(m%linked)%name)
             if(len(text)==0)then
                 call set_workspace_texture(s,changed,error,name,texture=0)
             else
-                call set_workspace_texture(s,changed,error,name,field=text)
+                if(mapping%projection==projection_uvw)mapping=raster_mapping()
+                if(volume)mapping=raster_mapping(projection=projection_uvw,repeat=.false.)
+                call set_workspace_texture(s,changed,error,name,mapping=mapping,field=text)
             end if
-            if(len(error)>0)call s%status%showMessage(error,5000,warning=.true.)
+            if(len(error)>0)then
+                call sync_material_strip(s)
+                call s%status%showMessage(error,5000,warning=.true.)
+            end if
             call show_material_value(m%formula,trim(m%formula_text))
         end associate
     end subroutine
@@ -2138,7 +2180,7 @@ contains
             call sync_material_strip(s)
             if(.not.s%material%active)return
             if(s%material%mode%currentText()=='Field')then
-                call s%status%showMessage('Enter grayscale from 0 to 1 using tile coordinates u and v. A field replaces the current image.',5000)
+                call s%status%showMessage('Enter grayscale from 0 to 1 in UV or UVW. A field replaces the current image.',5000)
                 return
             end if
             select case(s%material%mode%currentIndex())
@@ -2147,7 +2189,11 @@ contains
             case(2)
                 call s%status%showMessage('Set Metallic or Roughness to see project lighting.',4000)
             case(4)
-                call s%status%showMessage('Import or select an image. Use Mapping to adjust tile size, offset and rotation.',4500)
+                if(s%material%projection%currentIndex()==projection_uvw)then
+                    call s%status%showMessage(trim(projection_hints(projection_uvw)),4500)
+                else
+                    call s%status%showMessage('Import or select an image. Adjust size, offset and rotation in Mapping.',4500)
+                end if
             case(5)
                 call s%status%showMessage('Enter positive tile sizes. Offsets are fractions of a tile.',4500)
             case default
@@ -2191,7 +2237,7 @@ contains
             end if
             if(id>0)then
                 if(m%mode%count()==3)call m%mode%addItems([character(7)::'Links','Texture','Field'])
-                if(library%items(id)%texture>0)then
+                if(library%items(id)%texture>0.and.library%items(id)%mapping%projection/=projection_uvw)then
                     if(m%mode%count()==6)call m%mode%insertItem(5,'Mapping')
                 else if(m%mode%count()==7)then
                     call m%mode%removeItem(5)
@@ -2211,6 +2257,10 @@ contains
             if(page==2)then
                 call sync_light_controls(s)
             else if(page==6)then
+                ! An empty field may already have a coordinate choice waiting for the first formula.
+                if(library%items(id)%field/=''.or.m%formula_text/=''.or..not.m%pages(7)%isVisible())then
+                    call m%field_space%setCurrentIndex(merge(1,0,library%items(id)%mapping%projection==projection_uvw))
+                end if
                 if(m%formula_text/=library%items(id)%field.or..not.m%pages(7)%isVisible())then
                     m%formula_text=library%items(id)%field
                     call show_material_value(m%formula,trim(m%formula_text))

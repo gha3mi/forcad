@@ -527,7 +527,115 @@ contains
                 group='studio_project_file',res=ok,expected=.true.)
             ti=ti+1
         end associate
+        call check_volume_field(ut,ti,loaded,project)
     end subroutine check_field_inputs
+
+    subroutine check_volume_field(ut,ti,doc,project)
+        use, intrinsic :: iso_fortran_env, only: int64
+        use forcad_raster, only: raster_mapping,projection_uv,projection_uvw,raster_texture
+        use studio_edit_history, only: document_undo_stamp,undo_document_edit,redo_document_edit,document_undo_result_t
+        use studio_project_merge, only: merge_studio_document
+        use studio_scene, only: commit_studio_texture
+        use studio_textures, only: texture_dimensions
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(studio_document_t),intent(inout) :: doc
+        character(*),intent(in) :: project
+        type(studio_document_t) :: loaded,target
+        type(document_undo_result_t) :: undo
+        type(raster_mapping),parameter :: volume=raster_mapping(projection=projection_uvw,repeat=.false.)
+        type(raster_texture) :: tile
+        character(:),allocatable :: error
+        character(len('ForCAD Studio project')) :: signature
+        integer :: unit,version,image,previous,tone,handle
+        integer(int64) :: before
+        logical :: changed,ok
+
+        previous=doc%scene%library%items(1)%texture
+        before=document_undo_stamp(doc)
+        changed=commit_studio_texture(doc%scene,doc%patches,'Panel',error,mapping=volume)
+        if(.not.changed)error stop error
+        image=doc%scene%library%items(1)%texture
+        call ut%test(ti)%check(name='Changing a linked tile to UVW creates one six-face image',group='studio_project_file', &
+            res=image/=previous.and.all(texture_dimensions(doc%scene%textures,image)==[1536,256]),expected=.true.)
+        ti=ti+1
+        call undo_document_edit(doc,undo)
+        ok=undo%changed.and.document_undo_stamp(doc)==before.and.doc%scene%library%items(1)%texture==previous
+        changed=redo_document_edit(doc,error)
+        call ut%test(ti)%check(name='One Undo and Redo switch the domain and baked image together',group='studio_project_file', &
+            res=ok.and.changed.and.doc%scene%library%items(1)%texture==image.and. &
+            doc%scene%library%items(1)%mapping%projection==projection_uvw,expected=.true.)
+        ti=ti+1
+
+        handle=0
+        call manage_parameter(doc,'create',handle,'W','0.5','number',unit_mm,changed,error)
+        if(.not.changed)error stop error
+        changed=commit_studio_texture(doc%scene,doc%patches,'Panel',error,field='mix(u,w,Tone)')
+        if(.not.changed)error stop error
+        before=document_undo_stamp(doc)
+        changed=commit_studio_texture(doc%scene,doc%patches,'Panel',error,mapping=raster_mapping())
+        call ut%test(ti)%check(name='Changing domains cannot rebind the W coordinate to a project Number', &
+            group='studio_project_file',res=.not.changed.and.len(error)>0.and.document_undo_stamp(doc)==before,expected=.true.)
+        ti=ti+1
+        call save_project_document(doc,project,error)
+        if(len(error)>0)error stop error
+        call open_project_document(loaded,project,error)
+        if(len(error)>0)error stop error
+        open(newunit=unit,file=project,status='old',access='stream',form='unformatted',action='readwrite')
+        read(unit) signature,version
+        write(unit,pos=1)signature,9
+        close(unit)
+        associate(item=>loaded%scene%library%items(1))
+            image=item%texture
+            ok=version==10.and.item%mapping%projection==projection_uvw.and.item%field=='mix(u,w,Tone)'
+            if(ok)ok=size(item%inputs)==1.and.item%inputs(1)%name=='Tone'
+            if(ok)ok=all(loaded%scene%textures%items(image)%pixels==doc%scene%textures%items(doc%scene%library%items(1)%texture)%pixels)
+            call ut%test(ti)%check(name='Format 10 reopens UVW with only the referenced Number linked', &
+                group='studio_project_file',res=ok.and..not.document_has_changes(loaded),expected=.true.)
+            ti=ti+1
+        end associate
+        call open_project_document(loaded,project,error)
+        call ut%test(ti)%check(name='A UVW mapping with an older format header cannot replace the project', &
+            group='studio_project_file',res=len(error)>0.and.loaded%scene%library%items(1)%texture==image,expected=.true.)
+        ti=ti+1
+        tone=loaded%patches%design%model%id('Tone')
+        call manage_parameter(loaded,'set',tone,'','1','number',unit_mm,changed,error)
+        if(.not.changed)error stop error
+        previous=image
+        image=loaded%scene%library%items(1)%texture
+        associate(p=>loaded%scene%textures%items(image)%pixels)
+            call ut%test(ti)%check(name='A changed blend evaluates W across both end faces',group='studio_project_file', &
+                res=image/=previous.and.all(p(1025:1280,:)==0).and.all(p(1281:,:)==int(z'FFFFFF')),expected=.true.)
+            ti=ti+1
+        end associate
+        call reset_project_document(target,.false.)
+        target%model_unit=unit_mm
+        changed=merge_studio_document(target,loaded,error)
+        if(.not.changed)error stop error
+        associate(item=>target%scene%library%items(1))
+            call ut%test(ti)%check(name='Pasting a UVW field freezes its Number and keeps normalized coordinates', &
+                group='studio_project_file',res=item%mapping%projection==projection_uvw.and.index(item%field,'mix(u,w,')==1.and. &
+                index(item%field,'Tone')==0.and.all(target%scene%textures%items(item%texture)%pixels== &
+                loaded%scene%textures%items(image)%pixels),expected=.true.)
+            ti=ti+1
+        end associate
+        allocate(tile%pixels(2,2),source=0)
+        changed=commit_studio_texture(loaded%scene,loaded%patches,'Panel',error,image=tile)
+        if(.not.changed)error stop error
+        before=document_undo_stamp(loaded)
+        changed=commit_studio_texture(loaded%scene,loaded%patches,'Panel',error,mapping=volume)
+        call ut%test(ti)%check(name='Replacing UVW with an image resets UV and refuses a volume projection for that image', &
+            group='studio_project_file',res=.not.changed.and.len(error)>0.and.document_undo_stamp(loaded)==before.and. &
+            loaded%scene%library%items(1)%mapping%projection==projection_uv,expected=.true.)
+        ti=ti+1
+        changed=commit_studio_texture(loaded%scene,loaded%patches,'Panel',error,field='W')
+        if(.not.changed)error stop error
+        before=document_undo_stamp(loaded)
+        changed=commit_studio_texture(loaded%scene,loaded%patches,'Panel',error,mapping=volume)
+        call ut%test(ti)%check(name='A tile using a project Number W cannot silently become a UVW coordinate', &
+            group='studio_project_file',res=.not.changed.and.len(error)>0.and.document_undo_stamp(loaded)==before,expected=.true.)
+        ti=ti+1
+    end subroutine check_volume_field
 
     subroutine check_project_textures(ut,ti,doc,loaded,project)
         use forcad_raster, only: raster_texture,raster_mapping,projection_planar,projection_uv, &

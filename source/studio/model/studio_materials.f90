@@ -2,10 +2,9 @@
 ! Links use persistent project IDs. Resolved values stay out of the rendering loop.
 module studio_materials
     use, intrinsic :: iso_fortran_env, only: int64,file_storage_size
-    use forcad_raster, only: raster_light,raster_mapping,projection_uv,projection_lengths
+    use forcad_raster, only: raster_light,raster_mapping,raster_texture,projection_uv,projection_uvw,projection_lengths
     use forcad, only: rk
     use forcad_parameters, only: field_input,valid_field_name,sample_field,field_references,rewrite_field
-    use forcad_raster, only: raster_texture
     use studio_textures, only: texture_store,intern_texture
     use studio_dimensions, only: studio_design_t
     use studio_project_stream, only: remaining_file_units,integer_units
@@ -41,7 +40,7 @@ module studio_materials
     end type
 
     character(*),parameter,public :: material_channels(*)=[character(9)::'opacity','metallic','roughness']
-    public :: generate_field,clear_field,material_is_driven,resolve_field
+    public :: generate_field,remap_field,clear_field,material_is_driven,resolve_field
     public :: material_slots,material_count,material_id,valid_material_name,same_library,valid_links
     public :: write_materials,read_materials,import_materials,resolve_materials,resolve_definition,append_material
     public :: same_mapping,read_material_maps,write_material_maps,scaled_mapping
@@ -172,7 +171,7 @@ contains
         type(raster_mapping) :: mapping
 
         mapping=original
-        if(original%projection==projection_uv)return
+        if(original%projection==projection_uv.or.original%projection==projection_uvw)return
         mapping%origin=original%origin*scale
         where(projection_lengths(original%projection))mapping%scale=original%scale*scale
     end function scaled_mapping
@@ -258,6 +257,39 @@ contains
         if(allocated(item%inputs))deallocate(item%inputs)
     end subroutine
 
+    ! A UVW field stores the six face tiles in one immutable image. The
+    ! existing texture store therefore accounts for all faces as one edit.
+    subroutine bake_field(item,text,inputs,textures,error,used)
+        type(material_definition),intent(inout) :: item
+        character(*),intent(in) :: text
+        type(field_input),intent(in) :: inputs(:)
+        type(texture_store),intent(inout) :: textures
+        character(:),allocatable,intent(out) :: error
+        integer,optional,allocatable,intent(out) :: used(:)
+        type(raster_texture) :: tile
+        integer,parameter :: resolution=256
+        logical :: volume
+
+        volume=item%mapping%projection==projection_uvw
+        allocate(tile%pixels(merge(6,1,volume)*resolution,resolution))
+        call sample_field(text,tile%pixels,error,inputs=inputs,used=used,volume=volume)
+        if(len(error)==0)call intern_texture(textures,tile,item%texture,error)
+    end subroutine bake_field
+
+    ! Changing domains must not silently turn a project Number named W
+    ! into a coordinate or bind an existing W coordinate to a project Number.
+    subroutine remap_field(item,textures,error)
+        type(material_definition),intent(inout) :: item
+        type(texture_store),intent(inout) :: textures
+        character(:),allocatable,intent(out) :: error
+        type(field_input),allocatable :: inputs(:)
+        character(256) :: text
+
+        text=item%field
+        call field_arguments(item,inputs)
+        call bake_field(item,text,inputs,textures,error)
+    end subroutine remap_field
+
     ! Compile against the available dimensionless Numbers only on a formula edit.
     ! For subsequent updates the persistent IDs avoid scanning all project objects.
     subroutine generate_field(item,text,design,textures,error)
@@ -267,7 +299,6 @@ contains
         type(texture_store),intent(inout) :: textures
         character(:),allocatable,intent(out) :: error
         type(field_input),allocatable :: inputs(:)
-        type(raster_texture) :: tile
         integer,allocatable :: ids(:),used(:)
         integer :: i,j,n
         logical :: found
@@ -284,17 +315,14 @@ contains
             do i=1,design%model%definition_count()
                 if(.not.material_parameter(design,i))cycle
                 inputs(n+1)%name=design%model%name(i)
-                if(.not.valid_field_name(inputs(n+1)%name))cycle
+                if(.not.valid_field_name(inputs(n+1)%name,item%mapping%projection==projection_uvw))cycle
                 call design%model%read_parameter(i,inputs(n+1)%value,found)
                 if(.not.found)cycle
                 n=n+1
                 ids(n)=design%persistent_id(i)
             end do
         end if
-        allocate(tile%pixels(256,256))
-        call sample_field(text,tile%pixels,error,inputs=inputs(:n),used=used)
-        if(len(error)>0)return
-        call intern_texture(textures,tile,item%texture,error)
+        call bake_field(item,text,inputs(:n),textures,error,used)
         if(len(error)>0)return
         call clear_field(item)
         item%field=text
@@ -311,6 +339,10 @@ contains
         type(field_input),allocatable,intent(out) :: inputs(:)
         integer :: i
 
+        if(.not.allocated(item%inputs))then
+            allocate(inputs(0))
+            return
+        end if
         allocate(inputs(size(item%inputs)))
         do i=1,size(inputs)
             inputs(i)%name=trim(item%inputs(i)%name)
@@ -332,7 +364,7 @@ contains
         do i=1,size(inputs)
             literals(i)='('//number_text(inputs(i)%value)//')'
         end do
-        call rewrite_field(item%field,inputs,literals,text,error)
+        call rewrite_field(item%field,inputs,literals,text,error,volume=item%mapping%projection==projection_uvw)
         call clear_field(item)
         if(len(error)==0)item%field=text
     end subroutine
@@ -346,16 +378,21 @@ contains
         type(texture_store),optional,intent(inout) :: textures
         logical,optional,intent(inout) :: changed
         type(field_input),allocatable :: inputs(:)
-        type(raster_texture) :: tile
         character(256),allocatable :: names(:)
         character(:),allocatable :: text,name
         integer,allocatable :: used(:)
         integer :: i,handle
         real(rk) :: value
-        logical :: found,resample
+        logical :: found,resample,volume
 
         error=''
-        if(.not.allocated(item%inputs))return
+        volume=item%mapping%projection==projection_uvw
+        if(.not.allocated(item%inputs))then
+            if(.not.present(textures).and.item%field/='')then
+                call field_references(item%field,[field_input::],used,error,volume=volume)
+            end if
+            return
+        end if
         resample=.false.
         do i=1,size(item%inputs)
             associate(link=>item%inputs(i))
@@ -368,8 +405,9 @@ contains
                 name=design%model%name(handle)
                 if(name/=link%name)then
                     if(.not.present(textures))return
-                    if(.not.valid_field_name(name).or.len(name)>len(link%name))then
+                    if(.not.valid_field_name(name,volume).or.len(name)>len(link%name))then
                         error='Choose a field parameter name other than u, v or pi, up to 256 characters.'
+                        if(volume)error='Choose a field parameter name other than u, v, w or pi, up to 256 characters.'
                         return
                     end if
                     if(.not.allocated(names))allocate(names,source=item%inputs%name)
@@ -386,13 +424,13 @@ contains
         if(present(textures).and..not.resample.and..not.allocated(names))return
         call field_arguments(item,inputs)
         if(.not.present(textures))then
-            call field_references(item%field,inputs,used,error)
+            call field_references(item%field,inputs,used,error,volume=volume)
             if(len(error)>0)return
             if(size(used)/=size(inputs))error='Invalid parameter links in a material field.'
             return
         end if
         if(allocated(names))then
-            call rewrite_field(item%field,inputs,names,text,error)
+            call rewrite_field(item%field,inputs,names,text,error,volume=volume)
             if(len(error)>0)return
             item%field=text
             item%inputs%name=names
@@ -401,10 +439,8 @@ contains
             end do
         end if
         if(resample)then
-            allocate(tile%pixels(256,256))
-            call sample_field(item%field,tile%pixels,error,inputs=inputs)
-            if(len(error)>0)return
-            call intern_texture(textures,tile,item%texture,error)
+            text=item%field
+            call bake_field(item,text,inputs,textures,error)
             if(len(error)>0)return
         end if
         if(present(changed))changed=.true.
@@ -458,7 +494,7 @@ contains
         if(present(validate))check_fields=check_fields.or.validate
         if(present(changed))changed=.false.
         do i=1,material_slots(library)
-            if(check_fields.and.allocated(library%items(i)%inputs))then
+            if(check_fields.and.library%items(i)%field/='')then
                 call resolve_field(library%items(i),design,error,textures,changed)
                 if(len(error)>0)return
             end if
@@ -541,6 +577,7 @@ contains
                 if(wrap<0.or.wrap>1)return
                 m%repeat=wrap==1
                 if(.not.m%valid())return
+                if(m%projection==projection_uvw.and.version<10)return
             end associate
             library%items(i)%texture=id
             status=0

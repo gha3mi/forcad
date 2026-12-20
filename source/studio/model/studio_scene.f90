@@ -2,7 +2,7 @@
 module studio_scene
     use, intrinsic :: iso_c_binding, only: c_double
     use, intrinsic :: iso_fortran_env, only: int64
-    use forcad_raster, only: raster_light,raster_mapping,raster_texture
+    use forcad_raster, only: raster_light,raster_mapping,raster_texture,projection_uvw
     use studio_textures, only: texture_import,texture_store,texture_count,texture_exists,intern_texture,truncate_textures, &
         prepare_textures,release_textures,move_textures
     use studio_single_patch, only: single_patch_scene, single_patch_count, single_patch_revision, read_single_patch_scene, &
@@ -10,7 +10,7 @@ module studio_scene
     use studio_single_patch, only: read_single_patch_controls,single_patch_controls
     use studio_materials, only: studio_material,material_library,material_definition,material_id,material_slots, &
         append_material,resolve_definition,valid_material_name,material_channels,same_library,same_light,same_mapping, &
-        generate_field,clear_field
+        generate_field,remap_field,clear_field
     use studio_history_storage, only: empty_history_blob,history_blob,release_history_blob
     use studio_property_stream, only: studio_property_values,save_property_history,load_property_history,appearance_fields,patch_fields
     implicit none(type, external)
@@ -521,6 +521,7 @@ contains
         type(studio_property_values) :: before
         type(material_definition) :: item
         integer :: slot,n,previous
+        logical :: was_volume,volume,new_expression
 
         changed=.false.
         error='Choose an existing project material.'
@@ -528,15 +529,20 @@ contains
         if(slot==0)return
         item=scene%library%items(slot)
         previous=item%texture
+        was_volume=item%mapping%projection==projection_uvw
         error='Choose a project image, an import or a field.'
         if(present(field).and.(present(texture).or.present(image)))return
         if(present(texture))then
             if(present(image))return
             if(texture/=0.and..not.texture_exists(scene%textures,texture))return
-            if(texture/=previous)call clear_field(item)
+            if(texture/=previous)then
+                call clear_field(item)
+                if(was_volume)item%mapping=raster_mapping()
+            end if
             item%texture=texture
             if(texture==0)item%mapping=raster_mapping()
         end if
+        if(present(image).and.was_volume)item%mapping=raster_mapping()
         if(present(mapping))then
             error='Assign a texture before changing its mapping.'
             if(item%texture==0.and..not.present(image).and..not.present(field))return
@@ -544,26 +550,32 @@ contains
             if(.not.mapping%valid())return
             item%mapping=mapping
         end if
-        error=''
-        n=texture_count(scene%textures)
+        volume=item%mapping%projection==projection_uvw
+        ! Only an explicit formula change can add or rebind Number inputs.
+        new_expression=.false.
         if(present(field))then
-            ! Retain the immutable sample across mapping edits, camera changes and Undo.
-            if(len_trim(field)==0)then
-                error='Enter a field expression or clear the texture.'
-                return
-            end if
-            if(field/=item%field)then
-                call generate_field(item,field,catalog%design,scene%textures,error)
-                if(len(error)>0)return
-            end if
+            error='Enter a field expression or clear the texture.'
+            if(len_trim(field)==0)return
+            new_expression=field/=item%field
+        end if
+        if(volume.and..not.new_expression)then
+            error='Volume UVW requires a field, not an imported image.'
+            if(present(image).or.item%texture/=previous.or.(.not.was_volume.and.item%field==''))return
+        end if
+        n=texture_count(scene%textures)
+        error=''
+        if(new_expression)then
+            call generate_field(item,field,catalog%design,scene%textures,error)
         else if(present(image))then
             call intern_texture(scene%textures,image,item%texture,error)
-            if(len(error)>0)return
             call clear_field(item)
+        else if(volume.neqv.was_volume)then
+            if(item%field/='')call remap_field(item,scene%textures,error)
         end if
+        if(len(error)>0)return
         if(previous==item%texture)then
             if(item%field==scene%library%items(slot)%field.and.same_mapping(scene%library%items(slot)%mapping,item%mapping))return
-        else if(item%texture>0.and..not.present(image).and..not.present(field))then
+        else if(item%texture>0.and.present(texture))then
             call prepare_textures(scene%textures,[item%texture],error)
             if(len(error)>0)return
         end if

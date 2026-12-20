@@ -13,6 +13,7 @@ Studio saves the oldest format that preserves the project. Each referenced image
 
 | Project data | Minimum format |
 | --- | ---: |
+| [Volume UVW fields](../reference/studio.html#follow-a-volume-across-its-faces) | 10 |
 | [Texture formulas](../reference/studio.html#generate-a-texture-from-a-formula) linked to project parameters | 9 |
 | Texture formulas without parameter links or point light settings | 8 |
 | Cylindrical, spherical, box or triplanar projections | 7 |

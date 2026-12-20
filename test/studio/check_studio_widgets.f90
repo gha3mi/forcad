@@ -1780,6 +1780,7 @@ contains
         end subroutine
 
         subroutine edit_texture_field(slot)
+            use forcad_raster, only: projection_uvw
             integer,intent(in) :: slot
             integer(int64) :: before,revision
             integer :: id
@@ -1820,6 +1821,41 @@ contains
                 call key(m%formula,Qt_Key_Return)
                 call check('Clearing a field removes its texture and keeps the same page',m%mode%currentText()=='Field'.and. &
                     scene%library%items(slot)%texture==0.and.scene%library%items(slot)%field=='')
+
+                before=document_undo_stamp(w%document)
+                call m%field_space%setCurrentText('Volume UVW')
+                call check('Choosing coordinates for an empty field does not change the document', &
+                    document_undo_stamp(w%document)==before.and.m%field_space%currentIndex()==1)
+                call m%formula%setText('(u+v+w)/3')
+                call key(m%formula,Qt_Key_Return)
+                call QApplication_processEvents()
+                id=scene%library%items(slot)%texture
+                call check('The compact editor assigns a volume field directly to a shared material',id>0.and. &
+                    scene%library%items(slot)%mapping%projection==projection_uvw.and.m%mode%currentText()=='Field'.and. &
+                    m%formula%text()=='(u+v+w)/3'.and.m%bar%width()<=800.and.w%window%width()==800.and. &
+                    m%formula%x()+m%formula%width()<=m%pages(7)%width())
+                call m%mode%setCurrentText('Texture')
+                call check('UVW has no tile placement, wrapping or frame controls',m%mode%count()==6.and. &
+                    m%projection%currentText()=='Volume UVW'.and..not.m%projection%isEnabled().and. &
+                    .not.m%texture_frame%isVisible().and..not.m%wrap%isVisible())
+                call m%mode%setCurrentText('Field')
+                call invoke_command(w,undo_patch_command)
+                call check('One Undo clears the volume field and restores tile entry',document_undo_stamp(w%document)==before.and. &
+                    m%field_space%currentIndex()==0.and.m%formula%text()=='')
+                call invoke_command(w,redo_patch_command)
+                before=document_undo_stamp(w%document)
+                call m%field_space%setCurrentIndex(0)
+                call check('A missing tile input keeps the volume expression and selection intact', &
+                    document_undo_stamp(w%document)==before.and.m%field_space%currentIndex()==1.and. &
+                    m%formula%text()=='(u+v+w)/3'.and.scene%library%items(slot)%texture==id)
+                call m%formula%setText(formula)
+                call key(m%formula,Qt_Key_Return)
+                call m%field_space%setCurrentIndex(0)
+                call m%mode%setCurrentText('Texture')
+                call check('Returning to a tile restores the existing projection editor without resampling geometry', &
+                    m%mode%count()==7.and.m%projection%currentText()=='Surface UV'.and.m%projection%isEnabled().and. &
+                    m%wrap%isVisible().and.scene%catalog(3)%entries(box)%revision==revision)
+                call m%texture%setCurrentIndex(0)
                 call m%mode%setCurrentIndex(1)
             end associate
         end subroutine

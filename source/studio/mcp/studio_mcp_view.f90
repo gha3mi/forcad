@@ -173,7 +173,7 @@ contains
 
     subroutine set_texture_mapping(s,args,label,changed,error)
         use studio_ui, only: set_workspace_texture
-        use forcad_raster, only: raster_mapping,projection_code,projection_uv
+        use forcad_raster, only: raster_mapping,projection_code,projection_uv,projection_uvw
         use studio_mcp_arguments, only: mcp_coordinates,read_coordinates,real_array_arg
         type(studio_t),intent(inout),target :: s
         type(QJsonObject),intent(in) :: args
@@ -190,16 +190,6 @@ contains
         error='Choose a named material from inspect scope materials.'
         slot=material_id(s%document%scene%library,label)
         if(slot==0)return
-        mapping=s%document%scene%library%items(slot)%mapping
-        if(args%contains('projection'))then
-            mapping%projection=projection_code(args%stringValue('projection'))
-            error='Choose uv, planar, cylindrical, spherical, box or triplanar.'
-            if(mapping%projection<0)return
-        end if
-        if(args%contains('frame').or.args%contains('working_frame'))then
-            error='Choose a frame-based projection when supplying a frame.'
-            if(.not.args%contains('projection').or.mapping%projection==projection_uv)return
-        end if
         if(args%contains('texture_id'))then
             id=args%intValue('texture_id')
             if(id==0)then
@@ -211,6 +201,34 @@ contains
             ! Do not expose images retained only for history through guessed IDs.
             error='Choose a texture.id from inspect scope materials. Import new images in the Material bar.'
             if(.not.any(s%document%scene%library%items%texture==id))return
+        end if
+        ! Reusing an image without placement settings follows the editor's
+        ! own path. In particular, reapplying a UVW ID must not rebind W.
+        if(allocated(id).and.args%size()==3)then
+            call set_workspace_texture(s,changed,error,label,texture=id)
+            return
+        end if
+        mapping=s%document%scene%library%items(slot)%mapping
+        if(mapping%projection==projection_uvw)then
+            if(args%contains('projection'))mapping=raster_mapping()
+            if(allocated(id))then
+                if(id/=s%document%scene%library%items(slot)%texture)mapping=raster_mapping()
+            end if
+        end if
+        if(args%contains('projection'))then
+            mapping%projection=projection_code(args%stringValue('projection'))
+            error='Choose uv, uvw, planar, cylindrical, spherical, box or triplanar.'
+            if(mapping%projection<0)return
+        end if
+        if(mapping%projection==projection_uvw)then
+            ! A field edit can inherit UVW without naming it in the request.
+            error='Volume UVW takes only a field. Choose a tile projection to use an image, frame or tile settings.'
+            if(args%size()>2+merge(1,0,args%contains('field'))+merge(1,0,args%contains('projection')))return
+            mapping=raster_mapping(projection=projection_uvw,repeat=.false.)
+        end if
+        if(args%contains('frame').or.args%contains('working_frame'))then
+            error='Choose a frame-based projection when supplying a frame.'
+            if(.not.args%contains('projection').or.mapping%projection==projection_uv)return
         end if
         ! Keep a captured frame when changing projection. A first switch from
         ! UV starts in World unless the caller supplied a frame.
