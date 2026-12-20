@@ -1,5 +1,6 @@
 module studio_viewport_geometry
     use forcad_utils, only: quad_grid_offsets
+    use studio_scene, only: default_material_rgb
     use forcad_raster, only: render_grid,grid_lighting,shade_grid_colors,bounds_occluded,raster_order,prepare_raster_order
     use, intrinsic :: iso_fortran_env, only: int8,int64
     use qt, only: QColor,QPainter,QPen,Qt_NoPen
@@ -510,9 +511,11 @@ contains
                 lighting=face_lighting(s,patch,face,camera%scale)
                 call projected_face_axes(patch,face,axes,face_counts)
                 if(patch%kind==3)then
-                    call shade_grid_colors(patch%boundary(face)%points,face_counts,camera%scale,lighting%base,lighting%tint,lighting%amount,colors%rgb)
+                    call shade_grid_colors(patch%boundary(face)%points,face_counts,camera%scale,lighting%base,lighting%tint,lighting%amount, &
+                        colors%rgb,lighting%metallic,lighting%roughness)
                 else
-                    call shade_grid_colors(patch%points,face_counts,camera%scale,lighting%base,lighting%tint,lighting%amount,colors%rgb)
+                    call shade_grid_colors(patch%points,face_counts,camera%scale,lighting%base,lighting%tint,lighting%amount, &
+                        colors%rgb,lighting%metallic,lighting%roughness)
                 end if
             end associate
         end subroutine shade_batch
@@ -841,8 +844,7 @@ contains
         real(dp),intent(in) :: scale
         type(grid_lighting) :: lighting
         real(dp) :: base(3),tint(3),amount
-        base=[76.0_dp,128.0_dp,154.0_dp]
-        if(patch%kind==3)base=[108.0_dp,130.0_dp,155.0_dp]
+        base=real(default_material_rgb(:,patch%kind),dp)
         if(all(patch%rgb>=0))base=real(patch%rgb,dp)
         tint=0
         amount=0
@@ -853,7 +855,7 @@ contains
             tint=hover_ink
             amount=0.12_dp
         end if
-        lighting=grid_lighting(scale,base,tint,amount)
+        lighting=grid_lighting(scale,base,tint,amount,patch%metallic,patch%roughness)
     end function face_lighting
 
     subroutine draw_patch_lines(s,patch,bias,scale,suppressed_edges,buffer,rows,painter)
@@ -878,7 +880,7 @@ contains
         wireframe=s%viewport_style==viewport_wireframe.or.(patch%selected.and..not.s%layers(1))
         edges=s%geometry_edges.or.wireframe
         if(patch%kind==1)then
-            ink=[242.0_dp,195.0_dp,129.0_dp]
+            ink=real(default_material_rgb(:,1),dp)
             if(all(patch%rgb>=0))ink=real(patch%rgb,dp)
             if(hover(1)>0)ink=hover_ink
             if(selected)ink=selection_ink

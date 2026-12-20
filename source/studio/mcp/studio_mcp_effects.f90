@@ -133,7 +133,8 @@ contains
                 effect%summary='Unchanged'//sep//target
             end if
         case('set_material')
-            effect%summary='Appearance'//sep//target//field(args,'rgb','RGB')//field(args,'opacity')
+            effect%summary=material_summary(s,args,effect,target,review=.false.)
+            if(.not.result%boolValue('changed',.true.))effect%summary='Unchanged'//sep//target
         case('inspect_patch','inspect_assembly')
             effect%summary=target//field(result,'control_count','Controls')//field(result,'join_count','Joins')
         case default
@@ -412,13 +413,61 @@ contains
         if(item%contains('warning'))text=text//line//item%stringValue('warning')
     end function
 
+    function material_summary(s,args,effect,target,review) result(text)
+        type(studio_t),intent(in) :: s
+        type(QJsonObject),intent(in) :: args
+        type(studio_tool_effect),intent(in) :: effect
+        character(*),intent(in) :: target
+        logical,intent(in) :: review
+        character(:),allocatable :: text,prior
+        integer :: rgb(3),opacity,metallic,roughness
+
+        if(args%boolValue('reset'))then
+            text='Reset appearance'//sep//target//sep//'Clear color, opacity and surface finish'
+            return
+        end if
+        text='Appearance'//sep//target
+        if(review.and.effect%id>0)then
+            call get_studio_material(s%document%scene,effect%rank,effect%id,rgb,opacity,metallic,roughness)
+            if(args%contains('rgb'))then
+                prior=integer_text(rgb(1))//', '//integer_text(rgb(2))//', '//integer_text(rgb(3))
+                text=text//line//'RGB '//prior//arrow//value_text(args,'rgb')
+            end if
+            if(args%contains('opacity'))text=text//line//'Opacity '//integer_text(opacity)//arrow//value_text(args,'opacity')
+            text=text//percentage('metallic',metallic)//percentage('roughness',roughness)
+        else
+            text=text//field(args,'rgb','RGB')//field(args,'opacity')//percentage('metallic')//percentage('roughness')
+        end if
+
+    contains
+        function percentage(key,previous) result(change)
+            character(*),intent(in) :: key
+            integer,optional,intent(in) :: previous
+            character(:),allocatable :: change
+
+            change=''
+            if(.not.args%contains(key))return
+            if(present(previous))then
+                change=line//words(key)//' '
+                if(previous<0)then
+                    change=change//'Unassigned'
+                else
+                    change=change//integer_text(previous)//'%'
+                end if
+                change=change//arrow//integer_text(args%intValue(key))//'%'
+            else
+                change=field(args,key)//'%'
+            end if
+        end function percentage
+    end function material_summary
+
     function change_description(s,name,args,effect) result(text)
         type(studio_t),intent(in) :: s
         character(*),intent(in) :: name
         type(QJsonObject),intent(in) :: args
         type(studio_tool_effect),intent(in) :: effect
         character(:),allocatable :: text,target,op,frame,unit,requested,prior
-        integer :: rgb(3),opacity,command
+        integer :: command
 
         target=target_label(s,effect)
         op=words(args%stringValue('op'))
@@ -478,18 +527,7 @@ contains
         case('set_visibility')
             text=merge('Show ','Hide ',args%boolValue('visible'))//target
         case('set_material')
-            text='Appearance'//sep//target
-            if(effect%id>0)then
-                call get_studio_material(s%document%scene,effect%rank,effect%id,rgb,opacity)
-                if(args%contains('rgb'))then
-                    prior=integer_text(rgb(1))//', '//integer_text(rgb(2))//', '//integer_text(rgb(3))
-                    if(any(rgb<0))prior='Default'
-                    text=text//line//'RGB '//prior//arrow//value_text(args,'rgb')
-                end if
-                if(args%contains('opacity'))text=text//line//'Opacity '//integer_text(opacity)//arrow//value_text(args,'opacity')
-            else
-                text=text//field(args,'rgb','RGB')//field(args,'opacity')
-            end if
+            text=material_summary(s,args,effect,target,review=.true.)
         case('edit_patch')
             text=op//sep//target//field(args,'axis')//field(args,'face')//field(args,'value')//field(args,'to')// &
                 field(args,'lower')//field(args,'upper')//field(args,'count')//field(args,'values','Knots')// &

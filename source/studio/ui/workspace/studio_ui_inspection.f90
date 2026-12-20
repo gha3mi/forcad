@@ -428,6 +428,7 @@ contains
         call s%widgets%translucent_action%setEnabled(has_shape)
         call s%widgets%translucent_action%setChecked(has_shape.and.opacity<255)
         call s%widgets%material_color_action%setEnabled(has_shape)
+        if(s%material%active)call sync_material_strip(s)
         call s%widgets%transform_action%setEnabled(has_shape)
         call s%widgets%ribbon%deform%setEnabled(context%can_deform)
         do i=1,size(s%widgets%ribbon%transform_tools)

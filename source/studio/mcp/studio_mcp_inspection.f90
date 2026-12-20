@@ -278,18 +278,20 @@ contains
         integer,intent(in) :: kind,id
         type(QJsonObject) :: item
         type(QJsonArray) :: color
-        integer :: rgb(3),opacity
+        integer :: rgb(3),opacity,metallic,roughness
 
         item=QJsonObject()
         call item%insert('kind',trim(rank_names(kind)))
         call item%insert('id',id)
         call item%insert('name',single_patch_name(kind,id,catalog=s%document%patches))
         call item%insert('visible',studio_scene_is_visible(s%document%scene,kind,id,catalog=s%document%patches))
-        call get_studio_material(s%document%scene,kind,id,rgb,opacity)
+        call get_studio_material(s%document%scene,kind,id,rgb,opacity,metallic,roughness)
         color=QJsonArray()
         call color%appendInts(rgb)
         call item%insert('rgb',color)
         call item%insert('opacity',opacity)
+        if(metallic>=0)call item%insert('metallic',metallic)
+        if(roughness>=0)call item%insert('roughness',roughness)
         call color%delete()
         call item%insert('revision',revision_text(single_patch_revision(kind,id,catalog=s%document%patches)))
     end function patch_identity

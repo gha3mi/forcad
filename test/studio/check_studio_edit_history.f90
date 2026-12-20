@@ -23,6 +23,7 @@ contains
             commit_document_deletion,clear_document_history
         use studio_coordinate_frames, only: frame_collection
         use studio_project_merge, only: merge_studio_document
+        use studio_scene, only: set_studio_material,get_studio_material
         use studio_selection, only: selection_target_t,selection_patch
         use forcad, only: coordinate_frame
         use fordebug, only: debug
@@ -41,7 +42,7 @@ contains
         real(rk) :: values(2)
         integer(int64) :: stamp,revision
         integer,allocatable :: ids(:)
-        integer :: width,height,face,solid,id,i
+        integer :: width,height,face,solid,id,i,rgb(3),opacity,metallic,roughness
         logical :: changed
 
         call set_document_project_directory(doc,output_dir)
@@ -157,6 +158,7 @@ contains
             call ut%test(ti)%check(name='Editing copied upstream inputs updates the private profile only',group=group, &
                 res=changed.and.maxval(after%points(1,:))-minval(after%points(1,:))==30,expected=.true.)
             ti=ti+1
+            call set_studio_material(clip%scene,3,solid,[22,163,242],195,0,45)
             changed=merge_studio_document(doc,clip,error)
             if(.not.changed)error stop error
             call undo_document_edit(doc,undo)
@@ -165,6 +167,10 @@ contains
             ti=ti+1
             changed=redo_document_edit(doc,error)
             if(.not.changed)error stop error
+            call get_studio_material(doc%scene,3,solid+1,rgb,opacity,metallic,roughness)
+            call ut%test(ti)%check(name='Merge Redo restores the transferred finish',group=group, &
+                res=all(rgb==[22,163,242]).and.opacity==195.and.metallic==0.and.roughness==45,expected=.true.)
+            ti=ti+1
             revision=c%patch_revision(3,solid+1)
             call edit_dimension(doc,width,'25',unit_mm,changed,error)
             call ut%test(ti)%check(name='Merge Redo restores an independent editable feature',group=group, &

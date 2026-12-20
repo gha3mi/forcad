@@ -6,7 +6,7 @@ module studio_document
     use studio_single_patch, only: studio_native_patch,publish_native_patches,active_patch_id,set_active_patch, &
         studio_patch_resolution,patch_history_project
     use studio_dimensions, only: dimension_edit,apply_design_change,read_design_geometry,store_design_change,frame_key
-    use studio_scene, only: studio_scene_t,project_patch_exists,project_geometry_targets,studio_scene_is_visible,get_studio_material, &
+    use studio_scene, only: studio_scene_t,project_patch_exists,project_geometry_targets,scene_patch_appearance, &
         studio_material_replay,clear_material_history,snapshot_scene_properties,restore_scene_properties,move_studio_scene
     use studio_multipatch_collection, only: multipatch_collection,multipatch_undo_stamp,count_multipatches,multipatch_contains, &
         multipatch_replay,release_multipatch_replay,clear_multipatch_history,append_multipatch_definitions,truncate_multipatches, &
@@ -14,7 +14,7 @@ module studio_document
     use studio_multipatch, only: multipatch_draft
     use studio_multipatch_stream, only: save_group_history,load_group_history
     use studio_coordinate_frames, only: frame_collection
-    use studio_property_stream, only: studio_property_values,save_property_history,load_property_history
+    use studio_property_stream, only: studio_property_values,save_property_history,load_property_history,appearance_fields
     use studio_mesh, only: studio_mesh_t, move_studio_mesh
     use studio_project_mesh, only: write_session_mesh,read_session_mesh
     use studio_history_storage, only: empty_history_blob,history_blob,create_history_blob,open_history_blob,release_history_blob
@@ -69,9 +69,8 @@ module studio_document
     end type studio_deletion_replay
 
     type :: saved_patch_state
-        integer :: kind,id,rgb(3),opacity
+        integer :: kind,id,appearance(appearance_fields)
         integer(int64) :: revision
-        logical :: visible
         character(:), allocatable :: name
     end type saved_patch_state
 
@@ -585,8 +584,7 @@ contains
                 call read_patch_save_state(document,targets(1,i),targets(2,i),current)
                 associate(previous=>saved%patches(i))
                     if(current%kind/=previous%kind.or.current%id/=previous%id.or.current%revision/=previous%revision)return
-                    if(current%visible.neqv.previous%visible)return
-                    if(current%opacity/=previous%opacity.or.any(current%rgb/=previous%rgb))return
+                    if(any(current%appearance/=previous%appearance))return
                     if(len(current%name)/=len(previous%name).or.current%name/=previous%name)return
                 end associate
             end do
@@ -603,8 +601,7 @@ contains
         state%id=id
         state%revision=document%patches%patch_revision(kind,id)
         state%name=document%patches%patch_name(kind,id)
-        state%visible=studio_scene_is_visible(document%scene,kind,id,document%patches)
-        call get_studio_material(document%scene,kind,id,state%rgb,state%opacity)
+        state%appearance=scene_patch_appearance(document%scene,kind,id)
     end subroutine read_patch_save_state
 
     function document_display_name(document) result(name)

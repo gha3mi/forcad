@@ -13,7 +13,7 @@ module studio_patterns
     use studio_single_patch, only: copy_single_patch_geometry,publish_native_patches,single_patch_revision,studio_patch_resolution
     use studio_multipatch, only: inspect_multipatch,multipatch_join
     use studio_multipatch_collection, only: count_multipatches,append_staged_groups
-    use studio_scene, only: refresh_studio_scene,get_studio_material,set_studio_material
+    use studio_scene, only: refresh_studio_scene,copy_studio_material
     use studio_presentation_text, only: integer_text,number_text
     implicit none(type,external)
     private
@@ -291,7 +291,7 @@ contains
         type(construction_draft),intent(inout) :: draft
         type(selection_target_t),allocatable,intent(out) :: added(:)
         character(:),allocatable,intent(out) :: error
-        integer :: prior,i,j,rank,last,created,opacity,rgb(3)
+        integer :: prior,i,j,rank,last,created
         character(:),allocatable :: label
         logical :: current
         current=allocated(draft%pattern)
@@ -318,8 +318,7 @@ contains
             call refresh_studio_scene(document%scene,catalog=document%patches)
             do i=1,size(batch%patch_ids,2)
                 rank=batch%patch_ids(1,i)
-                call get_studio_material(document%scene,rank,batch%patch_ids(2,i),rgb,opacity)
-                call set_studio_material(document%scene,rank,batch%patch_ids(3,i),rgb,opacity)
+                call copy_studio_material(document%scene,rank,batch%patch_ids(2,i),batch%patch_ids(3,i))
             end do
             call move_alloc(batch%added,added)
         end associate

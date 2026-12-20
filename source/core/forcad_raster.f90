@@ -15,7 +15,21 @@ module forcad_raster
 
     type, public :: grid_lighting
         real(dp) :: scale,base(3),tint(3),amount
+        ! Unit fractions. Two unset channels retain the original CAD lighting.
+        real(dp) :: metallic=-1.0_dp,roughness=-1.0_dp
     end type grid_lighting
+
+    ! Quantities shared by every vertex of a constant material.
+    type :: surface_response
+        logical :: active
+        real(dp) :: diffuse(3),ambient(3),key_reflection(3),fill_reflection(3),alpha2,k
+    end type surface_response
+
+    real(dp),parameter :: main_light(3)=[-0.38_dp,-0.45_dp,0.808_dp],fill_light(3)=[0.78_dp,0.32_dp,0.54_dp]
+    real(dp),parameter :: view(3)=[0.0_dp,0.0_dp,1.0_dp]
+    real(dp),parameter :: key_dir(3)=main_light/sqrt(sum(main_light**2)),fill_dir(3)=fill_light/sqrt(sum(fill_light**2))
+    real(dp),parameter :: key_half(3)=(key_dir+view)/sqrt(sum((key_dir+view)**2))
+    real(dp),parameter :: fill_half(3)=(fill_dir+view)/sqrt(sum((fill_dir+view)**2))
 
     type :: quad_shading
         real(dp) :: base(3),u(3),v(3),uv(3)
@@ -148,48 +162,115 @@ contains
         covered=.true.
     end function quad_may_cover_sample
 
-    function shade_sample_grid(points,counts,scale,base,tint,amount) result(rgb)
-        real(dp),intent(in) :: points(:,:),scale,base(3),tint(3),amount
+    function shade_sample_grid(points,counts,scale,base,tint,amount,metallic,roughness) result(rgb)
+        real(dp),contiguous,intent(in) :: points(:,:)
+        real(dp),intent(in) :: scale,base(3),tint(3),amount
         integer,intent(in) :: counts(2)
+        real(dp),optional,intent(in) :: metallic,roughness
         real(dp),allocatable :: rgb(:,:)
-        call shade_grid_colors(points,counts,scale,base,tint,amount,rgb)
+        call shade_grid_colors(points,counts,scale,base,tint,amount,rgb,metallic,roughness)
     end function shade_sample_grid
 
-    subroutine shade_grid_colors(points,counts,scale,base,tint,amount,rgb)
-        real(dp),intent(in) :: points(:,:),scale,base(3),tint(3),amount
+    subroutine shade_grid_colors(points,counts,scale,base,tint,amount,rgb,metallic,roughness)
+        real(dp),contiguous,intent(in) :: points(:,:)
+        real(dp),intent(in) :: scale,base(3),tint(3),amount
         integer,intent(in) :: counts(2)
         real(dp),allocatable,intent(out) :: rgb(:,:)
-        integer :: vertex
+        real(dp),optional,intent(in) :: metallic,roughness
+        integer :: vertex,start,column
         type(grid_lighting) :: lighting
+        type(surface_response) :: surface
 
         if(any(counts<1).or.size(points,1)/=3.or.size(points,2)/=product(counts).or.scale<=0)then
             allocate(rgb(3,0))
             return
         end if
         lighting=grid_lighting(scale,base,tint,amount)
+        if(present(metallic))lighting%metallic=metallic
+        if(present(roughness))lighting%roughness=roughness
+        call prepare_surface(lighting,surface)
         allocate(rgb(3,product(counts)))
-        do vertex=1,size(points,2)
-            rgb(:,vertex)=lit_vertex(points,vertex,counts(1),lighting)
+        do start=1,size(points,2),counts(1)
+            do column=0,counts(1)-1
+                vertex=start+column
+                rgb(:,vertex)=lit_vertex(points,vertex,column,counts(1),lighting,surface)
+            end do
         end do
     end subroutine shade_grid_colors
 
-    pure function lit_vertex(points,vertex,width,lighting) result(rgb)
-        real(dp),intent(in) :: points(:,:)
-        integer,intent(in) :: vertex,width
+    pure subroutine prepare_surface(lighting,surface)
         type(grid_lighting),intent(in) :: lighting
-        real(dp),parameter :: main_light(3)=[-0.38_dp,-0.45_dp,0.808_dp],fill_light(3)=[0.78_dp,0.32_dp,0.54_dp], &
-            halfway(3)=[-0.204_dp,-0.241_dp,0.948_dp]
+        type(surface_response),intent(out) :: surface
+        real(dp) :: metallic,roughness,base(3),f0(3)
+
+        surface%active=lighting%metallic>=0.0_dp.or.lighting%roughness>=0.0_dp
+        if(.not.surface%active)return
+        metallic=max(0.0_dp,min(1.0_dp,lighting%metallic))
+        roughness=merge(min(1.0_dp,lighting%roughness),0.5_dp,lighting%roughness>=0.0_dp)
+        base=max(0.0_dp,min(1.0_dp,lighting%base/255.0_dp))
+        where(base<=0.04045_dp)
+            base=base/12.92_dp
+        else where
+            base=((base+0.055_dp)/1.055_dp)**2.4_dp
+        end where
+
+        ! The orthographic view and directional lights give constant Schlick Fresnel factors.
+        f0=0.04_dp*(1-metallic)+metallic*base
+        surface%diffuse=(1-metallic)*base
+        surface%ambient=0.22_dp*((1-f0)*surface%diffuse+f0)
+        surface%key_reflection=f0+(1-f0)*(1-key_half(3))**5
+        surface%fill_reflection=f0+(1-f0)*(1-fill_half(3))**5
+        ! Keep the GGX lobe finite even at zero roughness and normal incidence.
+        surface%alpha2=max(roughness**4,1.0e-6_dp)
+        surface%k=(roughness+1)**2/8
+    end subroutine prepare_surface
+
+    pure function direct_light(surface,normal,direction,halfway,reflection) result(rgb)
+        type(surface_response),intent(in) :: surface
+        real(dp),intent(in) :: normal(3),direction(3),halfway(3),reflection(3)
+        real(dp) :: rgb(3),nl,nh,visibility,distribution
+
+        nl=max(0.0_dp,dot_product(normal,direction))
+        nh=max(0.0_dp,min(1.0_dp,dot_product(normal,halfway)))
+        ! GGX distribution with Schlick-Smith visibility. Light strengths absorb 1/pi.
+        distribution=surface%alpha2/(nh*nh*(surface%alpha2-1)+1)**2
+        visibility=0.25_dp/((nl*(1-surface%k)+surface%k)*(normal(3)*(1-surface%k)+surface%k))
+        rgb=nl*((1-reflection)*surface%diffuse+distribution*visibility*reflection)
+    end function direct_light
+
+    pure function surface_color(surface,normal) result(rgb)
+        type(surface_response),intent(in) :: surface
+        real(dp),intent(in) :: normal(3)
+        real(dp) :: rgb(3)
+
+        rgb=surface%ambient+direct_light(surface,normal,key_dir,key_half,surface%key_reflection)+ &
+            0.325_dp*direct_light(surface,normal,fill_dir,fill_half,surface%fill_reflection)
+        ! Compress highlights in linear light and encode sRGB before the UI tint.
+        rgb=rgb/(1+rgb)
+        where(rgb<=0.0031308_dp)
+            rgb=12.92_dp*rgb
+        else where
+            rgb=1.055_dp*rgb**(1.0_dp/2.4_dp)-0.055_dp
+        end where
+        rgb=255.0_dp*rgb
+    end function surface_color
+
+    pure function lit_vertex(points,vertex,column,width,lighting,surface) result(rgb)
+        real(dp),contiguous,intent(in) :: points(:,:)
+        integer,intent(in) :: vertex,column,width
+        type(grid_lighting),intent(in) :: lighting
+        type(surface_response),intent(in) :: surface
+        real(dp),parameter :: halfway(3)=[-0.204_dp,-0.241_dp,0.948_dp]
         real(dp) :: a(3),b(3),normal(3),length,light,gloss,color(3)
         real(dp) :: rgb(3)
-        integer :: i,fa,fb,sa,sb
+        integer :: fa,fb,sa,sb
 
-        i=mod(vertex-1,width)
-        fa=merge(1,0,i>0)
-        fb=merge(1,0,i<width-1)
+        fa=merge(1,0,column>0)
+        fb=merge(1,0,column<width-1)
         sa=merge(width,0,vertex>width)
         sb=merge(width,0,vertex<=size(points,2)-width)
-        a=points(:,vertex+fb)-points(:,vertex-fa)
-        b=points(:,vertex+sb)-points(:,vertex-sa)
+        a=points(1:3,vertex+fb)-points(1:3,vertex-fa)
+        b=points(1:3,vertex+sb)-points(1:3,vertex-sa)
         a(:2)=a(:2)/lighting%scale
         b(:2)=b(:2)/lighting%scale
         normal=[a(2)*b(3)-a(3)*b(2),a(3)*b(1)-a(1)*b(3),a(1)*b(2)-a(2)*b(1)]
@@ -199,9 +280,13 @@ contains
         else
             normal=[0.0_dp,0.0_dp,1.0_dp]
         end if
-        light=0.56_dp+0.40_dp*max(0.0_dp,dot_product(normal,main_light))+0.13_dp*max(0.0_dp,dot_product(normal,fill_light))
-        gloss=24.0_dp*max(0.0_dp,dot_product(normal,halfway))**16
-        color=min(255.0_dp,light*lighting%base+gloss)
+        if(surface%active)then
+            color=surface_color(surface,normal)
+        else
+            light=0.56_dp+0.40_dp*max(0.0_dp,dot_product(normal,main_light))+0.13_dp*max(0.0_dp,dot_product(normal,fill_light))
+            gloss=24.0_dp*max(0.0_dp,dot_product(normal,halfway))**16
+            color=min(255.0_dp,light*lighting%base+gloss)
+        end if
         rgb=(1.0_dp-lighting%amount)*color+lighting%amount*lighting%tint
     end function lit_vertex
 
@@ -427,11 +512,12 @@ contains
         real(dp),contiguous,intent(in) :: points(:,:)
         real(dp),optional,contiguous,intent(in) :: colors(:,:)
         type(grid_lighting),optional,intent(in) :: lighting
+        type(surface_response) :: surface
         integer,intent(in) :: width
         integer,intent(in),optional :: rows(2)
         type(raster_order),optional,intent(inout) :: order
         integer,parameter :: slots=256
-        integer :: offsets(4),start,base,vertices(4),active(2),keys(slots),k,slot
+        integer :: offsets(4),column_offsets(4),start,base,vertices(4),active(2),keys(slots),k,slot
         real(dp) :: cache(3,slots),pos(3,4),lower(2),upper(2)
         integer :: first(2),last(2)
         real(dp) :: ymin,ymax,quad(3,4),rgb(3,4),xmin,xmax
@@ -441,6 +527,7 @@ contains
         if(mod(size(points,2),width)/=0)return
         if(present(lighting))then
             if(lighting%scale<=0)return
+            call prepare_surface(lighting,surface)
             keys(:min(slots,size(points,2)))=0
         else
             if(.not.present(colors))return
@@ -454,6 +541,8 @@ contains
             if(lbound(order%owner,3)>active(1).or.ubound(order%owner,3)<active(2))return
         end if
         offsets=quad_grid_offsets(width)
+        ! Compute columns once per grid instead of dividing at each vertex cache miss.
+        column_offsets=offsets-merge(width,0,offsets>=width)
         xmin=self%origin(1)
         xmax=xmin+self%extent(1)*real(self%pixel_step,dp)
         ymin=self%origin(2)+(active(1)-1)*real(self%pixel_step,dp)
@@ -471,7 +560,7 @@ contains
                     do k=1,4
                         slot=1+mod(vertices(k)-1,slots)
                         if(keys(slot)/=vertices(k))then
-                            cache(:,slot)=lit_vertex(points,vertices(k),width,lighting)
+                            cache(:,slot)=lit_vertex(points,vertices(k),base-start+column_offsets(k),width,lighting,surface)
                             keys(slot)=vertices(k)
                         end if
                         rgb(:,k)=cache(:,slot)

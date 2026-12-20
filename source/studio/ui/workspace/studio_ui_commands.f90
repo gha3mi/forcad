@@ -171,7 +171,7 @@ contains
         end if
         ! A contextual editor takes the place of the previous live tool.
         select case(command)
-        case(add_patch_command,frame_align_command,frame_create_command,affine_geometry_command,units_command,fill_surface_command:fill_volume_command, &
+        case(add_patch_command,frame_align_command,frame_create_command,affine_geometry_command,units_command,color_command,fill_surface_command:fill_volume_command, &
              elevate_degree_command,reduce_degree_command,refine_command,insert_assembly_knot_command,elevate_assembly_degree_command)
             if(s%canvas_only)call toggle_canvas(s)
             if(s%mesh_tool%active)call close_mesh_sizing(s)
@@ -389,6 +389,7 @@ contains
             return
         case(color_command,translucent_command)
             call change_material(s,command==color_command)
+            return
         case(snap_command,snap_off_command:snap_closest_command,snap_grid_command,grid_spacing_command,control_drag_base:control_drag_base+4)
             call change_snap_mode(s,command)
             return

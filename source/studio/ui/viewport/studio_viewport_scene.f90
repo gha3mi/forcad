@@ -54,6 +54,7 @@ module studio_viewport_scene
         integer :: boundary_counts(3)=1
         integer :: kind, variant, counts(3)
         integer :: rgb(3),opacity,feature,feature_number
+        real(dp) :: metallic=-1.0_dp,roughness=-1.0_dp
         integer :: selected_features(3)=0
         logical :: selected, selection_marked, group_member, is_point
     end type projected_patch
@@ -231,6 +232,8 @@ contains
                 object%is_point=kind==1.and.entry%patch%control_counts(1)==1
                 object%rgb=entry%rgb
                 object%opacity=entry%opacity
+                object%metallic=0.01_dp*entry%metallic
+                object%roughness=0.01_dp*entry%roughness
                 object%feature=0
                 object%feature_number=0
                 if(object%selected.and.all(s%viewport_feature(:2)==[kind,variant]))then

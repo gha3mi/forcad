@@ -691,11 +691,15 @@ module studio_mcp_schema
         '"annotations":{"openWorldHint":false}}'
 
     character(*), parameter :: tool_set_material = &
-        '{"name":"set_material","description":"Set the selected patch or all members of the selected assembly to '// &
-        'exact RGB color or opacity. Use integers 0–255. Zero opacity is transparent and 255 is opaque. The edit '// &
-        'can be undone.","inputSchema":{"type":"object","properties":{"rgb":{"type":"array",'// &
+        '{"name":"set_material","description":"Edit the appearance of one selected patch or multipatch in one Undo step. '// &
+        'Set any combination of RGB and opacity (integers 0–255, 255 is opaque), metallic and roughness (whole percentages '// &
+        '0–100 on surfaces and volumes). Omitted fields keep their values. Send reset=true alone to clear all overrides.",'// &
+        '"inputSchema":{"type":"object","minProperties":1,"properties":{"rgb":{"type":"array",'// &
         '"items":{"type":"integer","minimum":0,"maximum":255},"minItems":3,"maxItems":3},'// &
-        '"opacity":{"type":"integer","minimum":0,"maximum":255}},"required":[],"additionalProperties":false},'// &
+        '"opacity":{"type":"integer","minimum":0,"maximum":255},'// &
+        '"metallic":{"type":"integer","minimum":0,"maximum":100},"roughness":{"type":"integer","minimum":0,"maximum":100},'// &
+        '"reset":{"type":"boolean","const":true}},"additionalProperties":false,'// &
+        '"allOf":[{"if":{"required":["reset"]},"then":{"maxProperties":1,"description":"Supply reset=true alone."}}]},'// &
         '"annotations":{"openWorldHint":false}}'
 
     character(*), parameter :: tool_set_visibility = &
@@ -1182,6 +1186,10 @@ contains
             end if
         case('boolean')
             valid=value%isBool()
+            if(valid.and.schema%contains('const'))then
+                valid=value%toBool().eqv.schema%boolValue('const')
+                if(.not.valid)problem=': expected '//trim(merge('true ','false',schema%boolValue('const')))//'.'
+            end if
         case('')
             if(schema%contains('oneOf'))then
                 array=schema%arrayValue('oneOf')
@@ -1425,6 +1433,11 @@ contains
 
         valid=has_required_keys(object,schema,problem)
         if(.not.valid)return
+        if(object%size()>schema%intValue('maxProperties',huge(0)))then
+            valid=.false.
+            problem=': '//schema%stringValue('description','Too many fields.')
+            return
+        end if
         if(schema%contains('not'))then
             dependencies=schema%objectValue('not')
             valid=.not.has_required_keys(object,dependencies)

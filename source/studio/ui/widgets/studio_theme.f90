@@ -655,7 +655,7 @@ contains
         case(control_drag_base+4); description='Drag in the working XY plane at constant local Z.'
         case(world_grid_command); description='Show or hide the working grid.'
         case(orbit_tool_command); description='Drag to rotate the camera around the displayed scene.'
-        case(color_command); description='Change the display color of the selected patch or multipatch.'
+        case(color_command); description='Edit color, opacity, metallic and roughness for a patch or multipatch.'
         case(translucent_command); description='Toggle transparency to see geometry behind the selection.'
         case(toggle_patch_visibility_command); description='Show or hide the selected geometry in the scene.'
         case(physical_knots_command); description='Show knot locations on selected curves and knot-span boundaries on selected surfaces and volumes.'
@@ -665,7 +665,7 @@ contains
         case(viewport_layer_base+3); description='Show control points on the selected geometry.'
         case(viewport_layer_base+parameter_lines_layer-1)
             description='Show evenly sampled lines on the selected surface or volume, or sample marks and a direction arrow on the selected curve.'
-        case(project_duplicate_command); description='Copy the selected patch in place, keeping its color and opacity.'
+        case(project_duplicate_command); description='Copy the selected patch in place, keeping its appearance.'
         case(project_rename_command); description='Change the selected scene object’s name.'
         case(project_remove_command); description='Remove the selected objects from the scene. Undo restores them.'
         case(project_isolate_command); description='Show only the selection until you exit isolation.'

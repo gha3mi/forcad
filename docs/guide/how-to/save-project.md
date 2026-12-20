@@ -9,4 +9,4 @@ Reopen the file with **Project → Open**. Double-click a linked feature under *
 
 The project keeps the geometry, assemblies, meshes, [working frames](working-frame.html), units and formulas. Undo history stays in the current session. [Chats, attachments and viewport captures](../assistant/project-data.html) are stored separately.
 
-Studio saves version 2 projects. Version 1 files open with independent patches. Use **Save as** to keep a copy for older versions of Studio.
+Projects with an explicit [metallic or roughness value](../reference/studio.html) use file format 3. Other projects use format 2. Studio also opens format 1 files as independent patches. Use **Save as** to keep the original file for older versions of Studio.

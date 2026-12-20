@@ -30,6 +30,7 @@ contains
             if(s%resume_assistant)call hide_studio_assistant(s)
         end if
         if(allocated(s%deformation%draft))call close_deformation_controls(s)
+        s%material%active=.false.
         call close_unit_tool(s)
         s%home_active=.true.
         call s%widgets%resume_button%setVisible(s%document%document_started)
@@ -1835,7 +1836,7 @@ contains
         integer,intent(in) :: kind,variant
         character(*),intent(in) :: name
         real(dp),intent(in),optional :: offset(3)
-        integer :: created,rgb(3),opacity
+        integer :: created
         character(:),allocatable :: error
 
         call add_single_patch(kind,variant,name,created,error,offset,s%document%patches)
@@ -1849,8 +1850,7 @@ contains
         ! appearance as part of creation, without a second material edit.
         s%live_scene%valid=.false.
         call rebuild_project_tree(s)
-        call get_studio_material(s%document%scene,kind,variant,rgb,opacity)
-        call set_studio_material(s%document%scene,kind,created,rgb,opacity)
+        call copy_studio_material(s%document%scene,kind,variant,created)
         call select_patch(s,kind,created,reveal=.false.)
         if(present(offset))then
             s%zoom=1.0_dp; s%pan_x=0.0_dp; s%pan_y=0.0_dp

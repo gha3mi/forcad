@@ -6,7 +6,10 @@ module studio_property_stream
     use studio_units, only: valid_unit_id
     implicit none(type, external)
     private
-    public :: studio_property_values,save_property_history,load_property_history
+    public :: studio_property_values,save_property_history,load_property_history,valid_appearance
+
+    ! Project and undo records share visibility, RGB, opacity, metallic and roughness.
+    integer,parameter,public :: appearance_fields=7,patch_fields=2+appearance_fields
 
     type :: studio_property_values
         type(frame_collection),allocatable :: frames
@@ -50,9 +53,9 @@ contains
         nm=0
         read(unit,iostat=status)values%units,np,nm
         if(status==0)then
-            if(min(np,nm)<0.or.7_int64*np+2_int64*nm>remaining_file_units(unit)/integer_units)status=1
+            if(min(np,nm)<0.or.patch_fields*int(np,int64)+2_int64*nm>remaining_file_units(unit)/integer_units)status=1
         end if
-        if(status==0)allocate(values%patches(7,np),stat=status)
+        if(status==0)allocate(values%patches(patch_fields,np),stat=status)
         if(status==0)allocate(values%meshes(2,nm),stat=status)
         if(status==0.and.np>0)read(unit,iostat=status)values%patches
         if(status==0.and.nm>0)read(unit,iostat=status)values%meshes
@@ -66,15 +69,29 @@ contains
         loaded=valid_values(values)
     end function load_property_history
 
+    pure logical function valid_appearance(kind,fields) result(valid)
+        integer,intent(in) :: kind,fields(appearance_fields)
+
+        valid=.false.
+        if(fields(1)<0.or.fields(1)>1.or.fields(5)<0.or.fields(5)>255)return
+        if(any(fields(2:4)>255).or.(any(fields(2:4)<0).and..not.all(fields(2:4)==-1)))return
+        if(kind==1.and.any(fields(6:7)/=-1))return
+        if(any(fields(6:7)<-1).or.any(fields(6:7)>100))return
+        valid=.true.
+    end function valid_appearance
+
     logical function valid_values(values) result(valid)
         type(studio_property_values), intent(in) :: values
+        integer :: i
 
         valid=.false.
         if(.not.all(values%units==-1))then
             if(.not.valid_unit_id(values%units(1)).or..not.valid_unit_id(values%units(2)))return
         end if
         if(any(values%patches(1,:)<1).or.any(values%patches(1,:)>3).or.any(values%patches(2,:)<1))return
-        if(any(values%patches(3,:)<0).or.any(values%patches(3,:)>1))return
+        do i=1,size(values%patches,2)
+            if(.not.valid_appearance(values%patches(1,i),values%patches(3:,i)))return
+        end do
         if(any(values%meshes(1,:)<1).or.any(values%meshes(2,:)<0).or.any(values%meshes(2,:)>1))return
         valid=.true.
     end function valid_values

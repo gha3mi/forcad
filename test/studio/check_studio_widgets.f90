@@ -15,7 +15,7 @@ module forcad_test_studio_widgets
     use studio_document, only: set_document_project_directory, studio_document_t
     use studio_ui, only: build_ui, invoke_command, select_multipatch_group, rebuild_project_tree, apply_workspace_selection, &
         set_panel_visibility, open_project_tab, apply_workspace_selection_batch, generate_workspace_mesh, select_project_mesh, &
-        set_workspace_grid_spacing, workspace_command_context
+        set_workspace_grid_spacing, workspace_command_context, set_workspace_material
     use forunittest, only: unit_tests
     use forcad_test_studio_working_frames, only: check_control_drag_coordinates
     use, intrinsic :: iso_fortran_env, only: int8, int64
@@ -30,7 +30,7 @@ module forcad_test_studio_widgets
     use studio_canvas_construction, only: finish_canvas_construction, construction_click, construction_move, &
         construction_release, cancel_canvas_construction
     use studio_commands, only: studio_samples, viewport_shaded, viewport_wireframe, quality_presentation, quality_custom, &
-        find_command, multipatch_ribbon_tab, interface_guides_command, interface_issues_command, undo_patch_command, &
+        color_command, find_command, multipatch_ribbon_tab, interface_guides_command, interface_issues_command, undo_patch_command, &
         show_inspector_command, toggle_panel_command_base, toggle_inspector_command, canvas_command, deform_command, &
         primitive_command, redo_patch_command, extract_patch_command, extract_section_command, mirror_command, &
         linear_pattern_command, circular_pattern_command, fillet_command, chamfer_command, units_command, select_tool_command, &
@@ -534,6 +534,7 @@ contains
         call check('One Undo restores the original join',s%document%multipatches%groups(g)%definition%joins(1)%continuity==0.and. &
             document_undo_stamp(s%document)==before)
         call check_panel_switches()
+        call assembly_finish()
         call construct_studio_primitive(box_shape,'Overlapping neighbor',[2,0,0]*1.0_rk,[2,3,2]*1.0_rk,kind,id,error,s%document%patches)
         if(len(error)>0)error stop error
         group%members=[group%members,id]
@@ -586,6 +587,35 @@ contains
             call check('An explicitly closed Inspector stays closed after canvas mode', &
                 .not.s%panels(8)%isVisible().and.document_undo_stamp(s%document)==stamp)
         end subroutine check_panel_switches
+
+        subroutine assembly_finish()
+            integer :: a,b
+            integer(int64) :: stamp
+            logical :: changed
+            character(:),allocatable :: problem
+
+            call select_multipatch_group(s,g,reveal=.false.)
+            a=group%members(1)
+            b=group%members(2)
+            call set_studio_material(s%document%scene,3,a,metallic=80)
+            stamp=document_undo_stamp(s%document)
+            call invoke_command(s,color_command)
+            call check('Mixed assembly finishes stay unset in the editor',s%material%active.and.s%material%field(3)%text()=='')
+            call s%material%field(3)%setText('37')
+            call set_workspace_material(s,changed,problem,roughness=44)
+            call check('Refreshing another property keeps the pending edit',s%material%field(3)%text()=='37'.and. &
+                s%material%field(4)%text()=='44')
+            call s%material%field(3)%setText('')
+            associate(entries=>s%document%scene%catalog(3)%entries)
+                call check('One finish edit touches both volumes and preserves individual values',changed.and.len(problem)==0.and. &
+                    all(entries([a,b])%roughness==44).and.entries(a)%metallic==80.and.entries(b)%metallic==-1)
+            end associate
+            call invoke_command(s,undo_patch_command)
+            associate(entries=>s%document%scene%catalog(3)%entries)
+                call check('One Undo restores both volume finishes',document_undo_stamp(s%document)==stamp.and. &
+                    all(entries([a,b])%roughness==-1).and.entries(a)%metallic==80)
+            end associate
+        end subroutine
 
         subroutine check_scene_search()
             type(QTreeWidgetItem) :: assembly,member
@@ -806,6 +836,7 @@ contains
         call inline_rectangle()
         call inline_sections()
         call exact_box()
+        call edit_material()
         call ribbon_copies()
         call inline_scene_rename()
         call measure_and_isolate()
@@ -1493,6 +1524,58 @@ contains
             call invoke_command(w,redo_patch_command)
         end subroutine
 
+        subroutine edit_material()
+            type(QToolButton) :: button
+            integer :: rgb(3),opacity,metallic,roughness,top
+            integer(int64) :: stamp,revision,first
+            logical :: ok
+
+            call select_patch(box,3)
+            call w%widgets%ribbon_tabs%setCurrentIndex(view_ribbon_tab)
+            call w%window%resize(800,620)
+            call QApplication_processEvents()
+            top=w%columns%y()
+            stamp=document_undo_stamp(w%document)
+            revision=w%document%scene%catalog(3)%entries(box)%revision
+            call w%command_ribbon%findChild('studioObjectColorButton',button)
+            call button%click()
+            call QApplication_processEvents()
+            associate(m=>w%material)
+                call check('Material editor fits the compact strip without moving the scene',m%active.and.m%bar%isVisible().and. &
+                    m%bar%height()<=w%tool_strip%height().and.w%columns%y()==top)
+                call m%field(3)%setText('71')
+                call key(m%field(3),Qt_Key_Return)
+                first=document_undo_stamp(w%document)
+                call m%field(4)%setText('101')
+                call key(m%field(4),Qt_Key_Return)
+                call check('Invalid roughness creates no Undo and keeps the editor open',first/=stamp.and.m%active.and. &
+                    m%field(4)%text()==''.and.document_undo_stamp(w%document)==first)
+                call m%field(4)%setText('0')
+                call key(m%field(4),Qt_Key_Return)
+                call m%field(1)%setText('#2266DD')
+                call key(m%field(1),Qt_Key_Return)
+                call m%field(2)%setText('60')
+                call key(m%field(2),Qt_Key_Return)
+                call get_studio_material(w%document%scene,3,box,rgb,opacity,metallic,roughness)
+                ok=all(rgb==[34,102,221]).and.opacity==153.and.metallic==71.and.roughness==0
+                call check('Finish changes retain the sampled patch',ok.and.w%document%scene%catalog(3)%entries(box)%revision==revision)
+                first=document_undo_stamp(w%document)
+                call m%reset%click()
+                call get_studio_material(w%document%scene,3,box,rgb,opacity,metallic,roughness)
+                ok=opacity==255.and.metallic==-1.and.roughness==-1
+                call invoke_command(w,undo_patch_command)
+                call get_studio_material(w%document%scene,3,box,rgb,opacity,metallic,roughness)
+                call check('Reset is a single appearance edit',ok.and.document_undo_stamp(w%document)==first.and. &
+                    all(rgb==[34,102,221]).and.opacity==153.and.metallic==71.and.roughness==0)
+            end associate
+            call invoke_command(w,redo_patch_command)
+            call get_studio_material(w%document%scene,3,box,rgb,opacity,metallic,roughness)
+            call check('Redo clears the finish and restores opaque display',metallic==-1.and.roughness==-1.and.opacity==255)
+            call w%window%resize(1200,800)
+            call w%widgets%ribbon_tabs%setCurrentIndex(model_ribbon_tab)
+            call QApplication_processEvents()
+        end subroutine
+
         subroutine inline_scene_rename()
             character(:),allocatable :: original
             integer(int64) :: before
@@ -1534,7 +1617,8 @@ contains
             real(rk),parameter :: dz=3.012345678901_rk
             real(rk) :: delta(3)
             integer :: panel_top
-            integer :: copy,rgb(3),opacity,original(3),alpha
+            integer :: copy,rgb(3),opacity,metallic,roughness
+            character(:),allocatable :: problem
             integer(int64) :: before
             logical :: ok
 
@@ -1542,13 +1626,12 @@ contains
             call w%command_ribbon%findChild('studioModelDuplicateButton',duplicate)
             call w%command_ribbon%findChild('studioCopyPatchButton',offset)
             call select_patch(box,3)
-            call get_studio_material(w%document%scene,3,box,original,alpha)
-            call set_studio_material(w%document%scene,3,box,[10,20,30],140)
+            call set_workspace_material(w,ok,problem,[10,20,30],140,metallic=100,roughness=28)
             before=document_undo_stamp(w%document)
             call duplicate%click()
             copy=active_patch_id(3,w%document%patches)
-            call get_studio_material(w%document%scene,3,copy,rgb,opacity)
-            ok=copy/=box.and.all(rgb==[10,20,30]).and.opacity==140
+            call get_studio_material(w%document%scene,3,copy,rgb,opacity,metallic,roughness)
+            ok=copy/=box.and.all(rgb==[10,20,30]).and.opacity==140.and.metallic==100.and.roughness==28
             call invoke_command(w,undo_patch_command)
             call check('Duplicate preserves the source appearance in one edit',ok.and.document_undo_stamp(w%document)==before)
             call select_patch(box,3)
@@ -1583,11 +1666,11 @@ contains
             end associate
             call w%window%resize(1200,800)
             call QApplication_processEvents()
-            call get_studio_material(w%document%scene,3,copy,rgb,opacity)
-            ok=copy/=box.and.all(rgb==[10,20,30]).and.opacity==140
+            call get_studio_material(w%document%scene,3,copy,rgb,opacity,metallic,roughness)
+            ok=copy/=box.and.all(rgb==[10,20,30]).and.opacity==140.and.metallic==100.and.roughness==28
             call invoke_command(w,undo_patch_command)
             call check('Offset copy preserves the source appearance in one edit',ok.and.document_undo_stamp(w%document)==before)
-            call set_studio_material(w%document%scene,3,box,original,alpha)
+            call invoke_command(w,undo_patch_command)
         end subroutine
 
         subroutine measure_and_isolate()

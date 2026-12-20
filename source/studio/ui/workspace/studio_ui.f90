@@ -130,7 +130,7 @@ module studio_ui
         transform_gizmo_available, transform_gizmo_pivot, fit_mesh_selection, cancel_transform_drag
     use studio_scene, only: geometry_center,commit_studio_material
     use studio_scene, only: refresh_studio_scene, studio_scene_is_visible, studio_scene_set_visible, studio_scene_count, &
-        frame_studio_scene, get_studio_material, set_studio_material, studio_scene_set_visibility
+        frame_studio_scene, get_studio_material, copy_studio_material, studio_scene_set_visibility
     use studio_multipatch, only: multipatch_draft,multipatch_join
     use studio_multipatch_collection, only: count_multipatches, save_multipatch, refresh_multipatch, &
         multipatch_undo_stamp
@@ -1250,12 +1250,13 @@ module studio_ui
             type(debug), optional, intent(out) :: diagnostic
         end subroutine apply_geometry_transform
 
-        module subroutine set_workspace_material(s,changed,error,rgb,opacity)
+        module subroutine set_workspace_material(s,changed,error,rgb,opacity,metallic,roughness,reset)
             implicit none(type, external)
             type(studio_t), intent(inout), target :: s
             logical, intent(out) :: changed
             character(:), allocatable, intent(out) :: error
-            integer, intent(in), optional :: rgb(3), opacity
+            integer, intent(in), optional :: rgb(3), opacity, metallic, roughness
+            logical, intent(in), optional :: reset
         end subroutine set_workspace_material
 
         module subroutine select_workspace_mesh_cell(s,id,number,part,cell,error)
@@ -1266,11 +1267,23 @@ module studio_ui
             character(:), allocatable, intent(out) :: error
         end subroutine select_workspace_mesh_cell
 
-        module subroutine change_material(s,change_color)
-            implicit none(type, external)
-            type(studio_t), intent(inout) :: s
-            logical, intent(in) :: change_color
-        end subroutine change_material
+        module subroutine build_material_strip(stack,parent,s)
+            implicit none(type,external)
+            type(QVBoxLayout),intent(inout) :: stack
+            type(QWidget),intent(in) :: parent
+            type(studio_t),intent(inout),target :: s
+        end subroutine
+
+        module subroutine sync_material_strip(s)
+            implicit none(type,external)
+            type(studio_t),intent(inout) :: s
+        end subroutine
+
+        module subroutine change_material(s,edit)
+            implicit none(type,external)
+            type(studio_t),intent(inout),target :: s
+            logical,intent(in) :: edit
+        end subroutine
 
         module subroutine generate_workspace_mesh(s,requested_cells,mesh_id,failure,conforming,patch_cells,source_override,target_size,synchronize,prepared_sizing,issue)
             use fordebug, only: debug

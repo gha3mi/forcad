@@ -145,7 +145,11 @@ contains
         if(s%join_view%colors.and.s%join_view%group>0.and.s%join_view%group==s%selected_multipatch)then
             do object=1,size(objects)
                 associate(patch=>objects(object))
-                    if(patch%group_member)patch%rgb=patch_color(s%join_view,patch%variant,patch%rgb)
+                    if(patch%group_member)then
+                        patch%rgb=patch_color(s%join_view,patch%variant,patch%rgb)
+                        patch%metallic=-1.0_dp
+                        patch%roughness=-1.0_dp
+                    end if
                 end associate
             end do
             do object=1,size(mesh_parts)

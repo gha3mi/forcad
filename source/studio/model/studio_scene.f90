@@ -6,17 +6,22 @@ module studio_scene
         single_patch_available, next_patch_revision, usable_undo_stamp, studio_patch_catalog,patch_history_project
     use studio_single_patch, only: read_single_patch_controls,single_patch_controls
     use studio_history_storage, only: empty_history_blob,history_blob,release_history_blob
-    use studio_property_stream, only: studio_property_values,save_property_history,load_property_history
+    use studio_property_stream, only: studio_property_values,save_property_history,load_property_history,appearance_fields,patch_fields
     implicit none(type, external)
     private
     integer, parameter :: dp=c_double
     real(dp), parameter, public :: scene_yaw=0.65_dp, scene_pitch=0.56_dp
+    integer, parameter, public :: default_material_rgb(3,3)=reshape([242,195,129,76,128,154,108,130,155],[3,3])
 
-    type :: scene_entry
+    ! Unassigned RGB and surface properties retain CAD shading. Percentages include zero.
+    type :: studio_material
+        integer :: rgb(3)=-1,opacity=255,metallic=-1,roughness=-1
+    end type studio_material
+
+    type,extends(studio_material) :: scene_entry
         logical :: visible=.false.
         integer(int64) :: revision=-1_int64
         type(single_patch_scene) :: patch
-        integer :: rgb(3)=-1,opacity=255
     end type scene_entry
 
     type :: scene_catalog
@@ -39,7 +44,7 @@ module studio_scene
     public :: refresh_studio_scene, studio_scene_is_visible, studio_scene_set_visible, frame_studio_scene
     public :: studio_scene_count, studio_scene_control_position
     public :: studio_scene_set_visibility, project_patch_exists, project_geometry_targets
-    public :: set_studio_material,get_studio_material
+    public :: set_studio_material,get_studio_material,copy_studio_material,restore_patch_appearance
     public :: commit_studio_material,studio_material_undo_stamp,undo_studio_material,redo_studio_material,clear_material_history
     public :: snapshot_scene_properties,restore_scene_properties,move_studio_scene,scene_patch_appearance,scene_has_entry
 
@@ -87,19 +92,56 @@ contains
         targets=catalog(:,:n)
     end function project_geometry_targets
 
+    pure logical function valid_material_edit(kind,rgb,opacity,metallic,roughness) result(valid)
+        integer,intent(in) :: kind
+        integer,optional,intent(in) :: rgb(3),opacity,metallic,roughness
 
-    subroutine set_studio_material(scene,kind,variant,rgb,opacity)
+        valid=.false.
+        if(kind==1.and.(present(metallic).or.present(roughness)))return
+        if(present(rgb))then
+            if(any(rgb<0).or.any(rgb>255))return
+        end if
+        if(present(opacity))then
+            if(opacity<0.or.opacity>255)return
+        end if
+        if(present(metallic))then
+            if(metallic<0.or.metallic>100)return
+        end if
+        if(present(roughness))then
+            if(roughness<0.or.roughness>100)return
+        end if
+        valid=.true.
+    end function valid_material_edit
+
+    pure subroutine apply_material(material,rgb,opacity,metallic,roughness)
+        type(studio_material),intent(inout) :: material
+        integer,optional,intent(in) :: rgb(3),opacity,metallic,roughness
+
+        if(present(rgb))material%rgb=rgb
+        if(present(opacity))material%opacity=opacity
+        if(present(metallic))material%metallic=metallic
+        if(present(roughness))material%roughness=roughness
+    end subroutine apply_material
+
+    subroutine set_studio_material(scene,kind,variant,rgb,opacity,metallic,roughness)
         type(studio_scene_t), intent(inout) :: scene
         integer, intent(in) :: kind,variant
-        integer, intent(in), optional :: rgb(3),opacity
-        if(kind<1.or.kind>size(scene%catalog))return
-        if(.not.allocated(scene%catalog(kind)%entries))return
-        if(variant<1.or.variant>size(scene%catalog(kind)%entries))return
-        associate(entry=>scene%catalog(kind)%entries(variant))
-            if(present(rgb))entry%rgb=max(0,min(255,rgb))
-            if(present(opacity))entry%opacity=max(0,min(255,opacity))
-        end associate
+        integer, intent(in), optional :: rgb(3),opacity,metallic,roughness
+
+        if(.not.scene_has_entry(scene,kind,variant))return
+        if(.not.valid_material_edit(kind,rgb,opacity,metallic,roughness))return
+        call apply_material(scene%catalog(kind)%entries(variant)%studio_material,rgb,opacity,metallic,roughness)
     end subroutine set_studio_material
+
+    subroutine copy_studio_material(scene,kind,source_id,destination_id)
+        type(studio_scene_t),intent(inout) :: scene
+        integer,intent(in) :: kind,source_id,destination_id
+
+        if(.not.scene_has_entry(scene,kind,source_id).or..not.scene_has_entry(scene,kind,destination_id))return
+        associate(entries=>scene%catalog(kind)%entries)
+            entries(destination_id)%studio_material=entries(source_id)%studio_material
+        end associate
+    end subroutine copy_studio_material
 
     function geometry_center(scene,catalog,kinds,ids) result(center)
         type(studio_scene_t),intent(in) :: scene
@@ -140,50 +182,79 @@ contains
     pure function scene_patch_appearance(scene,kind,id) result(material)
         type(studio_scene_t), intent(in) :: scene
         integer,intent(in) :: kind,id
-        integer :: material(5)
-        material=[merge(1,0,id>=2),-1,-1,-1,255]
+        integer :: material(appearance_fields)
+        material=[merge(1,0,id>=2),-1,-1,-1,255,-1,-1]
         if(.not.scene_has_entry(scene,kind,id))return
         associate(entry=>scene%catalog(kind)%entries(id))
-            material=[merge(1,0,entry%visible),entry%rgb,entry%opacity]
+            material=[merge(1,0,entry%visible),entry%rgb,entry%opacity,entry%metallic,entry%roughness]
         end associate
     end function scene_patch_appearance
 
-    subroutine get_studio_material(scene,kind,variant,rgb,opacity)
+    subroutine restore_patch_appearance(scene,kind,id,fields)
+        type(studio_scene_t),intent(inout) :: scene
+        integer,intent(in) :: kind,id,fields(appearance_fields)
+
+        associate(entry=>scene%catalog(kind)%entries(id))
+            entry%visible=fields(1)==1
+            entry%studio_material=studio_material(fields(2:4),fields(5),fields(6),fields(7))
+        end associate
+    end subroutine restore_patch_appearance
+
+    subroutine get_studio_material(scene,kind,variant,rgb,opacity,metallic,roughness)
         type(studio_scene_t), intent(in) :: scene
         integer, intent(in) :: kind,variant
         integer, intent(out) :: rgb(3),opacity
-        integer, parameter :: defaults(3,3)=reshape([242,192,114,77,165,196,119,108,166],[3,3])
-        integer :: material(5)
+        integer, intent(out),optional :: metallic,roughness
+        integer :: material(appearance_fields)
         material=scene_patch_appearance(scene,kind,variant)
         rgb=material(2:4)
-        if(any(rgb<0))rgb=defaults(:,max(1,min(3,kind)))
+        if(any(rgb<0))rgb=default_material_rgb(:,max(1,min(3,kind)))
         opacity=material(5)
+        if(present(metallic))metallic=material(6)
+        if(present(roughness))roughness=material(7)
     end subroutine get_studio_material
 
-    logical function commit_studio_material(scene,kind,variants,rgb,opacity,catalog,saved) result(changed)
+    logical function commit_studio_material(scene,kind,variants,rgb,opacity,catalog,saved,metallic,roughness,reset) result(changed)
         type(studio_scene_t),intent(inout) :: scene
         integer,intent(in) :: kind,variants(:)
-        integer,intent(in),optional :: rgb(3),opacity
+        integer,intent(in),optional :: rgb(3),opacity,metallic,roughness
         type(studio_patch_catalog), intent(inout), optional :: catalog
         logical, intent(out), optional :: saved
+        logical,optional,intent(in) :: reset
         type(studio_material_replay) :: edit
         type(studio_property_values) :: values
-        integer :: i,current_rgb(3),current_opacity,targets(2,size(variants))
+        integer,allocatable :: targets(:,:)
+        integer :: i
+        logical :: clear,differs,has_values
 
         changed=.false.
-        if(present(saved))saved=.true.
-        if(.not.present(rgb).and..not.present(opacity))return
+        if(present(saved))saved=.false.
+        clear=.false.
+        if(present(reset))clear=reset
+        has_values=present(rgb).or.present(opacity).or.present(metallic).or.present(roughness)
+        if(clear.and.has_values)return
+        if(.not.valid_material_edit(kind,rgb,opacity,metallic,roughness))return
         if(kind<1.or.kind>size(scene%catalog).or.size(variants)==0)return
         if(.not.allocated(scene%catalog(kind)%entries))return
         if(any(variants<1).or.any(variants>size(scene%catalog(kind)%entries)))return
+        differs=.false.
         do i=1,size(variants)
             if(.not.single_patch_available(kind,variants(i),catalog))return
-            call get_studio_material(scene,kind,variants(i),current_rgb,current_opacity)
-            if(present(rgb))changed=changed.or.any(current_rgb/=rgb)
-            if(present(opacity))changed=changed.or.current_opacity/=opacity
+            if(differs)cycle
+            associate(entry=>scene%catalog(kind)%entries(variants(i)))
+                if(clear)differs=any(entry%rgb/=-1).or.entry%opacity/=255.or.entry%metallic/=-1.or.entry%roughness/=-1
+                if(present(rgb))differs=differs.or.any(entry%rgb/=rgb)
+                if(present(opacity))differs=differs.or.entry%opacity/=opacity
+                if(present(metallic))differs=differs.or.entry%metallic/=metallic
+                if(present(roughness))differs=differs.or.entry%roughness/=roughness
+            end associate
         end do
-        if(.not.changed)return
+        if(.not.differs)then
+            if(present(saved))saved=.true.
+            return
+        end if
 
+        allocate(targets(2,size(variants)))
         targets(1,:)=kind
         targets(2,:)=variants
         values%patches=snapshot_scene_properties(scene,targets)
@@ -193,7 +264,13 @@ contains
         edit%stamp=next_patch_revision()
         call push_material_edit(scene,edit)
         do i=1,size(variants)
-            call set_studio_material(scene,kind,variants(i),rgb,opacity)
+            associate(material=>scene%catalog(kind)%entries(variants(i))%studio_material)
+                if(clear)then
+                    material=studio_material()
+                else
+                    call apply_material(material,rgb,opacity,metallic,roughness)
+                end if
+            end associate
         end do
     end function commit_studio_material
 
@@ -270,7 +347,7 @@ contains
     function snapshot_scene_properties(scene,targets) result(values)
         type(studio_scene_t), intent(in) :: scene
         integer, intent(in) :: targets(:,:)
-        integer :: values(7,size(targets,2)),i,kind,id
+        integer :: values(patch_fields,size(targets,2)),i,kind,id
 
         do i=1,size(targets,2)
             kind=targets(1,i)
@@ -303,12 +380,8 @@ contains
             id=values(2,i)
             if(.not.single_patch_available(kind,id,catalog))cycle
             visible=values(3,i)==1
-            associate(entry=>scene%catalog(kind)%entries(id))
-                visibility_changed=visibility_changed.or.(entry%visible.neqv.visible)
-                entry%visible=visible
-                entry%rgb=values(4:6,i)
-                entry%opacity=values(7,i)
-            end associate
+            if(scene%catalog(kind)%entries(id)%visible.neqv.visible)visibility_changed=.true.
+            call restore_patch_appearance(scene,kind,id,values(3:,i))
         end do
         if(visibility_changed)call refresh_studio_scene(scene,catalog)
     end subroutine restore_scene_properties
@@ -361,8 +434,7 @@ contains
 
         destination%visible=source%visible
         destination%revision=source%revision
-        destination%rgb=source%rgb
-        destination%opacity=source%opacity
+        destination%studio_material=source%studio_material
         associate(from=>source%patch,to=>destination%patch)
             to%valid=from%valid
             to%dimension=from%dimension
@@ -386,12 +458,10 @@ contains
         integer, intent(in) :: kind,variant
         type(studio_patch_catalog), intent(in), optional :: catalog
 
-        integer :: material(5)
-
         visible=.false.
         if(.not.single_patch_available(kind,variant,catalog))return
-        material=scene_patch_appearance(scene,kind,variant)
-        visible=material(1)==1
+        visible=variant>=2
+        if(scene_has_entry(scene,kind,variant))visible=scene%catalog(kind)%entries(variant)%visible
     end function studio_scene_is_visible
 
     subroutine studio_scene_set_visible(scene,kind,variant,visible,catalog)

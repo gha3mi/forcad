@@ -1359,6 +1359,7 @@ contains
         call build_coordinate_bar(stack,page,s)
         call build_alignment_strip(stack,page,s)
         call build_unit_strip(stack,page,s)
+        call build_material_strip(stack,page,s)
         call build_mesh_sizing_strip(s,stack,page)
         call build_refinement_bar(s,stack,page)
         call build_control_fields(s,stack,page,apply_control_values)

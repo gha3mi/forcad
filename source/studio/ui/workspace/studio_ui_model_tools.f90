@@ -1242,20 +1242,25 @@ contains
         logical :: saved
 
         changed=.false.
+        error='Select one patch or multipatch to set its appearance.'
+        if(s%home_active)return
+        if(allocated(s%selection%items).and.s%selection%count()/=1)return
         call selected_geometry(s,kind,variants,name)
-        error='Select a patch or assembly to set its appearance.'
         if(size(variants)==0)return
-        changed=commit_studio_material(s%document%scene,kind,variants,rgb,opacity,catalog=s%document%patches,saved=saved)
+        if(kind==1.and.(present(metallic).or.present(roughness)))then
+            error='Select a surface or volume to edit metallic or roughness.'
+            return
+        end if
+        changed=commit_studio_material(s%document%scene,kind,variants,rgb,opacity,s%document%patches,saved,metallic,roughness,reset)
         if(.not.saved)then
             error='Could not record the appearance edit in the history.'
             call s%status%showMessage(error,5000,warning=.true.)
             return
         end if
         if(changed)then
-            call sync_controls(s)
             call refresh_edit_actions(s)
             call sync_project_title(s)
-            call repaint_all(s)
+            call s%surface%update()
             call s%status%showMessage('Updated appearance · '//name,3500)
         end if
         error=''
@@ -1295,33 +1300,223 @@ contains
         end do
     end procedure select_workspace_mesh_cell
 
-    module procedure change_material
-        integer::kind,rgb(3),opacity
-        integer,allocatable::variants(:)
-        character(:),allocatable::name
-        type(QColor)::color
-        logical :: changed,saved
+    module procedure build_material_strip
+        use studio_tool_style, only: tool_row,tool_field,tool_shortcuts,exit_material
+        type(QHBoxLayout) :: row
+        type(QPushButton) :: dismiss
+        character(*),parameter :: names(*)=[character(9)::'Color','Opacity','Metallic','Roughness']
+        character(*),parameter :: hints(*)=[character(84)::'Base color · Enter #RRGGBB or choose a color.', &
+            'Opacity · 0% is transparent, 100% is opaque.', &
+            'Metallic · 0% is nonmetallic, 100% is fully metallic.', &
+            'Roughness · 0% gives sharp highlights, 100% gives broad highlights.']
+        integer :: i
 
-        call selected_geometry(s,kind,variants,name)
-        if(size(variants)==0)return
-        call get_studio_material(s%document%scene,kind,variants(1),rgb,opacity)
-        if(change_color)then
-            color=QColorDialog_getColor(QColor(rgb(1),rgb(2),rgb(3)),title='Object color',parent=s%window)
-            if(.not.color%isValid())return
-            changed=commit_studio_material(s%document%scene,kind,variants,rgb=[color%r,color%g,color%b],catalog=s%document%patches,saved=saved)
+        associate(m=>s%material)
+            m%bar=QWidget(parent)
+            call m%bar%setObjectName('studioMaterialBar')
+            call m%bar%setProperty('liveTool',.true.)
+            row=QHBoxLayout(m%bar)
+            call tool_row(row)
+            m%swatch=QPushButton('',m%bar)
+            call m%swatch%setAccessibleName('Choose base color')
+            call m%swatch%setFixedSize(26,26)
+            call set_status_hint(m%swatch,'Choose a base color')
+            call m%swatch%clicked%connect(choose_material_color,s)
+            call row%addWidget(m%swatch)
+            do i=1,size(m%field)
+                associate(field=>m%field(i))
+                    call row%addWidget(QLabel(trim(names(i))))
+                    field=QLineEdit(parent=m%bar)
+                    call field%setObjectName('studioMaterial'//trim(names(i)))
+                    call field%setAccessibleName(trim(names(i)))
+                    call set_status_hint(field,trim(hints(i)))
+                    call tool_field(field)
+                    call field%setFixedWidth(merge(92,56,i==1))
+                    call field%editingFinished%connect(finish_material_field,s)
+                    call row%addWidget(field)
+                    if(i>1)call row%addWidget(QLabel('%'))
+                end associate
+            end do
+            m%reset=QPushButton('Reset',m%bar)
+            call m%reset%setAccessibleName('Reset appearance')
+            call set_status_hint(m%reset,'Clear color, opacity and surface finish overrides.')
+            call m%reset%clicked%connect(reset_material,s)
+            call row%addWidget(m%reset)
+            call row%addStretch()
+            dismiss=QPushButton('')
+            call dismiss%setAccessibleName('Close material editor')
+            call set_status_hint(dismiss,'Close material editor · Esc')
+            call dismiss%clicked%connect(dismiss_material,s)
+            call s%strip%add_exit(dismiss,exit_material)
+            call tool_shortcuts(m%bar,s,dismiss_material)
+            call stack%addWidget(m%bar)
+        end associate
+    end procedure build_material_strip
+
+    logical function material_target_current(s) result(current)
+        type(studio_t),intent(in) :: s
+        current=.false.
+        if(.not.s%material%active.or.s%home_active.or.s%selected_mesh>0)return
+        if(allocated(s%selection%items).and.s%selection%count()/=1)return
+        if(s%material%document/=s%document%document_revision)return
+        current=all(s%material%target==[s%entity_kind,selected_patch_id(s),s%selected_multipatch])
+    end function
+
+    module procedure sync_material_strip
+        integer,allocatable :: variants(:)
+        character(:),allocatable :: name
+        integer :: kind,first(6),item(6),i
+        logical :: mixed(4)
+        character(7) :: display(4)
+
+        associate(m=>s%material)
+            if(.not.m%active.or.m%syncing)return
+            m%active=material_target_current(s)
+            if(m%active)then
+                call selected_geometry(s,kind,variants,name)
+                m%active=size(variants)>0
+            end if
+            if(.not.m%active)then
+                call sync_tool_row(s)
+                return
+            end if
+            ! Leave mixed and inherited properties blank. Only the edited field is committed.
+            mixed=.false.
+            do i=1,size(variants)
+                call get_studio_material(s%document%scene,kind,variants(i),item(:3),item(4),item(5),item(6))
+                if(i==1)first=item
+                mixed(1)=mixed(1).or.any(item(:3)/=first(:3))
+                mixed(2:)=mixed(2:).or.item(4:)/=first(4:)
+                if(all(mixed))exit
+            end do
+            display=''
+            if(.not.mixed(1))write(display(1),'("#",3z2.2)')first(:3)
+            first(4)=nint(first(4)*100.0_dp/255)
+            do i=2,size(display)
+                if(.not.mixed(i).and.first(i+2)>=0)display(i)=integer_text(first(i+2))
+            end do
+
+            ! A refresh from another command must not erase a field being typed.
+            m%syncing=.true.
+            if(display(1)/=m%displayed(1))then
+                if(mixed(1))then
+                    call m%swatch%setStyleSheet('')
+                else
+                    call m%swatch%setStyleSheet('background-color:'//display(1)//';')
+                end if
+            end if
+            do i=1,size(m%field)
+                call m%field(i)%setPlaceholderText(merge('Mixed','Auto ',mixed(i)))
+                call m%field(i)%setEnabled(i<=2.or.kind>1)
+                if(display(i)/=m%displayed(i))call m%field(i)%setText(trim(display(i)))
+            end do
+            m%displayed=display
+            m%syncing=.false.
+        end associate
+    end procedure sync_material_strip
+
+    module procedure change_material
+        integer :: kind,opacity,rgb(3)
+        integer,allocatable :: variants(:)
+        character(:),allocatable :: name,error
+        logical :: changed
+
+        if(edit)then
+            s%material%displayed='?'
+            s%material%document=s%document%document_revision
+            s%material%target=[s%entity_kind,selected_patch_id(s),s%selected_multipatch]
+            s%material%active=.true.
+            call sync_material_strip(s)
+            call sync_tool_row(s)
         else
-            opacity=merge(255,112,opacity<255)
-            changed=commit_studio_material(s%document%scene,kind,variants,opacity=opacity,catalog=s%document%patches,saved=saved)
+            call selected_geometry(s,kind,variants,name)
+            if(size(variants)==0)return
+            call get_studio_material(s%document%scene,kind,variants(1),rgb,opacity)
+            call set_workspace_material(s,changed,error,opacity=merge(255,112,opacity<255))
         end if
-        if(.not.saved)then
-            call s%status%showMessage('Could not record the appearance edit in the history.',5000,warning=.true.)
-            return
-        end if
-        if(.not.changed)return
-        call refresh_edit_actions(s)
-        call sync_project_title(s)
-        call s%status%showMessage('Updated appearance · '//name,3500)
     end procedure change_material
+
+    subroutine dismiss_material(data)
+        class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        s%material%active=.false.
+        call sync_tool_row(s)
+        call s%surface%setFocus()
+    end subroutine
+
+    subroutine reset_material(data)
+        class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
+        logical :: changed
+        character(:),allocatable :: error
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        if(.not.material_target_current(s))return
+        call set_workspace_material(s,changed,error,reset=.true.)
+    end subroutine
+
+    subroutine choose_material_color(data)
+        class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
+        type(QColor) :: color
+        logical :: changed
+        character(:),allocatable :: error
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        if(.not.material_target_current(s))return
+        color=QColorDialog_getColor(QColor(trim(s%material%displayed(1))),title='Base color',parent=s%window)
+        if(.not.color%isValid().or..not.material_target_current(s))return
+        call set_workspace_material(s,changed,error,rgb=[color%r,color%g,color%b])
+    end subroutine
+
+    subroutine finish_material_field(data)
+        class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
+        type(QColor) :: color
+        integer :: i,value,status
+        logical :: changed
+        character(:),allocatable :: text,error
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        if(.not.material_target_current(s).or.s%material%syncing)return
+        associate(m=>s%material)
+            do i=1,size(m%field)
+                text=trim(adjustl(m%field(i)%text()))
+                if(text/=m%displayed(i))exit
+            end do
+            if(i>size(m%field))return
+            changed=.false.
+            if(i==1)then
+                color=QColor(text)
+                error='Enter a color as #RRGGBB.'
+                if(len(text)==7.and.index(text,'#')==1.and.color%isValid())then
+                    call set_workspace_material(s,changed,error,rgb=[color%r,color%g,color%b])
+                end if
+            else
+                error='Enter a whole percentage from 0 to 100.'
+                if(len(text)>0.and.len(text)<=3.and.verify(text,'0123456789')==0)then
+                    read(text,*,iostat=status)value
+                    if(status==0.and.value<=100)then
+                        select case(i)
+                        case(2)
+                            call set_workspace_material(s,changed,error,opacity=nint(value*255.0_dp/100))
+                        case(3)
+                            call set_workspace_material(s,changed,error,metallic=value)
+                        case default
+                            call set_workspace_material(s,changed,error,roughness=value)
+                        end select
+                    end if
+                end if
+            end if
+            if(.not.changed)call m%field(i)%setText(trim(m%displayed(i)))
+            if(len(error)>0)call s%status%showMessage(error,4000,warning=.true.)
+        end associate
+    end subroutine
 
     module procedure generate_workspace_mesh
         type(debug) :: diagnostic

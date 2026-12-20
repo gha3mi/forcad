@@ -70,7 +70,15 @@ Under **View → Presets**, choose **Controls** to show the control lattice on s
 | Keep navigation responsive | Enable **Fast navigation** for a lighter preview during orbit, pan and zoom. The viewport restores the selected quality when movement stops. |
 | Interior mesh cells | [**Mesh → Cell layer**](../how-to/inspect-mesh-interior.html) |
 
-To change a patch’s color, select it in Scene and choose **View → Color**. **Translucent** lets you see overlapping geometry. Use the eye next to the Scene row to toggle visibility.
+Use the eye beside a Scene row to toggle visibility. **View → Translucent** lets you see overlapping geometry.
+
+### Edit a material
+
+Select a patch or multipatch in **Scene** and choose **View → Material**. Click the color swatch or enter `#RRGGBB`. **Opacity** ranges from 0% (transparent) to 100% (opaque).
+
+For shaded surfaces and volumes, set **Metallic** from 0% (nonmetal) to 100% (metal). Lower **Roughness** for sharper highlights or raise it for softer reflections. When both fields show **Auto**, Studio uses its usual CAD shading. Setting one uses 0% metallic or 50% roughness for the other until you edit it.
+
+Press **Enter** or leave a field to finish an edit. **Mixed** means the members have different values. Editing that field changes only that property across the multipatch. **Reset** clears all appearance overrides. Each edit takes one **Undo**.
 
 ### Customize viewport quality
 

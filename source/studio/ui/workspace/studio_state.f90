@@ -118,6 +118,16 @@ module studio_state
         logical :: snapped=.false.,numeric=.false.
     end type viewport_transform_t
 
+    type :: material_controls
+        type(QWidget) :: bar
+        type(QPushButton) :: swatch,reset
+        type(QLineEdit) :: field(4)
+        character(7) :: displayed(4)=''
+        integer :: target(3)=0
+        integer(int64) :: document=-1
+        logical :: active=.false.,syncing=.false.
+    end type
+
     type :: unit_controls
         type(QWidget) :: bar
         type(QComboBox) :: model,display
@@ -379,6 +389,7 @@ module studio_state
         type(frame_alignment), allocatable :: alignment
         type(coordinate_fields), allocatable :: coordinates
         type(unit_controls), allocatable :: unit_tool
+        type(material_controls), allocatable :: material
         logical :: transform_visible=.false.
         type(interface_review),allocatable :: interfaces
         integer(int64) :: interface_serial=0
@@ -673,7 +684,7 @@ contains
         ! Keep the Qt control trees out of the inline workspace layout. They belong
         ! to the window and must retain their handles when a project is reset.
         if(.not.allocated(s%widgets))then
-            allocate(s%widgets,s%inspector,s%parameters,s%strip)
+            allocate(s%widgets,s%inspector,s%parameters,s%strip,s%material)
             allocate(s%alignment,s%coordinates,s%unit_tool,s%control_fields)
             allocate(s%tool,s%copy_tool,s%fill_tool,s%extraction)
             allocate(s%deformation,s%mesh_tool,s%refinement,s%join_bar)
@@ -761,7 +772,8 @@ contains
     end function
 
     subroutine sync_tool_row(s)
-        use studio_tool_style, only: exit_coordinates
+        use studio_tool_style, only: exit_coordinates,exit_material
+        use studio_commands, only: color_command
         use studio_commands, only: frame_create_command,affine_geometry_command
         use studio_tool_style, only: exit_refinement
         use studio_commands, only: frame_align_command,units_command
@@ -781,6 +793,7 @@ contains
         tab=s%widgets%ribbon_tabs%currentIndex()
         ! A scene replacement clears the mode before the inspector refreshes.
         if(s%transform_mode==0)s%transform_visible=.false.
+        if(s%material%active)s%material%active=.not.s%home_active.and.s%material%document==s%document%document_revision
         if(s%unit_tool%active)then
             associate(d=>s%document,u=>s%unit_tool)
                 u%active=.not.s%home_active.and.u%document==d%document_revision.and.all(u%initial==[d%model_unit,d%display_unit])
@@ -808,6 +821,9 @@ contains
         else if(s%alignment%active)then
             active=exit_align
             command=frame_align_command
+        else if(s%material%active)then
+            active=exit_material
+            command=color_command
         else if(s%unit_tool%active)then
             active=exit_units
             command=units_command
@@ -852,6 +868,7 @@ contains
         call s%coordinates%bar%setVisible(active==exit_coordinates)
         call s%alignment%bar%setVisible(active==exit_align)
         call s%unit_tool%bar%setVisible(active==exit_units)
+        call s%material%bar%setVisible(active==exit_material)
         call s%fill_tool%bar%setVisible(active==exit_fill)
         call s%copy_tool%bar%setVisible(active==exit_copy)
         if(.not.s%refinement%bar%isNull())call s%refinement%bar%setVisible(active==exit_refinement)

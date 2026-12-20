@@ -614,7 +614,7 @@ contains
             call ribbon_action(row,group,s%viewport_grid,'studioGroundGridButton','Grid',column=column)
             call ribbon_group(groups,'Appearance',group,row,priority=1)
             call ribbon_column(row,column)
-            call ribbon_command(row,group,'Object color…','',color_command,37,'Color','studioObjectColorButton',column=column)
+            call ribbon_command(row,group,'Material','',color_command,37,'Material','studioObjectColorButton',column=column)
             call ribbon_command(row,group,'Translucent','',translucent_command,21,'Translucent','studioTranslucentButton',column=column)
             call ribbon_column(row,column)
             call make_command(s%surface,'Show or hide selection','Ctrl+Shift+H',s,toggle_patch_visibility_command,31,controls%view_visibility_action)

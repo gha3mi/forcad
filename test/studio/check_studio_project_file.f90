@@ -8,6 +8,8 @@ module forcad_test_studio_project_file
     use studio_project_file, only: save_project_document, open_project_document, reset_project_document
     use studio_single_patch, only: single_patch_name, single_patch_available
     use studio_units, only: unit_cm, unit_mm
+    use studio_scene, only: refresh_studio_scene, get_studio_material, set_studio_material
+    use studio_project_stream, only: integer_units, read_text
     use studio_fortran_export, only: export_project_fortran
     implicit none
     private
@@ -27,7 +29,7 @@ contains
         character(len('ForCAD Studio project')) :: signature
         integer :: rank, id, unit, status, file_version
         logical :: public_api, volume, depends_on_studio
-        integer :: metadata(14), design_unit, position, bytes
+        integer :: metadata(14), design_unit, position, bytes, rgb(3), opacity, metallic, roughness, flag
         character(:), allocatable :: records
 
         project = output_dir//'round trip.fcad'
@@ -66,7 +68,7 @@ contains
         inquire(unit, pos=position, size=bytes)
         allocate(character(bytes-position+1) :: records)
         read(unit) records
-        write(unit,pos=1) signature, file_version + 1
+        write(unit,pos=1) signature, huge(file_version)
         close(unit)
         call open_project_document(loaded, project, error)
         call ut%test(ti)%check(name="FCAD rejects an unknown format version", group="studio_project_file", &
@@ -120,6 +122,28 @@ contains
             res=depends_on_studio, expected=.false.)
         ti = ti + 1
         call export_folder%delete()
+
+        call refresh_studio_scene(doc%scene,doc%patches)
+        call set_studio_material(doc%scene,3,id,[45,67,89],170,roughness=0)
+        call save_project_document(doc,project,error)
+        if(len(error)>0)error stop error
+        call open_project_document(loaded,project,error)
+        call get_studio_material(loaded%scene,3,id,rgb,opacity,metallic,roughness)
+        call ut%test(ti)%check(name="An explicit zero finish survives separately from an unset property",group="studio_project_file", &
+            res=len(error)==0.and.all(rgb==[45,67,89]).and.opacity==170.and.metallic==-1.and.roughness==0,expected=.true.)
+        ti=ti+1
+        open(newunit=unit,file=project,status='old',access='stream',form='unformatted',action='readwrite')
+        read(unit) signature,file_version,metadata,design_unit,flag
+        call read_text(unit,records,status)
+        if(file_version/=3.or.status/=0.or.flag/=1)error stop 'Unexpected finish record header'
+        inquire(unit,pos=position)
+        write(unit,pos=position+5*integer_units)101
+        close(unit)
+        call open_project_document(loaded,project,error)
+        call get_studio_material(loaded%scene,3,id,rgb,opacity,metallic,roughness)
+        call ut%test(ti)%check(name="Out-of-range finish rejects the file without replacing the open project",group="studio_project_file", &
+            res=len(error)>0.and.metallic==-1.and.roughness==0.and.all(rgb==[45,67,89]),expected=.true.)
+        ti=ti+1
     end subroutine run_studio_project_file_tests
 
 end module forcad_test_studio_project_file

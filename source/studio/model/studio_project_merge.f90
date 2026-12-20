@@ -6,7 +6,7 @@ module studio_project_merge
     use studio_mesh, only: studio_mesh_t
     use studio_multipatch, only: multipatch_draft
     use studio_multipatch_collection, only: multipatch_collection, count_multipatches, restore_multipatch_definitions
-    use studio_scene, only: refresh_studio_scene, frame_studio_scene
+    use studio_scene, only: refresh_studio_scene, frame_studio_scene, scene_patch_appearance, restore_patch_appearance
     use studio_selection, only: selection_target_t, selection_patch, selection_control, selection_assembly, selection_mesh
     use studio_single_patch, only: studio_patch_catalog, undo_single_patch, studio_native_patch, single_patch_count, single_patch_available, &
         single_patch_name, single_patch_mesh_revision, studio_patch_resolution, copy_single_patch_geometry, publish_native_patches
@@ -348,11 +348,7 @@ contains
             do id=1,min(size(patch_ids,1),size(source%scene%catalog(rank)%entries))
                 variant=patch_ids(id,rank)
                 if(variant==0)cycle
-                associate(old=>source%scene%catalog(rank)%entries(id),new=>destination%scene%catalog(rank)%entries(variant))
-                    new%visible=old%visible
-                    new%rgb=old%rgb
-                    new%opacity=old%opacity
-                end associate
+                call restore_patch_appearance(destination%scene,rank,variant,scene_patch_appearance(source%scene,rank,id))
             end do
         end do
     end subroutine restore_transferred_appearance

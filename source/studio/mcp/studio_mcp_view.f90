@@ -29,7 +29,8 @@ module studio_mcp_view
         mesh_pick_command, mesh_shaded_command, mesh_only_command, select_tool_command, orbit_tool_command, &
         box_selection_command, lasso_selection_command, pick_mode_base, pick_controls_command, pick_multipatch_command, &
         snap_off_command, snap_vertex_command, snap_closest_command,snap_grid_command,control_drag_base, show_knots_command, domain_probe_command, domain_select_command
-    use studio_mcp_arguments, only: insert_numbers,only_fields, bounded_integer, integer_array_arg, optional_boolean, number_arg, axis_number,constraint_keys,unit_name
+    use studio_mcp_arguments, only: insert_numbers,only_fields,bounded_integer,optional_boolean,number_arg, &
+        axis_number,constraint_keys,unit_name
     use studio_mcp_inspection, only: describe_selection, describe_probe, patch_identity, assembly_identity, mesh_identity, &
         active_rank, patch_kind
     use studio_viewport_camera, only: viewport_camera, workspace_view_bounds, prepare_camera, &
@@ -120,19 +121,24 @@ contains
         type(QJsonObject),intent(in) :: args
         type(QJsonObject),intent(inout) :: result
         character(:),allocatable,intent(out) :: error
-        integer,allocatable :: rgb(:),opacity
+        type(QJsonArray) :: channels
+        integer,allocatable :: rgb(:),opacity,metallic,roughness
         logical :: changed
 
-        error='Supply RGB channels or opacity with integer values from 0 to 255.'
-        if(.not.only_fields(args,'|rgb|opacity|').or.args%isEmpty())return
-        if(args%contains('rgb'))then
-            if(.not.integer_array_arg(args,'rgb',rgb,3,3,255,minimum=0))return
+        ! Both direct and named operations validate the tool schema before dispatch.
+        if(args%boolValue('reset'))then
+            call set_workspace_material(s,changed,error,reset=.true.)
+        else
+            if(args%contains('rgb'))then
+                channels=args%arrayValue('rgb')
+                rgb=channels%toInts()
+                call channels%delete()
+            end if
+            if(args%contains('opacity'))opacity=args%intValue('opacity')
+            if(args%contains('metallic'))metallic=args%intValue('metallic')
+            if(args%contains('roughness'))roughness=args%intValue('roughness')
+            call set_workspace_material(s,changed,error,rgb,opacity,metallic,roughness)
         end if
-        if(args%contains('opacity'))then
-            opacity=bounded_integer(args,'opacity',0,255)
-            if(opacity<0)return
-        end if
-        call set_workspace_material(s,changed,error,rgb,opacity)
         if(len(error)>0)return
         call result%insert('changed',changed)
         call describe_selection(s,result)

@@ -270,7 +270,7 @@ module studio_command_registry
         command_entry(wireframe_layer_command, 'display.wire-layer', 'Face grid', view_action, 'display wire overlay surface volume parameter lattice', alternate_id=viewport_layer_base+1, glyph=icon_face_grid, switch=.true.), &
         command_entry(viewport_layer_base+parameter_lines_layer-1, 'display.parameter-lines', 'Parameter lines', view_action, 'display guides isocurves sample selection', glyph=24, switch=.true.), &
         command_entry(world_grid_command, 'display.ground-grid', 'Working grid', view_action, 'display viewport work plane', glyph=12, switch=.true.), &
-        command_entry(color_command, 'display.color', 'Object color', 'set_material', 'appearance shading material rgb', caption='Object color…', glyph=37), &
+        command_entry(color_command, 'display.color', 'Material', 'set_material', 'object color appearance shading metallic roughness opacity rgb', glyph=37), &
         command_entry(translucent_command, 'display.translucency', 'Translucent', edit_action, 'material color opaque transparent', glyph=icon_translucent), &
         command_entry(project_isolate_command, 'display.isolate', 'Isolate selection', view_action, 'hide other objects visibility scene', glyph=icon_isolate), &
         command_entry(project_show_all_command, 'display.show-all', 'Show all objects', edit_action, 'reveal unhide geometry and meshes visibility scene', caption='Show all', glyph=31), &

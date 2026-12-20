@@ -151,6 +151,7 @@ contains
         call check('The approved operation commits exactly once',result%boolValue('ok').and. &
             single_patch_count(2,w%document%patches)==initial+1)
         call result%delete()
+        call material_operations()
         call submit('{"command":"model.move","arguments":{"offset":[0,0,5]}}')
         call wait_for_review()
         call activate_command(w,undo_patch_command)
@@ -186,6 +187,67 @@ contains
             ti=ti+1
         end subroutine check
 
+
+        subroutine material_operations()
+            use studio_scene,only: get_studio_material
+            character(*),parameter :: finish='{"command":"display.color","arguments":'// &
+                '{"rgb":[45,92,107],"opacity":192,"metallic":100,"roughness":25}}'
+            character(64),parameter :: invalid(*)=[character(64)::'{}','{"metallic":-1}','{"roughness":101}', &
+                '{"metallic":2.5}','{"reset":false}','{"reset":true,"roughness":20}']
+            type(QJsonObject) :: selection
+            integer(int64) :: initial_stamp,finish_stamp,partial_stamp
+            integer :: i,id,rgb(3),opacity,metallic,roughness
+            logical :: refused
+
+            id=active_patch_id(2,w%document%patches)
+            initial_stamp=document_undo_stamp(w%document)
+            refused=.true.
+            do i=1,size(invalid)
+                name='set_material'
+                args=object(trim(invalid(i)))
+                call prepare_operation(w,name,args,error)
+                refused=refused.and.len(error)>0
+                call args%delete()
+            end do
+            call check('Invalid percentages and ambiguous resets fail before review',refused)
+            call submit(finish)
+            call wait_for_review()
+            call check('Review shows finish percentages before the edit',index(review,'100%')>0.and.index(review,'25%')>0.and. &
+                document_undo_stamp(w%document)==initial_stamp)
+            call decide_studio_mcp_approval(.true.)
+            call receive()
+            finish_stamp=document_undo_stamp(w%document)
+            selection=result%objectValue('selection')
+            call check('Approved edits expose finish percentages',result%boolValue('ok').and.result%boolValue('changed').and. &
+                finish_stamp/=initial_stamp.and.selection%intValue('metallic')==100.and.selection%intValue('roughness')==25)
+            call selection%delete()
+            call result%delete()
+            call issue(finish)
+            call check('Repeating a finish adds no Undo',result%boolValue('ok').and..not.result%boolValue('changed',.true.).and. &
+                document_undo_stamp(w%document)==finish_stamp)
+            call result%delete()
+            args=object('{"roughness":0}')
+            call execute_operation(w,'set_material',args,result)
+            call args%delete()
+            partial_stamp=document_undo_stamp(w%document)
+            call get_studio_material(w%document%scene,2,id,rgb,opacity,metallic,roughness)
+            call check('Roughness preserves omitted fields',result%boolValue('ok').and.partial_stamp/=finish_stamp.and. &
+                roughness==0.and.metallic==100.and.opacity==192.and.all(rgb==[45,92,107]))
+            call result%delete()
+            call issue('{"command":"display.color","arguments":{"reset":true}}')
+            selection=result%objectValue('selection')
+            call check('Reset removes finish overrides',result%boolValue('ok').and.result%boolValue('changed').and. &
+                selection%intValue('opacity')==255.and..not.selection%contains('metallic').and..not.selection%contains('roughness'))
+            call selection%delete()
+            call result%delete()
+            call activate_command(w,undo_patch_command)
+            call get_studio_material(w%document%scene,2,id,rgb,opacity,metallic,roughness)
+            call check('Undo restores color, opacity and finish',document_undo_stamp(w%document)==partial_stamp.and. &
+                roughness==0.and.metallic==100.and.opacity==192.and.all(rgb==[45,92,107]))
+            call activate_command(w,undo_patch_command)
+            call activate_command(w,undo_patch_command)
+            call check('Undo of both edits returns to the original surface',document_undo_stamp(w%document)==initial_stamp)
+        end subroutine material_operations
 
         subroutine parameter_operations()
             use studio_document, only: studio_document_t

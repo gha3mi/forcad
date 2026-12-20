@@ -8,7 +8,9 @@ module studio_project_file
     use studio_single_patch, only: studio_patch_catalog,allocate_studio_patch_catalog,stage_studio_patch, &
         install_studio_patch_catalog,studio_patch_is_staged,studio_patch_resolution,single_patch_count, &
         single_patch_available,active_patch_id,single_patch_name,copy_single_patch_geometry,single_patch_revision
-    use studio_scene, only: studio_scene_t,frame_studio_scene,clear_material_history,move_studio_scene,scene_patch_appearance
+    use studio_scene, only: studio_scene_t,frame_studio_scene,clear_material_history,move_studio_scene, &
+        scene_patch_appearance,restore_patch_appearance
+    use studio_property_stream, only: appearance_fields,valid_appearance
     use studio_multipatch, only: multipatch_draft
     use studio_multipatch_stream, only: write_group,read_group
     use studio_multipatch_collection, only: multipatch_collection,count_multipatches,restore_multipatch_definitions,clear_multipatch_history
@@ -48,7 +50,8 @@ module studio_project_file
     end type patch_record
 
     character(*), parameter :: signature='ForCAD Studio project'
-    integer, parameter :: version=2,endian_marker=int(z'01020304')
+    integer, parameter :: version=3,endian_marker=int(z'01020304')
+    integer, parameter :: fields_by_version(version)=[5,5,appearance_fields]
 
 contains
     subroutine reset_project_document(document,include_templates)
@@ -182,13 +185,36 @@ contains
         removed=QDir_removeRecursively(staging)
     end subroutine save_studio_project
 
+    ! Use the v2 layout until the first assigned finish. An empty or deleted
+    ! slot must not upgrade a document when it is saved again.
+    integer function document_version(scene,counts,catalog) result(number)
+        type(studio_scene_t),intent(in) :: scene
+        integer,intent(in) :: counts(3)
+        type(studio_patch_catalog),intent(in),optional :: catalog
+        integer :: kind,id
+
+        number=2
+        do kind=1,3
+            if(.not.allocated(scene%catalog(kind)%entries))cycle
+            associate(entries=>scene%catalog(kind)%entries)
+                do id=1,min(counts(kind),size(entries))
+                    if(entries(id)%metallic==-1.and.entries(id)%roughness==-1)cycle
+                    if(.not.single_patch_available(kind,id,catalog))cycle
+                    number=3
+                    return
+                end do
+            end associate
+        end do
+    end function document_version
+
     subroutine write_document(unit,scene,collection,units_id,display_unit,templates,status,catalog)
         integer, intent(in) :: unit,units_id,display_unit,templates
         type(studio_scene_t), intent(in) :: scene
         type(multipatch_collection), intent(in) :: collection
         integer, intent(out) :: status
         type(studio_patch_catalog), intent(in), optional :: catalog
-        integer :: counts(3),selection(3),kind,variant,index,present_flag,material(5)
+        integer :: counts(3),selection(3),kind,variant,index,present_flag,material(appearance_fields)
+        integer :: file_version,fields
         integer,allocatable :: bindings(:,:)
         class(*), allocatable :: geometry
         character(:), allocatable :: name
@@ -197,7 +223,9 @@ contains
         if(.not.valid_unit_id(units_id).or..not.valid_unit_id(display_unit))return
         counts=[(single_patch_count(kind,catalog=catalog),kind=1,3)]
         selection=[(active_patch_id(kind,catalog=catalog),kind=1,3)]
-        write(unit,iostat=status)signature,version,endian_marker,storage_size(0),storage_size(0.0_rk), &
+        file_version=document_version(scene,counts,catalog)
+        fields=fields_by_version(file_version)
+        write(unit,iostat=status)signature,file_version,endian_marker,storage_size(0),storage_size(0.0_rk), &
             storage_size(0.0_c_double),units_id,display_unit,templates,counts,selection,count_multipatches(collection)
         if(status/=0)return
         call write_project_design(unit,catalog,bindings,status)
@@ -217,7 +245,11 @@ contains
                 material=scene_patch_appearance(scene,kind,variant)
                 call write_text(unit,name,status)
                 if(status/=0)return
-                write(unit,iostat=status)material,studio_patch_resolution(kind,variant,catalog=catalog)
+                if(.not.valid_appearance(kind,material))then
+                    status=1
+                    return
+                end if
+                write(unit,iostat=status)material(:fields),studio_patch_resolution(kind,variant,catalog=catalog)
                 if(status/=0)return
                 if(present_flag>1)cycle
                 call copy_single_patch_geometry(kind,variant,geometry,catalog=catalog)
@@ -341,7 +373,7 @@ contains
         integer :: file_version,endian,integer_bits,kernel_bits,ui_bits,counts(3),selection(3),groups,kind,variant
         integer,parameter :: batch_size=128
         type(patch_record),allocatable :: batch(:)
-        integer :: status,index,member,first,n,i
+        integer :: status,index,member,first,n,i,fields
         integer(int64) :: done,total
 
         error='This file is not a ForCAD Studio project.'
@@ -349,7 +381,7 @@ contains
         if(status/=0)return
         if(header/=signature)return
         error='This ForCAD Studio project version or numeric encoding is unsupported.'
-        if((file_version/=1.and.file_version/=version).or.endian/=endian_marker)return
+        if(file_version<1.or.file_version>version.or.endian/=endian_marker)return
         if(integer_bits/=storage_size(0).or.kernel_bits/=storage_size(0.0_rk).or.ui_bits/=storage_size(0.0_c_double))return
         error='The project file is incomplete or contains invalid document data.'
         read(unit,iostat=status)units_id,display_unit,templates,counts,selection,groups
@@ -361,7 +393,8 @@ contains
         if(sum(int(counts,int64))+5_int64*groups>remaining_file_units(unit)/integer_units)return
         call allocate_studio_patch_catalog(staged,counts,selection,status)
         if(status/=0)return
-        if(file_version==version)then
+        fields=fields_by_version(file_version)
+        if(file_version>=2)then
             error='Invalid or incomplete project design.'
             call read_project_design(unit,staged,counts,status)
             if(status/=0)return
@@ -376,7 +409,7 @@ contains
                 n=min(batch_size,counts(kind)-first+1)
                 allocate(batch(n))
                 do i=1,n
-                    call read_patch_record(unit,kind,first+i-1,scene,staged,batch(i),status)
+                    call read_patch_record(unit,kind,first+i-1,fields,scene,staged,batch(i),status)
                     if(status/=0)return
                 end do
                 !$omp parallel do default(none) shared(batch,staged,scene,first,kind,n) &
@@ -422,14 +455,14 @@ contains
         error=''
     end subroutine read_document
 
-    subroutine read_patch_record(unit,kind,variant,scene,staged,record,status)
+    subroutine read_patch_record(unit,kind,variant,fields,scene,staged,record,status)
         type(studio_patch_catalog),intent(inout) :: staged
         type(studio_native_patch) :: object
-        integer,intent(in) :: unit,kind,variant
+        integer,intent(in) :: unit,kind,variant,fields
         type(studio_scene_t),intent(inout) :: scene
         type(patch_record),intent(out) :: record
         integer,intent(out) :: status
-        integer :: present_flag,material(5),id
+        integer :: present_flag,material(appearance_fields),id
 
         read(unit,iostat=status)present_flag
         if(status/=0)return
@@ -448,11 +481,11 @@ contains
         end if
         call read_text(unit,record%name,status)
         if(status/=0)return
-        read(unit,iostat=status)material,record%resolution
+        material=-1
+        read(unit,iostat=status)material(:fields),record%resolution
         if(status/=0)return
         status=1
-        if(material(1)<0.or.material(1)>1.or.material(5)<0.or.material(5)>255)return
-        if(any(material(2:4)>255).or.(any(material(2:4)<0).and..not.all(material(2:4)==-1)))return
+        if(.not.valid_appearance(kind,material))return
         if(any(record%resolution<0))return
         if(.not.indexable_shape(max(17,record%resolution(:kind))))return
         if(id>0)then
@@ -464,11 +497,7 @@ contains
             call read_patch(unit,kind,record%geometry,status)
             if(status/=0)return
         end if
-        associate(entry=>scene%catalog(kind)%entries(variant))
-            entry%visible=material(1)==1
-            entry%rgb=material(2:4)
-            entry%opacity=material(5)
-        end associate
+        call restore_patch_appearance(scene,kind,variant,material)
     end subroutine read_patch_record
 
 end module studio_project_file

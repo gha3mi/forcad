@@ -8,8 +8,7 @@ module studio_geometry_operations
         rename_single_patch, commit_single_patch_split, commit_single_patch_extract, &
         copy_single_patch_geometry, publish_native_patches,set_active_patch
     use studio_multipatch_collection, only: count_multipatches, refresh_multipatch, multipatch_contains,split_assembly_member
-    use studio_scene, only: refresh_studio_scene, studio_scene_is_visible, studio_scene_set_visible, &
-        get_studio_material, set_studio_material
+    use studio_scene, only: refresh_studio_scene, studio_scene_is_visible, studio_scene_set_visible, copy_studio_material
     use studio_presentation_text, only: number_text
     implicit none(type, external)
     private
@@ -81,7 +80,7 @@ contains
         integer, intent(out) :: created
         character(:), allocatable, intent(out) :: error
         integer, allocatable, optional, intent(out) :: split_members(:,:)
-        integer :: rgb(3),opacity,group,i
+        integer :: group,i
         integer,allocatable :: children(:,:)
         logical :: source_visible
 
@@ -96,9 +95,8 @@ contains
                 if(len(error)>0)return
                 call refresh_studio_scene(document%scene,catalog=document%patches)
                 do i=1,size(children,2)
-                    call get_studio_material(document%scene,kind,children(1,i),rgb,opacity)
                     source_visible=studio_scene_is_visible(document%scene,kind,children(1,i),catalog=document%patches)
-                    call set_studio_material(document%scene,kind,children(2,i),rgb,opacity)
+                    call copy_studio_material(document%scene,kind,children(1,i),children(2,i))
                     call studio_scene_set_visible(document%scene,kind,children(2,i),source_visible,catalog=document%patches)
                 end do
                 if(present(split_members))call move_alloc(children,split_members)
@@ -107,7 +105,6 @@ contains
             end do
         end if
         source_visible=studio_scene_is_visible(document%scene,kind,source,catalog=document%patches)
-        call get_studio_material(document%scene,kind,source,rgb,opacity)
         if(splitting)then
             call commit_single_patch_split(kind,axis,lower,created,error,catalog=document%patches,patch_id=source,diagnostic=diagnostic)
         else
@@ -115,7 +112,7 @@ contains
         end if
         if(len(error)>0.or.created==0)return
         call refresh_studio_scene(document%scene,catalog=document%patches)
-        call set_studio_material(document%scene,kind,created,rgb,opacity)
+        call copy_studio_material(document%scene,kind,source,created)
         if(splitting)then
             call studio_scene_set_visible(document%scene,kind,created,source_visible,catalog=document%patches)
             if(present(split_members))split_members=reshape([source,created],[2,1])

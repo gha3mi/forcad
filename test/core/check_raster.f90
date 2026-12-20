@@ -246,6 +246,7 @@ contains
             group='forcad_raster',res=ok,expected=.true.)
         ti=ti+1
         call check_grid_lighting(ut,ti)
+        call check_surface_material(ut,ti)
         call band%initialize(12,7,rows=[8,9])
         call ut%test(ti)%check(name='A band entirely outside the viewport has no pixel storage', &
             group='forcad_raster',res=band%ready(),expected=.false.)
@@ -253,26 +254,40 @@ contains
     end subroutine run_raster_tests
 
     subroutine check_grid_lighting(ut,ti)
-        use forcad_raster, only: face_raster,raster_sample_counts,grid_lighting,render_grid,shade_grid_colors
+        use forcad_raster, only: grid_lighting
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
-        type(face_raster) :: reference,band
         type(grid_lighting) :: lighting
+
+        lighting=grid_lighting(2.0_real64,[real(real64)::128,90,160],[real(real64)::220,195,90],0.3_real64)
+        call ut%test(ti)%check(name='On-demand grid lighting preserves colors and depths across bands, subpixel cells and cache reuse', &
+            group='forcad_raster',res=matching_grid_shades(lighting),expected=.true.)
+        ti=ti+1
+        lighting%metallic=0.8_real64
+        lighting%roughness=0.25_real64
+        call ut%test(ti)%check(name='Material grid lighting matches precomputed shades and depths for every sample count', &
+            group='forcad_raster',res=matching_grid_shades(lighting),expected=.true.)
+        ti=ti+1
+    end subroutine check_grid_lighting
+
+    logical function matching_grid_shades(lighting) result(ok)
+        use forcad_raster, only: face_raster,raster_sample_counts,grid_lighting,render_grid,shade_grid_colors
+        type(grid_lighting),intent(in) :: lighting
+        type(face_raster) :: reference,band
         integer,parameter :: width=257,height=13
         real(real64) :: grid(3,width*height)
         real(real64),allocatable :: colors(:,:)
         integer(int32) :: pixels(12),expected(12)
         integer :: i,j,lane,x,y,step
-        logical :: ok
 
-        lighting=grid_lighting(2.0_real64,[real(real64)::128,90,160],[real(real64)::220,195,90],0.3_real64)
         do j=1,height
             do i=1,width
                 grid(:,i+(j-1)*width)=[4.0_real64+i/16.0_real64,8.0_real64+j, &
                     sin(i*0.19_real64)*cos(j*0.4_real64)]
             end do
         end do
-        call shade_grid_colors(grid,[width,height],lighting%scale,lighting%base,lighting%tint,lighting%amount,colors)
+        call shade_grid_colors(grid,[width,height],lighting%scale,lighting%base,lighting%tint,lighting%amount,colors, &
+            lighting%metallic,lighting%roughness)
         ok=.true.
         do lane=1,size(raster_sample_counts)
             do step=1,2
@@ -293,10 +308,60 @@ contains
                 end do
             end do
         end do
-        call ut%test(ti)%check(name='On-demand grid lighting preserves colors and depths across bands, subpixel cells and cache reuse', &
+    end function matching_grid_shades
+
+    subroutine check_surface_material(ut,ti)
+        use forcad_raster, only: shade_sample_grid
+        use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        real(real64),parameter :: zero=0.0_real64,one=1.0_real64,half=0.5_real64,tol=1.0e-9_real64
+        real(real64),parameter :: base(3)=[real(real64)::0,5,200],tint(3)=[real(real64)::90,60,30]
+        real(real64) :: grid(3,4),cad(3),key(3),normal(3)
+        real(real64),allocatable :: colors(:,:),metal(:,:),matte(:,:)
+        logical :: ok
+
+        grid(1,:)=[0,1,0,1]
+        grid(2,:)=[0,0,1,1]
+        grid(3,:)=0
+        colors=shade_sample_grid(grid,[2,2],one,base,tint,zero)
+        cad=(0.56_real64+0.40_real64*0.808_real64+0.13_real64*0.54_real64)*base+24*0.948_real64**16
+        call ut%test(ti)%check(name='An unassigned surface keeps the original CAD lighting',group='forcad_raster', &
+            res=maxval(abs(colors-spread(cad,2,4)))<tol,expected=.true.)
+        ti=ti+1
+
+        ! Low and high sRGB channels exercise both transfer function branches.
+        metal=shade_sample_grid(grid,[2,2],one,base,tint,zero,metallic=one)
+        colors=shade_sample_grid(grid,[2,2],one,base,tint,zero,roughness=half)
+        ok=maxval(abs(metal(:,1)-[0.005434844115_real64,4.514159218689_real64,158.180127528826_real64]))<tol
+        ok=ok.and.maxval(abs(colors(:,1)-[52.416303910594_real64,53.693751334137_real64,172.072338729378_real64]))<tol
+        call ut%test(ti)%check(name='Metal and dielectric response use linear light and independent channel defaults', &
             group='forcad_raster',res=ok,expected=.true.)
         ti=ti+1
-    end subroutine check_grid_lighting
+
+        colors=shade_sample_grid(grid,[2,2],one,base,tint,half,one,half)
+        call ut%test(ti)%check(name='Selection tint is applied after material shading in display space',group='forcad_raster', &
+            res=maxval(abs(colors-half*(metal+spread(tint,2,4))))<tol,expected=.true.)
+        ti=ti+1
+
+        ! Aim the normal at the key light half vector, where a mirror lobe peaks.
+        key=[-0.38_real64,-0.45_real64,0.808_real64]
+        normal=key/norm2(key)+[zero,zero,one]
+        grid(3,:)=-(grid(1,:)*normal(1)+grid(2,:)*normal(2))/normal(3)
+        metal=shade_sample_grid(grid,[2,2],one,base,tint,zero,one,zero)
+        matte=shade_sample_grid(grid,[2,2],one,base,tint,zero,one,one)
+        ok=all(ieee_is_finite(metal)).and.minval(metal)>=zero.and.maxval(metal)<=255
+        call ut%test(ti)%check(name='At mirror alignment a polished surface has a bounded, brighter highlight',group='forcad_raster', &
+            res=ok.and.all(metal(3,:)>matte(3,:)),expected=.true.)
+        ti=ti+1
+
+        grid=zero
+        colors=shade_sample_grid(grid,[2,2],one,base,tint,zero,zero,zero)
+        ok=all(ieee_is_finite(colors)).and.minval(colors)>=zero.and.maxval(colors)<=255
+        call ut%test(ti)%check(name='Degenerate grid normals keep material shading finite',group='forcad_raster', &
+            res=ok,expected=.true.)
+        ti=ti+1
+    end subroutine check_surface_material
 
     subroutine draw_test_faces(buffer)
         use forcad_raster, only: face_raster
