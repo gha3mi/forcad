@@ -113,6 +113,16 @@ Offsets are fractions of a tile. **Turn °** rotates counterclockwise. Choose **
 
 Use images you have permission to share. Studio accepts opaque PNG and JPEG files up to 64 MiB, 8,192 pixels per axis and 16,777,216 pixels total. The project reserves space for up to 1,024 image IDs and 256 MiB including filtering levels. Clearing the last link lets Studio compress the image in memory. Its ID and storage reservation stay available for Undo until the project closes. [Saving](../how-to/save-project.html) embeds only images still linked to materials.
 
+### Generate a texture from a formula
+
+With a named material assigned, open **View → Material → Field**. Enter `frac(8*u)` and press **Enter** for eight repeating gradients. Clear the formula to remove the field. An invalid edit keeps the previous texture.
+
+- `u` runs from left to right and `v` from bottom to top across one tile. Both range from 0 to 1.
+- `frac(x)` repeats a ramp, `mix(a,b,t)` blends from a to b as t goes from 0 to 1, and `noise(x,y)` gives smooth, repeatable variation.
+- Use up to 256 characters and return a unitless intensity from 0 (black) to 1 (the material color). For a mottled gradient try `mix(u,v,noise(4*u,4*v))`.
+
+Studio samples the formula once into a 256 × 256 image. [Map it](#map-a-texture) like an imported image. The project saves both the editable formula and its pixels.
+
 ### Adjust project lighting
 
 Select a shaded surface or volume and choose **View → Material → Lighting**. The settings affect every surface and volume with **Metallic** or **Roughness** set. Ordinary CAD shading keeps its original lighting.
@@ -121,10 +131,10 @@ Select a shaded surface or volume and choose **View → Material → Lighting**.
 | --- | --- |
 | **EV** | Exposure from −8 to 8 stops. Each additional stop doubles the light before display conversion. |
 | **Key ×** | Main light intensity from 0 to 8. Zero leaves only ambient and fill light. |
-| **Azimuth** | Horizontal angle from −180° to 180°. Zero faces the viewer. Positive angles move the light to the right. |
-| **Elevation** | Vertical angle from −90° to 90°. Positive angles raise the light. |
+| **Camera → Azimuth** | Horizontal angle from −180° to 180°. Zero faces the viewer. Positive angles move the light to the right. |
+| **Camera → Elevation** | Vertical angle from −90° to 90°. Positive angles raise the light. |
 
-The light follows the camera. **Reset** on this page restores the original lighting without changing materials.
+**Camera** follows the view. Choose **Point** to keep the light fixed as the camera moves. Enter **X**, **Y** and **Z** in the working frame and **Range** in model units. At that distance the key light falls to half strength. **Reset** restores the original lighting without changing materials.
 
 ### Drive a finish with a parameter
 

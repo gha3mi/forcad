@@ -127,7 +127,9 @@ module studio_state
     end type
 
     type :: material_controls
-        type(QWidget) :: bar,pages(6)
+        type(QWidget) :: bar,pages(7)
+        type(QLineEdit) :: formula
+        character(256) :: formula_text=''
         type(QPushButton) :: import_image
         type(QComboBox) :: texture,projection,texture_frame,wrap
         type(QLabel) :: mapping_label(5)
@@ -138,8 +140,10 @@ module studio_state
         type(texture_import_job),pointer :: job=>null()
         logical :: cancelled=.false.
         type(QPushButton) :: reset_light
-        type(QLineEdit) :: light(4)
-        character(40) :: light_text(4)=''
+        type(QComboBox) :: light_type
+        type(QLabel) :: light_label(8)
+        type(QLineEdit) :: light(8)
+        character(40) :: light_text(8)=''
         type(QPushButton) :: swatch,reset,create,rename,attach,detach,remove,link
         type(QComboBox) :: mode,face,choice,channel,parameter
         type(QLineEdit) :: field(4),name

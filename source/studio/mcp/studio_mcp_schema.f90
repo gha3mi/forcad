@@ -697,9 +697,13 @@ module studio_mcp_schema
         '{"name":"set_material","description":"Change a finish or project lighting in one Undo step. '// &
         'Use action lighting without a selection for exposure (stops), intensity (key multiplier) or direction '// &
         '(nonzero vector toward the key in camera coordinates: +X right, +Y down, +Z toward viewer). '// &
-        'Use action lighting with reset=true alone for defaults. Read lighting via inspect_view. '// &
+        'Set light_type to camera or point. A position (XYZ) or positive range switches to point. '// &
+        'Range halves key intensity at that distance. Use frame or working_frame for position, unit for position or range. '// &
+        'Direction switches back to camera. Reset with reset=true alone. Inspect via inspect_view. '// &
         'Use action texture with name to map an existing project image. Read texture.id from inspect scope materials. '// &
         'Set texture_id to that ID, omit to adjust the current mapping or use 0 alone to clear it. No paths or image uploads. '// &
+        'Or give field instead of texture_id. A field maps u,v in [0,1] to linear intensity [0,1]. '// &
+        'Use arithmetic, frac(x), mix(a,b,t) and noise(x,y). Set projection and scale in the same call. '// &
         'Scale is tile size. UV uses normalized face coordinates. Planar (XY), box and triplanar use model lengths. '// &
         'Cylindrical and spherical U use turns from X toward Y. V uses local Z length or south-to-north fraction respectively. '// &
         'Non-UV projections share a captured frame. Supply frame or working_frame to replace it, otherwise keep it (initially World). '// &
@@ -717,9 +721,12 @@ module studio_mcp_schema
         '"name":{"type":"string","minLength":1,"maxLength":64},"new_name":{"type":"string","minLength":1,"maxLength":64},'// &
         '"direction":'//construct_xyz//','
 
+    character(*), parameter :: spatial_maps='"planar","cylindrical","spherical","box","triplanar"'
     character(*), parameter :: tool_set_material_suffix = &
-        '"texture_id":{"type":"integer","minimum":0,"maximum":2147483647},"projection":{"type":"string","enum":["uv","planar","cylindrical","spherical","box","triplanar"]},'// &
-        '"frame":'//frame_schema//',"working_frame":{"type":"boolean"},"repeat":{"type":"boolean"},"rotation":{"type":"number"},'// &
+        '"light_type":{"type":"string","enum":["camera","point"]},"position":'//construct_xyz//','// &
+        '"range":{"type":"number","exclusiveMinimum":0},"field":{"type":"string","minLength":1,"maxLength":256},'// &
+        '"texture_id":{"type":"integer","minimum":0,"maximum":2147483647},"projection":{"type":"string","enum":["uv",'//spatial_maps//']},'// &
+        coordinate_fields//',"repeat":{"type":"boolean"},"rotation":{"type":"number"},'// &
         '"scale":{"type":"array","items":{"type":"number","exclusiveMinimum":0},"minItems":2,"maxItems":2},'// &
         '"offset":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":2},'// &
         '"face":{"type":"integer","minimum":1,"maximum":6},'// &
@@ -733,16 +740,25 @@ module studio_mcp_schema
         '"properties":{"action":{"enum":["lighting"]}},"not":{"required":["action","face"]},'// &
         '"description":"Reset appearance, a face override, or lighting separately."}},'// &
         '{"if":{"required":["action"],"properties":{"action":{"enum":["texture"]}}},"then":{'// &
-        '"required":["name"],"anyOf":[{"required":["texture_id"]},{"required":["projection"]},{"required":["scale"]},'// &
+        '"required":["name"],"anyOf":[{"required":["field"]},{"required":["texture_id"]},{"required":["projection"]},{"required":["scale"]},'// &
         '{"required":["offset"]},{"required":["rotation"]},{"required":["repeat"]}],'// &
-        '"propertyNames":{"enum":["action","name","texture_id","projection",'// &
+        '"propertyNames":{"enum":["action","name","field","texture_id","projection",'// &
         '"scale","offset","rotation","repeat","frame","working_frame"]},'//exclusive_frame//','// &
-        '"allOf":[{"if":{"anyOf":[{"required":["frame"]},{"required":["working_frame"]}]},"then":{"required":["projection"],'// &
-        '"properties":{"projection":{"not":{"const":"uv"}}}}},{"if":{"required":["texture_id"],"properties":{"texture_id":{"const":0}}},'// &
-        '"then":{"propertyNames":{"enum":["action","name","texture_id"]}}}]}},'// &
+        '"allOf":[{"not":{"required":["field","texture_id"]}},'// &
+        '{"if":{"anyOf":[{"required":["frame"]},{"required":["working_frame"]}]},"then":{"required":["projection"],'// &
+        '"properties":{"projection":{"type":"string","enum":['//spatial_maps//']}}}},'// &
+        '{"if":{"required":["texture_id"],"properties":{"texture_id":{"type":"integer","maximum":0}}},'// &
+        '"then":{"maxProperties":3,"description":"Clear a texture using only action, name and texture_id 0."}}]}},'// &
         '{"if":{"required":["action"],"properties":{"action":{"enum":["lighting"]}}},"then":{'// &
-        '"propertyNames":{"enum":["action","direction","exposure","intensity","reset"]},'// &
-        '"anyOf":[{"required":["direction"]},{"required":["exposure"]},{"required":["intensity"]},{"required":["reset"]}]}},'// &
+        '"propertyNames":{"enum":["action","light_type","position","range","direction","exposure","intensity","reset",'// &
+        '"frame","working_frame","unit"]},'//exclusive_frame//','// &
+        '"anyOf":[{"required":["light_type"]},{"required":["position"]},{"required":["range"]},'// &
+        '{"required":["direction"]},{"required":["exposure"]},{"required":["intensity"]},{"required":["reset"]}],'// &
+        '"dependentRequired":{"frame":["position"],"working_frame":["position"]},'// &
+        '"allOf":[{"if":{"required":["unit"]},"then":{"anyOf":[{"required":["position"]},{"required":["range"]}]}},'// &
+        '{"if":{"required":["direction"]},"then":{"properties":{"light_type":{"type":"string","enum":["camera"]}}}},'// &
+        '{"if":{"anyOf":[{"required":["position"]},{"required":["range"]}]},'// &
+        '"then":{"properties":{"light_type":{"type":"string","enum":["point"]}},"not":{"required":["direction"]}}}]}},'// &
         '{"if":{"not":{"required":["action"]}},"then":{"propertyNames":{"enum":['//material_fields//',"face","reset"]},'// &
         '"dependentRequired":{"face":["reset"]},"description":"Choose an action to work with named materials."}},'// &
         '{"if":{"required":["action"],"properties":{"action":{"enum":["create"]}}},"then":{"required":["name"],'// &
@@ -1382,7 +1398,39 @@ contains
         call document%delete()
     end function construction_step_hint
 
-    recursive logical function valid_object(object,schema,problem) result(valid)
+    ! Once an action is selected, all its nested constraints apply. Each
+    ! fragment addresses a subset of the fields checked by the parent.
+    recursive logical function valid_constraints(object,rule,problem) result(valid)
+        type(QJsonObject),intent(in) :: object,rule
+        character(:),allocatable,intent(out) :: problem
+        type(QJsonArray) :: rules
+        type(QJsonObject) :: entry,condition,consequence
+        character(:),allocatable :: detail
+        integer :: i
+
+        valid=.true.
+        rules=rule%arrayValue('allOf')
+        do i=0,rules%size()-1
+            entry=rules%objectAt(i)
+            if(entry%contains('if'))then
+                condition=entry%objectValue('if')
+                if(valid_object(object,condition,detail,partial=.true.))then
+                    consequence=entry%objectValue('then')
+                    valid=valid_object(object,consequence,problem,partial=.true.)
+                    call consequence%delete()
+                end if
+                call condition%delete()
+            else
+                valid=valid_object(object,entry,problem,partial=.true.)
+            end if
+            call entry%delete()
+            if(.not.valid)exit
+        end do
+        call rules%delete()
+    end function valid_constraints
+
+    recursive logical function valid_object(object,schema,problem,partial) result(valid)
+        logical,optional,intent(in) :: partial
         type(QJsonObject), intent(in) :: object,schema
         character(:), allocatable, intent(out) :: problem
         type(QJsonArray) :: rules
@@ -1415,6 +1463,7 @@ contains
             has_overrides=rule%contains('properties')
             if(has_overrides)overrides=rule%objectValue('properties')
             valid=valid_field_groups(object,rule,problem)
+            if(valid.and.rule%contains('allOf'))valid=valid_constraints(object,rule,problem)
         else
             valid=.true.
         end if
@@ -1424,6 +1473,10 @@ contains
             do i=1,size(keys)
                 key=keys(i)%s
                 valid=properties%contains(key)
+                if(.not.valid.and.present(partial))then
+                    valid=partial
+                    if(valid)cycle
+                end if
                 if(valid.and.restricted)valid=valid_string(key,names)
                 if(.not.valid)then
                     problem=field_path(key)//': unrecognized field.'

@@ -58,10 +58,18 @@ module forcad_texture
     integer,parameter :: srgb(0:levels)=[(nint(255*merge(12.92_dp*channel/levels, &
         1.055_dp*(real(channel,dp)/levels)**(1/2.4_dp)-0.055_dp,channel<=12)),channel=0,levels)]
 
-    public :: move_texture,bind_texture,map_texture_quad,texture_color
+    public :: grayscale,move_texture,bind_texture,map_texture_quad,texture_color
     public :: projection_name,projection_code,projection_lengths
 
 contains
+
+    ! A scalar field is sampled as normalized linear intensity. Reuse the
+    ! display conversion from the texture filter for all three channels.
+    pure integer(int32) function grayscale(linear_intensity) result(pixel)
+        real(dp),intent(in) :: linear_intensity
+
+        pixel=srgb(nint(levels*max(0.0_dp,min(1.0_dp,linear_intensity))))*int(z'010101',int32)
+    end function grayscale
 
     pure function projection_name(projection) result(name)
         integer,intent(in) :: projection

@@ -77,6 +77,8 @@ For a compiler comparison, change `gnu` in both the environment and the output f
 - **Timing** — Each view gets one warm-up pass. Each measured pass includes nine orbit and nine zoom frames. The terminal reports median and 95th-percentile frame times, throughput and peak process memory. CSV rows separate input-to-paint time from rendering time. Loading, settling, picking and file writes are outside the timed intervals.
 - **Rendering** — Each CSV row counts the geometry and mesh points projected for that frame (`projected_points`) and the display quads submitted for rasterization (`display_quads`). Copying a projected point to a volume face adds no projection. Quads are counted before occlusion, once even if they span several rendering bands.
 - **Textures** — Add `--texture cylindrical` to map one generated 512 × 512 checkerboard onto the project's surfaces and volumes. Other choices are `uv`, `planar`, `spherical`, `box` and `triplanar`. The CSV project label includes the projection so different workloads stay separate. Omit the option for the original appearance.
+- **Fields** — Add `--field` to generate a 256 × 256 grayscale tile before timing. Use `--texture planar --field` to change the default UV projection to planar.
+- **Lighting** — Compare `--light camera` and `--light point` at the same 40% roughness. Both accept the texture options above.
 - **Checks** — Each input must move the camera and draw a full-quality frame. After each pass, Studio compares picks at 54 viewport positions with the warm-up results. Add `--capture build/gnu-frames` to save the warm-up viewport PNGs and pick IDs for comparison. Choose a new directory and a new CSV filename for each run.
 
 #### Compare Studio builds

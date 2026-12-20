@@ -3,14 +3,14 @@ module studio_viewport_geometry
     use studio_scene, only: default_material_rgb,effective_material_id
     use studio_textures, only: texture_exists
     use studio_materials, only: studio_material
-    use forcad_raster, only: texture_binding,bind_texture
+    use forcad_raster, only: texture_binding,bind_texture,raster_light
     use forcad_raster, only: render_grid,grid_lighting,shade_grid_colors,bounds_occluded,raster_order,prepare_raster_order
     use, intrinsic :: iso_fortran_env, only: int8,int64
     use qt, only: QColor,QPainter,QPen,Qt_NoPen
     use studio_state, only: studio_t,dp,mesh_lattice,viewport_wireframe,scene_patch_drawn,studio_mesh_count
     use studio_workspace_selection, only: mesh_in_selection
     use studio_selection, only: selection_mesh
-    use studio_viewport_camera, only: viewport_camera,viewport_sample_count,viewport_raster_step,viewport_preview_raster, &
+    use studio_viewport_camera, only: viewport_camera,project_vertex,viewport_sample_count,viewport_raster_step,viewport_preview_raster, &
         viewport_navigation_active,viewport_thread_count
     use studio_viewport_primitives, only: screen_quad,draw_dot
     use studio_viewport_scene, only: projected_patch,corner_sample,edge_total,projected_edge_range,projected_face_axes, &
@@ -74,6 +74,7 @@ contains
         logical,intent(in),optional :: navigating
         integer(int64),intent(out) :: display_quads
         type(viewport_image_t) :: frame
+        type(raster_light) :: key
         type(screen_quad),allocatable :: quads(:)
         type(face_colors),allocatable :: shading(:,:)
         type(mesh_cell_selection) :: selection(size(parts))
@@ -128,6 +129,9 @@ contains
         allocate(patch_bounds(6,size(objects)),mesh_bounds(size(parts)))
         call viewport_geometry_bounds(objects,parts,[width,height],lower,upper,patch_y,patch_bounds,mesh_bounds)
         if(any(lower>=upper))return
+        ! Project the world-space source once. Opaque bands and transparent faces share this snapshot.
+        key=s%document%scene%light
+        if(key%point)key%position=project_vertex(camera,key%position)
         light=viewport_preview_raster(s)
         mesh_spacing=merge(9.0_dp,4.0_dp,motion)
         if(any(objects%kind==2))call index_smooth_joins(s,smooth_edges)
@@ -348,7 +352,7 @@ contains
                         if(batch%opacity/=255)cycle
                         associate(b=>patch_bounds(batch%face,batch%object))
                             if(bounds_occluded(buffer,[b%lower,b%far],[b%upper,b%near],rows))cycle
-                            lighting=face_lighting(s,patch,batch%face,camera%scale,associated(batch%texture))
+                            lighting=face_lighting(s,patch,batch%face,camera%scale,key,associated(batch%texture))
                             if(patch%kind==2)then
                                 call render_grid(buffer,patch%points,batch%width,rows,order,lighting, &
                                     texture=batch%texture,images=s%document%scene%textures%items)
@@ -535,7 +539,7 @@ contains
                     associate(patch=>objects(batch%object),finish=>s%document%scene%library%items(batch%material))
                         next=next+1
                         call projected_face_axes(patch,batch%face,axes,face_counts)
-                        lighting=face_lighting(s,patch,batch%face,camera%scale,.true.)
+                        lighting=face_lighting(s,patch,batch%face,camera%scale,key,.true.)
                         call bind_texture(textures(next),finish%texture, &
                             finish%mapping,face_counts,patch%source_counts(axes),camera%center,camera%basis, &
                             camera%screen,camera%scale,lighting%amount*lighting%tint)
@@ -557,7 +561,7 @@ contains
             associate(patch=>objects(patch_id),colors=>shading(face,patch_id))
                 colors%opacity=batches(index)%opacity
                 colors%batch=index
-                lighting=face_lighting(s,patch,face,camera%scale,associated(batches(index)%texture))
+                lighting=face_lighting(s,patch,face,camera%scale,key,associated(batches(index)%texture))
                 call projected_face_axes(patch,face,axes,face_counts)
                 if(patch%kind==3)then
                     call shade_grid_colors(patch%boundary(face)%points,face_counts,lighting,colors%rgb)
@@ -887,7 +891,8 @@ contains
         end do
     end subroutine append_face
 
-    function face_lighting(s,patch,side,scale,textured) result(lighting)
+    function face_lighting(s,patch,side,scale,key,textured) result(lighting)
+        type(raster_light),intent(in) :: key
         logical,intent(in) :: textured
         type(studio_t),intent(in) :: s
         type(projected_patch),intent(in) :: patch
@@ -911,8 +916,7 @@ contains
             tint=hover_ink
             amount=0.12_dp
         end if
-        lighting=grid_lighting(scale,base,tint,amount,0.01_dp*finish%metallic,0.01_dp*finish%roughness, &
-            s%document%scene%light)
+        lighting=grid_lighting(scale,base,tint,amount,0.01_dp*finish%metallic,0.01_dp*finish%roughness,key)
     end function face_lighting
 
     subroutine draw_patch_lines(s,patch,bias,scale,suppressed_edges,buffer,rows,painter)

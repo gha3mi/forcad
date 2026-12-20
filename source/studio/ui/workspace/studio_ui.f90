@@ -1252,13 +1252,13 @@ module studio_ui
             type(debug), optional, intent(out) :: diagnostic
         end subroutine apply_geometry_transform
 
-        module subroutine set_workspace_lighting(s,changed,error,exposure,intensity,direction,reset)
+        module subroutine set_workspace_lighting(s,changed,error,exposure,intensity,direction,reset,point,position,range)
             implicit none(type, external)
             type(studio_t),intent(inout),target :: s
             logical,intent(out) :: changed
             character(:),allocatable,intent(out) :: error
-            real(dp),intent(in),optional :: exposure,intensity,direction(3)
-            logical,intent(in),optional :: reset
+            real(dp),intent(in),optional :: exposure,intensity,direction(3),position(3),range
+            logical,intent(in),optional :: reset,point
         end subroutine set_workspace_lighting
 
         module subroutine set_workspace_material(s,changed,error,rgb,opacity,metallic,roughness,reset, &
@@ -1273,7 +1273,7 @@ module studio_ui
             integer, intent(in), optional :: face,parameter
         end subroutine set_workspace_material
 
-        module subroutine set_workspace_texture(s,changed,error,name,texture,mapping,image)
+        module subroutine set_workspace_texture(s,changed,error,name,texture,mapping,image,field)
             use forcad_raster, only: raster_mapping,raster_texture
             implicit none(type, external)
             type(studio_t),intent(inout),target :: s
@@ -1283,6 +1283,7 @@ module studio_ui
             integer,optional,intent(in) :: texture
             type(raster_mapping),optional,intent(in) :: mapping
             type(raster_texture),optional,intent(inout) :: image
+            character(*),optional,intent(in) :: field
         end subroutine set_workspace_texture
 
         module subroutine import_workspace_texture(s,path)

@@ -496,7 +496,8 @@ contains
         call push_material_edit(scene,edit)
     end function record_appearance
 
-    logical function commit_studio_texture(scene,catalog,name,error,texture,mapping,image) result(changed)
+    logical function commit_studio_texture(scene,catalog,name,error,texture,mapping,image,field) result(changed)
+        use forcad_parameters, only: sample_field
         type(studio_scene_t),intent(inout) :: scene
         type(studio_patch_catalog),intent(in) :: catalog
         character(*),intent(in) :: name
@@ -504,6 +505,8 @@ contains
         integer,optional,intent(in) :: texture
         type(raster_mapping),optional,intent(in) :: mapping
         type(raster_texture),optional,intent(inout) :: image
+        character(*),optional,intent(in) :: field
+        type(raster_texture) :: tile
         type(studio_property_values) :: before
         type(material_definition) :: item
         integer :: slot,n,previous
@@ -514,29 +517,46 @@ contains
         if(slot==0)return
         item=scene%library%items(slot)
         previous=item%texture
-        error='Choose one project image or import a new one.'
+        error='Choose a project image, an import or a field.'
+        if(present(field).and.(present(texture).or.present(image)))return
         if(present(texture))then
             if(present(image))return
             if(texture/=0.and..not.texture_exists(scene%textures,texture))return
+            if(texture/=previous)item%field=''
             item%texture=texture
             if(texture==0)item%mapping=raster_mapping()
         end if
         if(present(mapping))then
             error='Assign a texture before changing its mapping.'
-            if(item%texture==0.and..not.present(image))return
+            if(item%texture==0.and..not.present(image).and..not.present(field))return
             error='Use a valid projection frame, positive tile sizes and finite mapping values.'
             if(.not.mapping%valid())return
             item%mapping=mapping
         end if
         error=''
         n=texture_count(scene%textures)
-        if(present(image))then
+        if(present(field))then
+            ! Retain the immutable sample across mapping edits, camera changes and Undo.
+            if(len_trim(field)==0)then
+                error='Enter a field expression or clear the texture.'
+                return
+            end if
+            if(field/=item%field)then
+                allocate(tile%pixels(256,256))
+                call sample_field(field,tile%pixels,error)
+                if(len(error)>0)return
+                call intern_texture(scene%textures,tile,item%texture,error)
+                if(len(error)>0)return
+                item%field=field
+            end if
+        else if(present(image))then
             call intern_texture(scene%textures,image,item%texture,error)
             if(len(error)>0)return
+            item%field=''
         end if
         if(previous==item%texture)then
-            if(same_mapping(scene%library%items(slot)%mapping,item%mapping))return
-        else if(item%texture>0.and..not.present(image))then
+            if(item%field==scene%library%items(slot)%field.and.same_mapping(scene%library%items(slot)%mapping,item%mapping))return
+        else if(item%texture>0.and..not.present(image).and..not.present(field))then
             call prepare_textures(scene%textures,[item%texture],error)
             if(len(error)>0)return
         end if
@@ -588,7 +608,7 @@ contains
         type(studio_property_values) :: before
 
         changed=.false.
-        error='Use exposure from -8 to 8, intensity from 0 to 8 and a nonzero light direction.'
+        error='Use exposure from -8 to 8, intensity from 0 to 8, a nonzero direction and a positive point-light range.'
         if(.not.light%valid())return
         error=''
         if(same_light(scene%light,light))return

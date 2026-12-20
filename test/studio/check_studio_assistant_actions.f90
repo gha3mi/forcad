@@ -196,6 +196,9 @@ contains
             character(*),parameter :: update='{"command":"display.color","arguments":'// &
                 '{"action":"lighting","direction":[0,3,4],"intensity":0.5,"exposure":-1.25}}'
             character(96),parameter :: invalid(*)=[character(96)::'{"action":"lighting"}','{"direction":[0,1,0]}', &
+                '{"action":"lighting","light_type":"camera","range":1}','{"action":"lighting","unit":"mm","exposure":1}', &
+                '{"action":"lighting","light_type":"point","direction":[1,0,0]}','{"action":"lighting","range":0}', &
+                '{"action":"lighting","direction":[1,0,0],"range":1}','{"action":"lighting","position":[1,2]}', &
                 '{"action":"lighting","direction":[0,1]}','{"action":"lighting","exposure":9}', &
                 '{"action":"lighting","intensity":-0.1}','{"action":"lighting","reset":true,"intensity":1}', &
                 '{"action":"lighting","exposure":1,"name":"Body"}','{"action":"lighting","face":2,"reset":true}', &
@@ -254,6 +257,17 @@ contains
             valid=document_undo_stamp(w%document)==stamp.and.abs(w%document%scene%light%exposure+1.25_dp)<1e-10_dp
             call activate_command(w,undo_patch_command)
             call check('Lighting and its reset each take one Undo',valid.and.document_undo_stamp(w%document)==before)
+            call issue('{"command":"display.color","arguments":{"action":"lighting","position":[1,2,3],"range":5,'// &
+                '"frame":{"origin":[10,20,30],"x_direction":[1,0,0],"z_direction":[0,-1,0]}}}')
+            lighting=result%objectValue('lighting')
+            valid=vector_arg(lighting,'position',direction)
+            call check('A point light resolves the supplied frame into world coordinates',result%boolValue('ok').and.valid.and. &
+                lighting%stringValue('light_type')=='point'.and.abs(lighting%doubleValue('range')-5)<1e-10_dp.and. &
+                maxval(abs(direction-[11,17,32]))<1e-10_dp)
+            call lighting%delete()
+            call result%delete()
+            call activate_command(w,undo_patch_command)
+            call check('Undo restores camera lighting',document_undo_stamp(w%document)==before.and..not.w%document%scene%light%point)
         end subroutine lighting_operations
 
         subroutine material_operations()
@@ -266,6 +280,9 @@ contains
                 '{"action":"assign","name":"Panel","roughness":15}','{"face":1,"opacity":255}', &
                 '{"action":"rename","name":"Panel"}','{"action":"rename","name":"Panel","new_name":""}', &
                 '{"action":"rename","name":"Panel","new_name":"Body","face":4}','{"action":"create","name":"A","new_name":"B"}', &
+                '{"action":"texture","name":"Panel","field":"u","texture_id":1}', &
+                '{"action":"texture","name":"Panel","texture_id":0,"repeat":false}', &
+                '{"action":"texture","name":"Panel","projection":"uv","frame":"World"}', &
                 '{"action":"bind","name":"Panel","channel":"roughness"}', &
                 '{"action":"bind","name":"Panel","channel":"rgb","parameter":1}']
             type(QJsonObject) :: selection
@@ -844,6 +861,25 @@ contains
             stamp=document_undo_stamp(w%document)
             call issue(start//'"action":"texture","name":"Base","projection":"unknown"}}')
             call check('Unknown projections do not write history',.not.result%boolValue('ok').and.document_undo_stamp(w%document)==stamp)
+            call result%delete()
+            call submit(start//'"action":"texture","name":"Base","field":"mix(u,v,0.5)","projection":"box"}}')
+            call wait_for_review()
+            call check('A generated texture shows its expression before approval',index(review,'mix(u,v,0.5)')>0.and. &
+                document_undo_stamp(w%document)==stamp)
+            call decide_studio_mcp_approval(.true.)
+            call receive()
+            item=result%objectValue('material')
+            links=item%objectValue('texture')
+            call check('A field and projection update together',result%boolValue('ok').and.links%intValue('width')==256.and. &
+                links%stringValue('field')=='mix(u,v,0.5)'.and.links%stringValue('projection')=='box')
+            call links%delete()
+            call item%delete()
+            call result%delete()
+            call activate_command(w,undo_patch_command)
+            call check('Undo restores both the imported image and projection',document_undo_stamp(w%document)==stamp.and. &
+                w%document%scene%library%items(1)%texture==1.and.len_trim(w%document%scene%library%items(1)%field)==0)
+            call issue(start//'"action":"texture","name":"Base","field":"u+2"}}')
+            call check('Invalid fields do not write history',.not.result%boolValue('ok').and.document_undo_stamp(w%document)==stamp)
             call result%delete()
             call issue(start//'"action":"texture","name":"Base","texture_id":0}}')
             if(.not.result%boolValue('ok'))error stop result%stringValue('error')

@@ -21,6 +21,7 @@ module studio_materials
         integer :: bindings(3)=0
         integer :: texture=0
         type(raster_mapping) :: mapping
+        character(256) :: field=''  ! Recipe for the linked image. Never interpreted while loading or drawing.
     end type
 
     type,public :: material_library
@@ -31,7 +32,7 @@ module studio_materials
     public :: material_slots,material_count,material_id,valid_material_name,same_library,valid_links
     public :: write_materials,read_materials,import_materials,resolve_materials,resolve_definition,append_material
     public :: same_mapping,read_material_maps,write_material_maps,scaled_mapping
-    public :: valid_material_fields,material_parameter,same_light,write_light,read_light
+    public :: has_position,valid_material_fields,material_parameter,same_light,write_light,read_light
 
 contains
 
@@ -40,28 +41,48 @@ contains
 
         ! Rescaling a direction can change its normalized components by a few ulps.
         same=abs(a%exposure-b%exposure)<=0.and.abs(a%intensity-b%intensity)<=0.and. &
-            maxval(abs(a%direction-b%direction))<=8*epsilon(a%exposure)
+            maxval(abs(a%direction-b%direction))<=8*epsilon(a%exposure).and.(a%point.eqv.b%point).and. &
+            all(a%position==b%position).and.a%range==b%range
     end function same_light
 
-    subroutine write_light(unit,light,status)
+    pure logical function has_position(light)
+        type(raster_light),intent(in) :: light
+
+        has_position=light%point.or.any(light%position/=0).or.light%range/=1
+    end function
+
+    subroutine write_light(unit,light,status,extended)
         integer,intent(in) :: unit
         type(raster_light),intent(in) :: light
         integer,intent(out) :: status
+        logical,intent(in) :: extended
 
         status=1
         if(.not.light%valid())return
+        if(.not.extended.and.has_position(light))return
         write(unit,iostat=status)light%exposure,light%intensity,light%direction
+        if(status/=0.or..not.extended)return
+        write(unit,iostat=status)merge(1,0,light%point),light%position,light%range
         if(status/=0)return
     end subroutine write_light
 
-    subroutine read_light(unit,light,status)
+    subroutine read_light(unit,light,status,extended)
         integer,intent(in) :: unit
         type(raster_light),intent(out) :: light
         integer,intent(out) :: status
+        logical,intent(in) :: extended
+        integer :: point
 
         read(unit,iostat=status)light%exposure,light%intensity,light%direction
         if(status/=0)return
-        if(.not.light%valid())status=1
+        if(extended)then
+            read(unit,iostat=status)point,light%position,light%range
+            if(status/=0)return
+            status=1
+            if(point<0.or.point>1)return
+            light%point=point==1
+        end if
+        status=merge(0,1,light%valid())
     end subroutine read_light
 
     pure integer function material_slots(library) result(n)
@@ -151,7 +172,7 @@ contains
         do i=1,min(material_slots(a),material_slots(b))
             associate(x=>a%items(i),y=>b%items(i))
                 if(x%name/=y%name.or.any(x%bindings/=y%bindings))return
-                if(x%texture/=y%texture)return
+                if(x%texture/=y%texture.or.x%field/=y%field)return
                 if(x%texture>0)then
                     if(.not.same_mapping(x%mapping,y%mapping))return
                 end if
@@ -260,10 +281,10 @@ contains
 
     pure logical function valid_definition(item) result(ok)
         type(material_definition),intent(in) :: item
-        ok=all(item%bindings==0).and.item%texture==0
+        ok=all(item%bindings==0).and.item%texture==0.and.item%field==''
         if(item%name=='')return
         ok=.false.
-        if(item%texture<0)return
+        if(item%texture<0.or.(item%texture==0.and.item%field/=''))return
         if(item%texture>0)then
             if(.not.item%mapping%valid())return
         end if
@@ -272,12 +293,13 @@ contains
     end function
 
     ! History keeps stable image IDs. Project files compact the referenced images on save.
-    subroutine write_material_maps(unit,library,status,ids)
+    subroutine write_material_maps(unit,library,status,extended,ids)
         integer,intent(in) :: unit
         type(material_library),intent(in) :: library
         integer,intent(out) :: status
+        logical,intent(in) :: extended
         integer,optional,intent(in) :: ids(:)
-        integer :: i,id
+        integer :: i,id,n
         status=0
         do i=1,material_slots(library)
             id=library%items(i)%texture
@@ -294,14 +316,19 @@ contains
                 write(unit,iostat=status)m%projection,merge(1,0,m%repeat),m%scale,m%offset,m%rotation,m%origin,m%x,m%y
             end associate
             if(status/=0)return
+            if(.not.extended)cycle
+            n=len_trim(library%items(i)%field)
+            write(unit,iostat=status)n,library%items(i)%field(:n)
+            if(status/=0)return
         end do
     end subroutine write_material_maps
 
-    subroutine read_material_maps(unit,library,status)
+    subroutine read_material_maps(unit,library,status,extended)
         integer,intent(in) :: unit
         type(material_library),intent(inout) :: library
         integer,intent(out) :: status
-        integer :: i,id,wrap
+        logical,intent(in) :: extended
+        integer :: i,id,wrap,n,j
         status=0
         do i=1,material_slots(library)
             read(unit,iostat=status)id
@@ -318,6 +345,23 @@ contains
                 if(.not.m%valid())return
             end associate
             library%items(i)%texture=id
+            status=0
+            if(.not.extended)cycle
+            read(unit,iostat=status)n
+            if(status/=0)return
+            if(n==0)cycle
+            status=1
+            associate(text=>library%items(i)%field)
+                if(n<1.or.n>len(text))return
+                read(unit,iostat=status)text(:n)
+                if(status/=0)return
+                status=1
+                if(len_trim(text)/=n)return
+                do j=1,n
+                    if(text(j:j)==achar(9))cycle
+                    if(iachar(text(j:j))<32.or.iachar(text(j:j))>126)return
+                end do
+            end associate
             status=0
         end do
     end subroutine read_material_maps

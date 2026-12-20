@@ -235,17 +235,23 @@ contains
         end if
         if(args%contains('rotation'))mapping%rotation=args%doubleValue('rotation')
         if(args%contains('repeat'))mapping%repeat=args%boolValue('repeat')
-        call set_workspace_texture(s,changed,error,label,texture=id,mapping=mapping)
+        if(args%contains('field'))then
+            call set_workspace_texture(s,changed,error,label,mapping=mapping,field=args%stringValue('field'))
+        else
+            call set_workspace_texture(s,changed,error,label,texture=id,mapping=mapping)
+        end if
     end subroutine set_texture_mapping
 
     subroutine set_lighting(s,args,result,error)
         use studio_ui, only: set_workspace_lighting
-        use studio_mcp_arguments, only: vector_arg
+        use studio_mcp_arguments, only: vector_arg,mcp_coordinates,read_coordinates
         type(studio_t),intent(inout),target :: s
         type(QJsonObject),intent(in) :: args
         type(QJsonObject),intent(inout) :: result
         character(:),allocatable,intent(out) :: error
-        real(dp),allocatable :: exposure,intensity,direction(:)
+        type(mcp_coordinates) :: coordinates
+        real(dp),allocatable :: exposure,intensity,direction(:),position(:),range
+        logical,allocatable :: point
         logical :: changed
 
         if(args%contains('exposure'))exposure=args%doubleValue('exposure')
@@ -255,8 +261,20 @@ contains
             error='Give the light direction as three finite camera coordinates.'
             if(.not.vector_arg(args,'direction',direction))return
         end if
+        if(args%contains('light_type'))point=args%stringValue('light_type')=='point'
+        if(args%contains('position').or.args%contains('range'))then
+            call read_coordinates(args,s%document%frames,s%document%model_unit,coordinates,error)
+            if(len(error)>0)return
+            if(args%contains('position'))then
+                allocate(position(3))
+                error='Give the light position as three finite coordinates.'
+                if(.not.vector_arg(args,'position',position))return
+                position=coordinates%frame%point_to_world(model_length(position,s%document%model_unit,coordinates%unit))
+            end if
+            if(args%contains('range'))range=model_length(args%doubleValue('range'),s%document%model_unit,coordinates%unit)
+        end if
         call set_workspace_lighting(s,changed,error,exposure=exposure,intensity=intensity,direction=direction, &
-            reset=args%boolValue('reset'))
+            reset=args%boolValue('reset'),point=point,position=position,range=range)
         if(len(error)>0)return
         call result%insert('changed',changed)
         call describe_lighting(s,result)
@@ -271,7 +289,12 @@ contains
         associate(light=>s%document%scene%light)
             call lighting%insert('exposure',light%exposure)
             call lighting%insert('intensity',light%intensity)
+            call lighting%insert('light_type',trim(merge('point ','camera',light%point)))
             call insert_numbers(lighting,'direction',light%direction)
+            call insert_numbers(lighting,'position',light%position)
+            call lighting%insert('range',light%range)
+            call lighting%insert('frame','World')
+            call lighting%insert('unit',unit_name(s%document%model_unit))
         end associate
         call result%insert('lighting',lighting)
         call lighting%delete()

@@ -9,7 +9,17 @@ Reopen the file with **Project → Open**. Double-click a linked feature under *
 
 The project keeps the geometry, assemblies, meshes, [working frames](working-frame.html), units and formulas. Undo history stays in the current session. [Chats, attachments and viewport captures](../assistant/project-data.html) are stored separately.
 
-Studio saves the oldest format that preserves the project. Cylindrical, spherical, box and triplanar [textures](../reference/studio.html#map-a-texture) require format 7. Surface UV and planar textures use format 6. Studio saves each referenced image once, without the source path or original metadata. Custom [lighting](../reference/studio.html) requires format 5. Named materials, face assignments and parameter links require format 4. Local metallic or roughness values require format 3. Other projects use format 2.
+Studio saves the oldest format that preserves the project. Each referenced image is stored once without its original path or metadata. Generated textures keep their editable formula.
+
+| Project data | Minimum format |
+| --- | ---: |
+| [Generated textures](../reference/studio.html#generate-a-texture-from-a-formula) or point light settings | 8 |
+| Cylindrical, spherical, box or triplanar projections | 7 |
+| [Surface UV or planar textures](../reference/studio.html#map-a-texture) | 6 |
+| [Camera lighting](../reference/studio.html#adjust-project-lighting) | 5 |
+| Named materials, face assignments or parameter links | 4 |
+| Local metallic or roughness values | 3 |
+| Basic project | 2 |
 
 Copying geometry between projects transfers the materials with their current values and referenced images. Frame origins and physical tile lengths convert to the destination model units. Turns, normalized spans and offsets stay unchanged. Copies are independent of the original parameters and use the destination project’s lighting.
 

@@ -13,7 +13,8 @@ module studio_project_file
         scene_patch_appearance,restore_patch_appearance
     use studio_property_stream, only: appearance_fields,valid_appearance
     use studio_materials, only: material_definition,material_count,material_slots,write_materials,read_materials, &
-        resolve_materials,resolve_definition,valid_links,read_light,write_light,same_light,write_material_maps,read_material_maps
+        resolve_materials,resolve_definition,valid_links,read_light,write_light,same_light,has_position, &
+        write_material_maps,read_material_maps
     use studio_textures, only: read_textures,write_textures,texture_count,texture_exists
     use studio_multipatch, only: multipatch_draft
     use studio_multipatch_stream, only: write_group,read_group
@@ -54,8 +55,9 @@ module studio_project_file
     end type patch_record
 
     character(*), parameter :: signature='ForCAD Studio project'
-    integer, parameter :: version=7,endian_marker=int(z'01020304')
-    integer, parameter :: fields_by_version(version)=[5,5,7,appearance_fields,appearance_fields,appearance_fields,appearance_fields]
+    integer, parameter :: version=8,endian_marker=int(z'01020304')
+    integer, parameter :: fields_by_version(version)=[5,5,7,appearance_fields,appearance_fields,appearance_fields, &
+        appearance_fields,appearance_fields]
 
 contains
     subroutine reset_project_document(document,include_templates)
@@ -215,11 +217,11 @@ contains
             if(.not.texture_exists(scene%textures,id))return
             used(id)=.true.
         end do
-        if(any(used))status=0
+        status=0
     end subroutine referenced_images
 
-    subroutine write_project_images(unit,scene,status)
-        integer,intent(in) :: unit
+    subroutine write_project_images(unit,scene,file_version,status)
+        integer,intent(in) :: unit,file_version
         type(studio_scene_t),intent(in) :: scene
         integer,intent(out) :: status
         integer,allocatable :: ids(:)
@@ -235,7 +237,7 @@ contains
             n=n+1
             ids(i)=n
         end do
-        call write_material_maps(unit,scene%library,status,ids)
+        call write_material_maps(unit,scene%library,status,file_version>=8,ids)
         if(status==0)call write_textures(unit,scene%textures,used,status)
     end subroutine write_project_images
 
@@ -245,29 +247,31 @@ contains
         integer,intent(out) :: status
         logical,allocatable :: used(:)
 
-        call read_material_maps(unit,scene%library,status)
+        call read_material_maps(unit,scene%library,status,file_version>=8)
         if(status/=0)return
         status=1
         if(image_version(scene)>file_version)return
         call read_textures(unit,scene%textures,status)
         if(status/=0)return
         call referenced_images(scene,used,status)
-        if(.not.all(used))status=1
+        if(.not.all(used).or.(file_version<8.and.size(used)==0))status=1
     end subroutine read_project_images
 
     integer function image_version(scene) result(number)
         type(studio_scene_t),intent(in) :: scene
         integer :: i
 
+        number=8
+        if(has_position(scene%light))return
         number=0
         do i=1,material_slots(scene%library)
             associate(item=>scene%library%items(i))
                 if(item%texture==0)cycle
-                number=6
-                if(item%mapping%projection>projection_planar)then
-                    number=7
+                if(item%field/='')then
+                    number=8
                     return
                 end if
+                number=max(number,merge(7,6,item%mapping%projection>projection_planar))
             end associate
         end do
     end function image_version
@@ -326,11 +330,11 @@ contains
             if(status/=0)return
         end if
         if(file_version>=5)then
-            call write_light(unit,scene%light,status)
+            call write_light(unit,scene%light,status,file_version>=8)
             if(status/=0)return
         end if
         if(file_version>=6)then
-            call write_project_images(unit,scene,status)
+            call write_project_images(unit,scene,file_version,status)
             if(status/=0)return
         end if
         do kind=1,3
@@ -511,7 +515,7 @@ contains
         end if
         if(file_version>=5)then
             error='Invalid or incomplete project lighting.'
-            call read_light(unit,scene%light,status)
+            call read_light(unit,scene%light,status,file_version>=8)
             if(status/=0)return
         end if
         if(file_version>=6)then

@@ -136,6 +136,30 @@ call bind_texture(binding, 1, raster_mapping(projection=projection_cylindrical, 
 
 The other choices are `projection_planar`, `projection_spherical`, `projection_box` and `projection_triplanar`. Supply `origin` and orthonormal `x` and `y` axes for a local frame. Pass the orthographic camera to `bind_texture` for projected points. `projection_lengths(projection)` identifies the tile axes measured in model units. See [texture placement](studio.html#map-a-texture) for orientation and scale.
 
+## Generate a texture
+
+`sample_field` evaluates a [scalar field](studio.html#generate-a-texture-from-a-formula) at tile pixel centers. Each axis can have 1 to 1024 pixels. Linear intensity becomes a grayscale sRGB value in the same format as `raster_texture%pixels`.
+
+```fortran
+program field_tile
+    use iso_fortran_env, only: int32
+    use forcad_parameters, only: sample_field
+    implicit none
+    integer(int32) :: pixels(256,256)
+    character(:), allocatable :: error
+
+    call sample_field('mix(u,v,noise(4*u,4*v))', pixels, error)
+    if (len(error) > 0) error stop error
+    print '(z6.6)', pixels(1,1)
+end program field_tile
+```
+
+Pass an allocated image's `pixels` array directly to `sample_field`, then call `prepare` on success. Discard the output on error. Keep the image when changing projection or view.
+
+## Position a light
+
+Pass `raster_light(point=.true., position=xyz, range=r)` as the `light` argument of `shade_sample_grid` with metallic or roughness set. Use the same coordinates as the projected grid for `xyz` (screen X and Y, model depth Z), a positive distance in model units for `r`, and pixels per model unit for `scale`. The point light has half its initial strength at distance `r`.
+
 ## Diagnostics
 
 Check `patch%err%has_error()` before using a result. A warning can accompany a usable result. The ForDebug flag `%ok` is true only when the diagnostic is empty. Use `%has_warning()` or `%has_info()` to distinguish nonfatal notices. [Recover from a rejected edit](../fortran/handle-errors.html) shows how to reset an object before retrying.

@@ -325,6 +325,7 @@ contains
             if(definition%texture>0)then
                 texture=QJsonObject()
                 call texture%insert('id',definition%texture)
+                if(definition%field/='')call texture%insert('field',trim(definition%field))
                 associate(image=>s%document%scene%textures%items(definition%texture),m=>definition%mapping)
                     call texture%insert('width',size(image%pixels,1))
                     call texture%insert('height',size(image%pixels,2))

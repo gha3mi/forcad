@@ -1616,10 +1616,56 @@ contains
                 call m%light(4)%setText('91')
                 call key(m%light(4),Qt_Key_Return)
                 call check('Invalid elevation restores the input',m%light(4)%text()=='0'.and.document_undo_stamp(w%document)==first)
+                call edit_point_light()
                 call m%reset_light%click()
                 original=same_light(light,raster_light())
                 call m%mode%setCurrentIndex(0)
                 call check('Lighting reset leaves the assigned finish intact',original.and.m%field(3)%text()=='71')
+            end associate
+        end subroutine
+
+        subroutine edit_point_light()
+            use studio_ui, only: set_workspace_lighting
+            integer(int64) :: before,revision
+            real(rk) :: xyz(3)
+            logical :: changed
+            character(:),allocatable :: error
+
+            before=document_undo_stamp(w%document)
+            revision=w%document%scene%catalog(3)%entries(box)%revision
+            associate(m=>w%material,light=>w%document%scene%light)
+                call m%light_type%setCurrentText('Point')
+                call QApplication_processEvents()
+                call QApplication_processEvents()
+                call check('Point light fits the same compact row with XYZ and range',light%point.and.w%window%width()==800.and. &
+                    m%light(5)%isVisible().and.m%light(8)%isVisible().and..not.m%light(3)%isVisible().and. &
+                    m%light(5)%intProperty('cursorPosition')==0.and.m%light(7)%intProperty('cursorPosition')==0.and. &
+                    m%reset_light%x()+m%reset_light%width()<=m%pages(3)%width().and.m%light(1)%text()=='-1.5')
+                call invoke_command(w,undo_patch_command)
+                call check('One Undo restores camera lighting and angles',document_undo_stamp(w%document)==before.and. &
+                    .not.light%point.and.m%light_type%currentText()=='Camera'.and.m%light(3)%text()=='90')
+                call invoke_command(w,redo_patch_command)
+                before=document_undo_stamp(w%document)
+                xyz=f%point_to_local(light%position)
+                xyz(3)=5
+                call m%light(7)%setText('5')
+                call key(m%light(7),Qt_Key_Return)
+                call check('A point light uses the working frame and model unit',norm2(light%position-f%point_to_world(xyz))<tol.and. &
+                    m%light(7)%text()=='5'.and.index(status_hint_text(m%light(7)),'Tilted')>0.and. &
+                    index(status_hint_text(m%light(8)),'(cm)')>0)
+                call invoke_command(w,undo_patch_command)
+                call check('Point position is one edit',document_undo_stamp(w%document)==before.and.norm2(light%position)<tol)
+                call invoke_command(w,redo_patch_command)
+                call m%light(8)%setText('20')
+                call key(m%light(8),Qt_Key_Return)
+                before=document_undo_stamp(w%document)
+                call m%light(8)%setText('0')
+                call key(m%light(8),Qt_Key_Return)
+                call check('Invalid range restores the previous value without a new edit',light%range==20.and. &
+                    m%light(8)%text()=='20'.and.document_undo_stamp(w%document)==before)
+                call set_workspace_lighting(w,changed,error,direction=[1,0,0]*1.0_rk,position=xyz)
+                call check('A mixed point and camera edit keeps the old light',len(error)>0.and..not.changed.and. &
+                    document_undo_stamp(w%document)==before.and.light%point.and.w%document%scene%catalog(3)%entries(box)%revision==revision)
             end associate
         end subroutine
 
@@ -1725,6 +1771,51 @@ contains
                 call check('Cleared images remain reusable with default UV projection',scene%library%items(slot)%texture==1.and. &
                     m%projection%currentIndex()==0.and.m%wrap%currentText()=='Repeat'.and.texture_count(scene%textures)==1)
                 call m%texture%setCurrentIndex(0)
+                call m%mode%setCurrentIndex(1)
+            end associate
+        end subroutine
+
+        subroutine edit_texture_field(slot)
+            integer,intent(in) :: slot
+            integer(int64) :: before,revision
+            integer :: id
+            character(*),parameter :: formula='(u + v) / 2'
+
+            before=document_undo_stamp(w%document)
+            associate(m=>w%material,scene=>w%document%scene)
+                revision=scene%catalog(3)%entries(box)%revision
+                call m%mode%setCurrentText('Field')
+                call QApplication_processEvents()
+                call QApplication_processEvents()
+                call check('A named material accepts a field without a prior image',scene%library%items(slot)%texture==0.and. &
+                    m%formula%isVisible().and.m%formula%text()==''.and.w%window%width()==800.and. &
+                    m%formula%x()+m%formula%width()<=m%pages(7)%width())
+                call m%formula%setText(formula)
+                call key(m%formula,Qt_Key_Return)
+                id=scene%library%items(slot)%texture
+                call check('Creating a field keeps the formula visible when mapping becomes available',id>0.and. &
+                    scene%library%items(slot)%field==formula.and.m%mode%currentText()=='Field'.and.m%formula%text()==formula)
+                call invoke_command(w,undo_patch_command)
+                call check('One Undo removes a field and keeps the editor open',document_undo_stamp(w%document)==before.and. &
+                    m%mode%currentText()=='Field'.and.m%formula%text()==''.and.scene%library%items(slot)%texture==0)
+                call invoke_command(w,redo_patch_command)
+                before=document_undo_stamp(w%document)
+                call m%formula%setText('u / 0')
+                call key(m%formula,Qt_Key_Return)
+                call check('Invalid formulas preserve the previous field and image',m%formula%text()==formula.and. &
+                    scene%library%items(slot)%texture==id.and.document_undo_stamp(w%document)==before)
+                call m%mode%setCurrentText('Mapping')
+                call m%mapping(1)%setText('0.25')
+                call key(m%mapping(1),Qt_Key_Return)
+                call m%mode%setCurrentText('Field')
+                call m%formula%setText('u * v')
+                call key(m%formula,Qt_Key_Return)
+                call check('Editing a field preserves placement and geometry samples',scene%library%items(slot)%field=='u * v'.and. &
+                    scene%library%items(slot)%mapping%scale(1)==0.25_rk.and.scene%catalog(3)%entries(box)%revision==revision)
+                call m%formula%clear()
+                call key(m%formula,Qt_Key_Return)
+                call check('Clearing a field removes its texture and keeps the same page',m%mode%currentText()=='Field'.and. &
+                    scene%library%items(slot)%texture==0.and.scene%library%items(slot)%field=='')
                 call m%mode%setCurrentIndex(1)
             end associate
         end subroutine
@@ -1848,6 +1939,7 @@ contains
                 call check('One Undo restores the previous material name',document_undo_stamp(w%document)==before.and. &
                     scene%library%items(slot)%name=='Panel'.and.m%choice%currentText()=='Panel')
                 call edit_texture(slot)
+                call edit_texture_field(slot)
                 call m%name%setText('Inset')
                 call m%create%click()
                 call m%mode%setCurrentText('Links')

@@ -248,6 +248,7 @@ contains
         call check_grid_lighting(ut,ti)
         call check_surface_material(ut,ti)
         call check_material_light(ut,ti)
+        call check_point_light(ut,ti)
         call check_texture(ut,ti)
         call check_projections(ut,ti)
         call band%initialize(12,7,rows=[8,9])
@@ -275,6 +276,12 @@ contains
         lighting%light%exposure=-1.5_real64
         lighting%light%intensity=2.5_real64
         call ut%test(ti)%check(name='Custom lighting matches precomputed colors and depths on narrow grid cells', &
+            group='forcad_raster',res=matching_grid_shades(lighting),expected=.true.)
+        ti=ti+1
+        lighting%light%point=.true.
+        lighting%light%position=[real(real64)::14,12,4]
+        lighting%light%range=3
+        call ut%test(ti)%check(name='Point lighting matches precomputed shaded colors and depths in every raster band', &
             group='forcad_raster',res=matching_grid_shades(lighting),expected=.true.)
         ti=ti+1
     end subroutine check_grid_lighting
@@ -450,6 +457,74 @@ contains
             group='forcad_raster',res=ok.and.ibits(pixel(2),0,8)==64.and.ibits(pixel(1),0,8)<64,expected=.true.)
         ti=ti+1
     end subroutine check_material_light
+
+    subroutine check_point_light(ut,ti)
+        use forcad_raster, only: raster_light,grid_lighting,shade_grid_colors
+        use, intrinsic :: ieee_arithmetic, only: ieee_is_finite,ieee_value,ieee_quiet_nan
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(grid_lighting) :: lighting
+        type(raster_light) :: light
+        real(real64),parameter :: zero=0.0_real64,one=1.0_real64,front(3)=[zero,zero,one],tol=1.0e-10_real64
+        real(real64),parameter :: base(3)=[real(real64)::135,180,90]
+        real(real64) :: grid(3,4)
+        real(real64),allocatable :: reference(:,:),colors(:,:)
+        logical :: ok
+
+        light=raster_light(point=.true.,position=3*front)
+        ok=light%valid()
+        light%range=zero
+        ok=ok.and..not.light%valid()
+        light%range=one
+        light%position(1)=ieee_value(one,ieee_quiet_nan)
+        call ut%test(ti)%check(name='Point sources require finite coordinates and a positive range', &
+            group='forcad_raster',res=ok.and..not.light%valid(),expected=.true.)
+        ti=ti+1
+
+        grid(1,:)=[zero,one,zero,one]
+        grid(2,:)=[zero,zero,one,one]
+        grid(3,:)=2
+        lighting=grid_lighting(one,base,base,zero)
+        call shade_grid_colors(grid,[2,2],lighting,reference)
+        light=raster_light(point=.true.,position=3*front)
+        lighting%light=light
+        call shade_grid_colors(grid,[2,2],lighting,colors)
+        call ut%test(ti)%check(name='A point source leaves unassigned CAD shading unchanged', &
+            group='forcad_raster',res=all(colors==reference),expected=.true.)
+        ti=ti+1
+
+        lighting%roughness=0.7_real64
+        lighting%light=raster_light(direction=front,intensity=0.5_real64)
+        call shade_grid_colors(grid,[2,2],lighting,reference)
+        lighting%light=light
+        call shade_grid_colors(grid,[2,2],lighting,colors)
+        ok=all(abs(colors(:,1)-reference(:,1))<tol).and.all(colors(:,1)>colors(:,4))
+        call ut%test(ti)%check(name='At one range the point key matches a half-strength directional key head-on', &
+            group='forcad_raster',res=ok,expected=.true.)
+        ti=ti+1
+
+        ! Zoom, translate the camera and move the light above the opposite corner.
+        call move_alloc(colors,reference)
+        lighting%scale=8
+        grid(:2,:)=8*grid(:2,:)+20
+        lighting%light%position=[real(real64)::28,28,3]
+        call shade_grid_colors(grid,[2,2],lighting,colors)
+        call ut%test(ti)%check(name='Point illumination follows the source and uses model distances after zoom and pan', &
+            group='forcad_raster',res=all(abs(colors-reference(:,4:1:-1))<tol),expected=.true.)
+        ti=ti+1
+
+        lighting%light=raster_light(intensity=zero)
+        call shade_grid_colors(grid,[2,2],lighting,reference)
+        lighting%light=raster_light(point=.true.,position=grid(:,1))
+        call shade_grid_colors(grid,[2,2],lighting,colors)
+        ok=all(ieee_is_finite(colors)).and.all(colors==reference)
+        lighting%light%position(3)=3
+        lighting%light%range=tiny(one)
+        call shade_grid_colors(grid,[2,2],lighting,colors)
+        call ut%test(ti)%check(name='Coincidence and an extreme distance to range ratio retain the finite ambient and fill terms', &
+            group='forcad_raster',res=ok.and.all(colors==reference),expected=.true.)
+        ti=ti+1
+    end subroutine check_point_light
 
     subroutine check_texture(ut,ti)
         use forcad_raster, only: raster_texture,raster_mapping,move_texture,texture_binding,bind_texture, &

@@ -226,6 +226,8 @@ contains
         call ut%test(ti)%check(name="Out-of-range exposure leaves the open project intact",group="studio_project_file", &
             res=len(error)>0.and.same_light(doc%scene%light,loaded%scene%light),expected=.true.)
         ti=ti+1
+        call check_point_light(ut,ti,loaded,project)
+        call check_generated_field(ut,ti,loaded,project)
         call check_project_textures(ut,ti,doc,loaded,project)
         doc%scene%light=raster_light()
         binding=0
@@ -249,6 +251,150 @@ contains
             ti=ti+1
         end associate
     end subroutine run_studio_project_file_tests
+
+    subroutine check_point_light(ut,ti,doc,project)
+        use studio_textures, only: texture_count
+        use studio_materials, only: read_light
+        use studio_scene, only: commit_studio_light,undo_studio_material,redo_studio_material,studio_material_replay
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(studio_document_t),intent(inout) :: doc
+        character(*),intent(in) :: project
+        type(studio_document_t) :: loaded
+        type(studio_material_replay) :: restore
+        type(raster_light) :: original,point,header
+        type(material_library) :: definitions
+        character(:),allocatable :: error
+        character(len('ForCAD Studio project')) :: signature
+        integer :: unit,version,metadata(14),design_unit,status,position
+        logical :: changed
+
+        original=doc%scene%light
+        point=original
+        point%point=.true.
+        point%position=[4,-2,7]
+        point%range=12.5_rk
+        changed=commit_studio_light(doc%scene,doc%patches,point,error)
+        if(.not.changed)error stop error
+        call save_project_document(doc,project,error)
+        if(len(error)>0)error stop error
+        call open_project_document(loaded,project,error)
+        if(len(error)>0)error stop error
+        open(newunit=unit,file=project,status='old',access='stream',form='unformatted',action='readwrite')
+        read(unit) signature,version,metadata,design_unit
+        call read_materials(unit,definitions,status)
+        if(status/=0)error stop 'Expected material definitions before the point light'
+        call read_light(unit,header,status,extended=.false.)
+        if(status/=0)error stop 'Expected the common lighting header'
+        inquire(unit,pos=position)
+        ! Keep all ordinary lighting values valid and corrupt only the point flag.
+        write(unit,pos=position)2
+        close(unit)
+        call ut%test(ti)%check(name='A point light alone selects format 8 and needs no image records',group='studio_project_file', &
+            res=version==8.and.same_light(point,loaded%scene%light).and.texture_count(loaded%scene%textures)==0,expected=.true.)
+        ti=ti+1
+        call open_project_document(loaded,project,error)
+        call ut%test(ti)%check(name='An invalid point flag cannot replace the active lighting',group='studio_project_file', &
+            res=index(error,'lighting')>0.and.same_light(point,loaded%scene%light),expected=.true.)
+        ti=ti+1
+        call undo_studio_material(doc%scene,doc%patches,restore)
+        call ut%test(ti)%check(name='One Undo returns to directional lighting',group='studio_project_file', &
+            res=same_light(doc%scene%light,original),expected=.true.)
+        ti=ti+1
+        changed=redo_studio_material(doc%scene,restore,doc%patches)
+        call ut%test(ti)%check(name='Redo restores point mode, position and range together',group='studio_project_file', &
+            res=changed.and.same_light(doc%scene%light,point),expected=.true.)
+        ti=ti+1
+        call undo_studio_material(doc%scene,doc%patches)
+    end subroutine check_point_light
+
+    subroutine check_generated_field(ut,ti,doc,project)
+        use, intrinsic :: iso_fortran_env, only: int64
+        use forcad_raster, only: raster_mapping,projection_cylindrical
+        use studio_textures, only: texture_count
+        use studio_materials, only: same_mapping
+        use studio_project_merge, only: merge_studio_document
+        use studio_scene, only: commit_studio_texture,undo_studio_material,redo_studio_material,studio_material_replay, &
+            studio_material_undo_stamp
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(studio_document_t),intent(inout) :: doc
+        character(*),intent(in) :: project
+        type(studio_document_t) :: loaded,target
+        type(studio_material_replay) :: restore
+        type(raster_mapping) :: mapping
+        character(:),allocatable :: error
+        character(len('ForCAD Studio project')) :: signature
+        integer :: unit,version
+        integer(int64) :: before,after
+        logical :: changed,ok
+
+        mapping%projection=projection_cylindrical
+        mapping%origin=[4,5,6]
+        mapping%scale=[0.25_rk,3.0_rk]
+        changed=commit_studio_texture(doc%scene,doc%patches,'Panel',error,mapping=mapping,field='u')
+        if(.not.changed)error stop error
+        associate(tile=>doc%scene%textures%items(1)%pixels)
+            call ut%test(ti)%check(name='A field creates one mapped image with a horizontal gradient',group='studio_project_file', &
+                res=texture_count(doc%scene%textures)==1.and.all(shape(tile)==[256,256]).and.tile(1,1)<tile(256,1).and. &
+                all(tile(:,1)==tile(:,256)).and.same_mapping(mapping,doc%scene%library%items(1)%mapping),expected=.true.)
+            ti=ti+1
+        end associate
+        call save_project_document(doc,project,error,remember_path=.true.)
+        if(len(error)>0)error stop error
+        before=studio_material_undo_stamp(doc%scene,doc%patches)
+        changed=commit_studio_texture(doc%scene,doc%patches,'Panel',error,field='u')
+        call ut%test(ti)%check(name='An unchanged field leaves the saved project and Undo history clean', &
+            group='studio_project_file',res=.not.changed.and.len(error)==0.and..not.document_has_changes(doc).and. &
+            studio_material_undo_stamp(doc%scene,doc%patches)==before,expected=.true.)
+        ti=ti+1
+        changed=commit_studio_texture(doc%scene,doc%patches,'Panel',error,field='u+v')
+        call ut%test(ti)%check(name='An invalid sample cannot replace the formula, image or history',group='studio_project_file', &
+            res=.not.changed.and.len(error)>0.and..not.document_has_changes(doc).and.texture_count(doc%scene%textures)==1.and. &
+            studio_material_undo_stamp(doc%scene,doc%patches)==before,expected=.true.)
+        ti=ti+1
+        changed=commit_studio_texture(doc%scene,doc%patches,'Panel',error,field='u+0')
+        after=studio_material_undo_stamp(doc%scene,doc%patches)
+        call ut%test(ti)%check(name='A different formula with identical pixels creates one edit and reuses the image', &
+            group='studio_project_file',res=changed.and.after>before.and.document_has_changes(doc).and. &
+            doc%scene%library%items(1)%field=='u+0'.and.texture_count(doc%scene%textures)==1,expected=.true.)
+        ti=ti+1
+        call undo_studio_material(doc%scene,doc%patches,restore)
+        call ut%test(ti)%check(name='One Undo restores the previous expression on the same image',group='studio_project_file', &
+            res=doc%scene%library%items(1)%field=='u'.and..not.document_has_changes(doc).and. &
+            studio_material_undo_stamp(doc%scene,doc%patches)==before,expected=.true.)
+        ti=ti+1
+        changed=redo_studio_material(doc%scene,restore,doc%patches)
+        call ut%test(ti)%check(name='Redo restores the field source and keeps its mapping',group='studio_project_file', &
+            res=changed.and.doc%scene%library%items(1)%field=='u+0'.and.same_mapping(mapping,doc%scene%library%items(1)%mapping).and. &
+            studio_material_undo_stamp(doc%scene,doc%patches)==after,expected=.true.)
+        ti=ti+1
+
+        call save_project_document(doc,project,error)
+        if(len(error)>0)error stop error
+        open(newunit=unit,file=project,status='old',access='stream',form='unformatted')
+        read(unit) signature,version
+        close(unit)
+        call open_project_document(loaded,project,error)
+        if(len(error)>0)error stop error
+        associate(item=>loaded%scene%library%items(1))
+            ok=version==8.and.item%field=='u+0'.and.same_mapping(item%mapping,mapping).and.item%texture==1
+            if(ok)ok=all(loaded%scene%textures%items(1)%pixels==doc%scene%textures%items(1)%pixels)
+            call ut%test(ti)%check(name='Format 8 embeds the field source, pixels and placement together', &
+                group='studio_project_file',res=ok.and..not.document_has_changes(loaded),expected=.true.)
+            ti=ti+1
+        end associate
+        call reset_project_document(target,.false.)
+        target%model_unit=unit_mm
+        changed=merge_studio_document(target,loaded,error)
+        if(.not.changed)error stop error
+        associate(item=>target%scene%library%items(1))
+            call ut%test(ti)%check(name='Import preserves the field and scales physical tile dimensions only', &
+                group='studio_project_file',res=item%field=='u+0'.and.all(abs(item%mapping%scale-[0.25_rk,30.0_rk])<1.0e-10_rk).and. &
+                all(target%scene%textures%items(item%texture)%pixels==loaded%scene%textures%items(1)%pixels),expected=.true.)
+            ti=ti+1
+        end associate
+    end subroutine check_generated_field
 
     subroutine check_project_textures(ut,ti,doc,loaded,project)
         use forcad_raster, only: raster_texture,raster_mapping,projection_planar,projection_uv, &
@@ -352,7 +498,7 @@ contains
         read(unit) signature,version,metadata,design_unit
         call read_materials(unit,definitions,status)
         if(version/=6.or.status/=0)error stop 'Expected texture project header'
-        call read_light(unit,light,status)
+        call read_light(unit,light,status,extended=.false.)
         if(status/=0)error stop 'Expected project lighting'
         inquire(unit,pos=position)
         write(unit,pos=position)999

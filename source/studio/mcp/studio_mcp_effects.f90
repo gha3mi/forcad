@@ -443,7 +443,9 @@ contains
             text='Project lighting'
             if(args%boolValue('reset'))text='Reset project lighting'
             if(args%contains('exposure'))text=text//field(args,'exposure')//' stops'
-            text=text//field(args,'intensity','Key intensity')//field(args,'direction','Camera direction')
+            text=text//field(args,'intensity','Key intensity')//field(args,'direction','Camera direction')// &
+                field(args,'light_type')//field(args,'position')//field(args,'range','Half intensity at')// &
+                field(args,'frame')//field(args,'working_frame')//field(args,'unit')
             return
         end if
         scope=target//field(args,'face')
@@ -460,7 +462,7 @@ contains
             text='Assign '//label//sep//scope
             return
         case('texture')
-            text='Texture on '//label//sep//target
+            text='Texture on '//label//sep//target//field(args,'field','Field')
             if(args%contains('texture_id'))then
                 if(args%intValue('texture_id')==0)then
                     text='Clear '//text

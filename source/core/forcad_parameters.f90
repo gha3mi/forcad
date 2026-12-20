@@ -2,17 +2,20 @@
 !! changes so a drag only evaluates the compiled instructions.
 module forcad_parameters
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
-    use, intrinsic :: iso_fortran_env, only: int64
+    use, intrinsic :: iso_fortran_env, only: int32,int64,real64
     use forcad_kinds, only: rk
     use fordebug, only: debug,debug_error
     implicit none
     private
+    public :: sample_field
     public :: name_index, quantity, expression, compile_expression, evaluate_expression
     public :: functions, valid_parameter_name, length_scale, replace_literal, remap_expression
 
     integer, parameter :: literal=1, reference=2, negate=3, plus=4, minus=5, product=6, quotient=7
     integer, parameter :: sine=8, cosine=9, tangent=10, absolute=11, root=12, minimum=13, maximum=14
     character(4), parameter :: functions(sine:maximum) = [character(4) :: 'sin','cos','tan','abs','sqrt','min','max']
+    integer, parameter :: fraction_part=15, interpolate=16, value_noise=17
+    character(5), parameter :: field_functions(sine:value_noise)=[character(5) :: functions,'frac','mix','noise']
     character(*), parameter :: letters='abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_'
     character(*), parameter :: digits='0123456789'
     real(rk), parameter :: pi=acos(-1.0_rk)
@@ -346,7 +349,8 @@ contains
 
     !> Compile the arithmetic grammar into postfix instructions. The depth
     !! guard bounds parser stack use for malformed interactive input.
-    subroutine compile_expression(text,names,scale,formula,references,error,diagnostic)
+    subroutine compile_expression(text,names,scale,formula,references,error,diagnostic,field)
+        logical, optional, intent(in) :: field
         type(debug), optional, intent(out) :: diagnostic
         character(*), intent(in) :: text
         type(name_index), intent(in) :: names
@@ -356,7 +360,10 @@ contains
         character(:), allocatable, intent(out) :: error
         type(instruction), allocatable :: buffer(:)
         integer :: pos,last,used,i,n
+        logical :: field_mode
 
+        field_mode=.false.
+        if (present(field)) field_mode=field
         error=''
         pos=1
         last=len_trim(text)
@@ -463,7 +470,7 @@ contains
         recursive subroutine read_name(depth)
             integer, intent(in) :: depth
             character(:), allocatable :: name
-            integer :: start,op,id
+            integer :: start,op,id,arg,arity
             start=pos
             do while(pos<=last)
                 if (index(letters//digits,text(pos:pos))==0) exit
@@ -476,7 +483,11 @@ contains
             end if
             name=lower(text(start:pos-1))
             if (take('(')) then
-                op=findloc(functions,name,dim=1)+sine-1
+                if (field_mode) then
+                    op=findloc(field_functions,name,dim=1)+sine-1
+                else
+                    op=findloc(functions,name,dim=1)+sine-1
+                end if
                 if (op<sine) then
                     call expression_error(error,diagnostic,1605,'compile_expression', &
                         'Unknown function.','Use a supported function such as sqrt, sin or min.',name)
@@ -484,15 +495,23 @@ contains
                 end if
                 call parse(1,depth+1)
                 if (len(error)>0) return
-                if (op==minimum.or.op==maximum) then
+                arity=1
+                if (op==minimum.or.op==maximum.or.op==value_noise) arity=2
+                if (op==interpolate) arity=3
+                do arg=2,arity
                     if (.not.take(',')) then
-                        call expression_error(error,diagnostic,1606,'compile_expression', &
-                            'Expected two arguments.','Separate the two arguments with a comma.',name)
+                        if (arity==3) then
+                            call expression_error(error,diagnostic,1606,'compile_expression', &
+                                'Expected three arguments.','Supply two values and a blend fraction.',name)
+                        else
+                            call expression_error(error,diagnostic,1606,'compile_expression', &
+                                'Expected two arguments.','Separate the two arguments with a comma.',name)
+                        end if
                         return
                     end if
                     call parse(1,depth+1)
                     if (len(error)>0) return
-                end if
+                end do
                 if (.not.take(')')) then
                     call expression_error(error,diagnostic,1607,'compile_expression', &
                         'Invalid function arguments.','Check the argument count and closing parenthesis.',name)
@@ -504,8 +523,13 @@ contains
             else
                 id=names%find(name)
                 if (id==0) then
-                    call expression_error(error,diagnostic,1608,'compile_expression', &
-                        'Unknown parameter.','Define the parameter first or correct the reference.',name)
+                    if (field_mode) then
+                        call expression_error(error,diagnostic,1608,'compile_expression', &
+                            'Unknown field input.','Use u or v for a normalized tile coordinate.',name)
+                    else
+                        call expression_error(error,diagnostic,1608,'compile_expression', &
+                            'Unknown parameter.','Define the parameter first or correct the reference.',name)
+                    end if
                     return
                 end if
                 call emit(reference,id=id)
@@ -648,9 +672,7 @@ contains
         type(quantity), intent(in) :: values(:)
         type(quantity), intent(out) :: result
         character(:), allocatable, intent(out) :: error
-        type(quantity) :: b
         type(quantity), allocatable :: stack(:)
-        integer :: i,n,op
 
         error=''
         if (size(formula%code)==1) then
@@ -662,6 +684,22 @@ contains
             return
         end if
         allocate(stack(size(formula%code)))
+        call execute_expression(formula,values,stack,result,error,diagnostic)
+    end subroutine
+
+    ! Reuse the same arithmetic and diagnostics for design values and fields.
+    ! The caller owns scratch storage and initializes the error once per batch.
+    subroutine execute_expression(formula,values,stack,result,error,diagnostic)
+        type(expression), intent(in) :: formula
+        type(quantity), intent(in) :: values(:)
+        type(quantity), intent(inout) :: stack(:)
+        type(quantity), intent(out) :: result
+        character(:), allocatable, intent(inout) :: error
+        type(debug), optional, intent(inout) :: diagnostic
+        type(quantity) :: b
+        real(rk) :: t
+        integer :: i,n,op
+
         n=0
         do i=1,size(formula%code)
             op=formula%code(i)%op
@@ -674,7 +712,16 @@ contains
                 n=n+1
                 stack(n)=values(formula%code(i)%id)
                 cycle
-            case(plus,minus,minimum,maximum,product,quotient)
+            case(plus,minus,minimum,maximum,product,quotient,interpolate,value_noise)
+                if (op==interpolate) then
+                    t=stack(n)%value
+                    if (any(stack(n)%powers/=0).or.t<0.or.t>1) then
+                        call expression_error(error,diagnostic,1619,'evaluate_expression', &
+                            'Invalid blend fraction.','Use a dimensionless fraction from 0 to 1 in mix.')
+                        return
+                    end if
+                    n=n-1
+                end if
                 b=stack(n)
                 n=n-1
                 if (op/=product.and.op/=quotient) then
@@ -702,6 +749,19 @@ contains
                     a%value=min(a%value,b%value)
                 case(maximum)
                     a%value=max(a%value,b%value)
+                case(interpolate)
+                    a%value=(1-t)*a%value+t*b%value
+                case(fraction_part,value_noise)
+                    if (any(a%powers/=0)) then
+                        call expression_error(error,diagnostic,1614,'evaluate_expression', &
+                            'Expected dimensionless coordinates.','Divide lengths by the tile size before using frac or noise.')
+                        return
+                    end if
+                    if (op==fraction_part) then
+                        a%value=modulo(a%value,1.0_rk)
+                    else
+                        a%value=noise_2d(a%value,b%value)
+                    end if
                 case(product)
                     a%value=a%value*b%value
                     a%powers=a%powers+b%powers
@@ -749,5 +809,96 @@ contains
             end associate
         end do
         result=stack(1)
+    end subroutine
+    ! Smooth value noise. Reduce the input before converting it to an index.
+    ! Each 32-bit lattice operation fits in int64, including the products.
+    pure real(rk) function noise_2d(x,y) result(value)
+        real(rk), intent(in) :: x,y
+        integer, parameter :: period=65536
+        real(rk) :: t(2),low,high
+        integer :: i(2),j(2)
+
+        t=modulo([x,y],real(period,rk))
+        i=min(int(t),period-1)
+        j=mod(i+1,period)
+        t=t-i
+        t=t*t*(3-2*t)
+        low=(1-t(1))*lattice(i(1),i(2))+t(1)*lattice(j(1),i(2))
+        high=(1-t(1))*lattice(i(1),j(2))+t(1)*lattice(j(1),j(2))
+        value=(1-t(2))*low+t(2)*high
+    contains
+        pure real(rk) function lattice(column,row) result(level)
+            integer, intent(in) :: column,row
+            integer(int64), parameter :: mask=int(z'FFFFFFFF',int64)
+            integer(int64) :: bits
+            integer :: k
+
+            bits=column+int(period,int64)*row
+            do k=1,2
+                bits=iand(ieor(bits,shiftr(bits,16))*73856093_int64+19349663_int64,mask)
+            end do
+            level=real(shiftr(bits,8),rk)/16777215.0_rk
+        end function
+    end function
+
+    !> Bake a scalar expression into opaque sRGB texels (0x00RRGGBB). U and V
+    !! span the unit tile, with (0,0) at bottom left and row one at the top.
+    !! Intensities are linear and dimensionless. Discard output on error.
+    subroutine sample_field(text,pixels,error,diagnostic)
+        use forcad_texture, only: grayscale
+        character(*), intent(in) :: text
+        integer(int32), intent(out) :: pixels(:,:)
+        character(:), allocatable, intent(out) :: error
+        type(debug), optional, intent(out) :: diagnostic
+        type(name_index) :: names
+        type(expression) :: formula
+        type(quantity) :: coords(2),value
+        type(quantity), allocatable :: stack(:)
+        integer, allocatable :: references(:)
+        integer :: u,v,i,j,nx,ny,w,h
+
+        if (len_trim(text)>256) then
+            call expression_error(error,diagnostic,1602,'sample_field', &
+                'The field expression is too long.','Use at most 256 characters.')
+            return
+        end if
+        w=size(pixels,1)
+        h=size(pixels,2)
+        if (min(w,h)<1.or.max(w,h)>1024) then
+            call expression_error(error,diagnostic,1619,'sample_field', &
+                'Invalid field resolution.','Choose 1 to 1024 texels on each axis.')
+            return
+        end if
+        call names%insert('u',u)
+        call names%insert('v',v)
+        call compile_expression(text,names,1.0_rk,formula,references,error,diagnostic,field=.true.)
+        if (len(error)>0) return
+        allocate(stack(size(formula%code)))
+        ! Constants need one sample. One-dimensional fields need only a row or column.
+        nx=merge(w,1,any(references==u))
+        ny=merge(h,1,any(references==v))
+        do j=1,ny
+            coords(v)%value=(h-j+0.5_rk)/h
+            do i=1,nx
+                coords(u)%value=(i-0.5_rk)/w
+                call execute_expression(formula,coords,stack,value,error,diagnostic)
+                if (len(error)>0) return
+                if (any(value%powers/=0)) then
+                    call expression_error(error,diagnostic,1614,'sample_field', &
+                        'The field result has units.','Return a dimensionless intensity, for example a ratio of two lengths.')
+                    return
+                end if
+                if (value%value<0.or.value%value>1) then
+                    call expression_error(error,diagnostic,1619,'sample_field', &
+                        'Field intensity is outside 0 to 1.','Scale the expression or bound it with min and max.')
+                    return
+                end if
+                pixels(i,j)=grayscale(real(value%value,real64))
+            end do
+            if (nx<w) pixels(2:,j)=pixels(1,j)
+        end do
+        do j=ny+1,h
+            pixels(:,j)=pixels(:,1)
+        end do
     end subroutine
 end module forcad_parameters

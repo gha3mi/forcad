@@ -12,13 +12,14 @@ program check_core
     use forcad_test_nurbs_surface, only: run_nurbs_surface_tests
     use forcad_test_nurbs_volume, only: run_nurbs_volume_tests
     use forcad_test_raster, only: run_raster_tests
+    use forcad_test_fields, only: run_field_tests
     use forcad_test_utils, only: run_utils_tests
     use forunittest, only: unit_tests
     use, intrinsic :: iso_fortran_env, only: int64
 
     implicit none
 
-    integer, parameter :: ntests = 2208
+    integer, parameter :: ntests = 2228
     type(unit_tests) :: ut
     integer :: ti, status
     integer(int64) :: stamp
@@ -38,6 +39,7 @@ program check_core
     call run_facade_tests(ut, ti)
     call run_model_tests(ut, ti)
     call run_raster_tests(ut, ti)
+    call run_field_tests(ut, ti)
     call run_nurbs_construction_tests(ut, ti)
     call run_kinds_tests(ut, ti)
     call run_multipatch_tests(ut, ti)

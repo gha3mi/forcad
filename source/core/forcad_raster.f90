@@ -30,6 +30,9 @@ module forcad_raster
         real(dp) :: exposure=0.0_dp    !! Stops applied to total linear light.
         real(dp) :: direction(3)=key_dir    !! Unit vector to the key in camera coordinates (right, down, toward viewer).
         real(dp) :: intensity=1.0_dp   !! Multiplier for the key alone.
+        logical :: point=.false.       !! Use a point source in place of the directional key.
+        real(dp) :: position(3)=0.0_dp !! Same coordinates as the grid (screen X/Y, model depth).
+        real(dp) :: range=1.0_dp       !! Model distance where the point key falls to half intensity.
     contains
         procedure :: valid => light_valid
     end type raster_light
@@ -47,7 +50,7 @@ module forcad_raster
 
     ! Quantities shared by every vertex of a constant material.
     type :: surface_response
-        logical :: active
+        logical :: active,point
         real(dp) :: direction(3),halfway(3),ambient(3),key_diffuse(3),fill_diffuse(3)
         real(dp) :: key_reflection(3),fill_reflection(3),alpha2,k,gain
     end type surface_response
@@ -197,12 +200,12 @@ contains
         class(raster_light),intent(in) :: self
         real(dp),parameter :: tol=128*epsilon(1.0_dp)
 
-        ok=all(ieee_is_finite([self%exposure,self%direction,self%intensity]))
+        ok=all(ieee_is_finite([self%exposure,self%direction,self%intensity,self%position,self%range]))
         if(.not.ok)return
         ok=abs(self%exposure)<=max_raster_exposure.and.self%intensity>=0.and.self%intensity<=max_raster_intensity &
             .and.maxval(abs(self%direction))<=1+tol
         if(.not.ok)return
-        ok=abs(sum(self%direction**2)-1)<=tol
+        ok=abs(sum(self%direction**2)-1)<=tol.and.self%range>=tiny(self%range)
     end function light_valid
 
     function shade_sample_grid(points,counts,scale,base,tint,amount,metallic,roughness,light) result(rgb)
@@ -253,11 +256,22 @@ contains
         end do
     end subroutine shade_lit_grid
 
+    pure function half_vector(direction) result(h)
+        real(dp),intent(in) :: direction(3)
+        real(dp) :: h(3),length
+
+        h=direction+view
+        h(3)=max(0.0_dp,h(3))
+        ! At opposite incidence the key cannot illuminate a visible normal.
+        length=norm2(h)
+        if(length>tiny(length))h=h/length
+    end function half_vector
+
     pure subroutine prepare_surface(lighting,surface)
         type(grid_lighting),intent(in) :: lighting
         type(surface_response),intent(out) :: surface
         type(raster_light) :: light
-        real(dp) :: metallic,roughness,base(3),f0(3),diffuse(3),length
+        real(dp) :: metallic,roughness,base(3),f0(3),diffuse(3)
 
         surface%active=lighting%metallic>=0.0_dp.or.lighting%roughness>=0.0_dp
         if(.not.surface%active)return
@@ -265,15 +279,7 @@ contains
         ! Preserve visibility for direct Core callers with malformed light settings.
         if(.not.light%valid())light=raster_light()
         surface%gain=2.0_dp**light%exposure
-        surface%direction=light%direction
-        surface%halfway=key_half
-        if(any(light%direction/=key_dir))then
-            surface%halfway=light%direction+view
-            surface%halfway(3)=max(0.0_dp,surface%halfway(3))
-            ! At exactly opposite incidence the key cannot illuminate a visible normal.
-            length=norm2(surface%halfway)
-            if(length>tiny(length))surface%halfway=surface%halfway/length
-        end if
+        surface%point=light%point.and.light%intensity>0
         metallic=max(0.0_dp,min(1.0_dp,lighting%metallic))
         roughness=merge(min(1.0_dp,lighting%roughness),0.5_dp,lighting%roughness>=0.0_dp)
         base=max(0.0_dp,min(1.0_dp,lighting%base/255.0_dp))
@@ -283,14 +289,21 @@ contains
             base=((base+0.055_dp)/1.055_dp)**2.4_dp
         end where
 
-        ! The orthographic view and directional lights give constant Schlick Fresnel factors.
         f0=0.04_dp*(1-metallic)+metallic*base
         diffuse=(1-metallic)*base
         surface%ambient=0.22_dp*((1-f0)*diffuse+f0)
-        surface%key_reflection=f0+(1-f0)*(1-surface%halfway(3))**5
-        surface%fill_reflection=f0+(1-f0)*(1-fill_half(3))**5
+        if(surface%point)then
+            ! Keep the normal-incidence terms. The Schlick factor varies by vertex.
+            surface%key_reflection=f0
+        else
+            surface%direction=light%direction
+            surface%halfway=key_half
+            if(any(light%direction/=key_dir))surface%halfway=half_vector(light%direction)
+            surface%key_reflection=f0+(1-f0)*(1-surface%halfway(3))**5
+        end if
         surface%key_diffuse=light%intensity*((1-surface%key_reflection)*diffuse)
         surface%key_reflection=light%intensity*surface%key_reflection
+        surface%fill_reflection=f0+(1-f0)*(1-fill_half(3))**5
         surface%fill_diffuse=(1-surface%fill_reflection)*diffuse
         ! Keep the GGX lobe finite even at zero roughness and normal incidence.
         surface%alpha2=max(roughness**4,1.0e-6_dp)
@@ -310,13 +323,43 @@ contains
         rgb=nl*(diffuse+distribution*visibility*reflection)
     end function direct_light
 
-    pure function surface_color(surface,normal) result(rgb)
+    pure function point_key(surface,normal,vertex,lighting) result(rgb)
         type(surface_response),intent(in) :: surface
-        real(dp),intent(in) :: normal(3)
-        real(dp) :: rgb(3)
+        real(dp),intent(in) :: normal(3),vertex(3)
+        type(grid_lighting),intent(in) :: lighting
+        real(dp) :: rgb(3),ray(3),halfway(3),reflection(3),distance,ratio,attenuation,fresnel
 
-        rgb=surface%ambient+ &
-            direct_light(surface,normal,surface%direction,surface%halfway,surface%key_diffuse,surface%key_reflection)+ &
+        rgb=0
+        associate(light=>lighting%light)
+            ray=light%position-vertex
+            ray(:2)=ray(:2)/lighting%scale
+            distance=norm2(ray)
+            ! Coincident points have no incident direction. A distant source contributes no light.
+            if(.not.(distance>tiny(distance).and.distance<=huge(distance)))return
+            if(dot_product(normal,ray)<=0)return
+            ray=ray/distance
+            halfway=half_vector(ray)
+            fresnel=(1-halfway(3))**5
+            reflection=surface%key_reflection+(light%intensity-surface%key_reflection)*fresnel
+            ! Evaluate 1 / (1 + (distance / range)**2) without squaring a large ratio.
+            ratio=(min(distance,light%range)/max(distance,light%range))**2
+            attenuation=merge(1.0_dp,ratio,distance<=light%range)/(1+ratio)
+            rgb=attenuation*direct_light(surface,normal,ray,halfway,(1-fresnel)*surface%key_diffuse,reflection)
+        end associate
+    end function point_key
+
+    pure function surface_color(surface,normal,vertex,lighting) result(rgb)
+        type(surface_response),intent(in) :: surface
+        real(dp),intent(in) :: normal(3),vertex(3)
+        type(grid_lighting),intent(in) :: lighting
+        real(dp) :: rgb(3),key(3)
+
+        if(surface%point)then
+            key=point_key(surface,normal,vertex,lighting)
+        else
+            key=direct_light(surface,normal,surface%direction,surface%halfway,surface%key_diffuse,surface%key_reflection)
+        end if
+        rgb=surface%ambient+key+ &
             0.325_dp*direct_light(surface,normal,fill_dir,fill_half,surface%fill_diffuse,surface%fill_reflection)
         ! Compress highlights in linear light and encode sRGB before the UI tint.
         rgb=surface%gain*rgb
@@ -355,7 +398,7 @@ contains
             normal=[0.0_dp,0.0_dp,1.0_dp]
         end if
         if(surface%active)then
-            color=surface_color(surface,normal)
+            color=surface_color(surface,normal,points(:,vertex),lighting)
         else
             light=0.56_dp+0.40_dp*max(0.0_dp,dot_product(normal,main_light))+0.13_dp*max(0.0_dp,dot_product(normal,fill_light))
             gloss=24.0_dp*max(0.0_dp,dot_product(normal,halfway))**16

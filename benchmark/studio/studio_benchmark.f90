@@ -4,7 +4,8 @@ program studio_benchmark
     use qt, only: QApplication,QApplication_processEvents,QCoreApplication_sendEvent,QThread_msleep, &
         QTemporaryDir,QDir_exists,QDir_mkpath,QMouseEvent,QWheelEvent,QEvent_MouseButtonPress, &
         QEvent_MouseMove,QEvent_MouseButtonRelease,Qt_RightButton,Qt_NoButton
-    use forcad_raster, only: projection_code,projection_name,projection_lengths,projection_cylindrical,projection_spherical
+    use forcad_raster, only: projection_code,projection_name,projection_lengths,projection_cylindrical,projection_spherical, &
+        projection_uv,raster_light
     use studio_state, only: studio_t,dp,initialize_state,scene_patch_drawn
     use studio_presentation_text, only: studio_version
     use studio_ui, only: build_ui,load_project_workspace,has_visible_meshes
@@ -34,7 +35,8 @@ program studio_benchmark
     real(dp) :: camera(5),start_scale
     integer :: repeats,unit,width,height,status,patches(3),projection
     integer(int64) :: rate,peak
-    logical :: started,mesh_visible
+    logical :: started,mesh_visible,field
+    character(:),allocatable :: light
 
     started=.false.
     call options()
@@ -57,7 +59,7 @@ program studio_benchmark
     call scene%window%show()
     call load_project_workspace(scene,directory%path()//'/input.fcad',error,project_directory=directory%path())
     if(len(error)>0)call fail(error)
-    if(projection>=0)call apply_checkerboard()
+    if(projection>=0.or.len(light)>0)call apply_finish()
     scene%interactive_quality=.false.
     scene%viewport_quality=quality_presentation
     scene%viewport_style=viewport_shaded
@@ -89,6 +91,8 @@ contains
         project='examples/studio/chess.fcad'
         filter='all'
         projection=-1
+        field=.false.
+        light=''
         repeats=3
         csv=''
         capture=''
@@ -99,8 +103,14 @@ contains
                 print '(a)', 'studio_benchmark [--project FILE] [--case all|fit|close] [--repeat N]', &
                     '                 [--csv NEW_FILE] [--capture NEW_DIRECTORY]', &
                     '                 [--texture uv|planar|cylindrical|spherical|box|triplanar]', &
+                    '                 [--field] [--light camera|point]', &
                     'Defaults to Chess, both views, three measured passes after warm-up.'
                 stop
+            end if
+            if(key=='--field')then
+                field=.true.
+                i=i+1
+                cycle
             end if
             if(i==command_argument_count())error stop 'Missing option value'
             value=argument(i+1)
@@ -108,6 +118,9 @@ contains
             select case(key)
             case('--project')
                 project=value
+            case('--light')
+                if(value/='camera'.and.value/='point')error stop 'Expected camera or point'
+                light=value
             case('--texture')
                 projection=projection_code(value)
                 if(projection<0)error stop 'Expected uv, planar, cylindrical, spherical, box or triplanar'
@@ -128,6 +141,7 @@ contains
             end select
             i=i+2
         end do
+        if(field.and.projection<0)projection=projection_uv
     end subroutine options
 
     function argument(i) result(text)
@@ -153,9 +167,10 @@ contains
         if(rc/=0)call fail('Cannot copy project into the benchmark workspace')
     end subroutine stage_project
 
-    ! One generated image for every surface and volume in this temporary
+    ! One shared finish for every surface and volume in this temporary
     ! workspace. Prepare it before warm-up and keep the source project intact.
-    subroutine apply_checkerboard()
+    subroutine apply_finish()
+        use forcad_parameters, only: sample_field
         use forcad_raster, only: raster_texture
         use studio_textures, only: intern_texture
         use studio_materials, only: material_definition,append_material,material_slots
@@ -163,21 +178,39 @@ contains
         type(material_definition) :: material
         integer :: i,j,kind,id
 
-        allocate(tile%pixels(512,512))
-        do j=1,512
-            do i=1,512
-                tile%pixels(i,j)=merge(int(z'ee9222'),int(z'1662b1'),mod((i-1)/64+(j-1)/64,2)==0)
-            end do
-        end do
-        associate(model=>scene%document%scene,mapping=>material%mapping)
-            call intern_texture(model%textures,tile,material%texture,error)
+        if(field)then
+            material%field='mix(u,v,noise(4*u,4*v))'
+            allocate(tile%pixels(256,256))
+            call sample_field(material%field,tile%pixels,error)
             if(len(error)>0)call fail(error)
+        else if(projection>=0)then
+            allocate(tile%pixels(512,512))
+            do j=1,512
+                do i=1,512
+                    tile%pixels(i,j)=merge(int(z'ee9222'),int(z'1662b1'),mod((i-1)/64+(j-1)/64,2)==0)
+                end do
+            end do
+        end if
+        associate(model=>scene%document%scene,mapping=>material%mapping)
             material%name='Benchmark'
             material%value%rgb=255
-            mapping%projection=projection
-            where(projection_lengths(projection))mapping%scale=model%radius/2
-            if(projection==projection_cylindrical.or.projection==projection_spherical)mapping%origin=model%center
-            if(any(projection_lengths(projection)))mapping%rotation=15
+            if(projection>=0)then
+                call intern_texture(model%textures,tile,material%texture,error)
+                if(len(error)>0)call fail(error)
+                mapping%projection=projection
+                where(projection_lengths(projection))mapping%scale=model%radius/2
+                if(projection==projection_cylindrical.or.projection==projection_spherical)mapping%origin=model%center
+                if(any(projection_lengths(projection)))mapping%rotation=15
+            end if
+            if(len(light)>0)then
+                material%value%roughness=40
+                model%light=raster_light()
+                if(light=='point')then
+                    model%light%point=.true.
+                    model%light%position=model%center+model%radius*[1.0_dp,-1.0_dp,1.5_dp]
+                    model%light%range=2*model%radius
+                end if
+            end if
             call append_material(model%library,material)
             id=material_slots(model%library)
             do kind=2,3
@@ -190,13 +223,15 @@ contains
                 end associate
             end do
         end associate
-    end subroutine apply_checkerboard
+    end subroutine apply_finish
 
     subroutine describe_project()
         integer :: kind,id
 
         project_name=project(last_path_separator(project)+1:)
         if(projection>=0)project_name=project_name//' ['//trim(projection_name(projection))//']'
+        if(field)project_name=project_name//' [field]'
+        if(len(light)>0)project_name=project_name//' ['//light//' light]'
         mesh_visible=has_visible_meshes(scene)
         patches=0
         do kind=1,size(patches)
