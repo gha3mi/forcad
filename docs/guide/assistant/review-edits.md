@@ -8,6 +8,8 @@ Ask the Assistant to build a new assembly to create its patches and joins togeth
 
 For a [shared material](../reference/studio.html), check the name and affected patches before approving a change. To keep other objects unchanged, ask for a new material on the selected object or a single volume face. For example, “Copy the current finish to a new material called Panel on the W max face. Set roughness to 35%.”
 
+Lighting changes apply to the entire project. For example, “Reduce exposure by one stop and keep the light direction.” This affects all surfaces and volumes with an explicit finish, even if only one object is selected.
+
 For a mirror or pattern, ask for a preview of the selected patches or assemblies. For example, “Preview six positions around this edge, including the original.” Check the axis, angle between positions and number of new objects before applying. One Undo removes all copies.
 
 For an ordinary or shared geometry control, try “Preview moving point 8 on this assembly 5 mm along the working frame’s Z axis.” The preview shows the requested point before and after the move, plus any controls that must move to preserve a smooth join. Check the frame, units and affected controls before approving. One Undo restores the whole edit.

@@ -125,6 +125,7 @@ contains
         call result%delete()
         call bind_studio_mcp(w,append_studio_assistant_mcp_event)
         session=start_studio_mcp(for_assistant=.true.,require_approval=.true.)
+        call lighting_operations()
         call submit('{"command":"model.rectangle","arguments":{"name":"Incomplete"}}')
         call receive()
         reason=result%objectValue('diagnostic')
@@ -188,6 +189,73 @@ contains
         end subroutine check
 
 
+        subroutine lighting_operations()
+            use studio_mcp_arguments, only: vector_arg
+            use studio_state, only: dp
+            use forcad_raster, only: raster_light
+            character(*),parameter :: update='{"command":"display.color","arguments":'// &
+                '{"action":"lighting","direction":[0,3,4],"intensity":0.5,"exposure":-1.25}}'
+            character(96),parameter :: invalid(*)=[character(96)::'{"action":"lighting"}','{"direction":[0,1,0]}', &
+                '{"action":"lighting","direction":[0,1]}','{"action":"lighting","exposure":9}', &
+                '{"action":"lighting","intensity":-0.1}','{"action":"lighting","reset":true,"intensity":1}', &
+                '{"action":"lighting","exposure":1,"name":"Body"}','{"action":"lighting","face":2,"reset":true}', &
+                '{"action":"lighting","intensity":1,"opacity":0}','{"action":"assign","name":"Panel","reset":true}']
+            type(QJsonObject) :: lighting
+            type(raster_light) :: defaults
+            integer(int64) :: stamp
+            real(dp) :: direction(3)
+            integer :: i
+            logical :: refused,valid
+
+            refused=.true.
+            do i=1,size(invalid)
+                name='set_material'
+                args=object(trim(invalid(i)))
+                call prepare_operation(w,name,args,error)
+                refused=refused.and.len(error)>0
+                call args%delete()
+            end do
+            call check('Mixed or out-of-range lighting inputs fail before approval',refused)
+            call submit(update)
+            call wait_for_review()
+            call check('Project lighting requires approval even with no geometry selected',index(review,'Project lighting')>0.and. &
+                index(review,'-1.25')>0.and.document_undo_stamp(w%document)==before)
+            call decide_studio_mcp_approval(.true.)
+            call receive()
+            stamp=document_undo_stamp(w%document)
+            lighting=result%objectValue('lighting')
+            valid=vector_arg(lighting,'direction',direction)
+            call check('One lighting edit resolves the camera-space direction',result%boolValue('ok').and.stamp/=before.and. &
+                valid.and.maxval(abs(direction-[0.0_dp,0.6_dp,0.8_dp]))<1e-10_dp)
+            call lighting%delete()
+            call result%delete()
+            args=QJsonObject()
+            call execute_operation(w,'inspect_view',args,result)
+            lighting=result%objectValue('lighting')
+            call check('Inspect view reports project exposure and light strength',result%boolValue('ok').and. &
+                abs(lighting%doubleValue('exposure')+1.25_dp)<1e-10_dp.and.abs(lighting%doubleValue('intensity')-0.5_dp)<1e-10_dp)
+            call args%delete()
+            call lighting%delete()
+            call result%delete()
+            call issue('{"command":"display.color","arguments":{"action":"lighting","direction":[0,0,0]}}')
+            call check('A zero light direction leaves the project unchanged',.not.result%boolValue('ok').and. &
+                document_undo_stamp(w%document)==stamp)
+            call result%delete()
+            args=object('{"action":"lighting","reset":true}')
+            call execute_operation(w,'set_material',args,result)
+            lighting=result%objectValue('lighting')
+            valid=vector_arg(lighting,'direction',direction)
+            call check('Lighting reset is independent of material overrides',result%boolValue('ok').and.valid.and. &
+                maxval(abs(direction-defaults%direction))<1e-10_dp.and.abs(lighting%doubleValue('exposure')-defaults%exposure)<1e-10_dp)
+            call lighting%delete()
+            call args%delete()
+            call result%delete()
+            call activate_command(w,undo_patch_command)
+            valid=document_undo_stamp(w%document)==stamp.and.abs(w%document%scene%light%exposure+1.25_dp)<1e-10_dp
+            call activate_command(w,undo_patch_command)
+            call check('Lighting and its reset each take one Undo',valid.and.document_undo_stamp(w%document)==before)
+        end subroutine lighting_operations
+
         subroutine material_operations()
             use studio_scene,only: get_studio_material
             character(*),parameter :: finish='{"command":"display.color","arguments":'// &
@@ -196,6 +264,8 @@ contains
                 '{"metallic":2.5}','{"reset":false}','{"reset":true,"roughness":20}','{"reset":true,"face":7}', &
                 '{"action":"create"}','{"action":"edit","name":"Panel"}','{"action":"detach","opacity":0}', &
                 '{"action":"assign","name":"Panel","roughness":15}','{"face":1,"opacity":255}', &
+                '{"action":"rename","name":"Panel"}','{"action":"rename","name":"Panel","new_name":""}', &
+                '{"action":"rename","name":"Panel","new_name":"Body","face":4}','{"action":"create","name":"A","new_name":"B"}', &
                 '{"action":"bind","name":"Panel","channel":"roughness"}', &
                 '{"action":"bind","name":"Panel","channel":"rgb","parameter":1}']
             type(QJsonObject) :: selection
@@ -653,7 +723,7 @@ contains
             type(QJsonObject) :: item,links
             type(QJsonArray) :: entries
             integer,allocatable :: faces(:)
-            integer :: id,driver
+            integer :: id,driver,cap
             integer(int64) :: stamp
 
             call issue('{"command":"design.inspect"}')
@@ -711,12 +781,32 @@ contains
             entries=result%arrayValue('materials')
             item=entries%objectAt(0)
             links=item%objectValue('bindings')
+            cap=item%intValue('id')
             call check('Material inspection pages definitions with their bindings',result%intValue('material_count')==2.and. &
                 entries%size()==1.and.item%stringValue('name')=='Cap'.and.links%intValue('roughness')==driver)
             call links%delete()
             call item%delete()
             call entries%delete()
             call result%delete()
+            stamp=document_undo_stamp(w%document)
+            call issue(start//'"action":"rename","name":"Cap","new_name":"Base"}}')
+            call check('An Assistant rename cannot replace an existing material',.not.result%boolValue('ok').and. &
+                document_undo_stamp(w%document)==stamp)
+            call result%delete()
+            call submit(start//'"action":"rename","name":"Cap","new_name":"Rim"}}')
+            call wait_for_review()
+            call check('A material rename shows both names before approval',index(review,'Cap')>0.and. &
+                index(review,'Rim')>0.and.document_undo_stamp(w%document)==stamp)
+            call decide_studio_mcp_approval(.true.)
+            call receive()
+            item=result%objectValue('material')
+            links=item%objectValue('bindings')
+            call check('A material rename keeps its ID and driver',result%boolValue('ok').and.cap>0.and. &
+                item%intValue('id')==cap.and.item%stringValue('name')=='Rim'.and.links%intValue('roughness')==driver)
+            call links%delete()
+            call item%delete()
+            call result%delete()
+            call activate_command(w,undo_patch_command)
             call issue(start//'"action":"edit","name":"Cap","roughness":30}}')
             item=result%objectValue('material')
             call check('Setting a literal removes the channel binding',result%boolValue('ok').and. &

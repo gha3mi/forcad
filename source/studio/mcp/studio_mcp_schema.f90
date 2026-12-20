@@ -101,7 +101,7 @@ module studio_mcp_schema
 
     character(*), parameter :: tool_inspect_view = &
         '{"name":"inspect_view","description":"Read the exact camera, transform pivot, drawable viewport bounds, ribbon tab, panel '// &
-        'visibility, Scene search and display options. Pixel positions are relative to the canvas.",'// &
+        'visibility, Scene search, lighting and display options. Pixel positions are relative to the canvas.",'// &
         '"inputSchema":{"type":"object","properties":{},"required":[],"additionalProperties":false},'// &
         '"annotations":{"openWorldHint":false,"readOnlyHint":true}}'
 
@@ -693,24 +693,38 @@ module studio_mcp_schema
         '"annotations":{"openWorldHint":false}}'
 
     character(*), parameter :: material_fields='"rgb","opacity","metallic","roughness"'
-    character(*), parameter :: tool_set_material = &
-        '{"name":"set_material","description":"Edit one selected patch or multipatch in one Undo step. '// &
+    character(*), parameter :: tool_set_material_prefix = &
+        '{"name":"set_material","description":"Change a finish or project lighting in one Undo step. '// &
+        'Use action lighting without a selection for exposure (stops), intensity (key multiplier) or direction '// &
+        '(nonzero vector toward the key in camera coordinates: +X right, +Y down, +Z toward viewer). '// &
+        'Use action lighting with reset=true alone for defaults. Read lighting via inspect_view. '// &
+        'For appearance select one patch or multipatch. '// &
         'Without action, edit unlinked appearance only. RGB and opacity are bytes (255 opaque). Metallic and roughness '// &
         'are whole percentages for surfaces and volumes. Omitted values are preserved. For surfaces and volumes, use create '// &
         'to copy the selection into a named project material and assign it, assign to link an existing name, or detach to keep local values. '// &
         'Use face (1–6) on a single volume to create, assign or reset an override. Using reset=true alone also clears face links. '// &
-        'Use inspect scope materials to find case-sensitive names. Edit and bind affect every use. Setting a literal clears its binding. '// &
+        'Use inspect scope materials to find case-sensitive names. Rename with name and new_name to preserve all links. '// &
+        'Edit and bind affect every use. Setting a literal clears its binding. '// &
         'Bind a channel to a project Number parameter (0–100 percent) by inspect_design ID. Use parameter 0 to unlink. Remove unused names only.",'// &
         '"inputSchema":{"type":"object","minProperties":1,"properties":{'// &
-        '"action":{"type":"string","enum":["create","assign","edit","detach","remove","bind"]},'// &
-        '"name":{"type":"string","minLength":1,"maxLength":64},"face":{"type":"integer","minimum":1,"maximum":6},'// &
+        '"action":{"type":"string","enum":["create","assign","edit","detach","remove","bind","rename","lighting"]},'// &
+        '"name":{"type":"string","minLength":1,"maxLength":64},"new_name":{"type":"string","minLength":1,"maxLength":64},'// &
+        '"direction":'//construct_xyz//','
+
+    character(*), parameter :: tool_set_material_suffix = &
+        '"face":{"type":"integer","minimum":1,"maximum":6},'// &
         '"channel":{"type":"string","enum":["opacity","metallic","roughness"]},'// &
         '"parameter":{"type":"integer","minimum":0,"maximum":2147483647},'// &
         '"rgb":{"type":"array","items":{"type":"integer","minimum":0,"maximum":255},"minItems":3,"maxItems":3},'// &
         '"opacity":{"type":"integer","minimum":0,"maximum":255},'// &
         '"metallic":{"type":"integer","minimum":0,"maximum":100},"roughness":{"type":"integer","minimum":0,"maximum":100},'// &
         '"reset":{"type":"boolean","const":true}},"additionalProperties":false,"allOf":['// &
-        '{"if":{"required":["reset"]},"then":{"propertyNames":{"enum":["reset","face"]},"description":"Use reset=true with an optional face."}},'// &
+        '{"if":{"required":["reset"]},"then":{"propertyNames":{"enum":["reset","face","action"]},'// &
+        '"properties":{"action":{"enum":["lighting"]}},"not":{"required":["action","face"]},'// &
+        '"description":"Reset appearance, a face override, or lighting separately."}},'// &
+        '{"if":{"required":["action"],"properties":{"action":{"enum":["lighting"]}}},"then":{'// &
+        '"propertyNames":{"enum":["action","direction","exposure","intensity","reset"]},'// &
+        '"anyOf":[{"required":["direction"]},{"required":["exposure"]},{"required":["intensity"]},{"required":["reset"]}]}},'// &
         '{"if":{"not":{"required":["action"]}},"then":{"propertyNames":{"enum":['//material_fields//',"face","reset"]},'// &
         '"dependentRequired":{"face":["reset"]},"description":"Choose an action to work with named materials."}},'// &
         '{"if":{"required":["action"],"properties":{"action":{"enum":["create"]}}},"then":{"required":["name"],'// &
@@ -723,6 +737,8 @@ module studio_mcp_schema
         '{"if":{"required":["action"],"properties":{"action":{"enum":["bind"]}}},"then":{"required":["name","channel","parameter"],'// &
         '"propertyNames":{"enum":["action","name","channel","parameter"]}}},'// &
         '{"if":{"required":["action"],"properties":{"action":{"enum":["detach"]}}},"then":{"maxProperties":1,"description":"Supply detach alone."}},'// &
+        '{"if":{"required":["action"],"properties":{"action":{"enum":["rename"]}}},"then":{"required":["name","new_name"],'// &
+        '"propertyNames":{"enum":["action","name","new_name"]}}},'// &
         '{"if":{"required":["action"],"properties":{"action":{"enum":["remove"]}}},"then":{"required":["name"],'// &
         '"propertyNames":{"enum":["action","name"]}}}]},"annotations":{"openWorldHint":false}}'
 
@@ -848,6 +864,7 @@ module studio_mcp_schema
 contains
 
     function studio_mcp_catalog() result(catalog)
+        use forcad_raster, only: max_raster_exposure,max_raster_intensity
         type(QJsonArray) :: catalog
 
         catalog=QJsonArray()
@@ -886,7 +903,9 @@ contains
         call add_tool(tool_transform_selection)
         call add_tool_with_rules(tool_construct_prefix,existing_construction_rules,tool_construct_suffix)
         call add_tool(tool_delete)
-        call add_tool(tool_set_material)
+        call add_tool(tool_set_material_prefix// &
+            '"exposure":{"type":"number","minimum":'//number_text(-max_raster_exposure)//',"maximum":'//number_text(max_raster_exposure)//'},'// &
+            '"intensity":{"type":"number","minimum":0,"maximum":'//number_text(max_raster_intensity)//'},'//tool_set_material_suffix)
         call add_tool(tool_set_visibility)
         call add_tool(tool_copy_patch)
         call add_tool(tool_rename_patch)

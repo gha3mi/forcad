@@ -1,5 +1,6 @@
 module studio_document
     use, intrinsic :: iso_fortran_env, only: int64,iostat_end
+    use forcad_raster, only: raster_light
     use studio_single_patch, only: studio_patch_catalog,next_patch_revision,single_patch_mesh_revision,usable_undo_stamp, &
         single_patch_undo_stamp,undo_single_patch,redo_single_patch,studio_patch_replay,release_patch_replay,clear_patch_history, &
         remove_single_patches,move_studio_patch_catalog
@@ -15,7 +16,7 @@ module studio_document
     use studio_multipatch_stream, only: save_group_history,load_group_history
     use studio_coordinate_frames, only: frame_collection
     use studio_property_stream, only: studio_property_values,save_property_history,load_property_history,appearance_fields
-    use studio_materials, only: material_library,same_library,material_slots
+    use studio_materials, only: material_library,same_library,material_slots,same_light
     use studio_mesh, only: studio_mesh_t, move_studio_mesh
     use studio_project_mesh, only: write_session_mesh,read_session_mesh
     use studio_history_storage, only: empty_history_blob,history_blob,create_history_blob,open_history_blob,release_history_blob
@@ -78,6 +79,7 @@ module studio_document
     type :: saved_project_state
         type(frame_collection) :: frames
         type(material_library) :: library
+        type(raster_light) :: light
         type(saved_patch_state), allocatable :: patches(:)
         integer(int64), allocatable :: mesh_revisions(:)
         logical, allocatable :: mesh_visibility(:)
@@ -542,6 +544,7 @@ contains
         associate(saved=>document%saved_project)
             saved%frames=document%frames
             saved%library=document%scene%library
+            saved%light=document%scene%light
             if(allocated(document%patches%design))saved%design_stamp=document%patches%design%state
             saved%units=[document%model_unit,document%display_unit]
             saved%multipatch_stamp=multipatch_undo_stamp(document%multipatches,document%patches)
@@ -573,6 +576,7 @@ contains
                 return
             end if
             if(.not.saved%frames%equivalent(document%frames))return
+            if(.not.same_light(saved%light,document%scene%light))return
             if(.not.same_library(saved%library,document%scene%library))return
             if(any(saved%units/=[document%model_unit,document%display_unit]))return
             if(saved%multipatch_stamp/=multipatch_undo_stamp(document%multipatches,document%patches))return

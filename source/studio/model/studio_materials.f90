@@ -2,6 +2,7 @@
 ! Links use persistent project IDs. Resolved values stay out of the rendering loop.
 module studio_materials
     use, intrinsic :: iso_fortran_env, only: int64,file_storage_size
+    use forcad_raster, only: raster_light
     use forcad, only: rk
     use studio_dimensions, only: studio_design_t
     use studio_project_stream, only: remaining_file_units,integer_units
@@ -27,9 +28,38 @@ module studio_materials
     character(*),parameter,public :: material_channels(*)=[character(9)::'opacity','metallic','roughness']
     public :: material_slots,material_count,material_id,valid_material_name,same_library,valid_links
     public :: write_materials,read_materials,import_materials,resolve_materials,resolve_definition,append_material
-    public :: valid_material_fields,material_parameter
+    public :: valid_material_fields,material_parameter,same_light,write_light,read_light
 
 contains
+
+    pure logical function same_light(a,b) result(same)
+        type(raster_light),intent(in) :: a,b
+
+        ! Rescaling a direction can change its normalized components by a few ulps.
+        same=abs(a%exposure-b%exposure)<=0.and.abs(a%intensity-b%intensity)<=0.and. &
+            maxval(abs(a%direction-b%direction))<=8*epsilon(a%exposure)
+    end function same_light
+
+    subroutine write_light(unit,light,status)
+        integer,intent(in) :: unit
+        type(raster_light),intent(in) :: light
+        integer,intent(out) :: status
+
+        status=1
+        if(.not.light%valid())return
+        write(unit,iostat=status)light%exposure,light%intensity,light%direction
+        if(status/=0)return
+    end subroutine write_light
+
+    subroutine read_light(unit,light,status)
+        integer,intent(in) :: unit
+        type(raster_light),intent(out) :: light
+        integer,intent(out) :: status
+
+        read(unit,iostat=status)light%exposure,light%intensity,light%direction
+        if(status/=0)return
+        if(.not.light%valid())status=1
+    end subroutine read_light
 
     pure integer function material_slots(library) result(n)
         type(material_library),intent(in) :: library

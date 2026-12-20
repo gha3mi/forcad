@@ -247,6 +247,7 @@ contains
         ti=ti+1
         call check_grid_lighting(ut,ti)
         call check_surface_material(ut,ti)
+        call check_material_light(ut,ti)
         call band%initialize(12,7,rows=[8,9])
         call ut%test(ti)%check(name='A band entirely outside the viewport has no pixel storage', &
             group='forcad_raster',res=band%ready(),expected=.false.)
@@ -268,6 +269,12 @@ contains
         call ut%test(ti)%check(name='Material grid lighting matches precomputed shades and depths for every sample count', &
             group='forcad_raster',res=matching_grid_shades(lighting),expected=.true.)
         ti=ti+1
+        lighting%light%direction=[real(real64)::3,-4,0]/5
+        lighting%light%exposure=-1.5_real64
+        lighting%light%intensity=2.5_real64
+        call ut%test(ti)%check(name='Custom lighting matches precomputed colors and depths on narrow grid cells', &
+            group='forcad_raster',res=matching_grid_shades(lighting),expected=.true.)
+        ti=ti+1
     end subroutine check_grid_lighting
 
     logical function matching_grid_shades(lighting) result(ok)
@@ -286,8 +293,7 @@ contains
                     sin(i*0.19_real64)*cos(j*0.4_real64)]
             end do
         end do
-        call shade_grid_colors(grid,[width,height],lighting%scale,lighting%base,lighting%tint,lighting%amount,colors, &
-            lighting%metallic,lighting%roughness)
+        call shade_grid_colors(grid,[width,height],lighting,colors)
         ok=.true.
         do lane=1,size(raster_sample_counts)
             do step=1,2
@@ -362,6 +368,86 @@ contains
             res=ok,expected=.true.)
         ti=ti+1
     end subroutine check_surface_material
+
+    subroutine check_material_light(ut,ti)
+        use forcad_raster, only: raster_light,grid_lighting,shade_grid_colors,face_raster,render_grid
+        use, intrinsic :: ieee_arithmetic, only: ieee_is_finite,ieee_value,ieee_quiet_nan
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        real(real64),parameter :: zero=0.0_real64,one=1.0_real64,front(3)=[zero,zero,one]
+        real(real64),parameter :: base(3)=[real(real64)::1,90,160]
+        type(raster_light) :: light
+        type(grid_lighting) :: lighting
+        type(face_raster) :: buffer
+        real(real64) :: grid(3,4),radiance(0:3)
+        real(real64),allocatable :: reference(:,:),colors(:,:)
+        integer(int32) :: pixel(2)
+        integer :: i
+        logical :: ok
+
+        ok=light%valid()
+        light=raster_light(-8*one,front,zero)
+        ok=ok.and.light%valid()
+        light%direction=huge(one)
+        ok=ok.and..not.light%valid()
+        light=raster_light(8*one,-front,8*one)
+        ok=ok.and.light%valid()
+        light%intensity=-one
+        ok=ok.and..not.light%valid()
+        light=raster_light(exposure=9*one)
+        ok=ok.and..not.light%valid()
+        light=raster_light(intensity=ieee_value(one,ieee_quiet_nan))
+        call ut%test(ti)%check(name='Material lights require finite bounded settings and a unit direction', &
+            group='forcad_raster',res=ok.and..not.light%valid(),expected=.true.)
+        ti=ti+1
+
+        grid(1,:)=[zero,one,zero,one]/2
+        grid(2,:)=[zero,zero,one,one]/2
+        grid(3,:)=2
+        lighting=grid_lighting(one,base,base,zero)
+        call shade_grid_colors(grid,[2,2],lighting,reference)
+        lighting%light=raster_light(8*one,front,8*one)
+        call shade_grid_colors(grid,[2,2],lighting,colors)
+        call ut%test(ti)%check(name='Exposure and key light changes leave unassigned CAD colors identical', &
+            group='forcad_raster',res=all(colors==reference),expected=.true.)
+        ti=ti+1
+
+        ! Recover linear radiance from the dark red channel below the sRGB knee.
+        lighting%metallic=one
+        lighting%roughness=one
+        do i=0,3
+            lighting%light=raster_light(merge(one,zero,i==3),front,real(min(i,2),real64))
+            call shade_grid_colors(grid,[2,2],lighting,colors)
+            radiance(i)=colors(1,1)/(255*12.92_real64-colors(1,1))
+        end do
+        ok=radiance(0)>0.and.radiance(1)>radiance(0)
+        ok=ok.and.abs(radiance(2)-2*radiance(1)+radiance(0))<1.0e-12_real64
+        call ut%test(ti)%check(name='Intensity scales the key alone and one exposure stop doubles total linear light', &
+            group='forcad_raster',res=ok.and.abs(radiance(3)-2*radiance(2))<1.0e-12_real64,expected=.true.)
+        ti=ti+1
+
+        lighting%roughness=zero
+        lighting%light=raster_light(direction=front,intensity=zero)
+        call shade_grid_colors(grid,[2,2],lighting,reference)
+        lighting%light=raster_light(direction=-front,intensity=8*one)
+        call shade_grid_colors(grid,[2,2],lighting,colors)
+        call ut%test(ti)%check(name='A light opposite the viewer has a finite response with no front-facing highlight', &
+            group='forcad_raster',res=all(ieee_is_finite(colors)).and.all(colors==reference),expected=.true.)
+        ti=ti+1
+
+        ! A half-pixel square covers four of the sixteen samples in this pixel.
+        ok=.true.
+        do i=1,2
+            if(i==2)lighting%light%direction=front
+            call buffer%initialize(1,1,sample_count=16)
+            call render_grid(buffer,grid,2,lighting=lighting)
+            call buffer%resolve_row(1,pixel(i:i))
+            ok=ok.and.ibits(pixel(i),24,8)==64.and.buffer%depth_at(zero,zero)==2
+        end do
+        call ut%test(ti)%check(name='A subpixel mirror catches the key highlight without changing coverage or depth', &
+            group='forcad_raster',res=ok.and.ibits(pixel(2),0,8)==64.and.ibits(pixel(1),0,8)<64,expected=.true.)
+        ti=ti+1
+    end subroutine check_material_light
 
     subroutine draw_test_faces(buffer)
         use forcad_raster, only: face_raster

@@ -82,12 +82,28 @@ Press **Enter** or leave a field to finish an edit. **Mixed** means that members
 
 ### Share a material
 
-Select a surface, volume or multipatch. In **View → Material**, use the first menu to switch between the values and the **Library**. A new project starts with an empty library.
+Select a surface, volume or multipatch. Choose **View → Material**, then **Library** in the first menu. A new project starts with an empty library.
 
 - **New** copies the current values into a named material and assigns it. Enter a unique name first.
 - **Assign** uses an existing material. Editing **Shared** values updates every patch and face using it. For members with different links, assign a common material or detach them before editing.
+- To rename a material, select it, enter a new name and click the pencil. Assignments and parameter links stay intact.
 - **Detach** keeps the current values as local properties. **Remove** deletes an unused library entry.
 - For a single volume, select **Whole** or one of its six faces in **Library**. A face override takes precedence over the whole volume. **Clear** restores inheritance on that face. **Reset** on the whole object also clears its face overrides.
+
+When a volume splits, its exterior keeps the original face materials. Each new cut face inherits its volume’s material, including on connected patches. Reversing U, V or W keeps the finish on the same physical face. An extracted boundary surface takes the face finish, while an interior section takes the volume finish.
+
+### Adjust project lighting
+
+Select a shaded surface or volume and choose **View → Material → Lighting**. The settings affect every surface and volume with **Metallic** or **Roughness** set. Ordinary CAD shading keeps its original lighting.
+
+| Control | Effect |
+| --- | --- |
+| **EV** | Exposure from −8 to 8 stops. Each additional stop doubles the light before display conversion. |
+| **Key ×** | Main light intensity from 0 to 8. Zero leaves only ambient and fill light. |
+| **Azimuth** | Horizontal angle from −180° to 180°. Zero faces the viewer. Positive angles move the light to the right. |
+| **Elevation** | Vertical angle from −90° to 90°. Positive angles raise the light. |
+
+The light follows the camera. **Reset** on this page restores the original lighting without changing materials.
 
 ### Drive a finish with a parameter
 

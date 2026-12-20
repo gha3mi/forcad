@@ -93,6 +93,7 @@ module studio_command_registry
         logical :: can_sweep=.false., can_loft=.false., can_fill(2)=.false.
         logical :: has_isolation=.false., domain_knots_active=.false., can_remove_active_knot=.false.
         logical :: can_transform_gizmo=.false., transform_active=.false.
+        logical :: project_lighting=.false.
     end type command_context
 
     type :: command_entry
@@ -270,7 +271,7 @@ module studio_command_registry
         command_entry(wireframe_layer_command, 'display.wire-layer', 'Face grid', view_action, 'display wire overlay surface volume parameter lattice', alternate_id=viewport_layer_base+1, glyph=icon_face_grid, switch=.true.), &
         command_entry(viewport_layer_base+parameter_lines_layer-1, 'display.parameter-lines', 'Parameter lines', view_action, 'display guides isocurves sample selection', glyph=24, switch=.true.), &
         command_entry(world_grid_command, 'display.ground-grid', 'Working grid', view_action, 'display viewport work plane', glyph=12, switch=.true.), &
-        command_entry(color_command, 'display.color', 'Material', 'set_material', 'object color appearance shading metallic roughness opacity rgb', glyph=37), &
+        command_entry(color_command, 'display.color', 'Material', 'set_material', 'object appearance metallic roughness opacity rgb lighting exposure', glyph=37), &
         command_entry(translucent_command, 'display.translucency', 'Translucent', edit_action, 'material color opaque transparent', glyph=icon_translucent), &
         command_entry(project_isolate_command, 'display.isolate', 'Isolate selection', view_action, 'hide other objects visibility scene', glyph=icon_isolate), &
         command_entry(project_show_all_command, 'display.show-all', 'Show all objects', edit_action, 'reveal unhide geometry and meshes visibility scene', caption='Show all', glyph=31), &
@@ -531,7 +532,9 @@ contains
             enabled=patch.and.state%domain_knots_active.and.state%can_remove_active_knot
         case(deform_command)
             enabled=state%can_deform
-        case(color_command,transform_command,translucent_command,affine_geometry_command,frame_align_command, &
+        case(color_command)
+            enabled=state%has_shape.or.state%project_lighting
+        case(transform_command,translucent_command,affine_geometry_command,frame_align_command, &
              transform_exact_base+1:transform_exact_base+3)
             enabled=state%has_shape
         case(translate_geometry_command,rotate_geometry_command,scale_geometry_command)

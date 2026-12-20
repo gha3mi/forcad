@@ -1559,6 +1559,7 @@ contains
                 call get_studio_material(w%document%scene,3,box,rgb,opacity,metallic,roughness)
                 ok=all(rgb==[34,102,221]).and.opacity==153.and.metallic==71.and.roughness==0
                 call check('Finish changes retain the sampled patch',ok.and.w%document%scene%catalog(3)%entries(box)%revision==revision)
+                call edit_lighting()
                 first=document_undo_stamp(w%document)
                 call m%reset%click()
                 call get_studio_material(w%document%scene,3,box,rgb,opacity,metallic,roughness)
@@ -1577,12 +1578,57 @@ contains
             call QApplication_processEvents()
         end subroutine
 
+        subroutine edit_lighting()
+            use forcad_raster, only: raster_light
+            use studio_materials, only: same_light
+            integer(int64) :: before,first,revision
+            logical :: original
+
+            before=document_undo_stamp(w%document)
+            revision=w%document%scene%catalog(3)%entries(box)%revision
+            associate(m=>w%material,light=>w%document%scene%light)
+                call m%mode%setCurrentText('Lighting')
+                call QApplication_processEvents()
+                call check('Project lighting uses the same compact strip',m%light(1)%isVisible().and.m%reset_light%isVisible().and. &
+                    m%bar%height()<=w%tool_strip%height().and.m%bar%width()<=w%window%width())
+                call m%light(1)%setText('-1.5')
+                call key(m%light(1),Qt_Key_Return)
+                first=document_undo_stamp(w%document)
+                call check('Changing exposure commits one appearance edit',first/=before.and.abs(light%exposure+1.5_rk)<1e-10_rk)
+                call m%light(1)%setText('-1.50')
+                call key(m%light(1),Qt_Key_Return)
+                call m%light(2)%setText('9')
+                call key(m%light(2),Qt_Key_Return)
+                call check('Unchanged exposure and invalid intensity leave history alone',document_undo_stamp(w%document)==first.and. &
+                    m%light(2)%text()=='1')
+                call invoke_command(w,undo_patch_command)
+                call check('Undo restores default lighting and the visible fields',same_light(light,raster_light()).and. &
+                    document_undo_stamp(w%document)==before.and.m%light(1)%text()=='0')
+                call invoke_command(w,redo_patch_command)
+                call check('Redo restores exposure without resampling the solid',m%light(1)%text()=='-1.5'.and. &
+                    w%document%scene%catalog(3)%entries(box)%revision==revision)
+                call m%light(3)%setText('90')
+                call key(m%light(3),Qt_Key_Return)
+                call m%light(4)%setText('0')
+                call key(m%light(4),Qt_Key_Return)
+                call check('Azimuth and elevation aim the key to camera right',norm2(light%direction-[1,0,0])<1e-10_rk)
+                first=document_undo_stamp(w%document)
+                call m%light(4)%setText('91')
+                call key(m%light(4),Qt_Key_Return)
+                call check('Invalid elevation restores the input',m%light(4)%text()=='0'.and.document_undo_stamp(w%document)==first)
+                call m%reset_light%click()
+                original=same_light(light,raster_light())
+                call m%mode%setCurrentIndex(0)
+                call check('Lighting reset leaves the assigned finish intact',original.and.m%field(3)%text()=='71')
+            end associate
+        end subroutine
+
         subroutine shared_material(button)
             use studio_ui, only: apply_parameter_edit
             use studio_materials, only: material_count
             type(QToolButton),intent(inout) :: button
             character(:),allocatable :: error
-            integer :: id,driver,rgb(3),opacity,roughness
+            integer :: id,driver,rgb(3),opacity,roughness,slot
             integer(int64) :: before
             logical :: changed
 
@@ -1613,9 +1659,22 @@ contains
                 call check('A face and its volume can share one finish',m%linked>0.and. &
                     scene%catalog(3)%entries(box)%face_ids(5)==m%linked.and.m%field(3)%text()=='64')
                 call m%mode%setCurrentIndex(1)
+                slot=m%linked
+                before=document_undo_stamp(w%document)
+                call m%name%setText('Panel')
+                call m%rename%click()
+                call check('Renaming to the current material name adds no Undo',document_undo_stamp(w%document)==before)
+                call m%name%setText('panel')
+                call m%rename%click()
+                call check('A case-sensitive rename preserves volume and face links',m%choice%currentText()=='panel'.and. &
+                    scene%catalog(3)%entries(box)%material_id==slot.and.scene%catalog(3)%entries(box)%face_ids(5)==slot.and. &
+                    scene%library%items(slot)%name=='panel')
+                call invoke_command(w,undo_patch_command)
+                call check('One Undo restores the previous material name',document_undo_stamp(w%document)==before.and. &
+                    scene%library%items(slot)%name=='Panel'.and.m%choice%currentText()=='Panel')
                 call m%name%setText('Inset')
                 call m%create%click()
-                call m%mode%setCurrentIndex(2)
+                call m%mode%setCurrentText('Links')
                 call m%channel%setCurrentIndex(2)
                 call m%parameter%setCurrentText('SurfaceFinish')
                 call m%link%click()
@@ -1641,7 +1700,7 @@ contains
                 call invoke_command(w,redo_patch_command)
                 call get_studio_material(scene,3,box,rgb,opacity,roughness=roughness,face=5)
                 call check('Parameter Redo refreshes exactly the linked values',roughness==67)
-                call m%mode%setCurrentIndex(2)
+                call m%mode%setCurrentText('Links')
                 call m%parameter%setCurrentIndex(0)
                 call m%link%click()
                 call check('Unlink preserves the current literal',m%field(4)%text()=='67'.and.m%field(4)%isEnabled())

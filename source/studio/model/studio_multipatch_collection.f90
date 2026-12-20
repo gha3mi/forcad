@@ -383,7 +383,7 @@ contains
         end if
     end subroutine publish_constructed_assembly
 
-    subroutine split_assembly_member(collection,group,source,axis,value,created,error,catalog,meshes,children,diagnostic)
+    subroutine split_assembly_member(collection,group,source,axis,value,created,error,catalog,meshes,children,diagnostic,cut_axes)
         use forcad, only: nurbs_multipatch_curve,nurbs_multipatch_surface,nurbs_curve,nurbs_surface
         use studio_single_patch, only: single_patch_name,studio_patch_resolution
         type(debug), optional, intent(out) :: diagnostic
@@ -395,12 +395,13 @@ contains
         type(studio_patch_catalog),intent(inout) :: catalog
         type(studio_mesh_t),intent(inout),optional :: meshes(:)
         integer,allocatable,intent(out) :: children(:,:)
+        integer,allocatable,optional,intent(out) :: cut_axes(:)
         class(*),allocatable :: native
         type(multipatch_draft) :: definition
         type(multipatch_connection) :: c
         type(history_blob) :: previous
         type(studio_native_patch),allocatable :: pieces(:)
-        integer,allocatable :: upper(:),ids(:),resolution(:,:)
+        integer,allocatable :: upper(:),dirs(:),ids(:),resolution(:,:)
         character(:),allocatable :: names(:),label
         integer :: member,n,added,njoin,i,j,part,id,other,maxlen,kind,last
         type(nurbs_curve) :: curve
@@ -422,7 +423,7 @@ contains
                 allocate(nurbs_multipatch_curve::native)
                 select type(native)
                 type is(nurbs_multipatch_curve)
-                    call original%split_member_copy(member,axis,value,native,upper)
+                    call original%split_member_copy(member,axis,value,native,upper,dirs)
                     if(.not.native%err%ok)then
                         error=trim(native%err%get_message())
                         if(present(diagnostic))diagnostic=native%err
@@ -434,7 +435,7 @@ contains
                 allocate(nurbs_multipatch_surface::native)
                 select type(native)
                 type is(nurbs_multipatch_surface)
-                    call original%split_member_copy(member,axis,value,native,upper)
+                    call original%split_member_copy(member,axis,value,native,upper,dirs)
                     if(.not.native%err%ok)then
                         error=trim(native%err%get_message())
                         if(present(diagnostic))diagnostic=native%err
@@ -446,7 +447,7 @@ contains
                 allocate(nurbs_multipatch_volume::native)
                 select type(native)
                 type is(nurbs_multipatch_volume)
-                    call original%split_member_copy(member,axis,value,native,upper)
+                    call original%split_member_copy(member,axis,value,native,upper,dirs)
                     if(.not.native%err%ok)then
                         error=trim(native%err%get_message())
                         if(present(diagnostic))diagnostic=native%err
@@ -462,6 +463,7 @@ contains
         added=count(upper>0)
         kind=definition%kind
         allocate(ids(2*added),resolution(3,2*added),pieces(2*added),children(2,added))
+        if(present(cut_axes))allocate(cut_axes(added))
         maxlen=1
         do i=1,n
             if(upper(i)==0)cycle
@@ -482,6 +484,7 @@ contains
             j=upper(i)-n
             id=definition%members(i)
             children(:,j)=[id,catalog%patch_count(kind)+j]
+            if(present(cut_axes))cut_axes(j)=dirs(i)
             ids(j)=id
             ids(added+j)=0
             names(j)=single_patch_name(kind,id,catalog)

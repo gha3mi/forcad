@@ -125,11 +125,15 @@ contains
         type(QJsonArray) :: channels
         type(QJsonObject) :: material
         integer,allocatable :: rgb(:),opacity,metallic,roughness,face,parameter
-        character(:),allocatable :: action,label,channel
+        character(:),allocatable :: action,label,channel,new_name
         integer :: id
         logical :: changed
 
         ! Both direct and named operations validate the tool schema before dispatch.
+        if(args%stringValue('action')=='lighting')then
+            call set_lighting(s,args,result,error)
+            return
+        end if
         if(args%contains('face'))face=args%intValue('face')
         if(args%boolValue('reset'))then
             call set_workspace_material(s,changed,error,reset=.true.,face=face)
@@ -144,13 +148,15 @@ contains
             if(args%contains('roughness'))roughness=args%intValue('roughness')
             if(args%contains('action'))action=args%stringValue('action')
             if(args%contains('name'))label=args%stringValue('name')
+            if(args%contains('new_name'))new_name=args%stringValue('new_name')
             if(args%contains('channel'))channel=args%stringValue('channel')
             if(args%contains('parameter'))parameter=args%intValue('parameter')
             call set_workspace_material(s,changed,error,rgb,opacity,metallic,roughness, &
-                action=action,name=label,face=face,channel=channel,parameter=parameter)
+                action=action,name=label,face=face,channel=channel,parameter=parameter,new_name=new_name)
         end if
         if(len(error)>0)return
         call result%insert('changed',changed)
+        if(allocated(new_name))label=new_name
         if(allocated(label))then
             id=material_id(s%document%scene%library,label)
             if(id>0)then
@@ -161,6 +167,45 @@ contains
         end if
         call describe_selection(s,result)
     end subroutine set_material
+
+    subroutine set_lighting(s,args,result,error)
+        use studio_ui, only: set_workspace_lighting
+        use studio_mcp_arguments, only: vector_arg
+        type(studio_t),intent(inout),target :: s
+        type(QJsonObject),intent(in) :: args
+        type(QJsonObject),intent(inout) :: result
+        character(:),allocatable,intent(out) :: error
+        real(dp),allocatable :: exposure,intensity,direction(:)
+        logical :: changed
+
+        if(args%contains('exposure'))exposure=args%doubleValue('exposure')
+        if(args%contains('intensity'))intensity=args%doubleValue('intensity')
+        if(args%contains('direction'))then
+            allocate(direction(3))
+            error='Give the light direction as three finite camera coordinates.'
+            if(.not.vector_arg(args,'direction',direction))return
+        end if
+        call set_workspace_lighting(s,changed,error,exposure=exposure,intensity=intensity,direction=direction, &
+            reset=args%boolValue('reset'))
+        if(len(error)>0)return
+        call result%insert('changed',changed)
+        call describe_lighting(s,result)
+    end subroutine set_lighting
+
+    subroutine describe_lighting(s,result)
+        type(studio_t),intent(in) :: s
+        type(QJsonObject),intent(inout) :: result
+        type(QJsonObject) :: lighting
+
+        lighting=QJsonObject()
+        associate(light=>s%document%scene%light)
+            call lighting%insert('exposure',light%exposure)
+            call lighting%insert('intensity',light%intensity)
+            call insert_numbers(lighting,'direction',light%direction)
+        end associate
+        call result%insert('lighting',lighting)
+        call lighting%delete()
+    end subroutine describe_lighting
 
     subroutine set_visibility(s,args,result,error)
         type(studio_t),intent(inout) :: s
@@ -303,6 +348,7 @@ contains
         call describe_parameter_view(s,result)
         call describe_view(s,result)
         call describe_workspace(s,result)
+        call describe_lighting(s,result)
         unit=active_length_unit(s)
         pivot=QJsonObject()
         call pivot%insert('mode',trim(modes(s%transform_pivot_mode)))

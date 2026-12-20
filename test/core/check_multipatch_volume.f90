@@ -3276,7 +3276,7 @@ contains
         real(rk),parameter :: xyz(3)=[0.2_rk,0.3_rk,0.6_rk]
         real(rk) :: sign_,vector(3),weights(27),uv(2),tiny_gauge
         integer :: i,j,axis,id,a
-        integer,allocatable :: upper(:),dofs(:)
+        integer,allocatable :: upper(:),dofs(:),axes(:)
         real(rk),allocatable :: edge_weights(:)
         logical :: ok
         call box%set_hexahedron([2.0_rk,3.0_rk,4.0_rk],[4,4,4])
@@ -3367,23 +3367,26 @@ contains
         call split%add_patch(second)
         call split%connect(1,'u_max',2,'u_min',0,swap=.true.,flip=[.true.,.false.])
         ok=split%is_valid()
-        call split%split_member(1,4,0.25_rk,upper)
-        ok=ok.and.split%err%get_code()==1432.and.split%get_npatch()==2.and..not.allocated(upper)
+        call split%split_member(1,4,0.25_rk,upper,axes)
+        ok=ok.and.split%err%get_code()==1432.and.split%get_npatch()==2.and..not.allocated(upper).and..not.allocated(axes)
         call split%err%reset()
-        call split%split_member(1,3,0.25_rk,upper)
+        call split%split_member(1,3,0.25_rk,upper,axes)
         ok=ok.and.split%is_valid().and.split%get_npatch()==4.and.split%get_nconnection()==4
         if(allocated(upper))then
             ok=ok.and.all(upper==[3,4])
         else
             ok=.false.
         end if
+        ok=ok.and.allocated(axes)
+        if(ok)ok=all(axes==[3,2])
         call ut%test(ti)%check(name="Split follows swapped reversed tangential axes",res=ok,expected=.true.,group="forcad_multipatch_volume")
         ti=ti+1
         call mp%finalize()
         call mp%add_patch(box)
         call mp%extend_face(1,6,[0.0_rk,0.0_rk,1.0_rk],id)
-        call mp%split_member(1,3,0.4_rk,upper)
-        ok=mp%is_valid().and.mp%get_npatch()==3.and.mp%get_nconnection()==2
+        call mp%split_member(1,3,0.4_rk,upper,axes)
+        ok=mp%is_valid().and.mp%get_npatch()==3.and.mp%get_nconnection()==2.and.allocated(axes)
+        if(ok)ok=all(axes==[3,0])
         if (ok) then
             a=0
             do j=1,mp%get_nconnection()

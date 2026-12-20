@@ -748,14 +748,16 @@ contains
 
 
     !> Split one member and propagate its cut across tangentially connected interfaces.
-    !! Lower children retain their parent IDs; upper_ids is zero for unaffected members.
-    pure subroutine split_member(this,member,axis,parameter,upper_ids)
+    !! Lower children retain their parent IDs. For each original member, upper_ids
+    !! gives its new child and cut_axes gives its local split axis. Both are zero
+    !! for members outside the propagated cut.
+    pure subroutine split_member(this,member,axis,parameter,upper_ids,cut_axes)
         class(nurbs_multipatch_volume), intent(inout) :: this
         integer, intent(in) :: member,axis
         real(rk), intent(in) :: parameter
-        integer, allocatable, optional, intent(out) :: upper_ids(:)
+        integer, allocatable, optional, intent(out) :: upper_ids(:),cut_axes(:)
         type(nurbs_multipatch_volume) :: result
-        call this%split_member_copy(member,axis,parameter,result,upper_ids)
+        call this%split_member_copy(member,axis,parameter,result,upper_ids,cut_axes)
         this%err=result%err
         if (.not.this%err%ok) return
         this%npatch=result%npatch
@@ -765,12 +767,12 @@ contains
     end subroutine split_member
 
     !> Prepare the complete split as a separate assembly without copying the input before subdivision.
-    pure subroutine split_member_copy(this,member,axis,parameter,result,upper_ids)
+    pure subroutine split_member_copy(this,member,axis,parameter,result,upper_ids,cut_axes)
         class(nurbs_multipatch_volume), intent(in) :: this
         type(nurbs_multipatch_volume), intent(out) :: result
         integer, intent(in) :: member,axis
         real(rk), intent(in) :: parameter
-        integer, allocatable, optional, intent(out) :: upper_ids(:)
+        integer, allocatable, optional, intent(out) :: upper_ids(:),cut_axes(:)
         type(nurbs_volume), allocatable :: parts(:)
         type(multipatch_connection), allocatable :: joins(:)
         integer, allocatable :: dirs(:),upper(:)
@@ -804,6 +806,7 @@ contains
         call move_alloc(parts,result%patches)
         call move_alloc(joins,result%connections)
         if (present(upper_ids)) call move_alloc(upper,upper_ids)
+        if (present(cut_axes)) call move_alloc(dirs,cut_axes)
     end subroutine split_member_copy
 
     !> Extend an unoccupied face by a displacement directed out of the parent at its centre.

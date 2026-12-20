@@ -6,15 +6,16 @@ module studio_geometry_operations
         record_document_properties
     use studio_single_patch, only: commit_patch_transform, single_patch_name, &
         rename_single_patch, commit_single_patch_split, commit_single_patch_extract, &
-        copy_single_patch_geometry, publish_native_patches,set_active_patch
+        copy_single_patch_geometry, publish_native_patches,set_active_patch,commit_single_patch_reverse,read_single_patch_bounds
     use studio_multipatch_collection, only: count_multipatches, refresh_multipatch, multipatch_contains,split_assembly_member
-    use studio_scene, only: refresh_studio_scene, studio_scene_is_visible, studio_scene_set_visible, copy_studio_material
+    use studio_scene, only: refresh_studio_scene, studio_scene_is_visible, studio_scene_set_visible, copy_studio_material, &
+        snapshot_scene_properties,scene_has_entry
     use studio_presentation_text, only: number_text
     implicit none(type, external)
     private
 
     public :: read_geometry_target, commit_document_transform, commit_patch_range, commit_patch_section, rename_document_patch
-    public :: commit_document_visibility
+    public :: commit_document_visibility,commit_patch_reverse
 
 contains
 
@@ -71,6 +72,34 @@ contains
         end if
     end subroutine commit_document_transform
 
+    subroutine remember_volume_appearance(document,ids)
+        type(studio_document_t),intent(inout) :: document
+        integer,intent(in) :: ids(:)
+        integer :: targets(2,size(ids))
+
+        targets(1,:)=3
+        targets(2,:)=ids
+        call document%patches%bind_appearance(snapshot_scene_properties(document%scene,targets))
+    end subroutine remember_volume_appearance
+
+    subroutine commit_patch_reverse(document,kind,source,axis,changed,error)
+        type(studio_document_t),intent(inout) :: document
+        integer,intent(in) :: kind,source,axis
+        logical,intent(out) :: changed
+        character(:),allocatable,intent(out) :: error
+        integer :: high
+
+        call commit_single_patch_reverse(kind,axis,changed,error,catalog=document%patches,patch_id=source)
+        if(.not.changed.or.kind/=3)return
+        if(.not.scene_has_entry(document%scene,kind,source))return
+        high=2*axis
+        associate(faces=>document%scene%catalog(kind)%entries(source)%face_ids)
+            if(faces(high-1)==faces(high))return
+            call remember_volume_appearance(document,[source])
+            faces(high-1:high)=faces(high:high-1:-1)
+        end associate
+    end subroutine commit_patch_reverse
+
     subroutine commit_patch_range(document,kind,source,axis,lower,upper,splitting,created,error,split_members,diagnostic)
         type(debug), optional, intent(out) :: diagnostic
         type(studio_document_t), intent(inout) :: document
@@ -80,43 +109,71 @@ contains
         integer, intent(out) :: created
         character(:), allocatable, intent(out) :: error
         integer, allocatable, optional, intent(out) :: split_members(:,:)
-        integer :: group,i
-        integer,allocatable :: children(:,:)
+        integer :: group,i,low,high,n
+        integer,allocatable :: children(:,:),cut_axes(:),changed_ids(:)
         logical :: source_visible
+        real(rk) :: bounds(2,3)
 
         created=0
         error='Select a patch and one of its parameter directions.'
         if(axis<1.or.axis>kind.or..not.document_has_patch(document,kind,source))return
-        if(splitting)then
-            do group=1,count_multipatches(document%multipatches)
-                if(.not.multipatch_contains(document%multipatches,group,kind,source))cycle
-                call split_assembly_member(document%multipatches,group,source,axis,real(lower,rk),created,error, &
-                    document%patches,document%meshes,children,diagnostic)
-                if(len(error)>0)return
-                call refresh_studio_scene(document%scene,catalog=document%patches)
-                do i=1,size(children,2)
-                    source_visible=studio_scene_is_visible(document%scene,kind,children(1,i),catalog=document%patches)
-                    call copy_studio_material(document%scene,kind,children(1,i),children(2,i))
-                    call studio_scene_set_visible(document%scene,kind,children(2,i),source_visible,catalog=document%patches)
-                end do
-                if(present(split_members))call move_alloc(children,split_members)
-                call set_active_patch(kind,created,catalog=document%patches)
-                return
-            end do
-        end if
-        source_visible=studio_scene_is_visible(document%scene,kind,source,catalog=document%patches)
-        if(splitting)then
-            call commit_single_patch_split(kind,axis,lower,created,error,catalog=document%patches,patch_id=source,diagnostic=diagnostic)
-        else
+        if(.not.splitting)then
+            if(kind==3)then
+                if(.not.read_single_patch_bounds(kind,source,document%patches,bounds))return
+            end if
             call commit_single_patch_extract(kind,axis,lower,upper,created,error,catalog=document%patches,patch_id=source,diagnostic=diagnostic)
+            if(len(error)>0.or.created==0)return
+            call refresh_studio_scene(document%scene,catalog=document%patches)
+            call copy_studio_material(document%scene,kind,source,created)
+            if(kind==3)then
+                associate(faces=>document%scene%catalog(kind)%entries(created)%face_ids)
+                    if(lower>bounds(1,axis))faces(2*axis-1)=0
+                    if(upper<bounds(2,axis))faces(2*axis)=0
+                end associate
+            end if
+            return
         end if
-        if(len(error)>0.or.created==0)return
+
+        do group=1,count_multipatches(document%multipatches)
+            if(.not.multipatch_contains(document%multipatches,group,kind,source))cycle
+            call split_assembly_member(document%multipatches,group,source,axis,real(lower,rk),created,error, &
+                document%patches,document%meshes,children,diagnostic,cut_axes)
+            if(len(error)>0)return
+            call set_active_patch(kind,created,catalog=document%patches)
+            exit
+        end do
+        if(.not.allocated(children))then
+            call commit_single_patch_split(kind,axis,lower,created,error,catalog=document%patches,patch_id=source,diagnostic=diagnostic)
+            if(len(error)>0.or.created==0)return
+            children=reshape([source,created],[2,1])
+            cut_axes=[axis]
+        end if
+
         call refresh_studio_scene(document%scene,catalog=document%patches)
-        call copy_studio_material(document%scene,kind,source,created)
-        if(splitting)then
-            call studio_scene_set_visible(document%scene,kind,created,source_visible,catalog=document%patches)
-            if(present(split_members))split_members=reshape([source,created],[2,1])
+        if(kind==3)then
+            ! Only lower children reuse existing IDs. Save the original links
+            ! before replacing their high faces with the newly exposed cuts.
+            allocate(changed_ids(size(children,2)))
+            n=0
+            do i=1,size(children,2)
+                if(document%scene%catalog(kind)%entries(children(1,i))%face_ids(2*cut_axes(i))==0)cycle
+                n=n+1
+                changed_ids(n)=children(1,i)
+            end do
+            if(n>0)call remember_volume_appearance(document,changed_ids(:n))
         end if
+        do i=1,size(children,2)
+            low=children(1,i)
+            high=children(2,i)
+            source_visible=studio_scene_is_visible(document%scene,kind,low,catalog=document%patches)
+            call copy_studio_material(document%scene,kind,low,high)
+            if(kind==3)then
+                document%scene%catalog(kind)%entries(low)%face_ids(2*cut_axes(i))=0
+                document%scene%catalog(kind)%entries(high)%face_ids(2*cut_axes(i)-1)=0
+            end if
+            call studio_scene_set_visible(document%scene,kind,high,source_visible,catalog=document%patches)
+        end do
+        if(present(split_members))call move_alloc(children,split_members)
     end subroutine commit_patch_range
 
     subroutine commit_patch_section(document,kind,source,axis,parameter,created,error,diagnostic)
@@ -130,12 +187,19 @@ contains
         class(*), allocatable :: geometry
         character(*), parameter :: axes='UVW'
         character(:), allocatable :: name
-        integer :: result_kind
+        integer :: result_kind,face
+        real(rk) :: bounds(2,3)
 
         created=0
         error='Select a surface or volume and one of its parameter directions.'
         if(kind<2.or.kind>3.or.axis<1.or.axis>kind)return
         if(.not.document_has_patch(document,kind,source))return
+        face=0
+        if(kind==3)then
+            if(.not.read_single_patch_bounds(kind,source,document%patches,bounds))return
+            if(parameter==bounds(1,axis))face=2*axis-1
+            if(parameter==bounds(2,axis))face=2*axis
+        end if
         call copy_single_patch_geometry(kind,source,geometry,catalog=document%patches)
         if(.not.allocated(geometry))return
         call extract_native_slice(geometry,axis,real(parameter,rk),sections(1)%geometry,error,diagnostic)
@@ -144,6 +208,7 @@ contains
         call publish_native_patches(sections,[name],result_kind,created,error,operation='section extraction',catalog=document%patches)
         if(len(error)>0.or.created==0)return
         call refresh_studio_scene(document%scene,catalog=document%patches)
+        if(kind==3)call copy_studio_material(document%scene,kind,source,created,section_face=face)
     end subroutine commit_patch_section
 
     subroutine rename_document_patch(document,kind,variant,name,changed,error)

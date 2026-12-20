@@ -208,6 +208,12 @@ contains
             if(.not.has_identity(target))call read_selected_target(args,'targets',target)
             if(.not.has_identity(target))call active_target(s,target)
         case('transform_selection','set_material','deform_selection','inspect_lattice')
+            if(name=='set_material')then
+                if(args%stringValue('action')=='lighting')then
+                    target%activity='Project lighting'
+                    return
+                end if
+            end if
             if(present(result))call read_selected_target(result,'selected_items',target)
             if(.not.has_identity(target))call active_target(s,target)
             if(name=='deform_selection'.and.present(result))then

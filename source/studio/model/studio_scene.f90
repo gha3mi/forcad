@@ -2,11 +2,12 @@
 module studio_scene
     use, intrinsic :: iso_c_binding, only: c_double
     use, intrinsic :: iso_fortran_env, only: int64
+    use forcad_raster, only: raster_light
     use studio_single_patch, only: single_patch_scene, single_patch_count, single_patch_revision, read_single_patch_scene, &
         single_patch_available, next_patch_revision, usable_undo_stamp, studio_patch_catalog,patch_history_project
     use studio_single_patch, only: read_single_patch_controls,single_patch_controls
     use studio_materials, only: studio_material,material_library,material_definition,material_id,material_slots, &
-        append_material,resolve_definition,valid_material_name,material_channels,same_library
+        append_material,resolve_definition,valid_material_name,material_channels,same_library,same_light
     use studio_history_storage, only: empty_history_blob,history_blob,release_history_blob
     use studio_property_stream, only: studio_property_values,save_property_history,load_property_history,appearance_fields,patch_fields
     implicit none(type, external)
@@ -34,6 +35,7 @@ module studio_scene
     type, public :: studio_scene_t
         type(scene_catalog) :: catalog(3)=scene_catalog()
         type(material_library) :: library
+        type(raster_light) :: light
         type(studio_material_replay),allocatable,private :: materials(:)
         logical :: framed=.false.
         real(dp) :: center(3)=0.0_dp, span(2)=1.0_dp, radius=1.0_dp
@@ -45,6 +47,7 @@ module studio_scene
     public :: studio_scene_count, studio_scene_control_position
     public :: studio_scene_set_visibility, project_patch_exists, project_geometry_targets
     public :: set_studio_material,get_studio_material,copy_studio_material,restore_patch_appearance
+    public :: commit_studio_light
     public :: commit_studio_material,studio_material_undo_stamp,undo_studio_material,redo_studio_material,clear_material_history
     public :: snapshot_scene_properties,restore_scene_properties,move_studio_scene,scene_patch_appearance,scene_has_entry
 
@@ -60,6 +63,7 @@ contains
         end do
         call move_alloc(source%library%items,destination%library%items)
         call move_alloc(source%materials,destination%materials)
+        destination%light=source%light
         destination%framed=source%framed
         destination%center=source%center
         destination%span=source%span
@@ -134,15 +138,29 @@ contains
         call apply_material(scene%catalog(kind)%entries(variant)%studio_material,rgb,opacity,metallic,roughness)
     end subroutine set_studio_material
 
-    subroutine copy_studio_material(scene,kind,source_id,destination_id)
+    subroutine copy_studio_material(scene,kind,source_id,destination_id,section_face)
         type(studio_scene_t),intent(inout) :: scene
         integer,intent(in) :: kind,source_id,destination_id
+        integer,optional,intent(in) :: section_face
+        integer :: destination_kind
 
-        if(.not.scene_has_entry(scene,kind,source_id).or..not.scene_has_entry(scene,kind,destination_id))return
-        associate(entries=>scene%catalog(kind)%entries)
-            entries(destination_id)%studio_material=entries(source_id)%studio_material
-            entries(destination_id)%material_id=entries(source_id)%material_id
-            entries(destination_id)%face_ids=entries(source_id)%face_ids
+        destination_kind=kind
+        if(present(section_face))then
+            if(kind/=3.or.section_face<0.or.section_face>6)return
+            destination_kind=2
+        end if
+        if(.not.scene_has_entry(scene,kind,source_id).or..not.scene_has_entry(scene,destination_kind,destination_id))return
+        associate(source=>scene%catalog(kind)%entries(source_id),destination=>scene%catalog(destination_kind)%entries(destination_id))
+            destination%studio_material=source%studio_material
+            destination%material_id=source%material_id
+            if(present(section_face))then
+                ! An interior section (face zero) inherits the body material.
+                if(section_face>0)then
+                    if(source%face_ids(section_face)>0)destination%material_id=source%face_ids(section_face)
+                end if
+            else
+                destination%face_ids=source%face_ids
+            end if
         end associate
     end subroutine copy_studio_material
 
@@ -267,16 +285,15 @@ contains
     end function
 
     logical function commit_studio_material(scene,kind,variants,rgb,opacity,catalog,saved,metallic,roughness,reset, &
-            action,name,face,channel,parameter,error) result(changed)
+            action,name,face,channel,parameter,error,new_name) result(changed)
         type(studio_scene_t),intent(inout) :: scene
         integer,intent(in) :: kind,variants(:)
         integer,intent(in),optional :: rgb(3),opacity,metallic,roughness,face,parameter
         type(studio_patch_catalog),intent(inout),optional :: catalog
         logical,intent(out),optional :: saved
         logical,intent(in),optional :: reset
-        character(*),intent(in),optional :: action,name,channel
+        character(*),intent(in),optional :: action,name,channel,new_name
         character(:),allocatable,intent(out),optional :: error
-        type(studio_material_replay) :: edit
         type(studio_property_values) :: before
         type(material_library) :: next
         type(material_definition) :: item
@@ -307,6 +324,8 @@ contains
         if(present(error))error='Choose a valid material operation and channel values.'
         if(.not.valid_material_edit(kind,rgb,opacity,metallic,roughness))return
         if(has_values.and.op/='local'.and.op/='edit'.and.op/='create')return
+        if(op/='rename'.and.present(new_name))return
+        if(op/='bind'.and.(present(channel).or.present(parameter)))return
         if(present(face))then
             if(present(error))error='Choose one volume and a face from 1 to 6 for Create, Assign or Reset.'
             if(kind/=3.or.size(variants)/=1.or.side<1.or.side>6)return
@@ -318,8 +337,8 @@ contains
         id=0
         select case(op)
         case('local','reset','detach')
-            if(present(name).or.present(channel).or.present(parameter))return
-        case('create','assign','edit','bind','remove')
+            if(present(name))return
+        case('create','assign','edit','bind','rename','remove')
             if(present(error))error='Select a surface or volume to use named materials.'
             if(kind==1)return
             if(present(error))error='Enter a material name of up to 64 bytes.'
@@ -357,6 +376,18 @@ contains
                     if(present(error))error=problem
                     return
                 end if
+            case('rename')
+                if(present(error))error='Enter a new material name of up to 64 bytes.'
+                if(.not.present(new_name))return
+                if(.not.valid_material_name(new_name))return
+                if(item%name==new_name)then
+                    if(present(saved))saved=.true.
+                    if(present(error))error=''
+                    return
+                end if
+                if(present(error))error='This material name is already in use.'
+                if(material_id(scene%library,new_name)>0)return
+                item%name=new_name
             case('remove')
                 targets=material_targets(scene,id,catalog)
                 if(present(error))error='Detach this material from all patches and faces before removing it.'
@@ -420,19 +451,50 @@ contains
             if(present(saved))saved=.true.
             return
         end if
-        changed=save_property_history(before,edit%payload,patch_history_project(catalog))
+        changed=record_appearance(scene,catalog,before)
         if(present(saved))saved=changed
         if(.not.changed)then
             if(present(error))error='Could not record the appearance edit in the history.'
             return
         end if
-        edit%stamp=next_patch_revision()
-        call push_material_edit(scene,edit)
         if(define)call move_alloc(next%items,scene%library%items)
         do i=1,size(targets,2)
             call restore_patch_appearance(scene,kind,variants(i),patches(3:,i))
         end do
     end function commit_studio_material
+
+    logical function record_appearance(scene,catalog,before) result(saved)
+        type(studio_scene_t),intent(inout) :: scene
+        type(studio_patch_catalog),intent(in),optional :: catalog
+        type(studio_property_values),intent(in) :: before
+        type(studio_material_replay) :: edit
+
+        saved=save_property_history(before,edit%payload,patch_history_project(catalog))
+        if(.not.saved)return
+        edit%stamp=next_patch_revision()
+        call push_material_edit(scene,edit)
+    end function record_appearance
+
+    logical function commit_studio_light(scene,catalog,light,error) result(changed)
+        type(studio_scene_t),intent(inout) :: scene
+        type(studio_patch_catalog),intent(in) :: catalog
+        type(raster_light),intent(in) :: light
+        character(:),allocatable,intent(out) :: error
+        type(studio_property_values) :: before
+
+        changed=.false.
+        error='Use exposure from -8 to 8, intensity from 0 to 8 and a nonzero light direction.'
+        if(.not.light%valid())return
+        error=''
+        if(same_light(scene%light,light))return
+        before%light=scene%light
+        changed=record_appearance(scene,catalog,before)
+        if(.not.changed)then
+            error='Could not record the lighting edit in the history.'
+            return
+        end if
+        scene%light=light
+    end function commit_studio_light
 
     integer(int64) function studio_material_undo_stamp(scene,catalog) result(stamp)
         type(studio_scene_t),intent(in) :: scene
@@ -466,11 +528,13 @@ contains
         edit=scene%materials(n)
         if(.not.load_property_history(edit%payload,old))return
         if(present(replay))then
+            if(allocated(old%light))current%light=scene%light
             if(allocated(old%library))current%library=scene%library
             current%patches=snapshot_scene_properties(scene,old%patches(:2,:))
             if(.not.save_property_history(current,replay%payload,patch_history_project(catalog)))return
             replay%stamp=edit%stamp
         end if
+        if(allocated(old%light))scene%light=old%light
         if(allocated(old%library))call move_alloc(old%library%items,scene%library%items)
         call restore_scene_properties(scene,old%patches,catalog)
         call release_history_blob(edit%payload)
@@ -486,10 +550,12 @@ contains
 
         changed=.false.
         if(.not.load_property_history(replay%payload,future))return
+        if(allocated(future%light))current%light=scene%light
         if(allocated(future%library))current%library=scene%library
         current%patches=snapshot_scene_properties(scene,future%patches(:2,:))
         if(.not.save_property_history(current,edit%payload,patch_history_project(catalog)))return
         edit%stamp=replay%stamp
+        if(allocated(future%light))scene%light=future%light
         if(allocated(future%library))call move_alloc(future%library%items,scene%library%items)
         call restore_scene_properties(scene,future%patches,catalog)
         call push_material_edit(scene,edit)

@@ -10,7 +10,7 @@ submodule(studio_ui) studio_ui_patch_tools
     use qt, only: QTimer,QSizePolicy_Fixed
     use studio_tool_style, only: tool_row,tool_field,tool_shortcuts,exit_refinement
     use qt, only: QButtonGroup,QCursor_pos,Qt_Key_Return,Qt_Key_Enter
-    use studio_geometry_operations, only: commit_patch_section
+    use studio_geometry_operations, only: commit_patch_section,commit_patch_reverse
     use studio_parameter_editor, only: parameter_direction_buttons,focus_exact_input
     use studio_workspace_widgets, only: workspace_action
     use studio_selection, only: pick_face
@@ -191,7 +191,7 @@ contains
         axis=1
         if(kind>1)axis=choose_patch_direction(s,kind,source,name,reverse_patch_command)
         if(axis==0)return
-        call commit_single_patch_reverse(kind,axis,changed,error,catalog=s%document%patches,patch_id=source)
+        call commit_patch_reverse(s%document,kind,source,axis,changed,error)
         if(len(error)>0)then
             call show_patch_issue(s,2050,error,6500,'Select one independent patch and a direction to reverse.')
             return

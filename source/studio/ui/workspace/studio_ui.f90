@@ -115,7 +115,7 @@ module studio_ui
         single_patch_count, single_patch_name, single_patch_controls, read_single_patch_controls, commit_single_patch_controls, &
         single_patch_revision, initialize_studio_patch_catalog, &
         commit_single_patch_interval, single_patch_refinement_limits, single_patch_available, &
-        commit_single_patch_reverse,studio_native_patch,publish_native_patches
+        studio_native_patch,publish_native_patches
     use studio_control_editor, only: edit_single_patch_controls, edit_multipatch_controls, control_index_text=>index_text
     use studio_multipatch_controls, only: multipatch_controls_t,read_document_multipatch_controls, &
         commit_document_multipatch_controls,joined_patch_assembly,assembly_control_id,set_multipatch_control_displacement
@@ -161,6 +161,7 @@ module studio_ui
     public :: show_workspace_copies
     public :: generate_workspace_mesh
     public :: selected_mesh_section_frame
+    public :: set_workspace_lighting
     public :: set_workspace_material,select_workspace_mesh_cell,set_workspace_mesh_view,set_workspace_mesh_section,has_visible_meshes
     public :: set_patch_visibility,set_mesh_visibility,rename_project_patch,set_parameter_probe
     public :: apply_parameter_edit
@@ -1251,14 +1252,24 @@ module studio_ui
             type(debug), optional, intent(out) :: diagnostic
         end subroutine apply_geometry_transform
 
-        module subroutine set_workspace_material(s,changed,error,rgb,opacity,metallic,roughness,reset,action,name,face,channel,parameter)
+        module subroutine set_workspace_lighting(s,changed,error,exposure,intensity,direction,reset)
+            implicit none(type, external)
+            type(studio_t),intent(inout),target :: s
+            logical,intent(out) :: changed
+            character(:),allocatable,intent(out) :: error
+            real(dp),intent(in),optional :: exposure,intensity,direction(3)
+            logical,intent(in),optional :: reset
+        end subroutine set_workspace_lighting
+
+        module subroutine set_workspace_material(s,changed,error,rgb,opacity,metallic,roughness,reset, &
+                action,name,face,channel,parameter,new_name)
             implicit none(type, external)
             type(studio_t), intent(inout), target :: s
             logical, intent(out) :: changed
             character(:), allocatable, intent(out) :: error
             integer, intent(in), optional :: rgb(3), opacity, metallic, roughness
             logical, intent(in), optional :: reset
-            character(*), intent(in), optional :: action,name,channel
+            character(*), intent(in), optional :: action,name,channel,new_name
             integer, intent(in), optional :: face,parameter
         end subroutine set_workspace_material
 

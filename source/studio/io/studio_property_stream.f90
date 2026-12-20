@@ -1,10 +1,11 @@
 module studio_property_stream
     use, intrinsic :: iso_fortran_env, only: int64
+    use forcad_raster, only: raster_light
     use studio_coordinate_frames, only: frame_collection,write_frames,read_frames
     use studio_history_storage, only: history_blob,create_history_blob,open_history_blob,release_history_blob
     use studio_project_stream, only: remaining_file_units,integer_units
     use studio_units, only: valid_unit_id
-    use studio_materials, only: material_library,read_materials,write_materials
+    use studio_materials, only: material_library,read_materials,write_materials,read_light,write_light
     implicit none(type, external)
     private
     public :: studio_property_values,save_property_history,load_property_history,valid_appearance
@@ -15,6 +16,7 @@ module studio_property_stream
     type :: studio_property_values
         type(frame_collection),allocatable :: frames
         type(material_library),allocatable :: library
+        type(raster_light),allocatable :: light
         integer :: units(2)=-1
         integer, allocatable :: patches(:,:),meshes(:,:)
     end type studio_property_values
@@ -34,10 +36,11 @@ contains
         call create_history_blob(blob,unit,status,project)
         saved=.false.
         if(status/=0)return
-        write(unit,iostat=status)values%units,np,nm,allocated(values%library)
+        write(unit,iostat=status)values%units,np,nm,allocated(values%library),allocated(values%light)
         if(status==0.and.np>0)write(unit,iostat=status)values%patches
         if(status==0.and.nm>0)write(unit,iostat=status)values%meshes
         if(status==0.and.allocated(values%library))call write_materials(unit,values%library,status)
+        if(status==0.and.allocated(values%light))call write_light(unit,values%light,status)
         if(status==0.and.allocated(values%frames))call write_frames(unit,values%frames,status)
         close(unit,iostat=closed)
         saved=status==0.and.closed==0
@@ -49,14 +52,14 @@ contains
         type(studio_property_values), intent(out) :: values
         integer :: unit,status,closed,np,nm
 
-        logical :: has_library
+        logical :: has_library,has_light
 
         call open_history_blob(blob,unit,status)
         loaded=.false.
         if(status/=0)return
         np=0
         nm=0
-        read(unit,iostat=status)values%units,np,nm,has_library
+        read(unit,iostat=status)values%units,np,nm,has_library,has_light
         if(status==0)then
             if(min(np,nm)<0.or.patch_fields*int(np,int64)+2_int64*nm>remaining_file_units(unit)/integer_units)status=1
         end if
@@ -68,6 +71,12 @@ contains
             if(has_library)then
                 allocate(values%library)
                 call read_materials(unit,values%library,status)
+            end if
+        end if
+        if(status==0)then
+            if(has_light)then
+                allocate(values%light)
+                call read_light(unit,values%light,status)
             end if
         end if
         if(status==0.and.remaining_file_units(unit)>0)then

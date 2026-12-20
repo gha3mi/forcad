@@ -13,23 +13,38 @@ module forcad_raster
         real(dp) :: origin(3),u(3),v(3),uv(3),a,det
     end type projected_quad
 
-    type, public :: grid_lighting
-        real(dp) :: scale,base(3),tint(3),amount
-        ! Unit fractions. Two unset channels retain the original CAD lighting.
-        real(dp) :: metallic=-1.0_dp,roughness=-1.0_dp
-    end type grid_lighting
-
-    ! Quantities shared by every vertex of a constant material.
-    type :: surface_response
-        logical :: active
-        real(dp) :: diffuse(3),ambient(3),key_reflection(3),fill_reflection(3),alpha2,k
-    end type surface_response
-
     real(dp),parameter :: main_light(3)=[-0.38_dp,-0.45_dp,0.808_dp],fill_light(3)=[0.78_dp,0.32_dp,0.54_dp]
     real(dp),parameter :: view(3)=[0.0_dp,0.0_dp,1.0_dp]
     real(dp),parameter :: key_dir(3)=main_light/sqrt(sum(main_light**2)),fill_dir(3)=fill_light/sqrt(sum(fill_light**2))
     real(dp),parameter :: key_half(3)=(key_dir+view)/sqrt(sum((key_dir+view)**2))
     real(dp),parameter :: fill_half(3)=(fill_dir+view)/sqrt(sum((fill_dir+view)**2))
+    real(dp),parameter,public :: max_raster_exposure=8.0_dp,max_raster_intensity=8.0_dp
+
+    type, public :: raster_light
+        real(dp) :: exposure=0.0_dp    !! Stops applied to total linear light.
+        real(dp) :: direction(3)=key_dir    !! Unit vector to the key in camera coordinates (right, down, toward viewer).
+        real(dp) :: intensity=1.0_dp   !! Multiplier for the key alone.
+    contains
+        procedure :: valid => light_valid
+    end type raster_light
+
+    type, public :: grid_lighting
+        real(dp) :: scale,base(3),tint(3),amount
+        ! Unit fractions. Two unset channels retain the original CAD lighting.
+        real(dp) :: metallic=-1.0_dp,roughness=-1.0_dp
+        type(raster_light) :: light
+    end type grid_lighting
+
+    interface shade_grid_colors
+        module procedure shade_grid_channels,shade_lit_grid
+    end interface shade_grid_colors
+
+    ! Quantities shared by every vertex of a constant material.
+    type :: surface_response
+        logical :: active
+        real(dp) :: direction(3),halfway(3),ambient(3),key_diffuse(3),fill_diffuse(3)
+        real(dp) :: key_reflection(3),fill_reflection(3),alpha2,k,gain
+    end type surface_response
 
     type :: quad_shading
         real(dp) :: base(3),u(3),v(3),uv(3)
@@ -162,32 +177,56 @@ contains
         covered=.true.
     end function quad_may_cover_sample
 
-    function shade_sample_grid(points,counts,scale,base,tint,amount,metallic,roughness) result(rgb)
+    pure logical function light_valid(self) result(ok)
+        class(raster_light),intent(in) :: self
+        real(dp),parameter :: tol=128*epsilon(1.0_dp)
+
+        ok=all(ieee_is_finite([self%exposure,self%direction,self%intensity]))
+        if(.not.ok)return
+        ok=abs(self%exposure)<=max_raster_exposure.and.self%intensity>=0.and.self%intensity<=max_raster_intensity &
+            .and.maxval(abs(self%direction))<=1+tol
+        if(.not.ok)return
+        ok=abs(sum(self%direction**2)-1)<=tol
+    end function light_valid
+
+    function shade_sample_grid(points,counts,scale,base,tint,amount,metallic,roughness,light) result(rgb)
         real(dp),contiguous,intent(in) :: points(:,:)
         real(dp),intent(in) :: scale,base(3),tint(3),amount
         integer,intent(in) :: counts(2)
         real(dp),optional,intent(in) :: metallic,roughness
+        type(raster_light),optional,intent(in) :: light
         real(dp),allocatable :: rgb(:,:)
-        call shade_grid_colors(points,counts,scale,base,tint,amount,rgb,metallic,roughness)
+        call shade_grid_colors(points,counts,scale,base,tint,amount,rgb,metallic,roughness,light)
     end function shade_sample_grid
 
-    subroutine shade_grid_colors(points,counts,scale,base,tint,amount,rgb,metallic,roughness)
+    subroutine shade_grid_channels(points,counts,scale,base,tint,amount,rgb,metallic,roughness,light)
         real(dp),contiguous,intent(in) :: points(:,:)
         real(dp),intent(in) :: scale,base(3),tint(3),amount
         integer,intent(in) :: counts(2)
         real(dp),allocatable,intent(out) :: rgb(:,:)
         real(dp),optional,intent(in) :: metallic,roughness
-        integer :: vertex,start,column
+        type(raster_light),optional,intent(in) :: light
         type(grid_lighting) :: lighting
-        type(surface_response) :: surface
 
-        if(any(counts<1).or.size(points,1)/=3.or.size(points,2)/=product(counts).or.scale<=0)then
-            allocate(rgb(3,0))
-            return
-        end if
         lighting=grid_lighting(scale,base,tint,amount)
         if(present(metallic))lighting%metallic=metallic
         if(present(roughness))lighting%roughness=roughness
+        if(present(light))lighting%light=light
+        call shade_lit_grid(points,counts,lighting,rgb)
+    end subroutine shade_grid_channels
+
+    subroutine shade_lit_grid(points,counts,lighting,rgb)
+        real(dp),contiguous,intent(in) :: points(:,:)
+        integer,intent(in) :: counts(2)
+        type(grid_lighting),intent(in) :: lighting
+        real(dp),allocatable,intent(out) :: rgb(:,:)
+        integer :: vertex,start,column
+        type(surface_response) :: surface
+
+        if(any(counts<1).or.size(points,1)/=3.or.size(points,2)/=product(counts).or.lighting%scale<=0)then
+            allocate(rgb(3,0))
+            return
+        end if
         call prepare_surface(lighting,surface)
         allocate(rgb(3,product(counts)))
         do start=1,size(points,2),counts(1)
@@ -196,15 +235,29 @@ contains
                 rgb(:,vertex)=lit_vertex(points,vertex,column,counts(1),lighting,surface)
             end do
         end do
-    end subroutine shade_grid_colors
+    end subroutine shade_lit_grid
 
     pure subroutine prepare_surface(lighting,surface)
         type(grid_lighting),intent(in) :: lighting
         type(surface_response),intent(out) :: surface
-        real(dp) :: metallic,roughness,base(3),f0(3)
+        type(raster_light) :: light
+        real(dp) :: metallic,roughness,base(3),f0(3),diffuse(3),length
 
         surface%active=lighting%metallic>=0.0_dp.or.lighting%roughness>=0.0_dp
         if(.not.surface%active)return
+        light=lighting%light
+        ! Preserve visibility for direct Core callers with malformed light settings.
+        if(.not.light%valid())light=raster_light()
+        surface%gain=2.0_dp**light%exposure
+        surface%direction=light%direction
+        surface%halfway=key_half
+        if(any(light%direction/=key_dir))then
+            surface%halfway=light%direction+view
+            surface%halfway(3)=max(0.0_dp,surface%halfway(3))
+            ! At exactly opposite incidence the key cannot illuminate a visible normal.
+            length=norm2(surface%halfway)
+            if(length>tiny(length))surface%halfway=surface%halfway/length
+        end if
         metallic=max(0.0_dp,min(1.0_dp,lighting%metallic))
         roughness=merge(min(1.0_dp,lighting%roughness),0.5_dp,lighting%roughness>=0.0_dp)
         base=max(0.0_dp,min(1.0_dp,lighting%base/255.0_dp))
@@ -216,18 +269,21 @@ contains
 
         ! The orthographic view and directional lights give constant Schlick Fresnel factors.
         f0=0.04_dp*(1-metallic)+metallic*base
-        surface%diffuse=(1-metallic)*base
-        surface%ambient=0.22_dp*((1-f0)*surface%diffuse+f0)
-        surface%key_reflection=f0+(1-f0)*(1-key_half(3))**5
+        diffuse=(1-metallic)*base
+        surface%ambient=0.22_dp*((1-f0)*diffuse+f0)
+        surface%key_reflection=f0+(1-f0)*(1-surface%halfway(3))**5
         surface%fill_reflection=f0+(1-f0)*(1-fill_half(3))**5
+        surface%key_diffuse=light%intensity*((1-surface%key_reflection)*diffuse)
+        surface%key_reflection=light%intensity*surface%key_reflection
+        surface%fill_diffuse=(1-surface%fill_reflection)*diffuse
         ! Keep the GGX lobe finite even at zero roughness and normal incidence.
         surface%alpha2=max(roughness**4,1.0e-6_dp)
         surface%k=(roughness+1)**2/8
     end subroutine prepare_surface
 
-    pure function direct_light(surface,normal,direction,halfway,reflection) result(rgb)
+    pure function direct_light(surface,normal,direction,halfway,diffuse,reflection) result(rgb)
         type(surface_response),intent(in) :: surface
-        real(dp),intent(in) :: normal(3),direction(3),halfway(3),reflection(3)
+        real(dp),intent(in) :: normal(3),direction(3),halfway(3),diffuse(3),reflection(3)
         real(dp) :: rgb(3),nl,nh,visibility,distribution
 
         nl=max(0.0_dp,dot_product(normal,direction))
@@ -235,7 +291,7 @@ contains
         ! GGX distribution with Schlick-Smith visibility. Light strengths absorb 1/pi.
         distribution=surface%alpha2/(nh*nh*(surface%alpha2-1)+1)**2
         visibility=0.25_dp/((nl*(1-surface%k)+surface%k)*(normal(3)*(1-surface%k)+surface%k))
-        rgb=nl*((1-reflection)*surface%diffuse+distribution*visibility*reflection)
+        rgb=nl*(diffuse+distribution*visibility*reflection)
     end function direct_light
 
     pure function surface_color(surface,normal) result(rgb)
@@ -243,9 +299,11 @@ contains
         real(dp),intent(in) :: normal(3)
         real(dp) :: rgb(3)
 
-        rgb=surface%ambient+direct_light(surface,normal,key_dir,key_half,surface%key_reflection)+ &
-            0.325_dp*direct_light(surface,normal,fill_dir,fill_half,surface%fill_reflection)
+        rgb=surface%ambient+ &
+            direct_light(surface,normal,surface%direction,surface%halfway,surface%key_diffuse,surface%key_reflection)+ &
+            0.325_dp*direct_light(surface,normal,fill_dir,fill_half,surface%fill_diffuse,surface%fill_reflection)
         ! Compress highlights in linear light and encode sRGB before the UI tint.
+        rgb=surface%gain*rgb
         rgb=rgb/(1+rgb)
         where(rgb<=0.0031308_dp)
             rgb=12.92_dp*rgb

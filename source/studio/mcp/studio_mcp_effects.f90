@@ -157,7 +157,7 @@ contains
                 id=material_id(s%document%scene%library,args%stringValue('name'))
                 if(id>0)effect%targets=material_targets(s%document%scene,id,s%document%patches)
                 return
-            case('remove')
+            case('remove','rename','lighting')
                 return
             case default
                 ! Assignment and local edits use the selected geometry.
@@ -439,6 +439,13 @@ contains
 
         action=args%stringValue('action')
         label=args%stringValue('name')
+        if(action=='lighting')then
+            text='Project lighting'
+            if(args%boolValue('reset'))text='Reset project lighting'
+            if(args%contains('exposure'))text=text//field(args,'exposure')//' stops'
+            text=text//field(args,'intensity','Key intensity')//field(args,'direction','Camera direction')
+            return
+        end if
         scope=target//field(args,'face')
         if(args%boolValue('reset'))then
             text='Reset appearance'//sep//scope//sep//'Clear all material links and local overrides'
@@ -454,6 +461,9 @@ contains
             return
         case('detach')
             text='Detach material'//sep//target//sep//'Keep local appearance'
+            return
+        case('rename')
+            text='Rename shared material'//sep//label//arrow//args%stringValue('new_name')//line//'Keep all assignments and bindings'
             return
         case('remove')
             text='Remove unused material'//sep//label

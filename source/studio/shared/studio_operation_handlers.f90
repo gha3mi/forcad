@@ -43,7 +43,7 @@ contains
             error='Unknown Studio operation. Use list_commands to find an available action.'
             if(i>0)then
                 associate(entry=>commands(i))
-                    if(allowed(s,entry))then
+                    if(allowed(s,entry,args))then
                         call resolve_inputs(s,entry,catalog,name,args,error)
                     else
                         error='This operation is unavailable in the current workspace.'
@@ -54,16 +54,25 @@ contains
         call catalog%delete()
     end procedure prepare_operation
 
-    logical function allowed(s,entry) result(available)
+    logical function allowed(s,entry,args) result(available)
         type(studio_t),intent(in) :: s
         type(command_entry),intent(in) :: entry
+        type(QJsonObject),intent(in) :: args
+        type(QJsonObject) :: inputs
+        type(command_context) :: context
 
         available=.false.
         if(entry%route==local_only)return
         if(s%home_active)then
             available=entry%route=='new_project'.or.entry%route=='open_project'
         else
-            available=command_available(entry,workspace_command_context(s))
+            context=workspace_command_context(s)
+            if(entry%route=='set_material')then
+                inputs=args%objectValue('arguments')
+                context%project_lighting=inputs%stringValue('action')=='lighting'
+                call inputs%delete()
+            end if
+            available=command_available(entry,context)
         end if
     end function allowed
 
@@ -356,7 +365,10 @@ contains
         list=QJsonArray()
         details=args%boolValue('include_schema',.false.)
         if(details)catalog=studio_mcp_catalog()
-        if(.not.s%home_active)context=workspace_command_context(s)
+        if(.not.s%home_active)then
+            context=workspace_command_context(s)
+            context%project_lighting=.true.
+        end if
         indices=search_commands(context,args%stringValue('query'))
         do i=1,size(indices)
             associate(entry=>commands(indices(i)))

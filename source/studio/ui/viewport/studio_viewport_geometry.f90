@@ -519,11 +519,9 @@ contains
                 lighting=face_lighting(s,patch,face,camera%scale)
                 call projected_face_axes(patch,face,axes,face_counts)
                 if(patch%kind==3)then
-                    call shade_grid_colors(patch%boundary(face)%points,face_counts,camera%scale,lighting%base,lighting%tint,lighting%amount, &
-                        colors%rgb,lighting%metallic,lighting%roughness)
+                    call shade_grid_colors(patch%boundary(face)%points,face_counts,lighting,colors%rgb)
                 else
-                    call shade_grid_colors(patch%points,face_counts,camera%scale,lighting%base,lighting%tint,lighting%amount, &
-                        colors%rgb,lighting%metallic,lighting%roughness)
+                    call shade_grid_colors(patch%points,face_counts,lighting,colors%rgb)
                 end if
             end associate
         end subroutine shade_batch
@@ -867,7 +865,8 @@ contains
             tint=hover_ink
             amount=0.12_dp
         end if
-        lighting=grid_lighting(scale,base,tint,amount,0.01_dp*finish%metallic,0.01_dp*finish%roughness)
+        lighting=grid_lighting(scale,base,tint,amount,0.01_dp*finish%metallic,0.01_dp*finish%roughness, &
+            s%document%scene%light)
     end function face_lighting
 
     subroutine draw_patch_lines(s,patch,bias,scale,suppressed_edges,buffer,rows,painter)

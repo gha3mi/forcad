@@ -5,8 +5,7 @@ module studio_mcp_geometry_edits
     use studio_state, only: studio_t, dp
     use studio_scene, only: project_patch_exists
     use studio_single_patch, only: active_patch_id, set_active_patch, add_single_patch, &
-        commit_single_patch_interval, &
-        commit_single_patch_reverse,patch_inspection,read_patch_inspection
+        commit_single_patch_interval,patch_inspection,read_patch_inspection
     use studio_multipatch, only: multipatch_draft
     use studio_multipatch_refinement, only: commit_multipatch_refinement,edit_document_knots,move_document_knots,edit_document_degree
     use studio_mcp_mesh, only: mesh_plan,prepare_mesh,mesh_change_summary
@@ -14,7 +13,7 @@ module studio_mcp_geometry_edits
     use studio_multipatch_collection, only: count_multipatches, save_multipatch
     use studio_mcp_controls, only: edit_mcp_controls
     use studio_edit_history, only: document_undo_stamp
-    use studio_geometry_operations, only: commit_patch_range, commit_patch_section
+    use studio_geometry_operations, only: commit_patch_range, commit_patch_section,commit_patch_reverse
     use studio_ui, only: generate_workspace_mesh, rename_project_patch, on_assistant_model_created, on_assistant_geometry_changed, &
         apply_patch_range, rebuild_project_tree, delete_project_patch, delete_project_assembly, &
         delete_project_mesh, delete_project_selection
@@ -167,7 +166,7 @@ contains
         case('reverse')
             if(.not.only_fields(args,'|op|target|axis|'))return
             if(axis<1.or.axis>kind)return
-            call commit_single_patch_reverse(kind,axis,changed,error,catalog=s%document%patches,patch_id=id)
+            call commit_patch_reverse(s%document,kind,id,axis,changed,error)
         case default
             error='Unknown patch edit.'
         end select

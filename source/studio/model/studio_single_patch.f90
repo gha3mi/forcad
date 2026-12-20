@@ -120,7 +120,7 @@ module studio_single_patch
         integer(int64) :: stamp=0_int64
         character(:), allocatable :: operation
         integer :: batch_counts(3)=-1, batch_selection(3)=0
-        integer, allocatable :: targets(:,:)
+        integer, allocatable :: targets(:,:),prior_appearance(:,:)
         logical :: select_restored=.false.
         type(history_blob) :: before=empty_history_blob
     end type patch_edit
@@ -148,7 +148,7 @@ module studio_single_patch
         procedure :: patch_revision => catalog_patch_revision
         procedure :: patch_name => catalog_patch_name
         procedure :: set_history_project
-        procedure :: bind_dimensions,record_dimensions,detach_feature,import_dimensions
+        procedure :: bind_dimensions,record_dimensions,detach_feature,import_dimensions,bind_appearance
         procedure :: linked_feature, live_outputs
     end type studio_patch_catalog
 
@@ -673,10 +673,11 @@ module studio_single_patch
             type(studio_patch_catalog), intent(inout) :: catalog
         end subroutine clear_patch_history
 
-        module subroutine get_patch_undo_targets(catalog,targets)
+        module subroutine get_patch_undo_targets(catalog,targets,prior_appearance)
             implicit none(type, external)
             type(studio_patch_catalog), intent(in) :: catalog
             integer, allocatable, intent(out) :: targets(:,:)
+            integer, allocatable, optional, intent(out) :: prior_appearance(:,:)
         end subroutine get_patch_undo_targets
 
         module subroutine record_undo(edit,catalog,error,previous)
@@ -828,6 +829,14 @@ contains
             roots=pack([(i,i=1,n)],current.and.links(:n)%variant>0.and..not.links(:n)%frozen)
         end associate
     end subroutine
+
+    ! A topology change can also move an existing patch's face assignments.
+    subroutine bind_appearance(catalog,values)
+        class(studio_patch_catalog),intent(inout) :: catalog
+        integer,intent(in) :: values(:,:)
+
+        catalog%undo_history(catalog%undo_count)%prior_appearance=values
+    end subroutine bind_appearance
 
     subroutine bind_dimensions(catalog,edit,blob)
         class(studio_patch_catalog),intent(inout) :: catalog

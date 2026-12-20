@@ -9,6 +9,8 @@ Reopen the file with **Project → Open**. Double-click a linked feature under *
 
 The project keeps the geometry, assemblies, meshes, [working frames](working-frame.html), units and formulas. Undo history stays in the current session. [Chats, attachments and viewport captures](../assistant/project-data.html) are stored separately.
 
-Projects with [named materials](../reference/studio.html) use file format 4. The file includes material definitions, face assignments and parameter links. Copying geometry into a different project transfers the materials it uses with their current values. The new project has its own parameter table, so its copies are independent of the original drivers.
+Studio saves the oldest format that preserves the project. Custom [lighting](../reference/studio.html) requires format 5. Named materials, face assignments and parameter links require format 4. Local metallic or roughness values require format 3. Other projects use format 2.
 
-Without named materials, an explicit metallic or roughness value requires format 3. Other projects use format 2. Studio also opens format 1 files as independent patches. Use **Save as** to keep the original file for older versions of Studio.
+Copying geometry between projects transfers the materials with their current values. Copies are independent of the original parameters and use the destination project’s lighting.
+
+Studio also opens format 1 files as independent patches. Use **Save as** to keep the original file for older versions of Studio.

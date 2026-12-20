@@ -87,6 +87,7 @@ contains
             return
         end if
         associate(edit=>catalog%undo_history(catalog%undo_count))
+            if(present(prior_appearance).and.allocated(edit%prior_appearance))prior_appearance=edit%prior_appearance
             current_counts=[(catalog%patch_count(rank),rank=1,3)]
             before_counts=undo_counts(edit,current_counts)
             n=size(edit%targets,2)

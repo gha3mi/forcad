@@ -105,6 +105,7 @@ contains
         call check_parameter_edits()
         call check_wrapped_volume()
         call check_mesh_split()
+        call check_face_inheritance()
 
         selected = [selection_target_t(category=selection_assembly,id=first),selection_target_t(category=selection_assembly,id=second)]
         call delete_document_selection(document,selected,.false.,removed,error)
@@ -341,6 +342,100 @@ contains
             call args%delete()
             call result%delete()
         end subroutine
+
+        subroutine check_face_inheritance()
+            use studio_scene, only: refresh_studio_scene,commit_studio_material
+            use studio_geometry_operations, only: commit_patch_reverse,commit_patch_section
+            type(studio_document_t) :: project
+            type(multipatch_draft) :: pair
+            type(studio_native_patch) :: members(2)
+            type(nurbs_volume) :: solid
+            integer :: a,b,i,id,child,side
+            integer,allocatable :: children(:,:)
+            integer(int64) :: before
+            real(rk) :: xyz(8,3)
+            logical :: changed
+
+            call reset_project_document(project,.false.)
+            call set_document_project_directory(project,output_dir)
+            do i=0,7
+                xyz(i+1,:)=real([ibits(i,0,1),ibits(i,1,1),ibits(i,2,1)],rk)
+            end do
+            call solid%set(nc=[2,2,2],Xc=xyz)
+            allocate(members(1)%geometry,source=solid)
+            xyz(:,1)=xyz(:,1)+1
+            xyz(:,2:3)=xyz(:,[3,2])
+            call solid%set(nc=[2,2,2],Xc=xyz)
+            allocate(members(2)%geometry,source=solid)
+            call publish_native_patches(members,['Left ','Right'],pair%kind,b,error,catalog=project%patches)
+            call check_error()
+            a=b-1
+            call refresh_studio_scene(project%scene,project%patches)
+            changed=commit_studio_material(project%scene,3,[a,b],catalog=project%patches,action='create',name='Body',error=error)
+            call check_error()
+            do side=1,6
+                changed=commit_studio_material(project%scene,3,[a],rgb=[side,20,30],catalog=project%patches,action='create', &
+                    name='Side '//integer_text(side),face=side,error=error)
+                call check_error()
+                changed=commit_studio_material(project%scene,3,[b],catalog=project%patches,action='assign', &
+                    name='Side '//integer_text(side),face=7-side,error=error)
+                call check_error()
+            end do
+            before=document_undo_stamp(project)
+            call commit_patch_reverse(project,3,a,3,changed,error)
+            call check_error()
+            call check('Reversing W exchanges only the W face links',changed.and.all(project%scene%catalog(3)%entries(a)%face_ids==[2,3,4,5,7,6]))
+            call undo_document_edit(project,undone)
+            call check('Undo reversal restores the original links with the volume',undone%changed.and.document_undo_stamp(project)==before.and. &
+                all(project%scene%catalog(3)%entries(a)%face_ids==[2,3,4,5,6,7]))
+            changed=redo_document_edit(project)
+            call check('Redo reversal exchanges the face links again',changed.and.all(project%scene%catalog(3)%entries(a)%face_ids==[2,3,4,5,7,6]))
+            call undo_document_edit(project,undone)
+
+            call commit_patch_range(project,3,a,1,0.3_rk,0.3_rk,.true.,child,error)
+            call check_error()
+            associate(volumes=>project%scene%catalog(3)%entries)
+                call check('Both new cut faces use the shared volume material',all(volumes(a)%face_ids==[2,0,4,5,6,7]).and. &
+                    all(volumes(child)%face_ids==[0,3,4,5,6,7]).and.volumes(a)%material_id==1.and.volumes(child)%material_id==1)
+            end associate
+            call undo_document_edit(project,undone)
+            call check('One Undo reunites the exterior faces',undone%changed.and.document_undo_stamp(project)==before.and. &
+                all(project%scene%catalog(3)%entries(a)%face_ids==[2,3,4,5,6,7]))
+            call commit_patch_range(project,3,a,2,0.25_rk,1.0_rk,.false.,child,error)
+            call check_error()
+            call check('Restriction keeps only original boundaries',all(project%scene%catalog(3)%entries(child)%face_ids==[2,3,0,5,6,7]))
+            call commit_patch_section(project,3,a,2,1.0_rk,child,error)
+            call check_error()
+            call check('Extracted V max surface shares the face definition',project%scene%catalog(2)%entries(child)%material_id==5)
+            call commit_patch_section(project,3,a,2,0.4_rk,child,error)
+            call check_error()
+            call check('Interior section shares the volume definition',project%scene%catalog(2)%entries(child)%material_id==1)
+
+            pair%name='Swapped boundaries'
+            pair%members=[a,b]
+            pair%joins=[multipatch_join(patch_a=a,side_a=2,patch_b=b,side_b=1,swap=.true.)]
+            id=0
+            call save_multipatch(project%multipatches,id,pair,error,catalog=project%patches)
+            call check_error()
+            before=document_undo_stamp(project)
+            call commit_patch_range(project,3,a,2,0.3_rk,0.3_rk,.true.,child,error,children)
+            call check_error()
+            associate(volumes=>project%scene%catalog(3)%entries)
+                call check('A propagated split follows the local V and W axes',all(volumes(a)%face_ids==[2,3,4,0,6,7]).and. &
+                    all(volumes(b)%face_ids==[7,6,5,4,3,0]).and.all(volumes(child)%face_ids==[2,3,0,5,6,7]).and. &
+                    all(volumes(children(2,2))%face_ids==[7,6,5,4,0,2]))
+            end associate
+            call undo_document_edit(project,undone)
+            call check('One Undo restores both sets of exterior links',undone%changed.and.document_undo_stamp(project)==before.and. &
+                all(project%scene%catalog(3)%entries(a)%face_ids==[2,3,4,5,6,7]).and.all(project%scene%catalog(3)%entries(b)%face_ids==[7,6,5,4,3,2]))
+            call refresh_studio_scene(project%scene,project%patches)
+            changed=redo_document_edit(project)
+            associate(volumes=>project%scene%catalog(3)%entries)
+                call check('One Redo restores all four split volumes and links',changed.and.all(volumes(a)%face_ids==[2,3,4,0,6,7]).and. &
+                    all(volumes(b)%face_ids==[7,6,5,4,3,0]).and.all(volumes(child)%face_ids==[2,3,0,5,6,7]).and. &
+                    all(volumes(children(2,2))%face_ids==[7,6,5,4,0,2]))
+            end associate
+        end subroutine check_face_inheritance
 
         subroutine check_mesh_split()
             type(studio_document_t),target :: project

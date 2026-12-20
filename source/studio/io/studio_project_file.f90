@@ -1,6 +1,7 @@
 module studio_project_file
     use, intrinsic :: iso_c_binding, only: c_null_char,c_double,c_int
     use, intrinsic :: iso_fortran_env, only: int64,iostat_end
+    use forcad_raster, only: raster_light
     use studio_forcad, only: rk,studio_native_patch
     use studio_project_design, only: write_project_design,read_project_design,valid_design_frames
     use studio_dimensions, only: read_design_geometry
@@ -12,7 +13,7 @@ module studio_project_file
         scene_patch_appearance,restore_patch_appearance
     use studio_property_stream, only: appearance_fields,valid_appearance
     use studio_materials, only: material_definition,material_count,material_slots,write_materials,read_materials, &
-        resolve_materials,resolve_definition,valid_links
+        resolve_materials,resolve_definition,valid_links,read_light,write_light,same_light
     use studio_multipatch, only: multipatch_draft
     use studio_multipatch_stream, only: write_group,read_group
     use studio_multipatch_collection, only: multipatch_collection,count_multipatches,restore_multipatch_definitions,clear_multipatch_history
@@ -52,8 +53,8 @@ module studio_project_file
     end type patch_record
 
     character(*), parameter :: signature='ForCAD Studio project'
-    integer, parameter :: version=4,endian_marker=int(z'01020304')
-    integer, parameter :: fields_by_version(version)=[5,5,7,appearance_fields]
+    integer, parameter :: version=5,endian_marker=int(z'01020304')
+    integer, parameter :: fields_by_version(version)=[5,5,7,appearance_fields,appearance_fields]
 
 contains
     subroutine reset_project_document(document,include_templates)
@@ -206,6 +207,8 @@ contains
         type(studio_patch_catalog),intent(in),optional :: catalog
         integer :: kind,id
 
+        number=5
+        if(.not.same_light(scene%light,raster_light()))return
         number=4
         if(material_count(scene%library)>0)return
         number=2
@@ -247,6 +250,10 @@ contains
         if(status/=0)return
         if(file_version>=4)then
             call write_materials(unit,scene%library,status)
+            if(status/=0)return
+        end if
+        if(file_version>=5)then
+            call write_light(unit,scene%light,status)
             if(status/=0)return
         end if
         do kind=1,3
@@ -424,6 +431,11 @@ contains
             if(status/=0)return
             call resolve_materials(scene%library,staged%design,error)
             if(len(error)>0)return
+        end if
+        if(file_version>=5)then
+            error='Invalid or incomplete project lighting.'
+            call read_light(unit,scene%light,status)
+            if(status/=0)return
         end if
         error='Invalid geometry, design or material reference in the project.'
         done=0

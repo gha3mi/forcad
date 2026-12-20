@@ -2,6 +2,7 @@ module forcad_test_studio_project_file
     use forunittest, only: unit_tests
     use qt_core_classes, only: QTemporaryDir
     use forcad, only: rk
+    use forcad_raster, only: raster_light
     use studio_construction, only: construct_studio_primitive
     use studio_forcad, only: box_shape
     use studio_document, only: studio_document_t, document_has_changes
@@ -10,7 +11,7 @@ module forcad_test_studio_project_file
     use studio_units, only: unit_cm, unit_mm
     use studio_scene, only: refresh_studio_scene, get_studio_material, set_studio_material, &
         scene_patch_appearance, restore_patch_appearance
-    use studio_materials, only: material_library, read_materials, write_materials, material_slots
+    use studio_materials, only: material_library, read_materials, write_materials, material_slots, same_light
     use studio_parametric, only: manage_parameter
     use studio_property_stream, only: appearance_fields
     use studio_project_stream, only: integer_units, read_text
@@ -200,6 +201,32 @@ contains
             res=len(error)>0.and.all(scene_patch_appearance(loaded%scene,3,id)==fields),expected=.true.)
         ti=ti+1
 
+        doc%scene%light%exposure=1.5_rk
+        doc%scene%light%intensity=0.25_rk
+        doc%scene%light%direction=[0,1,0]
+        call ut%test(ti)%check(name="Lighting alone marks the document dirty",group="studio_project_file", &
+            res=document_has_changes(doc),expected=.true.)
+        ti=ti+1
+        call save_project_document(doc,project,error,remember_path=.true.)
+        if(len(error)>0)error stop error
+        call open_project_document(loaded,project,error)
+        if(len(error)>0)error stop error
+        call ut%test(ti)%check(name="Project lighting and shared assignments reopen together",group="studio_project_file", &
+            res=same_light(doc%scene%light,loaded%scene%light).and..not.document_has_changes(loaded).and. &
+                all(scene_patch_appearance(loaded%scene,3,id)==fields),expected=.true.)
+        ti=ti+1
+        open(newunit=unit,file=project,status='old',access='stream',form='unformatted',action='readwrite')
+        read(unit) signature,file_version,metadata,design_unit
+        call read_materials(unit,definitions,status)
+        if(file_version/=5.or.status/=0)error stop 'Unexpected lighting record header'
+        inquire(unit,pos=position)
+        write(unit,pos=position)9.0d0
+        close(unit)
+        call open_project_document(loaded,project,error)
+        call ut%test(ti)%check(name="Out-of-range exposure leaves the open project intact",group="studio_project_file", &
+            res=len(error)>0.and.same_light(doc%scene%light,loaded%scene%light),expected=.true.)
+        ti=ti+1
+        doc%scene%light=raster_light()
         binding=0
         call manage_parameter(doc,'create',binding,'Roughness','35','number',unit_mm,changed,error)
         if(.not.changed)error stop error

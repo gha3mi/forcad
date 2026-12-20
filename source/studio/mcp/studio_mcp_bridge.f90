@@ -466,7 +466,9 @@ contains
         select case(name)
         case('pattern_selection')
             dependent=.not.args%contains('targets')
-        case('transform_selection','set_material','deform_selection','inspect_lattice')
+        case('set_material')
+            dependent=args%stringValue('action')/='lighting'
+        case('transform_selection','deform_selection','inspect_lattice')
             dependent=.true.
         case('delete')
             dependent=args%boolValue('selection').or.args%stringValue('kind')=='assembly'

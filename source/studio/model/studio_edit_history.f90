@@ -180,6 +180,7 @@ contains
         type(studio_mesh_edit) :: inverse
         logical :: saved,linked
         character(:),allocatable :: detail
+        integer,allocatable :: prior_appearance(:,:)
 
         undone%operation=''
         undone%message=''
@@ -195,7 +196,7 @@ contains
         construction_stamp=0
         if(undone%source==undo_assembly)construction_stamp=multipatch_construction_stamp(document%multipatches,document%patches)
         if(undone%source==undo_patch.or.undone%source==undo_project_merge.or.construction_stamp>0)then
-            if(.not.record_redo_appearance(document,replay))then
+            if(.not.record_redo_appearance(document,replay,prior_appearance))then
                 undone%message='Could not record the scene appearance for Redo.'
                 return
             end if
@@ -258,6 +259,7 @@ contains
             end if
         end if
         if(undone%changed)then
+            if(allocated(prior_appearance))call restore_scene_properties(document%scene,prior_appearance,document%patches)
             if(undone%source==undo_patch)call resolve_materials(document%scene%library,document%patches%design,detail)
             call remember_document_redo(document,replay,maxval(stamps))
         else
@@ -265,13 +267,14 @@ contains
         end if
     end subroutine undo_document_edit
 
-    logical function record_redo_appearance(document,replay) result(saved)
+    logical function record_redo_appearance(document,replay,prior_appearance) result(saved)
         type(studio_document_t), intent(in) :: document
         type(studio_redo_entry_t), intent(inout) :: replay
+        integer, allocatable, intent(out) :: prior_appearance(:,:)
         type(studio_property_values) :: appearance
         integer, allocatable :: targets(:,:)
 
-        call get_patch_undo_targets(document%patches,targets)
+        call get_patch_undo_targets(document%patches,targets,prior_appearance)
         saved=.true.
         if(size(targets,2)==0)return
         appearance%patches=snapshot_scene_properties(document%scene,targets)

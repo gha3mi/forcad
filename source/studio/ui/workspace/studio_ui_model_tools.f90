@@ -1,10 +1,11 @@
 submodule(studio_ui) studio_ui_model_tools
     use forcad, only: coordinate_frame
+    use forcad_raster, only: raster_light
     use studio_construction, only: profile_dimension,selected_coordinate_frame
     use studio_viewport_deformation, only: close_deformation_controls
     use studio_mesh_section, only: section_grid,section_fixed
     use studio_document, only: document_mesh_valid
-    use studio_scene, only: scene_patch_appearance
+    use studio_scene, only: scene_patch_appearance,commit_studio_light
     use studio_property_stream, only: appearance_fields
     use studio_materials, only: material_channels,material_slots,material_parameter
     use studio_boundary_operations, only: boundary_side_label
@@ -27,6 +28,7 @@ submodule(studio_ui) studio_ui_model_tools
     use studio_workspace_selection, only: selection_mesh_records
     use studio_workspace_widgets, only: set_menu_heading
     implicit none(type, external)
+    real(dp),parameter :: light_radians=acos(-1.0_dp)/180.0_dp
     character(len=6),parameter :: transform_captions(3)=[character(len=6)::'Move','Rotate','Scale']
 contains
     module procedure sync_interface_display
@@ -1240,6 +1242,36 @@ contains
         call s%status%showMessage('Transformed '//name,3500)
     end procedure apply_geometry_transform
 
+    module procedure set_workspace_lighting
+        use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
+        type(raster_light) :: light
+        real(dp) :: scale
+
+        changed=.false.
+        error='Open a project to adjust lighting.'
+        if(s%home_active)return
+        light=s%document%scene%light
+        if(present(reset))then
+            if(reset)light=raster_light()
+        end if
+        if(present(exposure))light%exposure=exposure
+        if(present(intensity))light%intensity=intensity
+        if(present(direction))then
+            error='Give a finite, nonzero direction toward the light.'
+            if(.not.all(ieee_is_finite(direction)))return
+            scale=maxval(abs(direction))
+            if(scale<=0)return
+            light%direction=direction/scale
+            light%direction=light%direction/norm2(light%direction)
+        end if
+        changed=commit_studio_light(s%document%scene,s%document%patches,light,error)
+        if(.not.changed)return
+        call refresh_edit_actions(s)
+        call sync_project_title(s)
+        call s%surface%update()
+        call s%status%showMessage('Updated project lighting',3500)
+    end procedure set_workspace_lighting
+
     module procedure set_workspace_material
         integer :: kind
         integer,allocatable :: variants(:)
@@ -1257,7 +1289,7 @@ contains
             return
         end if
         changed=commit_studio_material(s%document%scene,kind,variants,rgb,opacity,s%document%patches,saved, &
-            metallic,roughness,reset,action,name,face,channel,parameter,error)
+            metallic,roughness,reset,action,name,face,channel,parameter,error,new_name)
         if(.not.saved)then
             call s%status%showMessage(error,5000,warning=.true.)
             return
@@ -1265,8 +1297,12 @@ contains
         if(changed)then
             call refresh_edit_actions(s)
             call sync_project_title(s)
-            call s%surface%update()
-            call s%status%showMessage('Updated appearance · '//label,3500)
+            if(present(new_name))then
+                call s%status%showMessage('Renamed material · '//trim(new_name),3500)
+            else
+                call s%surface%update()
+                call s%status%showMessage('Updated appearance · '//label,3500)
+            end if
         end if
         error=''
     end procedure set_workspace_material
@@ -1306,6 +1342,7 @@ contains
     end procedure select_workspace_mesh_cell
 
     module procedure build_material_strip
+        use studio_icons, only: icon_edit
         use studio_tool_style, only: tool_row,tool_field,tool_shortcuts,exit_material
         type(QHBoxLayout) :: row,outer
         type(QPushButton) :: dismiss
@@ -1325,7 +1362,7 @@ contains
             m%mode=QComboBox()
             call m%mode%setAccessibleName('Material editor page')
             call m%mode%setFixedWidth(126)
-            call m%mode%addItems([character(10)::'Values','Library','Links'])
+            call m%mode%addItems([character(10)::'Values','Library','Lighting','Links'])
             call m%mode%currentIndexChanged%connect(material_page_changed,s)
             call outer%addWidget(m%mode)
             do i=1,size(m%pages)
@@ -1377,7 +1414,10 @@ contains
             m%detach=QPushButton('Detach')
             call m%detach%clicked%connect(detach_material,s)
             call row%addWidget(m%detach)
-            m%remove=QPushButton('Remove')
+            m%remove=QPushButton('')
+            call m%remove%setIcon(line_icon(icon_delete))
+            call m%remove%setAccessibleName('Remove unused material')
+            call m%remove%setFixedWidth(30)
             call set_status_hint(m%remove,'Remove the selected material if no patch or face uses it.')
             call m%remove%clicked%connect(remove_material,s)
             call row%addWidget(m%remove)
@@ -1391,8 +1431,16 @@ contains
             call set_status_hint(m%create,'Create and assign an independent copy of the current values.')
             call m%create%clicked%connect(create_material,s)
             call row%addWidget(m%create)
+            m%rename=QPushButton('')
+            call m%rename%setIcon(line_icon(icon_edit))
+            call m%rename%setAccessibleName('Rename material')
+            call m%rename%setFixedWidth(30)
+            call set_status_hint(m%rename,'Rename the selected project material. All assignments and parameter links are preserved.')
+            call m%rename%clicked%connect(rename_material,s)
+            call row%addWidget(m%rename)
 
-            row=material_row(m%pages(3))
+            call build_light_controls(s)
+            row=material_row(m%pages(4))
             call row%addWidget(QLabel('Property'))
             m%channel=QComboBox()
             call m%channel%setAccessibleName('Material property')
@@ -1427,12 +1475,129 @@ contains
         call row%setSpacing(5)
     end function
 
+    subroutine build_light_controls(s)
+        use studio_tool_style, only: tool_field
+        type(studio_t),intent(inout),target :: s
+        character(*),parameter :: labels(*)=[character(12)::'EV','Key ×','Azimuth °','Elevation °']
+        character(*),parameter :: hints(*)=[character(96):: &
+            'Project exposure · −8 to 8 stops. Each stop doubles the light on finished surfaces.', &
+            'Key intensity · 0 to 8. This does not change the fill light.', &
+            'Key azimuth · −180° to 180°. Zero faces the viewer, positive angles move right.', &
+            'Key elevation · −90° to 90°. Positive angles move up.']
+        type(QHBoxLayout) :: row
+        integer :: i
+
+        associate(m=>s%material)
+            row=material_row(m%pages(3))
+            do i=1,size(m%light)
+                call row%addWidget(QLabel(trim(labels(i))))
+                m%light(i)=QLineEdit(parent=m%pages(3))
+                call m%light(i)%setAccessibleName('Project lighting · '//trim(labels(i)))
+                call set_status_hint(m%light(i),trim(hints(i)))
+                call tool_field(m%light(i))
+                call m%light(i)%setFixedWidth(merge(54,73,i<=2))
+                call m%light(i)%editingFinished%connect(finish_light_field,s)
+                call row%addWidget(m%light(i))
+            end do
+            m%reset_light=QPushButton('Reset')
+            call m%reset_light%setAccessibleName('Reset project lighting')
+            call set_status_hint(m%reset_light,'Restore project lighting and exposure. Keep all material settings.')
+            call m%reset_light%clicked%connect(reset_light,s)
+            call row%addWidget(m%reset_light)
+        end associate
+    end subroutine
+
+    pure function light_angles(light) result(angles)
+        type(raster_light),intent(in) :: light
+        real(dp) :: angles(2),horizontal
+
+        associate(d=>light%direction)
+            horizontal=hypot(d(1),d(3))
+            angles(1)=0
+            if(horizontal>0)angles(1)=atan2(d(1),d(3))/light_radians
+            angles(2)=atan2(-d(2),horizontal)/light_radians
+        end associate
+    end function
+
+    subroutine sync_light_controls(s)
+        type(studio_t),intent(inout) :: s
+        real(dp) :: values(4)
+        character(:),allocatable :: text
+        integer :: i
+
+        associate(m=>s%material,light=>s%document%scene%light)
+            values=[light%exposure,light%intensity,anint(100*light_angles(light))/100]
+            do i=1,size(values)
+                text=number_text(values(i))
+                if(text/=m%light_text(i))call m%light(i)%setText(text)
+                m%light_text(i)=text
+            end do
+        end associate
+    end subroutine
+
+    subroutine finish_light_field(data)
+        class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
+        character(:),allocatable :: text,error
+        real(dp) :: value,angles(2),direction(3)
+        integer :: i
+        logical :: changed
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        if(.not.material_target_current(s).or.s%material%syncing)return
+        associate(m=>s%material)
+            do i=1,size(m%light)
+                text=trim(adjustl(m%light(i)%text()))
+                if(text/=m%light_text(i))exit
+            end do
+            if(i>size(m%light))return
+            error='Enter a finite number.'
+            if(parse_parameter_number(s%widgets%interval_validator,text,value))then
+                select case(i)
+                case(1)
+                    call set_workspace_lighting(s,changed,error,exposure=value)
+                case(2)
+                    call set_workspace_lighting(s,changed,error,intensity=value)
+                case default
+                    angles=light_angles(s%document%scene%light)
+                    angles(i-2)=value
+                    error='Use azimuth from −180° to 180° and elevation from −90° to 90°.'
+                    if(abs(angles(1))<=180.and.abs(angles(2))<=90)then
+                        angles=angles*light_radians
+                        direction=[sin(angles(1))*cos(angles(2)),-sin(angles(2)),cos(angles(1))*cos(angles(2))]
+                        call set_workspace_lighting(s,changed,error,direction=direction)
+                    end if
+                end select
+            end if
+            call m%light(i)%setText(trim(m%light_text(i)))
+            if(len(error)>0)call s%status%showMessage(error,4000,warning=.true.)
+        end associate
+    end subroutine
+
+    subroutine reset_light(data)
+        class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
+        character(:),allocatable :: error
+        logical :: changed
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        if(.not.material_target_current(s))return
+        call set_workspace_lighting(s,changed,error,reset=.true.)
+        if(len(error)>0)call s%status%showMessage(error,4000,warning=.true.)
+    end subroutine
+
     subroutine material_page_changed(index,data)
         integer,intent(in) :: index
         class(*),intent(inout),optional :: data
         select type(s=>data)
         type is(studio_t)
-            if(index>=0.and..not.s%material%syncing)call sync_material_strip(s)
+            if(index<0.or.s%material%syncing)return
+            call sync_material_strip(s)
+            if(s%material%mode%currentIndex()==2)then
+                call s%status%showMessage('Set Metallic or Roughness to see project lighting.',4000)
+            end if
         end select
     end subroutine
 
@@ -1466,8 +1631,8 @@ contains
                 call m%mode%insertItem(0,title)
                 call set_status_hint(m%mode,title//' · Shared edits affect every assigned patch and face.')
             end if
-            if(id>0.and.m%mode%count()==2)call m%mode%addItem('Links')
-            if(id<=0.and.m%mode%count()==3)call m%mode%removeItem(2)
+            if(id>0.and.m%mode%count()==3)call m%mode%addItem('Links')
+            if(id<=0.and.m%mode%count()==4)call m%mode%removeItem(3)
             if(kind==1.or.page>=m%mode%count())page=0
             call m%mode%setVisible(kind>1)
             call m%mode%setCurrentIndex(page)
@@ -1484,6 +1649,7 @@ contains
                 call set_status_hint(m%choice,'Choose a project material, then click Assign to use it on the target.')
                 call m%attach%setEnabled(m%choice%count()>0)
                 call m%remove%setEnabled(m%choice%count()>0)
+                call m%rename%setEnabled(m%choice%count()>0)
                 call m%detach%setEnabled(id/=0)
                 call m%create%setEnabled(id>=0)
                 if(side>0)then
@@ -1494,6 +1660,8 @@ contains
                     call set_status_hint(m%detach,'Keep the current values as independent local properties.')
                 end if
             else if(page==2)then
+                call sync_light_controls(s)
+            else if(page==3)then
                 call sync_material_parameters(s,library%items(id)%bindings(m%channel%currentIndex()+1))
             end if
         end associate
@@ -1633,6 +1801,11 @@ contains
         call change_library(data,'assign')
     end subroutine
 
+    subroutine rename_material(data)
+        class(*),intent(inout),optional :: data
+        call change_library(data,'rename')
+    end subroutine
+
     subroutine remove_material(data)
         class(*),intent(inout),optional :: data
         call change_library(data,'remove')
@@ -1655,7 +1828,7 @@ contains
         integer,allocatable :: face,parameter
         integer :: side,index
         logical :: changed
-        character(:),allocatable :: error,name,action,channel
+        character(:),allocatable :: error,name,action,channel,new_name
 
         s=>callback_workspace(data)
         if(.not.associated(s))return
@@ -1667,8 +1840,9 @@ contains
             case('create')
                 name=trim(adjustl(m%name%text()))
                 if(side>0)face=side
-            case('assign','remove')
+            case('assign','remove','rename')
                 name=m%choice%currentText()
+                if(operation=='rename')new_name=trim(adjustl(m%name%text()))
                 if(side>0.and.operation=='assign')face=side
             case('detach','reset')
                 if(side>0)then
@@ -1685,10 +1859,15 @@ contains
             case default
                 return
             end select
-            call set_workspace_material(s,changed,error,action=action,name=name,face=face,channel=channel,parameter=parameter)
+            call set_workspace_material(s,changed,error,action=action,name=name,face=face,channel=channel, &
+                parameter=parameter,new_name=new_name)
             if(.not.changed)return
-            if(operation=='create')call m%name%clear()
-            if(operation/='remove')call m%mode%setCurrentIndex(0)
+            if(operation=='create'.or.operation=='rename')call m%name%clear()
+            if(operation=='rename')then
+                call m%choice%setCurrentText(new_name)
+            else if(operation/='remove')then
+                call m%mode%setCurrentIndex(0)
+            end if
         end associate
     end subroutine
 
