@@ -6,10 +6,10 @@ module studio_project_merge
     use studio_mesh, only: studio_mesh_t
     use studio_multipatch, only: multipatch_draft
     use studio_multipatch_collection, only: multipatch_collection, count_multipatches, restore_multipatch_definitions
-    use studio_scene, only: refresh_studio_scene, frame_studio_scene, scene_patch_appearance, restore_patch_appearance
+    use studio_scene, only: release_unused_textures,refresh_studio_scene, frame_studio_scene, scene_patch_appearance, restore_patch_appearance
     use forcad_raster, only: raster_mapping
     use studio_textures, only: texture_exists,texture_count,copy_texture,truncate_textures
-    use studio_materials, only: material_slots,import_materials,valid_links
+    use studio_materials, only: material_slots,import_materials,valid_links,scaled_mapping
     use studio_property_stream, only: appearance_fields
     use studio_selection, only: selection_target_t, selection_patch, selection_control, selection_assembly, selection_mesh
     use studio_single_patch, only: studio_patch_catalog, undo_single_patch, studio_native_patch, single_patch_count, single_patch_available, &
@@ -387,11 +387,7 @@ contains
             if(.not.used(i))cycle
             id=source%scene%library%items(i)%texture
             if(id==0)cycle
-            mapping=source%scene%library%items(i)%mapping
-            if(mapping%planar)then
-                mapping%origin=mapping%origin*scale
-                mapping%scale=mapping%scale*scale
-            end if
+            mapping=scaled_mapping(source%scene%library%items(i)%mapping,scale)
             if(.not.texture_exists(source%scene%textures,id).or..not.mapping%valid())then
                 message='A selected texture or its mapping cannot be transferred.'
                 exit
@@ -400,7 +396,10 @@ contains
             call copy_texture(destination%scene%textures,source%scene%textures%items(id),ids(id),message)
             if(len(message)>0)exit
         end do
-        if(len(message)>0)call truncate_textures(destination%scene%textures,n)
+        if(len(message)>0)then
+            call truncate_textures(destination%scene%textures,n)
+            call release_unused_textures(destination%scene)
+        end if
     end subroutine stage_images
 
     subroutine restore_transferred_appearance(destination,source,patch_ids,used,texture_ids,scale)

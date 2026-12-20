@@ -5,6 +5,13 @@ module forcad_texture
     implicit none(type,external)
     private
 
+    integer,parameter,public :: projection_uv=0,projection_planar=1,projection_cylindrical=2,projection_spherical=3, &
+        projection_box=4,projection_triplanar=5
+    character(11),parameter :: projections(0:5)=[character(11) :: 'uv','planar','cylindrical','spherical','box','triplanar']
+    real(dp),parameter :: pi=acos(-1.0_dp)
+    ! Local YZ, XZ and XY. Opposite normals and reversed face parameterizations agree.
+    integer,parameter :: planes(2,3)=reshape([2,3,1,3,1,2],[2,3])
+
     type :: mip_level
         integer(int32),allocatable :: pixels(:,:)
     end type
@@ -17,7 +24,8 @@ module forcad_texture
     end type
 
     type,public :: raster_mapping
-        logical :: planar=.false.,repeat=.true.
+        integer :: projection=projection_uv
+        logical :: repeat=.true.
         real(dp) :: scale(2)=1,offset(2)=0,rotation=0 !! Tile lengths, translation in tiles, counterclockwise degrees.
         real(dp) :: origin(3)=0,x(3)=[1,0,0],y(3)=[0,1,0]
     contains
@@ -28,15 +36,17 @@ module forcad_texture
     type,public :: texture_binding
         private
         integer,public :: image=0
-        logical :: planar,wrap
-        integer :: width
-        real(dp) :: transform(2,3),offset(2),step(2),intervals(2),highlight(3)
+        logical :: wrap
+        integer :: width,projection
+        real(dp) :: frame(3,3),origin(3),tile(2,2),offset(2),step(2),intervals(2),highlight(3)
     end type
 
     type,public :: texture_quad
         private
         logical :: wrap
-        real(dp) :: origin(2),u(2),v(2),uv(2),highlight(3)
+        integer :: projection
+        ! Bilinear coefficients in texture space for UV and planar, local XYZ otherwise.
+        real(dp) :: origin(3),u(3),v(3),uv(3),highlight(3),tile(2,2),offset(2),normal(3,3)
     end type
 
     ! Filter colors in linear light. The inverse lookup has enough precision to
@@ -49,14 +59,45 @@ module forcad_texture
         1.055_dp*(real(channel,dp)/levels)**(1/2.4_dp)-0.055_dp,channel<=12)),channel=0,levels)]
 
     public :: move_texture,bind_texture,map_texture_quad,texture_color
+    public :: projection_name,projection_code,projection_lengths
 
 contains
+
+    pure function projection_name(projection) result(name)
+        integer,intent(in) :: projection
+        character(len(projections)) :: name
+
+        name=''
+        if(projection>=projection_uv.and.projection<=projection_triplanar)name=projections(projection)
+    end function
+
+    pure integer function projection_code(name) result(projection)
+        character(*),intent(in) :: name
+
+        projection=findloc(projections,name,dim=1)-1
+    end function
+
+    pure function projection_lengths(projection) result(lengths)
+        !! True for tile scales measured in model length units.
+        integer,intent(in) :: projection
+        logical :: lengths(2)
+
+        select case(projection)
+        case(projection_planar,projection_box,projection_triplanar)
+            lengths=.true.
+        case(projection_cylindrical)
+            lengths=[.false.,.true.]
+        case default
+            lengths=.false.
+        end select
+    end function
 
     pure logical function valid_mapping(self) result(valid)
         class(raster_mapping),intent(in) :: self
         real(dp),parameter :: tol=1.0e-10_dp
 
         valid=.false.
+        if(self%projection<projection_uv.or.self%projection>projection_triplanar)return
         if(.not.all(ieee_is_finite([self%scale,self%offset,self%rotation,self%origin,self%x,self%y])))return
         if(any(self%scale<tiny(1.0_dp)).or.any(abs(self%x)>1+tol).or.any(abs(self%y)>1+tol))return
         valid=abs(dot_product(self%x,self%y))<=tol.and.abs(dot_product(self%x,self%x)-1)<=tol.and. &
@@ -137,6 +178,13 @@ contains
         end do
     end subroutine
 
+    pure function cross(a,b) result(c)
+        real(dp),intent(in) :: a(3),b(3)
+        real(dp) :: c(3)
+
+        c=[a(2)*b(3)-a(3)*b(2),a(3)*b(1)-a(1)*b(3),a(1)*b(2)-a(2)*b(1)]
+    end function
+
     subroutine bind_texture(binding,image,mapping,counts,source_counts,center,basis,screen,scale,highlight)
         !! Use the index of the prepared image in the texture array supplied at draw time.
         !! An omitted camera uses world XYZ directly. The default mapping uses normalized
@@ -157,33 +205,137 @@ contains
         binding%intervals=counts-1
         if(present(source_counts))binding%intervals=max(counts,source_counts)-1
         binding%step=binding%intervals/(counts-1)
-        binding%planar=mapping%planar
+        binding%projection=mapping%projection
         binding%wrap=mapping%repeat
-        angle=mod(mapping%rotation,360.0_dp)*(acos(-1.0_dp)/180)
+        angle=mod(mapping%rotation,360.0_dp)*(pi/180)
         c=cos(angle)
         s=sin(angle)
         binding%offset=-mapping%offset
-        if(mapping%planar)then
-            binding%transform(1,:)=(c*mapping%x+s*mapping%y)/mapping%scale(1)
-            binding%transform(2,:)=(-s*mapping%x+c*mapping%y)/mapping%scale(2)
-            ! Fold the inverse orthographic projection into the two planar rows once per face.
+        if(mapping%projection==projection_cylindrical)then
+            ! Turns and model lengths are incommensurate. Rotate in tile space.
+            binding%tile(:,1)=[c,-s]/mapping%scale(1)
+            binding%tile(:,2)=[s,c]/mapping%scale(2)
+        else
+            binding%tile(:,1)=[c,-s]/mapping%scale
+            binding%tile(:,2)=[s,c]/mapping%scale
+        end if
+        if(mapping%projection/=projection_uv)then
+            binding%frame(1,:)=mapping%x
+            binding%frame(2,:)=mapping%y
+            binding%frame(3,:)=cross(mapping%x,mapping%y)
+            binding%origin=0
+            ! Fold the inverse camera and the planar tile transform into the frame once per face.
+            if(mapping%projection==projection_planar)then
+                binding%frame(1,:)=(c*mapping%x+s*mapping%y)/mapping%scale(1)
+                binding%frame(2,:)=(-s*mapping%x+c*mapping%y)/mapping%scale(2)
+                binding%origin(:2)=binding%offset
+            end if
             if(present(scale))then
                 if(.not.(present(center).and.present(basis).and.present(screen)).or.scale<=0)return
-                binding%offset=binding%offset+matmul(binding%transform,center-mapping%origin)
-                binding%transform=matmul(binding%transform,transpose(basis))
-                binding%transform(:,:2)=binding%transform(:,:2)/scale
-                binding%offset=binding%offset-matmul(binding%transform(:,:2),screen)
+                binding%origin=binding%origin+matmul(binding%frame,center-mapping%origin)
+                binding%frame=matmul(binding%frame,transpose(basis))
+                binding%frame(:,:2)=binding%frame(:,:2)/scale
+                binding%origin=binding%origin-matmul(binding%frame(:,:2),screen)
             else
-                binding%offset=binding%offset-matmul(binding%transform,mapping%origin)
+                binding%origin=binding%origin-matmul(binding%frame,mapping%origin)
             end if
-        else
-            binding%transform(:,1)=[c,-s]/mapping%scale
-            binding%transform(:,2)=[s,c]/mapping%scale
-            binding%transform(:,3)=0
+            if(.not.all(ieee_is_finite(binding%frame)).or..not.all(ieee_is_finite(binding%origin)))return
         end if
-        if(.not.all(ieee_is_finite(binding%transform)).or..not.all(ieee_is_finite(binding%offset)))return
+        if(.not.all(ieee_is_finite(binding%tile)))return
         binding%image=image
     end subroutine
+
+    pure function angular_uv(point,sphere) result(st)
+        real(dp),intent(in) :: point(3)
+        logical,intent(in) :: sphere
+        real(dp) :: st(2),r
+        real(dp),parameter :: tol=32*epsilon(1.0_dp)
+
+        ! Longitude increases from +X towards +Y. Pick U=0 on the axis and
+        ! suppress roundoff across the cut when undoing a tilted camera.
+        r=hypot(point(1),point(2))
+        st(1)=0
+        if(r>tol*abs(point(3)).and.(point(1)<0.or.abs(point(2))>tol*r))then
+            st(1)=atan2(point(2),point(1))/(2*pi)
+            if(st(1)<0)st(1)=st(1)+1
+        end if
+        st(2)=point(3)
+        if(sphere)then
+            st(2)=0.5_dp
+            if(r>0.or.point(3)/=0)st(2)=st(2)+atan2(point(3),r)/pi
+        end if
+    end function
+
+    pure subroutine angular_projection(quad,extent,du,dv)
+        type(texture_quad),intent(inout) :: quad
+        real(dp),intent(in) :: extent(2)
+        real(dp),intent(out) :: du(2),dv(2)
+        real(dp) :: mid(3),a(3),b(3),bound(3),radius,span,texels,p(2),q(2),r(2),s(2)
+        logical :: sphere
+
+        sphere=quad%projection==projection_spherical
+        a=quad%u+0.5_dp*quad%uv
+        b=quad%v+0.5_dp*quad%uv
+        mid=quad%origin+0.5_dp*(quad%u+b)
+        bound=0.5_dp*(abs(a)+abs(b))+0.25_dp*abs(quad%uv)
+        if(.not.sphere)bound(3)=0
+        span=norm2(bound)
+        radius=hypot(mid(1),mid(2))
+        texels=maxval(extent*(abs(quad%tile(:,1))+abs(quad%tile(:,2))))
+        ! Away from the cut and poles, the angular curvature is bounded by the
+        ! inverse squared distance to the axis. Interpolate only below 1/16 texel.
+        if(radius>2*span.and.(mid(1)<0.or.abs(mid(2))>bound(2)))then
+            if(texels*(span/(radius-span))**2<0.125_dp*pi)then
+                p=angular_uv(quad%origin,sphere)
+                q=angular_uv(quad%origin+quad%u,sphere)
+                r=angular_uv(quad%origin+quad%u+quad%v+quad%uv,sphere)
+                s=angular_uv(quad%origin+quad%v,sphere)
+                quad%projection=projection_planar
+                quad%origin(:2)=quad%offset+matmul(quad%tile,p)
+                quad%u(:2)=matmul(quad%tile,q-p)
+                quad%v(:2)=matmul(quad%tile,s-p)
+                quad%uv(:2)=matmul(quad%tile,r-s)-quad%u(:2)
+                du=quad%u(:2)+0.5_dp*quad%uv(:2)
+                dv=quad%v(:2)+0.5_dp*quad%uv(:2)
+                return
+            end if
+        end if
+        ! Evaluate large cells at the actual bilinear hit. Use the short arcs
+        ! between opposite edge midpoints for filtering, even across the cut.
+        du=angular_uv(mid+0.5_dp*a,sphere)-angular_uv(mid-0.5_dp*a,sphere)
+        dv=angular_uv(mid+0.5_dp*b,sphere)-angular_uv(mid-0.5_dp*b,sphere)
+        du(1)=du(1)-anint(du(1))
+        dv(1)=dv(1)-anint(dv(1))
+        du=matmul(quad%tile,du)
+        dv=matmul(quad%tile,dv)
+    end subroutine
+
+    pure function plane_weights(quad,uv) result(weight)
+        type(texture_quad),intent(in) :: quad
+        real(dp),intent(in) :: uv(2)
+        real(dp) :: weight(3),normal(3),length2
+
+        normal=quad%normal(:,1)+uv(1)*quad%normal(:,2)+uv(2)*quad%normal(:,3)
+        length2=dot_product(normal,normal)
+        if(length2<=tiny(length2))then
+            weight=[0,0,1]
+        else if(quad%projection==projection_box)then
+            weight=0
+            weight(maxloc(abs(normal),dim=1))=1
+        else
+            weight=normal**2/length2
+        end if
+    end function
+
+    ! Squared texel footprint at the quad center from the inverse screen Jacobian.
+    pure real(dp) function texel_footprint(du,dv,a,b,det) result(footprint)
+        real(dp),intent(in) :: du(2),dv(2),a(2),b(2),det
+        real(dp) :: dx(2),dy(2)
+
+        dx=(du*b(2)-dv*a(2))/det
+        dy=(dv*a(1)-du*b(1))/det
+        footprint=max(dot_product(dx,dx),dot_product(dy,dy))
+    end function
 
     pure subroutine map_texture_quad(binding,images,points,base,pixel_step,quad,level)
         type(raster_texture),intent(in) :: images(:)
@@ -192,40 +344,84 @@ contains
         integer,intent(in) :: base,pixel_step
         type(texture_quad),intent(out) :: quad
         integer,intent(out) :: level
-        real(dp) :: xy(2),lo(2),hi(2),du(2),dv(2),a(2),b(2),dx(2),dy(2),extent(2),footprint,det
+        real(dp) :: xy(2),lo(2),hi(2),du(2),dv(2),a(2),b(2),extent(2),footprint,det
+        real(dp) :: weight(3),factor,u(3),v(3),uv(3)
+        integer :: i
 
         level=-1
         if(binding%image<1.or.binding%image>size(images))return
         if(.not.allocated(images(binding%image)%mips).or..not.allocated(images(binding%image)%pixels))return
-        if(binding%planar)then
-            quad%origin=binding%offset+matmul(binding%transform,points(:,1))
-            quad%u=matmul(binding%transform,points(:,2)-points(:,1))
-            quad%v=matmul(binding%transform,points(:,4)-points(:,1))
-            quad%uv=matmul(binding%transform,points(:,3)-points(:,4))-quad%u
-        else
+        quad%projection=binding%projection
+        extent=real(shape(images(binding%image)%pixels),dp)*pixel_step
+        ! Only spatial projections need the third local coordinate.
+        if(binding%projection==projection_uv)then
             ! Recover the original sample indices even for a decimated navigation grid.
             xy=[mod(base-1,binding%width),(base-1)/binding%width]
             lo=anint(xy*binding%step)/binding%intervals
             hi=anint((xy+1)*binding%step)/binding%intervals
-            quad%origin=binding%offset+matmul(binding%transform(:,:2),lo)
-            quad%u=binding%transform(:,1)*(hi(1)-lo(1))
-            quad%v=binding%transform(:,2)*(hi(2)-lo(2))
-            quad%uv=0
+            quad%origin(:2)=binding%offset+matmul(binding%tile,lo)
+            quad%u(:2)=binding%tile(:,1)*(hi(1)-lo(1))
+            quad%v(:2)=binding%tile(:,2)*(hi(2)-lo(2))
+            quad%uv(:2)=0
+        else
+            quad%origin(:2)=binding%origin(:2)+matmul(binding%frame(:2,:),points(:,1))
+            quad%u(:2)=matmul(binding%frame(:2,:),points(:,2)-points(:,1))
+            quad%v(:2)=matmul(binding%frame(:2,:),points(:,4)-points(:,1))
+            quad%uv(:2)=matmul(binding%frame(:2,:),points(:,3)-points(:,4))-quad%u(:2)
         end if
         ! Leave room for all four bilinear terms before wrapping a finite coordinate.
-        if(.not.all(abs([quad%origin,quad%u,quad%v,quad%uv])<=huge(1.0_dp)/8))return
-        ! Estimate the texel footprint from the inverse screen Jacobian at the quad center.
+        if(.not.all(abs([quad%origin(:2),quad%u(:2),quad%v(:2),quad%uv(:2)])<=huge(1.0_dp)/8))return
+        if(quad%projection>projection_planar)then
+            associate(z=>binding%frame(3,:))
+                quad%origin(3)=binding%origin(3)+dot_product(z,points(:,1))
+                quad%u(3)=dot_product(z,points(:,2)-points(:,1))
+                quad%v(3)=dot_product(z,points(:,4)-points(:,1))
+                quad%uv(3)=dot_product(z,points(:,3)-points(:,4))-quad%u(3)
+            end associate
+            if(.not.all(abs([quad%origin(3),quad%u(3),quad%v(3),quad%uv(3)])<=huge(1.0_dp)/8))return
+            quad%tile=binding%tile
+            quad%offset=binding%offset
+            if(quad%projection/=projection_spherical)then
+                factor=max(1.0_dp,maxval(abs([quad%origin,quad%u,quad%v,quad%uv])))
+            else
+                factor=1
+            end if
+            if(any(abs(quad%tile)>(huge(factor)/16)/factor).or.any(abs(quad%offset)>huge(factor)/8))return
+        end if
+        select case(quad%projection)
+        case(projection_cylindrical,projection_spherical)
+            call angular_projection(quad,extent,du,dv)
+        case(projection_box,projection_triplanar)
+            ! The unnormalized normal of a bilinear surface is affine in local u,v.
+            ! Rescale together before crossing so even extreme model units are safe.
+            factor=max(tiny(1.0_dp),maxval(abs([quad%u,quad%v,quad%uv])))
+            u=quad%u/factor
+            v=quad%v/factor
+            uv=quad%uv/factor
+            quad%normal(:,1)=cross(u,v)
+            quad%normal(:,2)=cross(u,uv)
+            quad%normal(:,3)=cross(uv,v)
+        case default
+            du=quad%u(:2)+0.5_dp*quad%uv(:2)
+            dv=quad%v(:2)+0.5_dp*quad%uv(:2)
+        end select
         a=0.5_dp*(points(:2,2)-points(:2,1)+points(:2,3)-points(:2,4))
         b=0.5_dp*(points(:2,4)-points(:2,1)+points(:2,3)-points(:2,2))
         det=a(1)*b(2)-a(2)*b(1)
         level=0
         if(abs(det)>tiny(det))then
-            extent=real(shape(images(binding%image)%pixels),dp)*pixel_step
-            du=(quad%u+0.5_dp*quad%uv)*extent
-            dv=(quad%v+0.5_dp*quad%uv)*extent
-            dx=(du*b(2)-dv*a(2))/det
-            dy=(dv*a(1)-du*b(1))/det
-            footprint=max(dot_product(dx,dx),dot_product(dy,dy))
+            if(quad%projection==projection_box.or.quad%projection==projection_triplanar)then
+                weight=plane_weights(quad,[0.5_dp,0.5_dp])
+                footprint=0
+                do i=1,3
+                    if(weight(i)==0)cycle
+                    du=matmul(quad%tile,quad%u(planes(:,i))+0.5_dp*quad%uv(planes(:,i)))
+                    dv=matmul(quad%tile,quad%v(planes(:,i))+0.5_dp*quad%uv(planes(:,i)))
+                    footprint=footprint+weight(i)*texel_footprint(du*extent,dv*extent,a,b,det)
+                end do
+            else
+                footprint=texel_footprint(du*extent,dv*extent,a,b,det)
+            end if
             if(.not.ieee_is_finite(footprint))then
                 level=size(images(binding%image)%mips)
             else if(footprint>=2)then
@@ -240,14 +436,44 @@ contains
         integer(int32),contiguous,intent(in) :: pixels(:,:)
         type(texture_quad),intent(in) :: quad
         real(dp),intent(in) :: uv(2),light(3)
-        real(dp) :: rgb(3),st(2),f(2),a(3),b(3)
+        real(dp) :: rgb(3),st(2),point(3),color(3),weight(3)
+        integer :: i
+
+        st=quad%origin(:2)+uv(1)*quad%u(:2)+uv(2)*(quad%v(:2)+uv(1)*quad%uv(:2))
+        if(quad%projection>projection_planar)then
+            point(:2)=st
+            point(3)=quad%origin(3)+uv(1)*quad%u(3)+uv(2)*(quad%v(3)+uv(1)*quad%uv(3))
+            if(quad%projection==projection_box.or.quad%projection==projection_triplanar)then
+                weight=plane_weights(quad,uv)
+                color=0
+                do i=1,3
+                    if(weight(i)==0)cycle
+                    st=quad%offset+matmul(quad%tile,point(planes(:,i)))
+                    color=color+weight(i)*sample_rgb(pixels,st,quad%wrap)
+                end do
+            else
+                st=quad%offset+matmul(quad%tile,angular_uv(point,quad%projection==projection_spherical))
+                color=sample_rgb(pixels,st,quad%wrap)
+            end if
+        else
+            color=sample_rgb(pixels,st,quad%wrap)
+        end if
+        ! Leave selection and hover highlights visible even on black texels.
+        rgb=linear(nint(max(0.0_dp,min(255.0_dp,light-quad%highlight))))
+        rgb=srgb(nint(levels*color*rgb))+quad%highlight
+    end function
+
+    pure function sample_rgb(pixels,coords,wrap) result(color)
+        integer(int32),contiguous,intent(in) :: pixels(:,:)
+        real(dp),intent(in) :: coords(2)
+        logical,intent(in) :: wrap
+        real(dp) :: color(3),st(2),f(2),a(3),b(3)
         integer :: lo(2),hi(2),extent(2)
 
-        st=quad%origin+uv(1)*quad%u+uv(2)*(quad%v+uv(1)*quad%uv)
         ! Positive V points up, while decoded image rows run down from the top.
-        st(2)=1-st(2)
+        st=[coords(1),1-coords(2)]
         extent=shape(pixels)
-        if(quad%wrap)then
+        if(wrap)then
             st=st-aint(st)
             where(st<0)st=st+1
             st=st*extent-0.5_dp
@@ -267,8 +493,6 @@ contains
         hi=hi+1
         a=(1-f(1))*linear_rgb(pixels(lo(1),lo(2)))+f(1)*linear_rgb(pixels(hi(1),lo(2)))
         b=(1-f(1))*linear_rgb(pixels(lo(1),hi(2)))+f(1)*linear_rgb(pixels(hi(1),hi(2)))
-        ! Leave selection and hover highlights visible even on black texels.
-        rgb=linear(nint(max(0.0_dp,min(255.0_dp,light-quad%highlight))))
-        rgb=srgb(nint(levels*((1-f(2))*a+f(2)*b)*rgb))+quad%highlight
+        color=(1-f(2))*a+f(2)*b
     end function
 end module forcad_texture

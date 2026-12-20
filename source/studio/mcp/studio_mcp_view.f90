@@ -173,7 +173,7 @@ contains
 
     subroutine set_texture_mapping(s,args,label,changed,error)
         use studio_ui, only: set_workspace_texture
-        use forcad_raster, only: raster_mapping
+        use forcad_raster, only: raster_mapping,projection_code,projection_uv
         use studio_mcp_arguments, only: mcp_coordinates,read_coordinates,real_array_arg
         type(studio_t),intent(inout),target :: s
         type(QJsonObject),intent(in) :: args
@@ -191,9 +191,14 @@ contains
         slot=material_id(s%document%scene%library,label)
         if(slot==0)return
         mapping=s%document%scene%library%items(slot)%mapping
+        if(args%contains('projection'))then
+            mapping%projection=projection_code(args%stringValue('projection'))
+            error='Choose uv, planar, cylindrical, spherical, box or triplanar.'
+            if(mapping%projection<0)return
+        end if
         if(args%contains('frame').or.args%contains('working_frame'))then
-            error='Choose planar projection when supplying a frame.'
-            if(args%stringValue('projection')/='planar')return
+            error='Choose a frame-based projection when supplying a frame.'
+            if(.not.args%contains('projection').or.mapping%projection==projection_uv)return
         end if
         if(args%contains('texture_id'))then
             id=args%intValue('texture_id')
@@ -207,8 +212,11 @@ contains
             error='Choose a texture.id from inspect scope materials. Import new images in the Material bar.'
             if(.not.any(s%document%scene%library%items%texture==id))return
         end if
-        if(args%contains('projection'))then
-            mapping%planar=args%stringValue('projection')=='planar'
+        ! Keep a captured frame when changing projection. A first switch from
+        ! UV starts in World unless the caller supplied a frame.
+        if(args%contains('frame').or.args%contains('working_frame').or. &
+            (args%contains('projection').and.(mapping%projection==projection_uv.or. &
+            s%document%scene%library%items(slot)%mapping%projection==projection_uv)))then
             call read_coordinates(args,s%document%frames,s%document%model_unit,coordinates,error)
             if(len(error)>0)return
             mapping%origin=coordinates%frame%origin
@@ -216,7 +224,7 @@ contains
             mapping%y=coordinates%frame%axes(:,2)
         end if
         if(args%contains('scale'))then
-            error='Give two positive tile lengths.'
+            error='Give two positive tile sizes for the selected projection.'
             if(.not.real_array_arg(args,'scale',pair,2))return
             mapping%scale=pair
         end if

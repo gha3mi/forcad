@@ -3,7 +3,8 @@ module forcad_test_studio_textures
     use qt, only: QImage, QColor
     use forcad_raster, only: raster_texture
     use studio_textures, only: texture_store, load_texture, intern_texture, copy_texture, texture_exists, &
-        texture_count, truncate_textures, write_textures, read_textures
+        texture_count, truncate_textures, write_textures, read_textures, texture_dimensions, move_textures, &
+        prepare_textures, release_textures
     implicit none
     private
     public :: run_studio_texture_tests
@@ -142,6 +143,90 @@ contains
         call ut%test(ti)%check(name="Rollback discards newly appended slots only", group="studio_textures", &
             res=ok .and. texture_count(store)==0 .and. texture_exists(other,1), expected=.true.)
         ti = ti + 1
+        call check_texture_cache(ut,ti)
     end subroutine run_studio_texture_tests
+
+    subroutine check_texture_cache(ut,ti)
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(texture_store) :: store,other
+        type(raster_texture) :: image
+        character(:),allocatable :: error
+        integer :: i,id,unit,status
+        logical :: ok
+
+        image%pixels=reshape([11,22,33,44,55,66],[3,2])
+        call copy_texture(store,image,id,error)
+        if(len(error)/=0)error stop error
+        image%pixels(1,1)=99
+        call copy_texture(store,image,id,error)
+        if(len(error)/=0)error stop error
+        call release_textures(store,[0,2,2])
+        ok=texture_exists(store,1).and.all(texture_dimensions(store,1)==[3,2]).and. &
+            .not.allocated(store%items(1)%pixels).and..not.allocated(store%items(1)%mips).and. &
+            allocated(store%items(2)%pixels).and.allocated(store%items(2)%mips)
+        call ut%test(ti)%check(name="Detach releases the raster but preserves the ID, size and other shared images", &
+            group="studio_textures",res=ok,expected=.true.)
+        ti=ti+1
+
+        call prepare_textures(store,[1,3],error)
+        ok=len(error)>0.and..not.allocated(store%items(1)%pixels).and.allocated(store%items(2)%pixels)
+        if(ok)ok=all(store%items(2)%pixels==image%pixels)
+        call ut%test(ti)%check(name="A missing ID rolls back only the newly restored rasters", &
+            group="studio_textures",res=ok,expected=.true.)
+        ti=ti+1
+
+        image%pixels(:2,1)=[22,11]
+        call intern_texture(store,image,id,error)
+        ok=len(error)==0.and.id==3.and..not.allocated(store%items(1)%pixels)
+        call truncate_textures(store,2)
+        call ut%test(ti)%check(name="A fingerprint collision keeps distinct pixels and rollback preserves the dormant ID", &
+            group="studio_textures",res=ok.and.texture_count(store)==2.and.texture_exists(store,1),expected=.true.)
+        ti=ti+1
+
+        image%pixels=reshape([11,22,33,44,55,66],[3,2])
+        call copy_texture(store,image,id,error)
+        ok=len(error)==0.and.id==1.and.texture_count(store)==2.and.allocated(store%items(1)%pixels)
+        if(ok)ok=all(store%items(1)%pixels==image%pixels).and.allocated(store%items(1)%mips)
+        call ut%test(ti)%check(name="Cross-project reuse restores an exact dormant match without a new ID", &
+            group="studio_textures",res=ok,expected=.true.)
+        ti=ti+1
+
+        call release_textures(store,[integer::])
+        call move_textures(store,other)
+        call prepare_textures(other,[1,0,1,2],error)
+        ok=len(error)==0.and.texture_count(store)==0.and.texture_count(other)==2
+        if(ok)ok=allocated(other%items(1)%pixels).and.allocated(other%items(1)%mips).and.allocated(other%items(2)%pixels)
+        if(ok)ok=all(other%items(1)%pixels==image%pixels).and.size(other%items(1)%mips)==2.and.other%items(2)%pixels(1,1)==99
+        call ut%test(ti)%check(name="Moving a store preserves dormant images and restores all mip levels once per ID", &
+            group="studio_textures",res=ok,expected=.true.)
+        ti=ti+1
+
+        open(newunit=unit,status='scratch',access='stream',form='unformatted')
+        call write_textures(unit,other,[.true.,.false.],status)
+        rewind(unit)
+        if(status==0)call read_textures(unit,store,status)
+        close(unit)
+        ok=status==0.and.texture_count(store)==1
+        if(ok)ok=all(store%items(1)%pixels==image%pixels)
+        call ut%test(ti)%check(name="Saving a restored image embeds the lossless PNG without extra slots", &
+            group="studio_textures",res=ok,expected=.true.)
+        ti=ti+1
+
+        call release_textures(store,[integer::])
+        do i=2,1024
+            image%pixels=reshape([i],[1,1])
+            call copy_texture(store,image,id,error)
+            if(len(error)/=0)error stop error
+        end do
+        image%pixels=1025
+        call intern_texture(store,image,id,error)
+        ok=len(error)>0.and.id==0.and.texture_count(store)==1024.and..not.allocated(store%items(1)%pixels)
+        image%pixels=reshape([11,22,33,44,55,66],[3,2])
+        call intern_texture(store,image,id,error)
+        call ut%test(ti)%check(name="A full store rejects new IDs and still reuses its first dormant image", &
+            group="studio_textures",res=ok.and.len(error)==0.and.id==1.and.allocated(store%items(1)%pixels),expected=.true.)
+        ti=ti+1
+    end subroutine check_texture_cache
 
 end module forcad_test_studio_textures

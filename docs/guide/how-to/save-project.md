@@ -9,8 +9,8 @@ Reopen the file with **Project → Open**. Double-click a linked feature under *
 
 The project keeps the geometry, assemblies, meshes, [working frames](working-frame.html), units and formulas. Undo history stays in the current session. [Chats, attachments and viewport captures](../assistant/project-data.html) are stored separately.
 
-Studio saves the oldest format that preserves the project. Embedded [textures](../reference/studio.html#map-a-texture) require format 6. Studio saves each referenced image once, without the source path or original metadata. Custom [lighting](../reference/studio.html) requires format 5. Named materials, face assignments and parameter links require format 4. Local metallic or roughness values require format 3. Other projects use format 2.
+Studio saves the oldest format that preserves the project. Cylindrical, spherical, box and triplanar [textures](../reference/studio.html#map-a-texture) require format 7. Surface UV and planar textures use format 6. Studio saves each referenced image once, without the source path or original metadata. Custom [lighting](../reference/studio.html) requires format 5. Named materials, face assignments and parameter links require format 4. Local metallic or roughness values require format 3. Other projects use format 2.
 
-Copying geometry between projects transfers the materials with their current values and referenced images. Planar tile sizes and origins convert to the destination model units. Copies are independent of the original parameters and use the destination project’s lighting.
+Copying geometry between projects transfers the materials with their current values and referenced images. Frame origins and physical tile lengths convert to the destination model units. Turns, normalized spans and offsets stay unchanged. Copies are independent of the original parameters and use the destination project’s lighting.
 
 Studio also opens format 1 files as independent patches. Use **Save as** to keep the original file for older versions of Studio.

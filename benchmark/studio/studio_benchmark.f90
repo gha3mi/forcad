@@ -4,6 +4,7 @@ program studio_benchmark
     use qt, only: QApplication,QApplication_processEvents,QCoreApplication_sendEvent,QThread_msleep, &
         QTemporaryDir,QDir_exists,QDir_mkpath,QMouseEvent,QWheelEvent,QEvent_MouseButtonPress, &
         QEvent_MouseMove,QEvent_MouseButtonRelease,Qt_RightButton,Qt_NoButton
+    use forcad_raster, only: projection_code,projection_name,projection_lengths,projection_cylindrical,projection_spherical
     use studio_state, only: studio_t,dp,initialize_state,scene_patch_drawn
     use studio_presentation_text, only: studio_version
     use studio_ui, only: build_ui,load_project_workspace,has_visible_meshes
@@ -31,7 +32,7 @@ program studio_benchmark
     character(:),allocatable :: project,project_name,filter,csv,capture,error,csv_prefix,csv_suffix
     character(80) :: threads
     real(dp) :: camera(5),start_scale
-    integer :: repeats,unit,width,height,status,patches(3)
+    integer :: repeats,unit,width,height,status,patches(3),projection
     integer(int64) :: rate,peak
     logical :: started,mesh_visible
 
@@ -56,6 +57,7 @@ program studio_benchmark
     call scene%window%show()
     call load_project_workspace(scene,directory%path()//'/input.fcad',error,project_directory=directory%path())
     if(len(error)>0)call fail(error)
+    if(projection>=0)call apply_checkerboard()
     scene%interactive_quality=.false.
     scene%viewport_quality=quality_presentation
     scene%viewport_style=viewport_shaded
@@ -86,6 +88,7 @@ contains
 
         project='examples/studio/chess.fcad'
         filter='all'
+        projection=-1
         repeats=3
         csv=''
         capture=''
@@ -95,6 +98,7 @@ contains
             if(key=='--help')then
                 print '(a)', 'studio_benchmark [--project FILE] [--case all|fit|close] [--repeat N]', &
                     '                 [--csv NEW_FILE] [--capture NEW_DIRECTORY]', &
+                    '                 [--texture uv|planar|cylindrical|spherical|box|triplanar]', &
                     'Defaults to Chess, both views, three measured passes after warm-up.'
                 stop
             end if
@@ -104,6 +108,9 @@ contains
             select case(key)
             case('--project')
                 project=value
+            case('--texture')
+                projection=projection_code(value)
+                if(projection<0)error stop 'Expected uv, planar, cylindrical, spherical, box or triplanar'
             case('--case')
                 if(value/='all'.and.value/='fit'.and.value/='close')error stop 'Expected all, fit or close'
                 filter=value
@@ -146,10 +153,50 @@ contains
         if(rc/=0)call fail('Cannot copy project into the benchmark workspace')
     end subroutine stage_project
 
+    ! One generated image for every surface and volume in this temporary
+    ! workspace. Prepare it before warm-up and keep the source project intact.
+    subroutine apply_checkerboard()
+        use forcad_raster, only: raster_texture
+        use studio_textures, only: intern_texture
+        use studio_materials, only: material_definition,append_material,material_slots
+        type(raster_texture) :: tile
+        type(material_definition) :: material
+        integer :: i,j,kind,id
+
+        allocate(tile%pixels(512,512))
+        do j=1,512
+            do i=1,512
+                tile%pixels(i,j)=merge(int(z'ee9222'),int(z'1662b1'),mod((i-1)/64+(j-1)/64,2)==0)
+            end do
+        end do
+        associate(model=>scene%document%scene,mapping=>material%mapping)
+            call intern_texture(model%textures,tile,material%texture,error)
+            if(len(error)>0)call fail(error)
+            material%name='Benchmark'
+            material%value%rgb=255
+            mapping%projection=projection
+            where(projection_lengths(projection))mapping%scale=model%radius/2
+            if(projection==projection_cylindrical.or.projection==projection_spherical)mapping%origin=model%center
+            if(any(projection_lengths(projection)))mapping%rotation=15
+            call append_material(model%library,material)
+            id=material_slots(model%library)
+            do kind=2,3
+                if(.not.allocated(model%catalog(kind)%entries))cycle
+                associate(entries=>model%catalog(kind)%entries)
+                    entries%material_id=id
+                    do i=1,size(entries)
+                        entries(i)%face_ids=0
+                    end do
+                end associate
+            end do
+        end associate
+    end subroutine apply_checkerboard
+
     subroutine describe_project()
         integer :: kind,id
 
         project_name=project(last_path_separator(project)+1:)
+        if(projection>=0)project_name=project_name//' ['//trim(projection_name(projection))//']'
         mesh_visible=has_visible_meshes(scene)
         patches=0
         do kind=1,size(patches)

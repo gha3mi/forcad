@@ -1,7 +1,7 @@
 module studio_project_file
     use, intrinsic :: iso_c_binding, only: c_null_char,c_double,c_int
     use, intrinsic :: iso_fortran_env, only: int64,iostat_end
-    use forcad_raster, only: raster_light
+    use forcad_raster, only: raster_light,projection_planar
     use studio_forcad, only: rk,studio_native_patch
     use studio_project_design, only: write_project_design,read_project_design,valid_design_frames
     use studio_dimensions, only: read_design_geometry
@@ -54,8 +54,8 @@ module studio_project_file
     end type patch_record
 
     character(*), parameter :: signature='ForCAD Studio project'
-    integer, parameter :: version=6,endian_marker=int(z'01020304')
-    integer, parameter :: fields_by_version(version)=[5,5,7,appearance_fields,appearance_fields,appearance_fields]
+    integer, parameter :: version=7,endian_marker=int(z'01020304')
+    integer, parameter :: fields_by_version(version)=[5,5,7,appearance_fields,appearance_fields,appearance_fields,appearance_fields]
 
 contains
     subroutine reset_project_document(document,include_templates)
@@ -239,19 +239,38 @@ contains
         if(status==0)call write_textures(unit,scene%textures,used,status)
     end subroutine write_project_images
 
-    subroutine read_project_images(unit,scene,status)
-        integer,intent(in) :: unit
+    subroutine read_project_images(unit,scene,file_version,status)
+        integer,intent(in) :: unit,file_version
         type(studio_scene_t),intent(inout) :: scene
         integer,intent(out) :: status
         logical,allocatable :: used(:)
 
         call read_material_maps(unit,scene%library,status)
         if(status/=0)return
+        status=1
+        if(image_version(scene)>file_version)return
         call read_textures(unit,scene%textures,status)
         if(status/=0)return
         call referenced_images(scene,used,status)
         if(.not.all(used))status=1
     end subroutine read_project_images
+
+    integer function image_version(scene) result(number)
+        type(studio_scene_t),intent(in) :: scene
+        integer :: i
+
+        number=0
+        do i=1,material_slots(scene%library)
+            associate(item=>scene%library%items(i))
+                if(item%texture==0)cycle
+                number=6
+                if(item%mapping%projection>projection_planar)then
+                    number=7
+                    return
+                end if
+            end associate
+        end do
+    end function image_version
 
     integer function document_version(scene,counts,catalog) result(number)
         type(studio_scene_t),intent(in) :: scene
@@ -259,10 +278,8 @@ contains
         type(studio_patch_catalog),intent(in),optional :: catalog
         integer :: kind,id
 
-        number=6
-        if(allocated(scene%library%items))then
-            if(any(scene%library%items%texture/=0))return
-        end if
+        number=image_version(scene)
+        if(number>0)return
         number=5
         if(.not.same_light(scene%light,raster_light()))return
         number=4
@@ -499,7 +516,7 @@ contains
         end if
         if(file_version>=6)then
             error='Invalid or incomplete project texture or mapping.'
-            call read_project_images(unit,scene,status)
+            call read_project_images(unit,scene,file_version,status)
             if(status/=0)return
         end if
         error='Invalid geometry, design or material reference in the project.'

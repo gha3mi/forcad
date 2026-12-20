@@ -1624,6 +1624,7 @@ contains
         end subroutine
 
         subroutine edit_texture(slot)
+            use forcad_raster, only: projection_planar,projection_uv
             use studio_ui, only: import_workspace_texture
             use studio_textures, only: texture_count
             integer,intent(in) :: slot
@@ -1680,16 +1681,25 @@ contains
                 call settle_texture()
                 call check('Repeating an import reuses pixels without a new edit',document_undo_stamp(w%document)==before.and. &
                     texture_count(scene%textures)==1.and.m%texture%currentIndex()==1)
-                call m%projection%setCurrentText('XY · Tilted')
+                call check('Surface UV needs no projection frame',m%projection%currentText()=='Surface UV'.and. &
+                    .not.m%texture_frame%isEnabled().and.scene%library%items(slot)%mapping%projection==projection_uv)
+                call m%projection%setCurrentText('Planar')
+                call QApplication_processEvents()
+                call check('Projection and frame share the compact texture row and start in World', &
+                    m%texture_frame%isVisible().and.m%texture_frame%isEnabled().and.m%texture_frame%currentText()=='World'.and. &
+                    m%projection%x()+m%projection%width()<m%texture_frame%x().and.m%texture_frame%x()+m%texture_frame%width()<m%wrap%x().and. &
+                    m%wrap%x()+m%wrap%width()<=m%pages(5)%width().and.m%bar%width()<=800.and.w%window%width()==800)
+                call m%texture_frame%setCurrentText('Tilted')
                 call m%wrap%setCurrentText('Clamp')
                 associate(mapping=>scene%library%items(slot)%mapping)
-                    call check('Planar projection captures the tilted working plane and clamp mode',mapping%planar.and. &
+                    call check('Planar projection captures the tilted working plane and clamp mode',mapping%projection==projection_planar.and. &
                         all(mapping%origin==f%origin).and.all(mapping%x==f%axes(:,1)).and.all(mapping%y==f%axes(:,2)).and..not.mapping%repeat)
                 end associate
                 call m%mode%setCurrentText('Mapping')
                 call QApplication_processEvents()
                 call check('Mapping fits a single compact strip',m%pages(6)%isVisible().and.m%bar%width()<=800.and. &
-                    w%window%width()==800.and.w%columns%y()==top)
+                    w%window%width()==800.and.w%columns%y()==top.and.m%mapping_label(1)%text()=='U (cm)'.and. &
+                    m%mapping_label(2)%text()=='V (cm)')
                 before=document_undo_stamp(w%document)
                 call m%mapping(1)%setText('0')
                 call key(m%mapping(1),Qt_Key_Return)
@@ -1709,12 +1719,72 @@ contains
                 call check('Mapping edits are independent and preserve geometry samples',ok.and.document_undo_stamp(w%document)==before.and. &
                     m%mapping(5)%text()=='0'.and.m%mapping(1)%text()=='2.5'.and.scene%catalog(3)%entries(box)%revision==revision)
                 call m%mode%setCurrentText('Texture')
+                call edit_projections(slot)
                 call m%texture%setCurrentIndex(0)
                 call m%texture%setCurrentIndex(1)
                 call check('Cleared images remain reusable with default UV projection',scene%library%items(slot)%texture==1.and. &
                     m%projection%currentIndex()==0.and.m%wrap%currentText()=='Repeat'.and.texture_count(scene%textures)==1)
                 call m%texture%setCurrentIndex(0)
                 call m%mode%setCurrentIndex(1)
+            end associate
+        end subroutine
+
+        subroutine edit_projections(slot)
+            use forcad_raster, only: projection_cylindrical,projection_spherical,projection_box,projection_triplanar
+            use studio_coordinate_frames, only: frame_collection
+            integer,intent(in) :: slot
+            type(frame_collection) :: saved
+            integer(int64) :: before
+            logical :: ok
+
+            associate(m=>w%material,scene=>w%document%scene)
+                before=document_undo_stamp(w%document)
+                call m%projection%setCurrentText('Cylindrical')
+                associate(mapping=>scene%library%items(slot)%mapping)
+                    ok=mapping%projection==projection_cylindrical.and.all(mapping%origin==f%origin).and. &
+                        all(mapping%scale==[2.5_rk,1.0_rk]).and.mapping%offset(2)==-0.25_rk.and..not.mapping%repeat
+                end associate
+                call invoke_command(w,undo_patch_command)
+                call check('One Undo restores planar placement after changing projection',ok.and.document_undo_stamp(w%document)==before.and. &
+                    m%projection%currentText()=='Planar'.and.m%texture_frame%currentText()=='Tilted')
+                call invoke_command(w,redo_patch_command)
+                call m%mode%setCurrentText('Mapping')
+                call check('Cylindrical tiles use turns and model lengths',m%mapping_label(1)%text()=='U turns'.and. &
+                    m%mapping_label(2)%text()=='V (cm)'.and. &
+                    index(status_hint_text(m%mapping(1)),'turns')>0.and.index(status_hint_text(m%mapping(2)),'(cm)')>0)
+                call m%mode%setCurrentText('Texture')
+                call m%projection%setCurrentText('Spherical')
+                call m%mode%setCurrentText('Mapping')
+                ! Deliver the page change and the resulting parent layout request.
+                call QApplication_processEvents()
+                call QApplication_processEvents()
+                call check('Spherical tiles span turns and pole-to-pole fractions in one row', &
+                    scene%library%items(slot)%mapping%projection==projection_spherical.and.m%mapping_label(1)%text()=='U turns'.and. &
+                    index(status_hint_text(m%mapping(2)),'pole to pole')>0.and.w%window%width()==800.and. &
+                    m%mapping(5)%x()+m%mapping(5)%width()<=m%pages(6)%width())
+                saved=w%document%frames
+                w%document%frames=frame_collection()
+                call m%mode%setCurrentText('Texture')
+                call m%projection%setCurrentText('Box')
+                call m%wrap%setCurrentText('Repeat')
+                associate(mapping=>scene%library%items(slot)%mapping)
+                    call check('Box projection and wrapping preserve a deleted frame',mapping%projection==projection_box.and. &
+                        mapping%repeat.and.m%texture_frame%currentText()=='Stored'.and.all(mapping%origin==f%origin).and. &
+                        all(mapping%x==f%axes(:,1)).and.all(mapping%y==f%axes(:,2)))
+                end associate
+                call m%projection%setCurrentText('Triplanar')
+                before=document_undo_stamp(w%document)
+                call m%texture_frame%setCurrentText('World')
+                associate(mapping=>scene%library%items(slot)%mapping)
+                    ok=mapping%projection==projection_triplanar.and.all(mapping%origin==0).and.m%texture_frame%currentText()=='World'
+                end associate
+                call invoke_command(w,undo_patch_command)
+                call check('One Undo restores the stored triplanar frame',ok.and.document_undo_stamp(w%document)==before.and. &
+                    all(scene%library%items(slot)%mapping%origin==f%origin).and.m%texture_frame%currentText()=='Stored')
+                w%document%frames=saved
+                call m%projection%setCurrentText('Surface UV')
+                call check('Returning to Surface UV disables frame selection',.not.m%texture_frame%isEnabled().and. &
+                    m%texture_frame%currentText()=='World'.and.all(scene%library%items(slot)%mapping%origin==0))
             end associate
         end subroutine
 

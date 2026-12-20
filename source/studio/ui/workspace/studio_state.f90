@@ -129,7 +129,8 @@ module studio_state
     type :: material_controls
         type(QWidget) :: bar,pages(6)
         type(QPushButton) :: import_image
-        type(QComboBox) :: texture,projection,wrap
+        type(QComboBox) :: texture,projection,texture_frame,wrap
+        type(QLabel) :: mapping_label(5)
         type(QLineEdit) :: mapping(5)
         character(40) :: mapping_text(5)=''
         type(QTimer) :: collect

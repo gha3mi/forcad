@@ -700,8 +700,10 @@ module studio_mcp_schema
         'Use action lighting with reset=true alone for defaults. Read lighting via inspect_view. '// &
         'Use action texture with name to map an existing project image. Read texture.id from inspect scope materials. '// &
         'Set texture_id to that ID, omit to adjust the current mapping or use 0 alone to clear it. No paths or image uploads. '// &
-        'Projection uv uses normalized patch coordinates. Planar uses a snapshot of frame XY (World by default). '// &
-        'Scale gives tile dimensions in UV or model units, offset in tiles, rotation in degrees CCW. Set repeat=false to clamp. '// &
+        'Scale is tile size. UV uses normalized face coordinates. Planar (XY), box and triplanar use model lengths. '// &
+        'Cylindrical and spherical U use turns from X toward Y. V uses local Z length or south-to-north fraction respectively. '// &
+        'Non-UV projections share a captured frame. Supply frame or working_frame to replace it, otherwise keep it (initially World). '// &
+        'Offset in tiles, rotation in degrees CCW. Set repeat=false to clamp. '// &
         'For appearance select one patch or multipatch. '// &
         'Without action, edit unlinked appearance only. RGB and opacity are bytes (255 opaque). Metallic and roughness '// &
         'are whole percentages for surfaces and volumes. Omitted values are preserved. For surfaces and volumes, use create '// &
@@ -716,7 +718,7 @@ module studio_mcp_schema
         '"direction":'//construct_xyz//','
 
     character(*), parameter :: tool_set_material_suffix = &
-        '"texture_id":{"type":"integer","minimum":0,"maximum":2147483647},"projection":{"type":"string","enum":["uv","planar"]},'// &
+        '"texture_id":{"type":"integer","minimum":0,"maximum":2147483647},"projection":{"type":"string","enum":["uv","planar","cylindrical","spherical","box","triplanar"]},'// &
         '"frame":'//frame_schema//',"working_frame":{"type":"boolean"},"repeat":{"type":"boolean"},"rotation":{"type":"number"},'// &
         '"scale":{"type":"array","items":{"type":"number","exclusiveMinimum":0},"minItems":2,"maxItems":2},'// &
         '"offset":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":2},'// &
@@ -736,7 +738,7 @@ module studio_mcp_schema
         '"propertyNames":{"enum":["action","name","texture_id","projection",'// &
         '"scale","offset","rotation","repeat","frame","working_frame"]},'//exclusive_frame//','// &
         '"allOf":[{"if":{"anyOf":[{"required":["frame"]},{"required":["working_frame"]}]},"then":{"required":["projection"],'// &
-        '"properties":{"projection":{"enum":["planar"]}}}},{"if":{"required":["texture_id"],"properties":{"texture_id":{"const":0}}},'// &
+        '"properties":{"projection":{"not":{"const":"uv"}}}}},{"if":{"required":["texture_id"],"properties":{"texture_id":{"const":0}}},'// &
         '"then":{"propertyNames":{"enum":["action","name","texture_id"]}}}]}},'// &
         '{"if":{"required":["action"],"properties":{"action":{"enum":["lighting"]}}},"then":{'// &
         '"propertyNames":{"enum":["action","direction","exposure","intensity","reset"]},'// &

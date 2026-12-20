@@ -249,6 +249,7 @@ contains
         call check_surface_material(ut,ti)
         call check_material_light(ut,ti)
         call check_texture(ut,ti)
+        call check_projections(ut,ti)
         call band%initialize(12,7,rows=[8,9])
         call ut%test(ti)%check(name='A band entirely outside the viewport has no pixel storage', &
             group='forcad_raster',res=band%ready(),expected=.false.)
@@ -452,7 +453,7 @@ contains
 
     subroutine check_texture(ut,ti)
         use forcad_raster, only: raster_texture,raster_mapping,move_texture,texture_binding,bind_texture, &
-            face_raster,render_grid
+            face_raster,render_grid,projection_planar
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
         type(face_raster) :: buffer
@@ -472,7 +473,7 @@ contains
         ok=status==0.and.allocated(image(1)%mips).and..not.allocated(input%pixels).and.mapping%valid()
         mapping%scale(1)=0
         ok=ok.and..not.mapping%valid()
-        mapping=raster_mapping(planar=.true.)
+        mapping=raster_mapping(projection=projection_planar)
         mapping%y=mapping%x
         call ut%test(ti)%check(name='Texture preparation transfers all levels and rejects zero scales and parallel axes', &
             group='forcad_raster',res=ok.and..not.mapping%valid(),expected=.true.)
@@ -510,7 +511,7 @@ contains
             group='forcad_raster',res=ok,expected=.true.)
         ti=ti+1
 
-        mapping%planar=.true.
+        mapping%projection=projection_planar
         mapping%origin=[7,8,9]
         mapping%x=[0.6_real64,0.0_real64,0.8_real64]
         mapping%scale=3
@@ -572,6 +573,175 @@ contains
             group='forcad_raster',res=all(ibits(pixels,0,24)==188*65793),expected=.true.)
         ti=ti+1
     end subroutine check_texture
+
+    subroutine check_projections(ut,ti)
+        use forcad_raster, only: raster_texture,raster_mapping,texture_binding,bind_texture,face_raster,render_grid, &
+            projection_uv,projection_planar,projection_cylindrical,projection_spherical,projection_box,projection_triplanar, &
+            projection_code,projection_name,projection_lengths
+        use forcad_texture, only: texture_quad,map_texture_quad,texture_color
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(face_raster) :: buffer
+        type(raster_texture) :: image(1)
+        type(raster_mapping) :: mapping
+        type(texture_binding) :: texture
+        type(texture_quad) :: quad
+        integer(int32) :: reference(6,6),pixels(6)
+        integer :: mode,row,level
+        real(real64),parameter :: mid(2)=[0.5_real64,0.5_real64],light(3)=[255,255,255]
+        real(real64),parameter :: red(3)=[255,0,0],green(3)=[0,255,0],blue(3)=[0,0,255]
+        real(real64) :: grid(3,4),refined(3,6),basis(3,3),colors(3,6)
+        logical :: ok
+
+        image(1)%pixels=reshape([16711680,65280,255,16777215],[2,2])
+        call image(1)%prepare()
+        mapping%projection=projection_triplanar+1
+        ok=.not.mapping%valid().and.projection_code('custom')==-1.and.projection_name(-1)==''
+        do mode=projection_uv,projection_triplanar
+            ok=ok.and.projection_code(projection_name(mode))==mode
+            ok=ok.and.all(projection_lengths(mode).eqv.[mode==projection_planar.or.mode>=projection_box, &
+                mode/=projection_uv.and.mode/=projection_spherical])
+        end do
+        call ut%test(ti)%check(name='Projection names round trip and only physical tile axes use model units', &
+            group='forcad_raster',res=ok,expected=.true.)
+        ti=ti+1
+
+        ! A narrow quad straddles the +X seam. Its angular width is much less than one texel.
+        grid(1,:)=[1,3,3,1]
+        grid(2,:)=[-1,-1,1,1]*0.01_real64
+        grid(3,:)=0
+        ok=.true.
+        do mode=projection_cylindrical,projection_spherical
+            mapping=raster_mapping(projection=mode,repeat=.false.)
+            if(mode==projection_spherical)mapping%offset(2)=0.5_real64
+            call project()
+            ok=ok.and.level==0.and.all(sample([0.5_real64,0.25_real64])==light).and. &
+                all(sample([0.5_real64,0.75_real64])==blue)
+            mapping%repeat=.true.
+            mapping%offset(2)=mapping%offset(2)-0.25_real64
+            call project()
+            ok=ok.and.level==0.and.all(sample(mid)==[188,188,255])
+            mapping%scale(1)=0.01_real64
+            call project()
+            ok=ok.and.level==1
+        end do
+        call ut%test(ti)%check(name='Longitude wraps at +X and filters the short arc across the seam before scaling', &
+            group='forcad_raster',res=ok,expected=.true.)
+        ti=ti+1
+
+        mapping=raster_mapping(projection=projection_spherical,repeat=.false.)
+        grid(1,:)=[-8,8,8,-8]
+        grid(2,:)=[-8,-8,8,8]
+        grid(3,:)=4
+        call project()
+        ok=level==0.and.all(sample(mid)==red).and.all(sample([0.5_real64,0.25_real64])==green).and. &
+            all(sample([0.5_real64,0.75_real64])==red)
+        grid(3,:)=-4
+        call project()
+        ok=ok.and.all(sample(mid)==blue)
+        grid(3,:)=0
+        call project()
+        call ut%test(ti)%check(name='Spherical latitude and longitude remain defined at both poles and the origin', &
+            group='forcad_raster',res=ok.and.all(sample(mid)==[188,0,188]),expected=.true.)
+        ti=ti+1
+
+        ! The midpoint is at local (0,1,1). A quarter turn and a quarter height
+        ! tile rotate to (0.25,-0.25), then translate to the blue texel center.
+        mapping=raster_mapping(projection=projection_cylindrical,rotation=90.0_real64)
+        mapping%origin=[7,8,9]
+        mapping%x=[0.6_real64,0.0_real64,0.8_real64]
+        mapping%scale=[1,4]
+        mapping%offset(2)=-0.5_real64
+        basis(1,:)=mapping%y
+        basis(2,:)=[-0.8_real64,0.0_real64,0.6_real64]
+        basis(3,:)=mapping%x
+        grid(1,:)=[0,8,8,0]
+        grid(2,:)=[0,0,8,8]
+        call bind_texture(texture,1,mapping,[2,2],center=mapping%origin,basis=basis,screen=0*mid,scale=4.0_real64)
+        call map_texture_quad(texture,image,grid,1,1,quad,level)
+        call ut%test(ti)%check(name='Tilted cylindrical projection rotates turns and physical heights in tile space', &
+            group='forcad_raster',res=level==0.and.all(sample(mid)==blue),expected=.true.)
+        ti=ti+1
+
+        ! Local midpoint (3,1,3) gives red on YZ, green on XZ and white on XY.
+        mapping=raster_mapping(projection=projection_box)
+        mapping%scale=4
+        grid(1,:)=[1,5,5,1]
+        grid(2,:)=[-1,-1,3,3]
+        grid(3,:)=[0,6,6,0]
+        call project()
+        ok=level==0.and.all(sample(mid)==red)
+        call map_texture_quad(texture,image,grid(:,[3,2,1,4]),1,1,quad,level)
+        ok=ok.and.all(sample(mid)==red)
+        grid(3,:)=[0,0,6,6]
+        call project()
+        ok=ok.and.all(sample(mid)==green)
+        grid(3,:)=3
+        call project()
+        call ut%test(ti)%check(name='Box mapping uses the dominant frame normal and preserves orientation on reversed quads', &
+            group='forcad_raster',res=ok.and.all(sample(mid)==light),expected=.true.)
+        ti=ti+1
+
+        ! At the center all three squared normal components agree. At (1/4,1/4)
+        ! the warped quad is horizontal, with local XY=(2,0).
+        mapping%projection=projection_triplanar
+        mapping%repeat=.false.
+        grid(3,:)=[3,-1,11,-1]
+        call project()
+        ok=level==0.and.all(sample(mid)==[213,213,156]).and.all(sample(mid/2)==[188,188,255])
+        ! The same face in units small enough to overflow an unscaled cross product.
+        basis=0
+        basis(1,1)=1
+        basis(2,2)=1
+        basis(3,3)=1
+        mapping%scale=4.0e200_real64
+        grid(3,:)=grid(3,:)*1.0e200_real64
+        call bind_texture(texture,1,mapping,[2,2],center=mapping%origin,basis=basis,screen=0*mid,scale=1.0e-200_real64)
+        call map_texture_quad(texture,image,grid,1,1,quad,level)
+        ok=ok.and.level==0.and.all(sample(mid)==[213,213,156])
+        call ut%test(ti)%check(name='Triplanar filtering blends in linear light with the normal at the bilinear hit', &
+            group='forcad_raster',res=ok,expected=.true.)
+        ti=ti+1
+
+        refined(1,:)=[0,4,6,0,4,6]
+        refined(2,:)=[0,0,0,6,6,6]
+        refined(3,:)=0.5_real64*(refined(1,:)+refined(2,:))
+        colors=255
+        ok=.true.
+        do mode=projection_cylindrical,projection_triplanar
+            mapping=raster_mapping(projection=mode)
+            mapping%origin=[3,3,3]
+            where(projection_lengths(mode))mapping%scale=4
+            call bind_texture(texture,1,mapping,[2,2])
+            call buffer%initialize(6,6,sample_count=1)
+            call render_grid(buffer,refined(:,[1,3,4,6]),2,colors=colors(:,:4),texture=texture,images=image)
+            do row=1,6
+                call buffer%resolve_row(row,reference(:,row))
+            end do
+            call bind_texture(texture,1,mapping,[3,2],[4,2])
+            call buffer%initialize(6,6,sample_count=1)
+            call render_grid(buffer,refined,3,colors=colors,texture=texture,images=image)
+            do row=1,6
+                call buffer%resolve_row(row,pixels)
+                ok=ok.and.all(pixels==reference(:,row))
+            end do
+        end do
+        call ut%test(ti)%check(name='Frame projections agree across coarse and decimated quads spanning the projection axis', &
+            group='forcad_raster',res=ok,expected=.true.)
+        ti=ti+1
+    contains
+        subroutine project()
+            call bind_texture(texture,1,mapping,[2,2])
+            call map_texture_quad(texture,image,grid,1,1,quad,level)
+        end subroutine
+
+        pure function sample(uv) result(color)
+            real(real64),intent(in) :: uv(2)
+            real(real64) :: color(3)
+
+            color=texture_color(quad,image(1)%pixels,uv,light)
+        end function
+    end subroutine check_projections
 
     subroutine draw_test_faces(buffer)
         use forcad_raster, only: face_raster

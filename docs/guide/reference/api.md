@@ -127,7 +127,14 @@ program textured_quad
 end program textured_quad
 ```
 
-For a shared plane, set `planar=.true.` on the mapping and supply its orthonormal `x` and `y` axes, `origin` and tile lengths in `scale`. If the points are already projected, pass the orthographic camera to `bind_texture`. See [Studio texture placement](studio.html#map-a-texture) for the corresponding controls.
+The default is `projection_uv`. To wrap a pipe parallel to Z, import `projection_cylindrical` from `forcad_raster` and replace the binding call with
+
+```fortran
+call bind_texture(binding, 1, raster_mapping(projection=projection_cylindrical, &
+    scale=[0.25_real64, 20.0_real64]), [2,2])
+```
+
+The other choices are `projection_planar`, `projection_spherical`, `projection_box` and `projection_triplanar`. Supply `origin` and orthonormal `x` and `y` axes for a local frame. Pass the orthographic camera to `bind_texture` for projected points. `projection_lengths(projection)` identifies the tile axes measured in model units. See [texture placement](studio.html#map-a-texture) for orientation and scale.
 
 ## Diagnostics
 

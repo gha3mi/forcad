@@ -1,7 +1,7 @@
 submodule(studio_ui) studio_ui_model_tools
     use forcad, only: coordinate_frame
-    use forcad_raster, only: raster_light,raster_mapping
-    use studio_textures, only: load_texture,texture_count
+    use forcad_raster, only: raster_light,raster_mapping,projection_uv,projection_triplanar,projection_lengths
+    use studio_textures, only: load_texture,texture_count,texture_dimensions
     use studio_construction, only: profile_dimension,selected_coordinate_frame
     use studio_viewport_deformation, only: close_deformation_controls
     use studio_mesh_section, only: section_grid,section_fixed
@@ -30,6 +30,13 @@ submodule(studio_ui) studio_ui_model_tools
     use studio_workspace_widgets, only: set_menu_heading
     implicit none(type, external)
     real(dp),parameter :: light_radians=acos(-1.0_dp)/180.0_dp
+    character(80),parameter :: projection_hints(projection_uv:projection_triplanar)=[character(80):: &
+        'Surface UV starts a new tile on each face.', &
+        'Planar uses the XY plane of the selected frame.', &
+        'Cylindrical wraps around Z and measures height along Z.', &
+        'Spherical wraps around Z and spans the south and north poles.', &
+        'Box uses the YZ, XZ or XY plane closest to the surface orientation.', &
+        'Triplanar blends the YZ, XZ and XY projections using the surface normal.']
     character(len=6),parameter :: transform_captions(3)=[character(len=6)::'Move','Rotate','Scale']
 contains
     module procedure sync_interface_display
@@ -1493,17 +1500,13 @@ contains
         use studio_tool_style, only: tool_field
         type(studio_t),intent(inout),target :: s
         character(*),parameter :: labels(*)=[character(10)::'Tile U','Tile V','Offset U','Offset V','Turn °']
-        character(*),parameter :: hints(*)=[character(80):: &
-            'Tile width · positive UV fraction or model length for XY projection.', &
-            'Tile height · positive UV fraction or model length for XY projection.', &
-            'U offset · fraction of a tile.', 'V offset · fraction of a tile.', 'Rotation in degrees.']
         type(QHBoxLayout) :: row
         integer :: i
 
         associate(m=>s%material)
             row=material_row(m%pages(5))
             m%texture=QComboBox()
-            call m%texture%setFixedWidth(170)
+            call m%texture%setFixedWidth(156)
             call m%texture%setAccessibleName('Project image')
             call set_status_hint(m%texture,'Reuse an image by ID. None removes it from this material.')
             call m%texture%currentIndexChanged%connect(texture_option_changed,s)
@@ -1516,10 +1519,16 @@ contains
             call row%addWidget(m%import_image)
             m%projection=QComboBox()
             call m%projection%setAccessibleName('Texture projection')
-            call m%projection%setFixedWidth(148)
-            call set_status_hint(m%projection,'Surface UV follows each face. XY captures a frame for continuous mapping across faces.')
+            call m%projection%setFixedWidth(116)
+            call m%projection%addItems([character(11)::'Surface UV','Planar','Cylindrical','Spherical','Box','Triplanar'])
             call m%projection%currentIndexChanged%connect(texture_option_changed,s)
             call row%addWidget(m%projection)
+            m%texture_frame=QComboBox()
+            call m%texture_frame%setAccessibleName('Texture frame')
+            call m%texture_frame%setFixedWidth(112)
+            call set_status_hint(m%texture_frame,'Capture the origin and axes. Later changes to the frame leave the texture in place.')
+            call m%texture_frame%currentIndexChanged%connect(texture_option_changed,s)
+            call row%addWidget(m%texture_frame)
             m%wrap=QComboBox()
             call m%wrap%setFixedWidth(94)
             call m%wrap%setAccessibleName('Texture wrapping')
@@ -1533,14 +1542,47 @@ contains
             row=material_row(m%pages(6))
             call row%setSpacing(4)
             do i=1,size(m%mapping)
-                call row%addWidget(QLabel(trim(labels(i))))
+                m%mapping_label(i)=QLabel(trim(labels(i)))
+                call row%addWidget(m%mapping_label(i))
                 m%mapping(i)=QLineEdit(parent=m%pages(6))
                 call m%mapping(i)%setAccessibleName('Texture · '//trim(labels(i)))
-                call set_status_hint(m%mapping(i),trim(hints(i)))
                 call tool_field(m%mapping(i))
                 call m%mapping(i)%setFixedWidth(60)
                 call m%mapping(i)%editingFinished%connect(finish_mapping_field,s)
                 call row%addWidget(m%mapping(i))
+            end do
+            call set_status_hint(m%mapping(3),'U offset · fraction of a tile.')
+            call set_status_hint(m%mapping(4),'V offset · fraction of a tile.')
+            call set_status_hint(m%mapping(5),'Rotation in degrees.')
+        end associate
+    end subroutine
+
+    subroutine sync_tile_units(s,projection)
+        type(studio_t),intent(inout) :: s
+        integer,intent(in) :: projection
+        character(1),parameter :: axis(2)=['U','V']
+        character(:),allocatable :: caption,hint
+        logical :: lengths(2)
+        integer :: i
+
+        lengths=projection_lengths(projection)
+        associate(m=>s%material,unit=>s%document%model_unit)
+            do i=1,2
+                caption='Tile '//axis(i)
+                if(lengths(i))then
+                    if(unit/=unitless)caption=length_caption(axis(i),unit)
+                    hint=length_caption('positive length in model units',unit)
+                else if(projection==projection_uv)then
+                    hint='positive fraction of the face parameter range'
+                else if(i==1)then
+                    caption='U turns'
+                    hint='positive number of turns around Z from X towards Y'
+                else
+                    caption='V span'
+                    hint='positive fraction of the span from pole to pole, south to north'
+                end if
+                call m%mapping_label(i)%setText(caption)
+                call set_status_hint(m%mapping(i),'Tile '//axis(i)//' · '//hint//'.')
             end do
         end associate
     end subroutine
@@ -1551,11 +1593,12 @@ contains
         type(coordinate_frame) :: frame
         real(dp) :: values(5)
         character(:),allocatable :: text
-        integer :: i,projection
+        integer :: i,frame_id,dimensions(2)
 
         associate(m=>s%material,images=>s%document%scene%textures,frames=>s%document%frames)
             associate(item=>s%document%scene%library%items(m%linked))
                 if(page==5)then
+                    call sync_tile_units(s,item%mapping%projection)
                     values=[item%mapping%scale,item%mapping%offset,item%mapping%rotation]
                     do i=1,size(values)
                         text=number_text(values(i))
@@ -1568,29 +1611,30 @@ contains
                 if(m%texture%count()>texture_count(images)+1)call m%texture%clear()
                 if(m%texture%count()==0)call m%texture%addItem('None')
                 do i=m%texture%count(),texture_count(images)
-                    associate(pixels=>images%items(i)%pixels)
-                        text='#'//integer_text(i)//' · '//integer_text(size(pixels,1))//' × '//integer_text(size(pixels,2))
-                        call m%texture%addItem(text)
-                    end associate
+                    dimensions=texture_dimensions(images,i)
+                    text='#'//integer_text(i)//' · '//integer_text(dimensions(1))//' × '//integer_text(dimensions(2))
+                    call m%texture%addItem(text)
                 end do
                 call m%texture%setCurrentIndex(item%texture)
-                call m%projection%clear()
-                call m%projection%addItem('Surface UV')
-                projection=0
+                call m%projection%setCurrentIndex(item%mapping%projection)
+                call m%projection%setEnabled(item%texture>0)
+                call set_status_hint(m%projection,trim(projection_hints(item%mapping%projection)))
+                call m%texture_frame%clear()
+                frame_id=merge(0,-1,item%mapping%projection==projection_uv)
                 do i=0,frames%count()
-                    call m%projection%addItem('XY · '//frames%name_at(i))
-                    if(.not.item%mapping%planar)cycle
+                    call m%texture_frame%addItem(frames%name_at(i))
+                    if(frame_id>=0)cycle
                     frame=frames%placement_at(i)
                     if(all(item%mapping%origin==frame%origin).and.all(item%mapping%x==frame%axes(:,1)).and. &
-                        all(item%mapping%y==frame%axes(:,2)))projection=i+1
+                        all(item%mapping%y==frame%axes(:,2)))frame_id=i
                 end do
                 ! A projection is a snapshot. Later frame edits must leave the image in place.
-                if(item%mapping%planar.and.projection==0)then
-                    projection=m%projection%count()
-                    call m%projection%addItem('XY · Stored')
+                if(frame_id<0)then
+                    frame_id=m%texture_frame%count()
+                    call m%texture_frame%addItem('Stored')
                 end if
-                call m%projection%setCurrentIndex(projection)
-                call m%projection%setEnabled(item%texture>0)
+                call m%texture_frame%setCurrentIndex(frame_id)
+                call m%texture_frame%setEnabled(item%texture>0.and.item%mapping%projection/=projection_uv)
                 call m%wrap%setCurrentIndex(merge(0,1,item%mapping%repeat))
                 call m%wrap%setEnabled(item%texture>0)
             end associate
@@ -1604,7 +1648,7 @@ contains
         type(coordinate_frame) :: frame
         character(:),allocatable :: error,name
         logical :: changed
-        integer :: projection,texture
+        integer :: frame_id,texture
 
         select type(s=>data)
         type is(studio_t)
@@ -1619,11 +1663,18 @@ contains
                 if(texture/=m%texture%currentIndex())then
                     call set_workspace_texture(s,changed,error,name,texture=m%texture%currentIndex())
                 else
-                    projection=m%projection%currentIndex()
-                    mapping%repeat=m%wrap%currentIndex()==0
-                    if(projection<=s%document%frames%count()+1)then
-                        mapping%planar=projection>0
-                        frame=s%document%frames%placement_at(max(0,projection-1))
+                    ! Only a frame choice may recapture a placement. UV always starts in World.
+                    frame_id=-1
+                    if(mapping%projection/=m%projection%currentIndex())then
+                        if(mapping%projection==projection_uv.or.m%projection%currentIndex()==projection_uv)frame_id=0
+                        mapping%projection=m%projection%currentIndex()
+                    else if(mapping%repeat.neqv.(m%wrap%currentIndex()==0))then
+                        mapping%repeat=m%wrap%currentIndex()==0
+                    else
+                        frame_id=m%texture_frame%currentIndex()
+                    end if
+                    if(frame_id>=0.and.frame_id<=s%document%frames%count())then
+                        frame=s%document%frames%placement_at(frame_id)
                         mapping%origin=frame%origin
                         mapping%x=frame%axes(:,1)
                         mapping%y=frame%axes(:,2)
@@ -1914,11 +1965,7 @@ contains
             case(4)
                 call s%status%showMessage('Import or select an image. Use Mapping to adjust tile size, offset and rotation.',4500)
             case(5)
-                if(s%document%scene%library%items(s%material%linked)%mapping%planar)then
-                    call s%status%showMessage(length_caption('Tile size in model units',s%document%model_unit)//' · Offsets in tile fractions.',4500)
-                else
-                    call s%status%showMessage('A 1 × 1 tile covers each face. Offsets are fractions of a tile.',4500)
-                end if
+                call s%status%showMessage('Enter positive tile sizes. Offsets are fractions of a tile.',4500)
             case default
                 return
             end select
@@ -1973,6 +2020,8 @@ contains
             call m%mode%setFixedWidth(merge(106,126,page>=4))
             call m%mode%setVisible(kind>1)
             call m%mode%setCurrentIndex(page)
+            ! Let Qt measure the new tile labels before showing the page.
+            if(page>=4)call sync_texture_controls(s,page)
             do i=1,size(m%pages)
                 call m%pages(i)%setVisible(i==page+1)
             end do
@@ -2000,8 +2049,6 @@ contains
                 call sync_light_controls(s)
             else if(page==3)then
                 call sync_material_parameters(s,library%items(id)%bindings(m%channel%currentIndex()+1))
-            else if(page>=4)then
-                call sync_texture_controls(s,page)
             end if
         end associate
     end subroutine

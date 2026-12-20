@@ -3,7 +3,8 @@ module studio_scene
     use, intrinsic :: iso_c_binding, only: c_double
     use, intrinsic :: iso_fortran_env, only: int64
     use forcad_raster, only: raster_light,raster_mapping,raster_texture
-    use studio_textures, only: texture_store,texture_count,texture_exists,intern_texture,truncate_textures
+    use studio_textures, only: texture_store,texture_count,texture_exists,intern_texture,truncate_textures, &
+        prepare_textures,release_textures,move_textures
     use studio_single_patch, only: single_patch_scene, single_patch_count, single_patch_revision, read_single_patch_scene, &
         single_patch_available, next_patch_revision, usable_undo_stamp, studio_patch_catalog,patch_history_project
     use studio_single_patch, only: read_single_patch_controls,single_patch_controls
@@ -49,7 +50,7 @@ module studio_scene
     public :: studio_scene_count, studio_scene_control_position
     public :: studio_scene_set_visibility, project_patch_exists, project_geometry_targets
     public :: set_studio_material,get_studio_material,copy_studio_material,restore_patch_appearance
-    public :: commit_studio_light
+    public :: commit_studio_light,release_unused_textures
     public :: commit_studio_material,studio_material_undo_stamp,undo_studio_material,redo_studio_material,clear_material_history
     public :: snapshot_scene_properties,restore_scene_properties,move_studio_scene,scene_patch_appearance,scene_has_entry
 
@@ -64,7 +65,7 @@ contains
             call move_alloc(source%catalog(kind)%entries,destination%catalog(kind)%entries)
         end do
         call move_alloc(source%library%items,destination%library%items)
-        call move_alloc(source%textures%items,destination%textures%items)
+        call move_textures(source%textures,destination%textures)
         call move_alloc(source%materials,destination%materials)
         destination%light=source%light
         destination%framed=source%framed
@@ -474,7 +475,10 @@ contains
             if(present(error))error='Could not record the appearance edit in the history.'
             return
         end if
-        if(define)call move_alloc(next%items,scene%library%items)
+        if(define)then
+            call move_alloc(next%items,scene%library%items)
+            if(op=='remove')call release_unused_textures(scene)
+        end if
         do i=1,size(targets,2)
             call restore_patch_appearance(scene,kind,variants(i),patches(3:,i))
         end do
@@ -502,13 +506,14 @@ contains
         type(raster_texture),optional,intent(inout) :: image
         type(studio_property_values) :: before
         type(material_definition) :: item
-        integer :: slot,n
+        integer :: slot,n,previous
 
         changed=.false.
         error='Choose an existing project material.'
         slot=material_id(scene%library,name)
         if(slot==0)return
         item=scene%library%items(slot)
+        previous=item%texture
         error='Choose one project image or import a new one.'
         if(present(texture))then
             if(present(image))return
@@ -529,18 +534,51 @@ contains
             call intern_texture(scene%textures,image,item%texture,error)
             if(len(error)>0)return
         end if
-        associate(old=>scene%library%items(slot))
-            if(old%texture==item%texture.and.same_mapping(old%mapping,item%mapping))return
-        end associate
+        if(previous==item%texture)then
+            if(same_mapping(scene%library%items(slot)%mapping,item%mapping))return
+        else if(item%texture>0.and..not.present(image))then
+            call prepare_textures(scene%textures,[item%texture],error)
+            if(len(error)>0)return
+        end if
         before%library=scene%library
         changed=record_appearance(scene,catalog,before)
         if(.not.changed)then
             call truncate_textures(scene%textures,n)
+            call release_unused_textures(scene)
             error='Could not record the texture edit in the history.'
             return
         end if
         scene%library%items(slot)=item
+        if(previous/=0.and.previous/=item%texture)call release_unused_textures(scene)
     end function commit_studio_texture
+
+    ! Library links pin the rendered pixels. History keeps the same IDs even
+    ! after the last live link goes away and the pixels are compressed.
+    subroutine release_unused_textures(scene)
+        type(studio_scene_t),intent(inout) :: scene
+
+        if(texture_count(scene%textures)==0)return
+        if(allocated(scene%library%items))then
+            call release_textures(scene%textures,scene%library%items%texture)
+        else
+            call release_textures(scene%textures,[integer::])
+        end if
+    end subroutine release_unused_textures
+
+    logical function restore_material_library(scene,library) result(restored)
+        type(studio_scene_t),intent(inout) :: scene
+        type(material_library),intent(inout) :: library
+        character(:),allocatable :: error
+
+        restored=.false.
+        if(allocated(library%items))then
+            call prepare_textures(scene%textures,library%items%texture,error)
+            if(len(error)>0)return
+        end if
+        call move_alloc(library%items,scene%library%items)
+        call release_unused_textures(scene)
+        restored=.true.
+    end function restore_material_library
 
     logical function commit_studio_light(scene,catalog,light,error) result(changed)
         type(studio_scene_t),intent(inout) :: scene
@@ -599,10 +637,15 @@ contains
             if(allocated(old%library))current%library=scene%library
             current%patches=snapshot_scene_properties(scene,old%patches(:2,:))
             if(.not.save_property_history(current,replay%payload,patch_history_project(catalog)))return
-            replay%stamp=edit%stamp
         end if
+        if(allocated(old%library))then
+            if(.not.restore_material_library(scene,old%library))then
+                if(present(replay))call release_history_blob(replay%payload)
+                return
+            end if
+        end if
+        if(present(replay))replay%stamp=edit%stamp
         if(allocated(old%light))scene%light=old%light
-        if(allocated(old%library))call move_alloc(old%library%items,scene%library%items)
         call restore_scene_properties(scene,old%patches,catalog)
         call release_history_blob(edit%payload)
         scene%materials=scene%materials(:n-1)
@@ -622,8 +665,13 @@ contains
         current%patches=snapshot_scene_properties(scene,future%patches(:2,:))
         if(.not.save_property_history(current,edit%payload,patch_history_project(catalog)))return
         edit%stamp=replay%stamp
+        if(allocated(future%library))then
+            if(.not.restore_material_library(scene,future%library))then
+                call release_history_blob(edit%payload)
+                return
+            end if
+        end if
         if(allocated(future%light))scene%light=future%light
-        if(allocated(future%library))call move_alloc(future%library%items,scene%library%items)
         call restore_scene_properties(scene,future%patches,catalog)
         call push_material_edit(scene,edit)
         call release_history_blob(replay%payload)

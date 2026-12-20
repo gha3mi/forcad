@@ -251,10 +251,11 @@ contains
     end subroutine run_studio_project_file_tests
 
     subroutine check_project_textures(ut,ti,doc,loaded,project)
-        use forcad_raster, only: raster_texture,raster_mapping
+        use forcad_raster, only: raster_texture,raster_mapping,projection_planar,projection_uv, &
+            projection_cylindrical,projection_spherical,projection_box,projection_triplanar
         use studio_textures, only: texture_count
         use studio_materials, only: same_mapping,read_light
-        use studio_scene, only: commit_studio_texture
+        use studio_scene, only: commit_studio_texture,undo_studio_material,redo_studio_material,studio_material_replay
         use studio_document, only: studio_redo_entry_t,undo_document_merge,redo_document_merge
         use studio_project_merge, only: merge_studio_document
         type(unit_tests),intent(inout) :: ut
@@ -264,6 +265,7 @@ contains
         type(studio_document_t) :: target
         type(studio_redo_entry_t) :: replay
         type(raster_texture) :: image
+        type(studio_material_replay) :: restore
         type(raster_mapping) :: mapping
         type(raster_light) :: light
         type(material_library) :: definitions
@@ -277,7 +279,7 @@ contains
         if(.not.changed)error stop error
         allocate(image%pixels(2,2))
         image%pixels=reshape([255,225,12,100],[2,2])
-        mapping%planar=.true.
+        mapping%projection=projection_planar
         mapping%repeat=.false.
         mapping%scale=[2,3]
         mapping%offset=[0.25_rk,-0.5_rk]
@@ -286,6 +288,20 @@ contains
         mapping%rotation=37
         changed=commit_studio_texture(doc%scene,doc%patches,'Panel',error,mapping=mapping,image=image)
         if(.not.changed)error stop error
+        call ut%test(ti)%check(name='Replacing the last link releases the previous pixel array',group='studio_project_file', &
+            res=.not.allocated(doc%scene%textures%items(1)%pixels).and.allocated(doc%scene%textures%items(2)%pixels),expected=.true.)
+        ti=ti+1
+        call undo_studio_material(doc%scene,doc%patches,restore)
+        call ut%test(ti)%check(name='Undo restores the detached image without its source file',group='studio_project_file', &
+            res=doc%scene%library%items(1)%texture==1.and.all(doc%scene%textures%items(1)%pixels==121).and. &
+            .not.allocated(doc%scene%textures%items(2)%pixels),expected=.true.)
+        ti=ti+1
+        changed=redo_studio_material(doc%scene,restore,doc%patches)
+        call ut%test(ti)%check(name='Redo restores pixels, filters and mapping together',group='studio_project_file', &
+            res=changed.and.same_mapping(doc%scene%library%items(1)%mapping,mapping).and. &
+            all(doc%scene%textures%items(2)%pixels==reshape([255,225,12,100],[2,2])).and. &
+            allocated(doc%scene%textures%items(2)%mips),expected=.true.)
+        ti=ti+1
         changed=commit_studio_texture(doc%scene,doc%patches,'Trim',error,texture=2)
         if(.not.changed)error stop error
         call save_project_document(doc,project,error,remember_path=.true.)
@@ -299,7 +315,7 @@ contains
         ti=ti+1
         call ut%test(ti)%check(name='Planar and UV mappings remain independent across a round trip',group='studio_project_file', &
             res=same_mapping(loaded%scene%library%items(1)%mapping,mapping).and. &
-            .not.loaded%scene%library%items(3)%mapping%planar.and..not.document_has_changes(loaded),expected=.true.)
+            loaded%scene%library%items(3)%mapping%projection==projection_uv.and..not.document_has_changes(loaded),expected=.true.)
         ti=ti+1
         changed=commit_studio_texture(doc%scene,doc%patches,'Panel',error,mapping=mapping)
         call ut%test(ti)%check(name='An identical mapping does not dirty the saved document',group='studio_project_file', &
@@ -323,10 +339,14 @@ contains
         end associate
         call undo_document_merge(target,error,replay%merge)
         if(material_slots(target%scene%library)/=0)error stop error
+        call ut%test(ti)%check(name='Undoing a paste evicts its last decoded image',group='studio_project_file', &
+            res=.not.allocated(target%scene%textures%items(1)%pixels),expected=.true.)
+        ti=ti+1
         call redo_document_merge(target,replay%merge,changed,error)
         if(.not.changed)error stop error
         call ut%test(ti)%check(name='One merge Undo and Redo restores both links to the same image',group='studio_project_file', &
-            res=all(target%scene%library%items%texture==1).and.texture_count(target%scene%textures)==1,expected=.true.)
+            res=all(target%scene%library%items%texture==1).and.texture_count(target%scene%textures)==1.and. &
+            all(target%scene%textures%items(1)%pixels==loaded%scene%textures%items(1)%pixels),expected=.true.)
         ti=ti+1
         open(newunit=unit,file=project,status='old',access='stream',form='unformatted',action='readwrite')
         read(unit) signature,version,metadata,design_unit
@@ -340,6 +360,55 @@ contains
         call open_project_document(loaded,project,error)
         call ut%test(ti)%check(name='Dangling image IDs reject the file without replacing open textures',group='studio_project_file', &
             res=len(error)>0.and.loaded%scene%library%items(1)%texture==1.and.texture_count(loaded%scene%textures)==1,expected=.true.)
+        ti=ti+1
+        mapping%scale=[0.25_rk,3.0_rk]
+        mapping%projection=projection_cylindrical
+        changed=commit_studio_texture(doc%scene,doc%patches,'Panel',error,mapping=mapping)
+        if(.not.changed)error stop error
+        mapping%projection=projection_spherical
+        changed=commit_studio_texture(doc%scene,doc%patches,'Trim',error,mapping=mapping)
+        if(.not.changed)error stop error
+        call save_project_document(doc,project,error)
+        if(len(error)>0)error stop error
+        call open_project_document(loaded,project,error)
+        if(len(error)>0)error stop error
+        mapping%projection=projection_cylindrical
+        call ut%test(ti)%check(name='Round trip keeps the tilted axis and scale of a cylindrical map',group='studio_project_file', &
+            res=same_mapping(loaded%scene%library%items(1)%mapping,mapping),expected=.true.)
+        ti=ti+1
+        call reset_project_document(target,.false.)
+        target%model_unit=unit_mm
+        changed=merge_studio_document(target,loaded,error)
+        if(.not.changed)error stop error
+        associate(items=>target%scene%library%items)
+            call ut%test(ti)%check(name='Only cylinder height and frame origins change units, angles stay fixed', &
+                group='studio_project_file',res=all(abs(items(1)%mapping%scale-[0.25_rk,30.0_rk])<1.0e-10_rk).and. &
+                all(abs(items(2)%mapping%origin-[40,50,60])<1.0e-10_rk).and.items(2)%mapping%projection==projection_spherical.and. &
+                all(abs(items(2)%mapping%scale-mapping%scale)<=0),expected=.true.)
+            ti=ti+1
+        end associate
+        mapping%projection=projection_box
+        changed=commit_studio_texture(doc%scene,doc%patches,'Panel',error,mapping=mapping)
+        if(.not.changed)error stop error
+        mapping%projection=projection_triplanar
+        changed=commit_studio_texture(doc%scene,doc%patches,'Trim',error,mapping=mapping)
+        if(.not.changed)error stop error
+        call save_project_document(doc,project,error)
+        if(len(error)>0)error stop error
+        call open_project_document(loaded,project,error)
+        if(len(error)>0)error stop error
+        call ut%test(ti)%check(name='Box and triplanar projections round trip with one shared image',group='studio_project_file', &
+            res=loaded%scene%library%items(1)%mapping%projection==projection_box.and. &
+            same_mapping(loaded%scene%library%items(3)%mapping,mapping).and.texture_count(loaded%scene%textures)==1,expected=.true.)
+        ti=ti+1
+        open(newunit=unit,file=project,status='old',access='stream',form='unformatted',action='readwrite')
+        read(unit) signature,version
+        if(version/=7)error stop 'Expected extended projection header'
+        write(unit,pos=1)signature,6
+        close(unit)
+        call open_project_document(loaded,project,error)
+        call ut%test(ti)%check(name='An unsupported mapping for the declared version cannot replace the project', &
+            group='studio_project_file',res=len(error)>0.and.same_mapping(loaded%scene%library%items(3)%mapping,mapping),expected=.true.)
         ti=ti+1
     end subroutine check_project_textures
 

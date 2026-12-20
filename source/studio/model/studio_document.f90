@@ -7,7 +7,8 @@ module studio_document
     use studio_single_patch, only: studio_native_patch,publish_native_patches,active_patch_id,set_active_patch, &
         studio_patch_resolution,patch_history_project
     use studio_dimensions, only: dimension_edit,apply_design_change,read_design_geometry,store_design_change,frame_key
-    use studio_scene, only: studio_scene_t,project_patch_exists,project_geometry_targets,scene_patch_appearance, &
+    use studio_textures, only: prepare_textures
+    use studio_scene, only: studio_scene_t,release_unused_textures,project_patch_exists,project_geometry_targets,scene_patch_appearance, &
         studio_material_replay,clear_material_history,snapshot_scene_properties,restore_scene_properties,move_studio_scene
     use studio_multipatch_collection, only: multipatch_collection,multipatch_undo_stamp,count_multipatches,multipatch_contains, &
         multipatch_replay,release_multipatch_replay,clear_multipatch_history,append_multipatch_definitions,truncate_multipatches, &
@@ -724,7 +725,10 @@ contains
         if(len(message)>0.or.rank==0)return
         call truncate_multipatches(document%multipatches,edit%assemblies)
         if(mesh_count>edit%meshes)call apply_document_mesh_edit(document,staged)
-        if(slots>edit%materials)document%scene%library%items=document%scene%library%items(:edit%materials)
+        if(slots>edit%materials)then
+            document%scene%library%items=document%scene%library%items(:edit%materials)
+            call release_unused_textures(document%scene)
+        end if
         document%merge_history=document%merge_history(:n-1)
         replay%edit=edit
         message=edit%operation//' undone'
@@ -754,8 +758,16 @@ contains
             call stage_document_mesh_edit(document,replay%meshes,staged,saved)
             if(.not.saved)return
         end if
+        if(allocated(imported%library))then
+            if(.not.allocated(imported%library%items))return
+            call prepare_textures(document%scene%textures,imported%library%items%texture,message)
+            if(len(message)>0)return
+        end if
         call redo_single_patch(replay%patches,message,document%patches)
-        if(len(message)>0)return
+        if(len(message)>0)then
+            if(allocated(imported%library))call release_unused_textures(document%scene)
+            return
+        end if
         if(allocated(definitions))call append_multipatch_definitions(document%multipatches,definitions,document%patches,document%meshes)
         if(allocated(replay%meshes%prior_ids))call apply_document_mesh_edit(document,staged)
         if(allocated(imported%library))then
