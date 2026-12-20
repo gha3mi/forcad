@@ -64,8 +64,42 @@ module forcad_texture
 
     public :: grayscale,move_texture,bind_texture,map_texture_quad,texture_color,patch_texture_frame
     public :: projection_name,projection_code,projection_lengths,valid_uvw_extent
+    public :: srgb_to_linear,linear_to_srgb
 
 contains
+
+    pure elemental real(dp) function srgb_to_linear(channel) result(value)
+        !! Decode a continuous sRGB channel (0 to 255) to linear intensity.
+        real(dp),intent(in) :: channel
+        integer :: index
+
+        value=0
+        if(.not.ieee_is_finite(channel))return
+        value=max(0.0_dp,min(255.0_dp,channel))
+        index=int(value)
+        if(value==index)then
+            value=linear(index)
+        else if(value<=255*0.04045_dp)then
+            value=value/(255*12.92_dp)
+        else
+            value=((value/255+0.055_dp)/1.055_dp)**2.4_dp
+        end if
+    end function srgb_to_linear
+
+    pure elemental real(dp) function linear_to_srgb(value) result(channel)
+        !! Encode display intensity as an unrounded sRGB channel (0 to 255).
+        real(dp),intent(in) :: value
+
+        channel=0
+        if(.not.ieee_is_finite(value))return
+        if(value>=1)then
+            channel=255
+        else if(value<=0.0031308_dp)then
+            channel=255*12.92_dp*max(0.0_dp,value)
+        else
+            channel=255*(1.055_dp*value**(1.0_dp/2.4_dp)-0.055_dp)
+        end if
+    end function linear_to_srgb
 
     ! A scalar field is sampled as normalized linear intensity. Reuse the
     ! display conversion from the texture filter for all three channels.
@@ -564,10 +598,13 @@ contains
         quad%wrap=binding%wrap
     end subroutine
 
-    pure function texture_color(quad,pixels,uv,light) result(rgb)
+    pure function texture_color(quad,pixels,uv,light,linear_light) result(rgb)
+        !! In linear mode, light and the returned radiance are both unbounded.
+        !! The caller composites UI highlights after display conversion.
         integer(int32),contiguous,intent(in) :: pixels(:,:)
         type(texture_quad),intent(in) :: quad
         real(dp),intent(in) :: uv(2),light(3)
+        logical,optional,intent(in) :: linear_light
         real(dp) :: rgb(3),st(2),point(3),color(3),weight(3)
         integer :: i
 
@@ -589,6 +626,12 @@ contains
             end if
         else
             color=sample_rgb(pixels,st,quad%wrap)
+        end if
+        if(present(linear_light))then
+            if(linear_light)then
+                rgb=color*light
+                return
+            end if
         end if
         ! Leave selection and hover highlights visible even on black texels.
         rgb=linear(nint(max(0.0_dp,min(255.0_dp,light-quad%highlight))))

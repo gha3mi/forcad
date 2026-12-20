@@ -255,6 +255,7 @@ contains
     subroutine check_point_light(ut,ti,doc,project)
         use studio_textures, only: texture_count
         use studio_materials, only: read_light
+        use forcad_raster, only: transfer_linear
         use studio_scene, only: commit_studio_light,undo_studio_material,redo_studio_material,studio_material_replay
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
@@ -262,7 +263,7 @@ contains
         character(*),intent(in) :: project
         type(studio_document_t) :: loaded
         type(studio_material_replay) :: restore
-        type(raster_light) :: original,point,header
+        type(raster_light) :: original,point,header,display
         type(material_library) :: definitions
         character(:),allocatable :: error
         character(len('ForCAD Studio project')) :: signature
@@ -284,7 +285,7 @@ contains
         read(unit) signature,version,metadata,design_unit
         call read_materials(unit,definitions,status)
         if(status/=0)error stop 'Expected material definitions before the point light'
-        call read_light(unit,header,status,extended=.false.)
+        call read_light(unit,header,status,version=5)
         if(status/=0)error stop 'Expected the common lighting header'
         inquire(unit,pos=position)
         ! Keep all ordinary lighting values valid and corrupt only the point flag.
@@ -305,6 +306,48 @@ contains
         call ut%test(ti)%check(name='Redo restores point mode, position and range together',group='studio_project_file', &
             res=changed.and.same_light(doc%scene%light,point),expected=.true.)
         ti=ti+1
+
+        display=point
+        display%hdr=.true.
+        display%transfer=transfer_linear
+        display%compression=0.25_rk
+        display%white_balance=[1.0_rk,0.75_rk,1.25_rk]
+        changed=commit_studio_light(doc%scene,doc%patches,display,error)
+        if(.not.changed)error stop error
+        call save_project_document(doc,project,error)
+        if(len(error)>0)error stop error
+        call open_project_document(loaded,project,error)
+        if(len(error)>0)error stop error
+        open(newunit=unit,file=project,status='old',access='stream',form='unformatted',action='readwrite')
+        read(unit) signature,version,metadata,design_unit
+        call read_materials(unit,definitions,status)
+        if(status/=0)error stop 'Expected material definitions before HDR lighting'
+        call read_light(unit,header,status,version=8)
+        if(status/=0)error stop 'Expected point lighting before HDR output'
+        inquire(unit,pos=position)
+        write(unit,pos=position)2
+        close(unit)
+        call ut%test(ti)%check(name='HDR selects format 13 and restores all output controls',group='studio_project_file', &
+            res=version==13.and.same_light(display,loaded%scene%light).and..not.document_has_changes(loaded),expected=.true.)
+        ti=ti+1
+        call open_project_document(loaded,project,error)
+        call ut%test(ti)%check(name='A corrupt HDR flag leaves the open project intact',group='studio_project_file', &
+            res=index(error,'lighting')>0.and.same_light(display,loaded%scene%light),expected=.true.)
+        ti=ti+1
+        call undo_studio_material(doc%scene,doc%patches,restore)
+        changed=same_light(doc%scene%light,point)
+        if(changed)changed=redo_studio_material(doc%scene,restore,doc%patches)
+        call ut%test(ti)%check(name='One Undo and Redo restore the complete HDR lighting record',group='studio_project_file', &
+            res=changed.and.same_light(doc%scene%light,display),expected=.true.)
+        ti=ti+1
+        doc%scene%light%hdr=.false.
+        call save_project_document(doc,project,error)
+        if(len(error)>0)error stop error
+        call open_project_document(loaded,project,error)
+        call ut%test(ti)%check(name='Switching to CAD retains inactive HDR values on reopen',group='studio_project_file', &
+            res=len(error)==0.and.same_light(doc%scene%light,loaded%scene%light),expected=.true.)
+        ti=ti+1
+        call undo_studio_material(doc%scene,doc%patches)
         call undo_studio_material(doc%scene,doc%patches)
     end subroutine check_point_light
 
@@ -790,7 +833,7 @@ contains
         read(unit) signature,version,metadata,design_unit
         call read_materials(unit,definitions,status)
         if(version/=6.or.status/=0)error stop 'Expected texture project header'
-        call read_light(unit,light,status,extended=.false.)
+        call read_light(unit,light,status,version=5)
         if(status/=0)error stop 'Expected project lighting'
         inquire(unit,pos=position)
         write(unit,pos=position)999
@@ -882,7 +925,7 @@ contains
         end associate
         call read_materials(unit,definitions,status)
         if(status/=0)error stop 'Expected material definitions'
-        call read_light(unit,light,status,extended=.true.)
+        call read_light(unit,light,status,version=8)
         if(status/=0)error stop 'Expected extended lighting'
         read(unit) metadata(:3),box%scale,box%offset,box%rotation,box%origin,box%x,box%y
         inquire(unit,pos=position)

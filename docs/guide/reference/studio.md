@@ -76,7 +76,7 @@ Use the eye beside a Scene row to toggle visibility. **View → Translucent** le
 
 Select a patch or multipatch in **Scene** and choose **View → Material**. Click the color swatch or enter `#RRGGBB`. **Opacity** ranges from 0% (transparent) to 100% (opaque).
 
-For shaded surfaces and volumes, set **Metallic** from 0% (nonmetal) to 100% (metal). Lower **Roughness** for sharper highlights or raise it for softer reflections. When both fields show **Auto**, Studio uses its usual CAD shading. Setting one uses 0% metallic or 50% roughness for the other until you edit it.
+For shaded surfaces and volumes, set **Metallic** from 0% (nonmetal) to 100% (metal). Lower **Roughness** for sharper highlights or raise it for softer reflections. When both fields show **Auto**, Studio uses its usual CAD shading unless [HDR output](#adjust-hdr-output) is enabled. Setting one uses 0% metallic or 50% roughness for the other until you edit it.
 
 Press **Enter** or leave a field to finish an edit. **Mixed** means that members have different values. Changing one field leaves the others alone. Each edit takes one **Undo**.
 
@@ -148,7 +148,7 @@ In **View → Material → Field**, select **Volume UVW** and enter `mix(u,v,w)`
 
 ### Adjust project lighting
 
-Select a shaded surface or volume and choose **View → Material → Lighting**. The settings affect every surface and volume with **Metallic** or **Roughness** set. Ordinary CAD shading keeps its original lighting.
+Select a shaded surface or volume and choose **View → Material → Lighting**. In **CAD** mode the settings affect surfaces and volumes with **Metallic** or **Roughness** set. In **HDR** mode they affect all shaded faces.
 
 | Control | Effect |
 | --- | --- |
@@ -157,7 +157,17 @@ Select a shaded surface or volume and choose **View → Material → Lighting**.
 | **Camera → Azimuth** | Horizontal angle from −180° to 180°. Zero faces the viewer. Positive angles move the light to the right. |
 | **Camera → Elevation** | Vertical angle from −90° to 90°. Positive angles raise the light. |
 
-**Camera** follows the view. Choose **Point** to keep the light fixed as the camera moves. Enter **X**, **Y** and **Z** in the working frame and **Range** in model units. At that distance the key light falls to half strength. **Reset** restores the original lighting without changing materials.
+**Camera** follows the view. Choose **Point** to keep the light fixed as the camera moves. Enter **X**, **Y** and **Z** in the working frame and **Range** in model units. At that distance the key light falls to half strength. **Reset** restores the original lighting and output settings without changing materials.
+
+### Adjust HDR output
+
+Select a shaded surface or volume. In **View → Material → Output**, choose **HDR sRGB** for normal viewing or **HDR linear** to display values without the sRGB transfer curve. Both retain bright detail until the final display conversion.
+
+- If highlights look washed out, lower **EV** on the **Lighting** page. Dropping one stop halves the light before compression.
+- To keep detail in bright regions, raise **Compress** from 0 (off) toward 1 (strongest).
+- Use **R ×**, **G ×** and **B ×** for white balance. Each gain ranges from 0 to 8. Leave all three at 1 for neutral color.
+
+Switch back to **CAD** to disable HDR and retain the output settings. HDR uses extra memory for linear colors. Mesh lines, selection marks and labels keep their usual colors.
 
 ### Drive a finish with a parameter
 

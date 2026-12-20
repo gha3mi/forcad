@@ -1,10 +1,11 @@
 module forcad_raster
     use forcad_texture, only: raster_texture,raster_mapping,move_texture,texture_binding,bind_texture, &
-        texture_quad,map_texture_quad,texture_color,projection_name,projection_code,projection_lengths, &
+        texture_quad,map_texture_quad,texture_color,srgb_to_linear,linear_to_srgb, &
+        projection_name,projection_code,projection_lengths, &
         projection_uv,projection_planar,projection_cylindrical,projection_spherical,projection_box,projection_triplanar, &
         projection_uvw,valid_uvw_extent,patch_texture_frame
     use forcad_utils, only: quad_grid_offsets
-    use, intrinsic :: iso_fortran_env, only: int8,int32,int64,dp=>real64
+    use, intrinsic :: iso_fortran_env, only: int8,int32,int64,real32,dp=>real64
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     implicit none(type, external)
     private
@@ -13,6 +14,7 @@ module forcad_raster
     public :: projection_name,projection_code,projection_lengths,projection_uv,projection_planar,projection_cylindrical, &
         projection_spherical,projection_box,projection_triplanar,projection_uvw,valid_uvw_extent,patch_texture_frame
     public :: bounds_occluded, shade_grid_colors, prepare_raster_order
+    public :: display_input,display_color,display_row
     public :: projected_face_light,shade_sample_grid,render_grid
     public :: quad_may_cover_sample, projected_face_hit
 
@@ -27,6 +29,8 @@ module forcad_raster
     real(dp),parameter :: fill_half(3)=(fill_dir+view)/sqrt(sum((fill_dir+view)**2))
     real(dp),parameter,public :: max_raster_exposure=8.0_dp,max_raster_intensity=8.0_dp
 
+    integer,parameter,public :: transfer_srgb=1,transfer_linear=2
+
     type, public :: raster_light
         real(dp) :: exposure=0.0_dp    !! Stops applied to total linear light.
         real(dp) :: direction(3)=key_dir    !! Unit vector to the key in camera coordinates (right, down, toward viewer).
@@ -34,6 +38,10 @@ module forcad_raster
         logical :: point=.false.       !! Use a point source in place of the directional key.
         real(dp) :: position(3)=0.0_dp !! Same coordinates as the grid (screen X/Y, model depth).
         real(dp) :: range=1.0_dp       !! Model distance where the point key falls to half intensity.
+        logical :: hdr=.false.          !! Resolve shaded samples in scene-linear light.
+        real(dp) :: white_balance(3)=1.0_dp !! Linear RGB gains.
+        real(dp) :: compression=0.0_dp !! Highlight shoulder, from zero to one.
+        integer :: transfer=transfer_srgb
     contains
         procedure :: valid => light_valid
     end type raster_light
@@ -56,6 +64,18 @@ module forcad_raster
         real(dp) :: key_reflection(3),fill_reflection(3),alpha2,k,gain
     end type surface_response
 
+    ! Per-row conversion parameters. Exposure never changes cached radiance.
+    type :: display_transform
+        real(dp) :: gain(3)=1.0_dp,compression=0.0_dp
+        integer :: transfer=transfer_srgb
+    end type
+
+    type, public :: radiance_pixel
+        private
+        real(real32) :: rgba(4)=0  !! Premultiplied scene radiance and fractional coverage.
+        integer(int32) :: overlay=0 !! Premultiplied display colors for selection, lines and mesh.
+    end type
+
     type :: quad_shading
         real(dp) :: base(3),u(3),v(3),uv(3)
     end type quad_shading
@@ -73,6 +93,8 @@ module forcad_raster
         private
         real(dp),allocatable :: depth(:,:,:)
         integer(int32),allocatable :: colors(:,:,:)
+        real(real32),allocatable :: radiance(:,:,:,:)
+        type(display_transform) :: display
         integer :: samples=0,pixel_step=1,sample_rows=1,samples_per_row=1
         real(dp) :: offsets(2,max_samples)=0.0_dp,sample_margin=0.0_dp
         integer :: origin(2)=[0,0], extent(2)=[0,0], first(2)=[1,1], last(2)=[0,0]
@@ -95,13 +117,14 @@ module forcad_raster
 
 contains
 
-    subroutine initialize(self,width,height,x_origin,y_origin,multisample,pixel_step,rows,sample_count)
+    subroutine initialize(self,width,height,x_origin,y_origin,multisample,pixel_step,rows,sample_count,display)
         class(face_raster),intent(out) :: self
         integer,intent(in) :: width,height
         integer,intent(in),optional :: x_origin,y_origin,pixel_step
         logical,intent(in),optional :: multisample
         integer,intent(in),optional :: rows(2)
         integer,intent(in),optional :: sample_count
+        type(raster_light),intent(in),optional :: display
         integer :: allocation_status,first,last,x,y,lane
 
         if(width<=0.or.height<=0)return
@@ -144,6 +167,17 @@ contains
         if(allocation_status/=0)then
             deallocate(self%depth)
             return
+        end if
+        if(present(display))then
+            if(display%hdr)then
+                allocate(self%radiance(4,self%samples,self%extent(1),first:last),stat=allocation_status)
+                if(allocation_status/=0)then
+                    deallocate(self%depth,self%colors)
+                    return
+                end if
+                self%radiance=0
+                self%display=display_parameters(display)
+            end if
         end if
         self%depth=empty_depth
         self%colors=0_int32
@@ -201,13 +235,73 @@ contains
         class(raster_light),intent(in) :: self
         real(dp),parameter :: tol=128*epsilon(1.0_dp)
 
-        ok=all(ieee_is_finite([self%exposure,self%direction,self%intensity,self%position,self%range]))
+        ok=all(ieee_is_finite([self%exposure,self%direction,self%intensity,self%position,self%range, &
+            self%white_balance,self%compression]))
         if(.not.ok)return
         ok=abs(self%exposure)<=max_raster_exposure.and.self%intensity>=0.and.self%intensity<=max_raster_intensity &
             .and.maxval(abs(self%direction))<=1+tol
         if(.not.ok)return
-        ok=abs(sum(self%direction**2)-1)<=tol.and.self%range>=tiny(self%range)
+        ok=abs(sum(self%direction**2)-1)<=tol.and.self%range>=tiny(self%range) &
+            .and.all(self%white_balance>=0.and.self%white_balance<=8) &
+            .and.self%compression>=0.and.self%compression<=1 &
+            .and.(self%transfer==transfer_srgb.or.self%transfer==transfer_linear)
     end function light_valid
+
+    pure function display_parameters(light) result(output)
+        type(raster_light),intent(in) :: light
+        type(display_transform) :: output
+
+        output=display_transform()
+        if(.not.light%valid())return
+        output%gain=light%white_balance*2.0_dp**light%exposure
+        output%compression=light%compression
+        output%transfer=light%transfer
+    end function
+
+    pure function display_input(rgb,light) result(input)
+        !! Exposed, white-balanced linear RGB before tone mapping.
+        real(dp),intent(in) :: rgb(3)
+        type(raster_light),intent(in) :: light
+        real(dp) :: input(3)
+        type(display_transform) :: output
+
+        output=display_parameters(light)
+        input=apply_gain(rgb,output)
+    end function
+
+    pure function apply_gain(rgb,output) result(input)
+        real(dp),intent(in) :: rgb(3)
+        type(display_transform),intent(in) :: output
+        real(dp) :: input(3)
+
+        input=0
+        where(ieee_is_finite(rgb))input=rgb
+        input=output%gain*max(0.0_dp,min(real(huge(1.0_real32),dp),input))
+    end function
+
+    pure function encode_display(input,compression,transfer) result(rgb)
+        real(dp),intent(in) :: input(3),compression
+        integer,intent(in) :: transfer
+        real(dp) :: rgb(3)
+
+        rgb=input/(1+compression*input)
+        if(transfer==transfer_linear)then
+            rgb=255*min(1.0_dp,rgb)
+        else
+            rgb=linear_to_srgb(rgb)
+        end if
+    end function
+
+    pure function display_color(rgb,light) result(channels)
+        !! Unrounded display codes in [0,255] for a scene-linear color.
+        real(dp),intent(in) :: rgb(3)
+        type(raster_light),intent(in) :: light
+        real(dp) :: channels(3)
+        type(display_transform) :: output
+
+        output=display_parameters(light)
+        channels=encode_display(apply_gain(rgb,output),output%compression,output%transfer)
+    end function
 
     function shade_sample_grid(points,counts,scale,base,tint,amount,metallic,roughness,light) result(rgb)
         real(dp),contiguous,intent(in) :: points(:,:)
@@ -274,7 +368,7 @@ contains
         type(raster_light) :: light
         real(dp) :: metallic,roughness,base(3),f0(3),diffuse(3)
 
-        surface%active=lighting%metallic>=0.0_dp.or.lighting%roughness>=0.0_dp
+        surface%active=lighting%metallic>=0.0_dp.or.lighting%roughness>=0.0_dp.or.lighting%light%hdr
         if(.not.surface%active)return
         light=lighting%light
         ! Preserve visibility for direct Core callers with malformed light settings.
@@ -283,12 +377,7 @@ contains
         surface%point=light%point.and.light%intensity>0
         metallic=max(0.0_dp,min(1.0_dp,lighting%metallic))
         roughness=merge(min(1.0_dp,lighting%roughness),0.5_dp,lighting%roughness>=0.0_dp)
-        base=max(0.0_dp,min(1.0_dp,lighting%base/255.0_dp))
-        where(base<=0.04045_dp)
-            base=base/12.92_dp
-        else where
-            base=((base+0.055_dp)/1.055_dp)**2.4_dp
-        end where
+        base=srgb_to_linear(lighting%base)
 
         f0=0.04_dp*(1-metallic)+metallic*base
         diffuse=(1-metallic)*base
@@ -362,15 +451,7 @@ contains
         end if
         rgb=surface%ambient+key+ &
             0.325_dp*direct_light(surface,normal,fill_dir,fill_half,surface%fill_diffuse,surface%fill_reflection)
-        ! Compress highlights in linear light and encode sRGB before the UI tint.
-        rgb=surface%gain*rgb
-        rgb=rgb/(1+rgb)
-        where(rgb<=0.0031308_dp)
-            rgb=12.92_dp*rgb
-        else where
-            rgb=1.055_dp*rgb**(1.0_dp/2.4_dp)-0.055_dp
-        end where
-        rgb=255.0_dp*rgb
+        if(.not.lighting%light%hdr)rgb=encode_display(surface%gain*rgb,1.0_dp,transfer_srgb)
     end function surface_color
 
     pure function lit_vertex(points,vertex,column,width,lighting,surface) result(rgb)
@@ -405,7 +486,8 @@ contains
             gloss=24.0_dp*max(0.0_dp,dot_product(normal,halfway))**16
             color=min(255.0_dp,light*lighting%base+gloss)
         end if
-        rgb=(1.0_dp-lighting%amount)*color+lighting%amount*lighting%tint
+        rgb=color
+        if(.not.lighting%light%hdr)rgb=(1.0_dp-lighting%amount)*color+lighting%amount*lighting%tint
     end function lit_vertex
 
     pure real(dp) function projected_face_light(points,vertices,scale) result(light)
@@ -644,6 +726,7 @@ contains
         real(dp) :: cache(3,slots),pos(3,4),lower(2),upper(2)
         integer :: first(2),last(2)
         real(dp) :: ymin,ymax,quad(3,4),rgb(3,4),xmin,xmax
+        integer(int32) :: overlay
 
         if(.not.self%ready())return
         if(width<2.or.size(points,1)/=3)return
@@ -667,6 +750,8 @@ contains
             shading=0
             call system_clock(started)
         end if
+        overlay=0
+        if(allocated(self%radiance))overlay=selection_ink(lighting,255)
         offsets=quad_grid_offsets(width)
         ! Compute columns once per grid instead of dividing at each vertex cache miss.
         column_offsets=offsets-merge(width,0,offsets>=width)
@@ -707,9 +792,9 @@ contains
                 end if
                 if(.not.all(ieee_is_finite(rgb)))cycle
                 if(present(texture).and.present(images))then
-                    call textured_fill(self,pos,lower,upper,first,last,255,rgb,texture,images,quad,base,order)
+                    call textured_fill(self,pos,lower,upper,first,last,255,rgb,texture,images,quad,base,overlay,order)
                 else
-                    call fill_quad(self,pos,lower,upper,first,last,255,rgb(:,1),rgb,order)
+                    call fill_quad(self,pos,lower,upper,first,last,255,rgb(:,1),overlay,rgb,order)
                 end if
             end do
         end do
@@ -781,7 +866,8 @@ contains
         hidden=.true.
     end function span_occluded
 
-    subroutine shaded_quad(self,points,colors,opacity,rows,texture,base,images)
+    subroutine shaded_quad(self,points,colors,opacity,rows,texture,base,images,lighting)
+        type(grid_lighting),optional,intent(in) :: lighting
         type(texture_binding),optional,intent(in) :: texture
         type(raster_texture),optional,intent(in) :: images(:)
         integer,optional,intent(in) :: base
@@ -791,7 +877,7 @@ contains
         integer,optional,intent(in) :: rows(2)
 
         if(.not.all(ieee_is_finite(colors)))return
-        call draw_quad(self,points,opacity,colors(:,1),rows,colors,texture,base,images)
+        call draw_quad(self,points,opacity,colors(:,1),rows,colors,texture,base,images,lighting)
     end subroutine shaded_quad
 
     subroutine flat_quad(self,points,rgb,opacity,rows)
@@ -803,23 +889,70 @@ contains
         call draw_quad(self,points,opacity,rgb,rows)
     end subroutine flat_quad
 
-    pure subroutine store_opaque(z,color,s,x,y,depth,fragment,order)
+    pure integer(int32) function selection_ink(lighting,alpha) result(overlay)
+        type(grid_lighting),optional,intent(in) :: lighting
+        integer,intent(in) :: alpha
+
+        overlay=0
+        if(.not.present(lighting))return
+        if(.not.ieee_is_finite(lighting%amount).or..not.all(ieee_is_finite(lighting%tint)))return
+        if(lighting%amount>0)overlay=fragment_color(lighting%tint,nint(alpha*min(1.0_dp,lighting%amount)))
+    end function
+
+    pure subroutine store_sample(z,color,s,x,y,depth,fragment,alpha,order,stored)
         real(dp),intent(inout) :: z
         integer(int32),intent(inout) :: color
-        integer,intent(in) :: s,x,y
+        integer,intent(in) :: s,x,y,alpha
         real(dp),intent(in) :: depth
         integer(int32),intent(in) :: fragment
         type(raster_order),optional,intent(inout) :: order
+        logical,optional,intent(out) :: stored
 
-        if(present(order))then
-            if(depth==z)then
-                if(order%index<order%owner(s,x,y))return
+        if(alpha==255)then
+            if(present(order))then
+                if(depth==z)then
+                    if(order%index<order%owner(s,x,y))then
+                        if(present(stored))stored=.false.
+                        return
+                    end if
+                end if
+                order%owner(s,x,y)=order%index
             end if
-            order%owner(s,x,y)=order%index
+            z=depth
+            color=fragment
+        else
+            color=blend_sample(fragment,color,alpha)
         end if
-        color=fragment
-        z=depth
-    end subroutine store_opaque
+        if(present(stored))stored=.true.
+    end subroutine
+
+    subroutine store_radiance(self,s,x,y,depth,fragment,alpha,order,linear)
+        class(face_raster),intent(inout) :: self
+        integer,intent(in) :: s,x,y,alpha
+        real(dp),intent(in) :: depth
+        integer(int32),intent(in) :: fragment
+        type(raster_order),optional,intent(inout) :: order
+        real(dp),intent(in),optional :: linear(3)
+        real(real32) :: weight
+        logical :: stored
+
+        call store_sample(self%depth(s,x,y),self%colors(s,x,y),s,x,y,depth,fragment,alpha,order,stored)
+        if(.not.stored)return
+        ! Coverage is split between linear light and display-space overlays.
+        ! Both layers occlude the old sample by the full foreground opacity.
+        associate(rgba=>self%radiance(:,s,x,y))
+            if(alpha==255)then
+                rgba=0
+            else
+                rgba=rgba*(real(255-alpha,real32)/255)
+            end if
+            if(present(linear))then
+                weight=real(alpha-ibits(fragment,24,8),real32)/255
+                rgba(:3)=rgba(:3)+weight*real(max(0.0_dp,min(real(huge(weight),dp),linear)),real32)
+                rgba(4)=rgba(4)+weight
+            end if
+        end associate
+    end subroutine
 
     subroutine planar_fill(self,pos,first,last,slope,alpha,fragment,map,shading,order,pattern,texels)
         type(texture_quad),intent(in),optional :: pattern
@@ -883,27 +1016,32 @@ contains
                             call quad_point(map,[x-1+self%offsets(1,s),sy],uv,hit_depth,hit,.false.)
                             if(.not.hit)cycle
                             shade=interpolate_shading(shading,uv)
-                            if(present(pattern))shade=texture_color(pattern,texels,uv,shade)
-                            ink=fragment_color(shade,alpha)
-                            if(alpha==255)then
-                                call store_opaque(self%depth(s,x,y),self%colors(s,x,y),s,x,y,sample_depth,ink,order)
+                            if(present(pattern))shade=texture_color(pattern,texels,uv,shade,linear_light=allocated(self%radiance))
+                            if(allocated(self%radiance))then
+                                call store_radiance(self,s,x,y,sample_depth,fragment,alpha,order,shade)
                             else
-                                self%colors(s,x,y)=blend_sample(ink,self%colors(s,x,y),alpha)
+                                ink=fragment_color(shade,alpha)
+                                call store_sample(self%depth(s,x,y),self%colors(s,x,y),s,x,y,sample_depth,ink,alpha,order)
                             end if
                         end do
                         cycle
                     end if
-                    do x=first_x,last_x
-                        sample_depth=min(d,ceiling)
-                        if(sample_depth>=self%depth(s,x,y))then
-                            if(alpha==255)then
-                                call store_opaque(self%depth(s,x,y),self%colors(s,x,y),s,x,y,sample_depth,fragment,order)
-                            else
-                                self%colors(s,x,y)=blend_sample(fragment,self%colors(s,x,y),alpha)
-                            end if
-                        end if
-                        d=d+slope(1)
-                    end do
+                    ! Test the output mode once per span for solid mesh and CAD colors.
+                    if(allocated(self%radiance))then
+                        do x=first_x,last_x
+                            sample_depth=min(d,ceiling)
+                            d=d+slope(1)
+                            if(sample_depth<self%depth(s,x,y))cycle
+                            call store_radiance(self,s,x,y,sample_depth,fragment,alpha,order)
+                        end do
+                    else
+                        do x=first_x,last_x
+                            sample_depth=min(d,ceiling)
+                            d=d+slope(1)
+                            if(sample_depth<self%depth(s,x,y))cycle
+                            call store_sample(self%depth(s,x,y),self%colors(s,x,y),s,x,y,sample_depth,fragment,alpha,order)
+                        end do
+                    end if
                 end do
             end do
         end do
@@ -935,7 +1073,8 @@ contains
         if(self%pixel_step/=1)pos(:2,:)=pos(:2,:)/self%pixel_step
     end function visible_quad
 
-    subroutine draw_quad(self,points,opacity,rgb,rows,colors,texture,base,images)
+    subroutine draw_quad(self,points,opacity,rgb,rows,colors,texture,base,images,lighting)
+        type(grid_lighting),optional,intent(in) :: lighting
         type(texture_binding),optional,intent(in) :: texture
         type(raster_texture),optional,intent(in) :: images(:)
         integer,optional,intent(in) :: base
@@ -946,21 +1085,25 @@ contains
         real(dp),optional,intent(in) :: colors(3,4)
         real(dp) :: pos(3,4),lower(2),upper(2)
         integer :: first(2),last(2)
+        integer(int32) :: overlay
 
         if(opacity<=0.or..not.self%ready())return
         if(.not.all(ieee_is_finite(rgb)))return
+        overlay=0
+        if(allocated(self%radiance))overlay=selection_ink(lighting,min(opacity,255))
         lower=[minval(points(1,:)),minval(points(2,:))]
         upper=[maxval(points(1,:)),maxval(points(2,:))]
         if(.not.visible_quad(self,points,rows,pos,lower,upper,first,last))return
         if(present(texture).and.present(images).and.present(base).and.present(colors))then
-            call textured_fill(self,pos,lower,upper,first,last,min(opacity,255),colors,texture,images,points,base)
+            call textured_fill(self,pos,lower,upper,first,last,min(opacity,255),colors,texture,images,points,base,overlay)
         else
-            call fill_quad(self,pos,lower,upper,first,last,min(opacity,255),rgb,colors)
+            call fill_quad(self,pos,lower,upper,first,last,min(opacity,255),rgb,overlay,colors)
         end if
     end subroutine draw_quad
 
     ! Keep texture setup and its array descriptor out of the ordinary CAD path.
-    subroutine textured_fill(self,pos,lower,upper,first,last,alpha,colors,texture,images,points,base,order)
+    subroutine textured_fill(self,pos,lower,upper,first,last,alpha,colors,texture,images,points,base,overlay,order)
+        integer(int32),intent(in) :: overlay
         type(raster_texture),intent(in) :: images(:)
         class(face_raster),intent(inout) :: self
         real(dp),intent(in) :: pos(3,4),lower(2),upper(2),colors(3,4),points(3,4)
@@ -973,19 +1116,19 @@ contains
         call map_texture_quad(texture,images,points,base,self%pixel_step,pattern,level)
         select case(level)
         case(-1)
-            call fill_quad(self,pos,lower,upper,first,last,alpha,colors(:,1),colors,order)
+            call fill_quad(self,pos,lower,upper,first,last,alpha,colors(:,1),overlay,colors,order)
         case(0)
-            call fill_quad(self,pos,lower,upper,first,last,alpha,colors(:,1),colors,order,pattern,images(texture%image)%pixels)
+            call fill_quad(self,pos,lower,upper,first,last,alpha,colors(:,1),overlay,colors,order,pattern,images(texture%image)%pixels)
         case default
-            call fill_quad(self,pos,lower,upper,first,last,alpha,colors(:,1),colors,order,pattern, &
+            call fill_quad(self,pos,lower,upper,first,last,alpha,colors(:,1),overlay,colors,order,pattern, &
                 images(texture%image)%mips(level)%pixels)
         end select
     end subroutine textured_fill
 
-    subroutine fill_quad(self,pos,lo_bounds,hi_bounds,first,last,alpha,rgb,colors,order,pattern,texels)
+    subroutine fill_quad(self,pos,lo_bounds,hi_bounds,first,last,alpha,rgb,overlay,colors,order,pattern,texels)
+        integer(int32),intent(in) :: overlay
         type(texture_quad),intent(in),optional :: pattern
         integer(int32),intent(in),optional,contiguous :: texels(:,:)
-        real(dp) :: shade(3)
         class(face_raster),intent(inout) :: self
         real(dp),intent(in) :: pos(3,4),rgb(3),lo_bounds(2),hi_bounds(2)
         integer,intent(in) :: alpha,first(2),last(2)
@@ -993,7 +1136,7 @@ contains
         type(raster_order),optional,intent(inout) :: order
         type(projected_quad) :: map
         type(quad_shading) :: shading
-        real(dp) :: uv(2),depth,xy(2),zmax,slope(2),jac(4),vdet
+        real(dp) :: uv(2),depth,xy(2),zmax,slope(2),jac(4),vdet,shade(3)
         real(dp) :: axis(2),diagonal(2),offsets(4),strip_min,strip_max,strip_pad,offset
         logical :: use_strip
         real(dp) :: lower(2),upper(2),padding(2)
@@ -1014,7 +1157,7 @@ contains
             shading%v=colors(:,4)-rgb
             shading%uv=colors(:,3)-colors(:,4)-shading%u
             smooth=any(shading%u/=0).or.any(shading%v/=0).or.any(shading%uv/=0)
-            if(present(pattern))then
+            if(present(pattern).or.allocated(self%radiance))then
                 smooth=.true.
             else if(smooth.and.maxval(upper-lower)>=1.5_dp)then
                 smooth=.not.uniform_display_color(colors)
@@ -1028,7 +1171,7 @@ contains
                 jac=[map%det,map%det-map%a,map%det+vdet,map%det-map%a+vdet]
                 if(all(jac>=0).or.all(jac<=0))then
                     if(smooth)then
-                        call planar_fill(self,pos,first,last,slope,alpha,0_int32,map,shading,order,pattern,texels)
+                        call planar_fill(self,pos,first,last,slope,alpha,overlay,map,shading,order,pattern,texels)
                     else
                         call planar_fill(self,pos,first,last,slope,alpha,fragment,map,order=order)
                     end if
@@ -1087,14 +1230,17 @@ contains
                     if(.not.hit.or.depth<self%depth(s,x,y))cycle
                     if(smooth)then
                         shade=interpolate_shading(shading,uv)
-                        if(present(pattern))shade=texture_color(pattern,texels,uv,shade)
+                        if(present(pattern))shade=texture_color(pattern,texels,uv,shade,linear_light=allocated(self%radiance))
+                        if(allocated(self%radiance))then
+                            call store_radiance(self,s,x,y,depth,overlay,alpha,order,shade)
+                            cycle
+                        end if
                         fragment=fragment_color(shade,alpha)
+                    else if(allocated(self%radiance))then
+                        call store_radiance(self,s,x,y,depth,fragment,alpha,order)
+                        cycle
                     end if
-                    if(alpha==255)then
-                        call store_opaque(self%depth(s,x,y),self%colors(s,x,y),s,x,y,depth,fragment,order)
-                    else
-                        self%colors(s,x,y)=blend_sample(fragment,self%colors(s,x,y),alpha)
-                    end if
+                    call store_sample(self%depth(s,x,y),self%colors(s,x,y),s,x,y,depth,fragment,alpha,order)
                 end do
             end do
         end do
@@ -1134,6 +1280,7 @@ contains
                         if(d<self%depth(s,x,y))cycle
                         self%depth(s,x,y)=d
                         self%colors(s,x,y)=fragment
+                        if(allocated(self%radiance))self%radiance(:,s,x,y)=0
                     end do
                 end do
             end do
@@ -1319,6 +1466,8 @@ contains
                     else
                         self%colors(sample,x,y)=blend_sample(fragment,self%colors(sample,x,y),alpha)
                     end if
+                    if(allocated(self%radiance))self%radiance(:,sample,x,y)= &
+                        self%radiance(:,sample,x,y)*(real(255-alpha,real32)/255)
                     if(store_depth)self%depth(sample,x,y)=depth
                 end do
             end do
@@ -1398,7 +1547,7 @@ contains
 
         channels=[ibits(front,16,8),ibits(front,8,8),ibits(front,0,8)]+ &
             ([ibits(back,16,8),ibits(back,8,8),ibits(back,0,8)]*(255-alpha)+127)/255
-        a=alpha+(ibits(back,24,8)*(255-alpha)+127)/255
+        a=ibits(front,24,8)+(ibits(back,24,8)*(255-alpha)+127)/255
         color=packed_rgba(channels,a)
     end function blend_sample
 
@@ -1411,7 +1560,74 @@ contains
         origin=self%origin+(self%first-1)*step
     end subroutine image_bounds
 
-    pure subroutine resolve_row(self,row,pixels)
+    pure integer(int32) function output_pixel(pixel,output) result(packed)
+        type(radiance_pixel),intent(in) :: pixel
+        type(display_transform),intent(in) :: output
+        integer(int32) :: ink
+        real(dp) :: weight,rgb(3)
+        integer :: alpha,channels(3)
+
+        ink=pixel%overlay
+        packed=ink
+        weight=pixel%rgba(4)
+        if(weight<=0)return
+        rgb=real(pixel%rgba(:3),dp)*(output%gain/weight)
+        rgb=encode_display(rgb,output%compression,output%transfer)
+        alpha=min(255,nint(weight*255)+ibits(ink,24,8))
+        channels=nint(weight*rgb)+[ibits(ink,16,8),ibits(ink,8,8),ibits(ink,0,8)]
+        packed=packed_rgba(min(alpha,channels),alpha)
+    end function
+
+    pure subroutine display_row(linear,light,pixels)
+        !! Re-display a resolved row without sampling, lighting or depth tests.
+        type(radiance_pixel),intent(in) :: linear(:)
+        type(raster_light),intent(in) :: light
+        integer(int32),intent(out) :: pixels(:)
+        type(display_transform) :: output
+        integer :: i
+
+        if(size(pixels)/=size(linear))then
+            pixels=0
+            return
+        end if
+        output=display_parameters(light)
+        do i=1,size(linear)
+            pixels(i)=output_pixel(linear(i),output)
+        end do
+    end subroutine
+
+    pure subroutine resolve_linear(self,y,pixels,linear)
+        class(face_raster),intent(in) :: self
+        integer,intent(in) :: y
+        integer(int32),intent(out) :: pixels(:)
+        type(radiance_pixel),optional,intent(out) :: linear(:)
+        type(radiance_pixel) :: pixel
+        integer :: x,i,s,n,alpha,rgb(3)
+        real(dp) :: total(4)
+
+        n=self%samples
+        do i=1,size(pixels)
+            x=self%first(1)+i-1
+            total=0
+            do s=1,n
+                total=total+self%radiance(:,s,x,y)
+            end do
+            pixel%rgba=real(total/n,real32)
+            associate(ink=>self%colors(:,x,y))
+                pixel%overlay=ink(1)
+                if(any(ink/=ink(1)))then
+                    alpha=sum(ibits(ink,24,8))
+                    rgb=[sum(ibits(ink,16,8)),sum(ibits(ink,8,8)),sum(ibits(ink,0,8))]
+                    pixel%overlay=packed_rgba((rgb+n/2)/n,(alpha+n/2)/n)
+                end if
+            end associate
+            if(present(linear))linear(i)=pixel
+            pixels(i)=output_pixel(pixel,self%display)
+        end do
+    end subroutine
+
+    pure subroutine resolve_row(self,row,pixels,linear)
+        type(radiance_pixel),optional,intent(out) :: linear(:)
         class(face_raster),intent(in) :: self
         integer,intent(in) :: row
         integer(int32),intent(out) :: pixels(:)
@@ -1422,6 +1638,16 @@ contains
         y=self%first(2)+row-1
         if(.not.allocated(self%colors).or.width/=size(pixels).or.row<1.or.y>self%last(2))then
             pixels=0
+            return
+        end if
+        if(allocated(self%radiance))then
+            if(present(linear))then
+                if(size(linear)/=width)then
+                    pixels=0
+                    return
+                end if
+            end if
+            call resolve_linear(self,y,pixels,linear)
             return
         end if
         if(self%samples==1)then

@@ -14,7 +14,7 @@ The Assistant can inspect image IDs, dimensions and placement. Material inspecti
 
 To [generate a texture](../reference/studio.html#generate-a-texture-from-a-formula) with an existing **Number** parameter, try “Set Panel’s field to `frac(Bands*u)` and use planar mapping.” For a pattern that follows one volume, try “Set Panel’s field to `mix(u,v,w)` with Volume UVW.” Each volume has its own coordinates. Check the material and parameter names before approval. Ask “Which parameters drive Panel’s texture?” to verify the links.
 
-Lighting changes apply to the entire project. For example, “Place a point light at (10, 20, 50) mm in the working frame with a range of 40 mm.” This affects all surfaces and volumes with an explicit finish, even if only one object is selected.
+Lighting changes apply to the entire project. For example, “Place a point light at (10, 20, 50) mm in the working frame with a range of 40 mm.” To include every shaded face and retain detail in bright areas, try “Enable [HDR sRGB](../reference/studio.html#adjust-hdr-output), set exposure to −1 stop and highlight compression to 0.4.”
 
 For a mirror or pattern, ask for a preview of the selected patches or assemblies. For example, “Preview six positions around this edge, including the original.” Check the axis, angle between positions and number of new objects before applying. One Undo removes all copies.
 

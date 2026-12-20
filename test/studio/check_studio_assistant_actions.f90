@@ -194,12 +194,16 @@ contains
             use studio_state, only: dp
             use forcad_raster, only: raster_light
             character(*),parameter :: update='{"command":"display.color","arguments":'// &
-                '{"action":"lighting","direction":[0,3,4],"intensity":0.5,"exposure":-1.25}}'
+                '{"action":"lighting","direction":[0,3,4],"intensity":0.5,"exposure":-1.25,'// &
+                '"hdr":true,"transfer":"linear","white_balance":[1.25,1,0.5],"compression":0.4}}'
             character(96),parameter :: invalid(*)=[character(96)::'{"action":"lighting"}','{"direction":[0,1,0]}', &
                 '{"action":"lighting","light_type":"camera","range":1}','{"action":"lighting","unit":"mm","exposure":1}', &
                 '{"action":"lighting","light_type":"point","direction":[1,0,0]}','{"action":"lighting","range":0}', &
                 '{"action":"lighting","direction":[1,0,0],"range":1}','{"action":"lighting","position":[1,2]}', &
                 '{"action":"lighting","direction":[0,1]}','{"action":"lighting","exposure":9}', &
+                '{"action":"lighting","compression":1.1}','{"action":"lighting","hdr":false,"transfer":"linear"}', &
+                '{"action":"lighting","transfer":"off"}','{"action":"lighting","white_balance":[1,-1,1]}', &
+                '{"action":"lighting","hdr":true,"reset":true}','{"action":"lighting","white_balance":[1,1]}', &
                 '{"action":"lighting","intensity":-0.1}','{"action":"lighting","reset":true,"intensity":1}', &
                 '{"action":"lighting","exposure":1,"name":"Body"}','{"action":"lighting","face":2,"reset":true}', &
                 '{"action":"lighting","intensity":1,"opacity":0}','{"action":"assign","name":"Panel","reset":true}']
@@ -222,7 +226,7 @@ contains
             call submit(update)
             call wait_for_review()
             call check('Project lighting requires approval even with no geometry selected',index(review,'Project lighting')>0.and. &
-                index(review,'-1.25')>0.and.document_undo_stamp(w%document)==before)
+                index(review,'-1.25')>0.and.index(review,'HDR')>0.and.document_undo_stamp(w%document)==before)
             call decide_studio_mcp_approval(.true.)
             call receive()
             stamp=document_undo_stamp(w%document)
@@ -237,6 +241,10 @@ contains
             lighting=result%objectValue('lighting')
             call check('Inspect view reports project exposure and light strength',result%boolValue('ok').and. &
                 abs(lighting%doubleValue('exposure')+1.25_dp)<1e-10_dp.and.abs(lighting%doubleValue('intensity')-0.5_dp)<1e-10_dp)
+            valid=vector_arg(lighting,'white_balance',direction)
+            call check('Inspect view reports project HDR output',valid.and.lighting%boolValue('hdr').and. &
+                lighting%stringValue('transfer')=='linear'.and.abs(lighting%doubleValue('compression')-0.4_dp)<1e-10_dp.and. &
+                maxval(abs(direction-[1.25_dp,1.0_dp,0.5_dp]))<1e-10_dp)
             call args%delete()
             call lighting%delete()
             call result%delete()
@@ -254,7 +262,8 @@ contains
             call args%delete()
             call result%delete()
             call activate_command(w,undo_patch_command)
-            valid=document_undo_stamp(w%document)==stamp.and.abs(w%document%scene%light%exposure+1.25_dp)<1e-10_dp
+            valid=document_undo_stamp(w%document)==stamp.and.abs(w%document%scene%light%exposure+1.25_dp)<1e-10_dp.and. &
+                w%document%scene%light%hdr.and.abs(w%document%scene%light%compression-0.4_dp)<1e-10_dp
             call activate_command(w,undo_patch_command)
             call check('Lighting and its reset each take one Undo',valid.and.document_undo_stamp(w%document)==before)
             call issue('{"command":"display.color","arguments":{"action":"lighting","position":[1,2,3],"range":5,'// &
@@ -1262,6 +1271,9 @@ contains
             res=response_status==mcp_response_pending .and. len(response)==0, expected=.true.)
         ti = ti + 1
 
+        context%has_shape=.true.
+        call check('Command search finds Material by HDR and highlight compression', &
+            any(search_commands(context,'HDR compression')==command_index('display.color')))
         context%entity_kind=2
         context%can_edit=.true.
         context%has_visible_geometry=.true.

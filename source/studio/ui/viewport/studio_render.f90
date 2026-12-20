@@ -22,7 +22,7 @@ module studio_render
     use qt, only: QBrush, QColor, QFont, QFontMetrics, QImage, QLinearGradient, QPainter, QPainter_Antialiasing, &
         QPainter_SmoothPixmapTransform, QPainter_TextAntialiasing, QPen, QTimer, &
         Qt_DashLine, Qt_DotLine, Qt_NoBrush, Qt_NoPen, Qt_SolidLine
-    use studio_state, only: studio_t, dp, axis_rgb, viewport_workload_t, viewport_stages_t
+    use studio_state, only: studio_t, dp, axis_rgb, viewport_workload_t, viewport_stages_t, viewport_radiance_t, paint_display
     implicit none(type, external)
     private
     public :: connect_canvases, paint_surface, paint_domain, paint_basis
@@ -151,10 +151,11 @@ contains
         real(dp),intent(in) :: w,h
         type(QPainter) :: frame_painter
         type(interface_path),allocatable :: paths(:)
-        real(dp) :: scale
-        integer :: pixels(2)
+        real(dp) :: scale,camera(3)
+        integer :: pixels(2),request
         type(viewport_workload_t) :: workload
         type(viewport_stages_t),allocatable :: stages
+        type(viewport_radiance_t),allocatable :: radiance
         integer(int64) :: started,finished,rate
         logical :: rebuild
 
@@ -171,19 +172,35 @@ contains
         end if
 
         call request_display_refinement(s)
-        if(rebuild.or.s%surface%boolProperty('studioSceneNeedsPaint').or.refined_frame_ready(s))then
-            s%display_cache%redraw_requested=.false.
+        request=s%surface%intProperty('studioSceneNeedsPaint',0)
+        if(rebuild.or.request/=0.or.refined_frame_ready(s))then
             s%viewport_frame_is_preview=viewport_navigation_active(s)
+            ! Every ordinary scene update and every refined grid invalidates the resolved light.
+            if(s%document%scene%light%hdr.and..not.s%viewport_frame_is_preview)then
+                call move_alloc(s%radiance,radiance)
+                if(.not.allocated(radiance))allocate(radiance)
+                radiance%reused=.false.
+                if(rebuild.or.request/=paint_display.or.s%display_cache%redraw_requested.or.s%display_cache%dirty)then
+                    radiance%valid=.false.
+                end if
+            else if(allocated(s%radiance))then
+                deallocate(s%radiance)
+            end if
+            s%display_cache%redraw_requested=.false.
             call system_clock(started,rate)
             if(allocated(s%frame_stages))call move_alloc(s%frame_stages,stages)
             if(.not.s%viewport_frame%isNull())frame_painter=QPainter(s%viewport_frame)
             if(frame_painter%isActive())then
                 call frame_painter%scale(scale,scale)
                 call backdrop(frame_painter,w,h,viewport=.true.)
-                call paint_live_viewport(frame_painter,s,w,h,frame_camera=s%viewport_frame_camera,paths=paths, &
-                    workload=workload,stages=stages)
+                call paint_live_viewport(frame_painter,s,w,h,frame_camera=camera,paths=paths, &
+                    workload=workload,stages=stages,radiance=radiance)
+                s%viewport_frame_camera=camera
+                if(allocated(radiance))then
+                    if(radiance%valid)call move_alloc(radiance,s%radiance)
+                end if
                 call frame_painter%end()
-                call s%surface%setProperty('studioSceneNeedsPaint',.false.)
+                call s%surface%setProperty('studioSceneNeedsPaint',0)
             else
                 call frame_painter%end()
                 call backdrop(painter,w,h,viewport=.true.)
@@ -230,6 +247,7 @@ contains
             end if
             s%frames_drawn=0
             bytes=s%display_cache%grid_bytes
+            if(allocated(s%radiance))bytes=bytes+size(s%radiance%pixels,kind=int64)*(storage_size(s%radiance%pixels)/8)
             if(.not.s%viewport_frame%isNull())bytes=bytes+4_int64*s%viewport_frame%width()*s%viewport_frame%height()
             call s%status%setPerformance(fps,s%canvas_gesture%frame_time_ms,real(bytes,dp)/1048576)
         end select

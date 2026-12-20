@@ -74,7 +74,7 @@ contains
         call s%surface%resize(960,720)
         call set_viewport_orientation(s,6)
         call frame_workspace_scene(s)
-        call check_material_picking()
+        call picking()
         call check('Original mesh picks its second cell',pick_cell(2)==2)
         before=document_undo_stamp(s%document)
         call resize_boxes('30')
@@ -165,12 +165,13 @@ contains
         call clear_document_history(s%document)
         call s%window%delete()
     contains
-        subroutine check_material_picking()
+        subroutine picking()
             use studio_viewport_scene, only: pick_scene_patch, pick_face, opaque_patch_depth
             use studio_materials, only: material_library
             type(material_library) :: original
             real(rk) :: xyz(3),x,y,front,rear,clear_depth
             integer :: owner,kind,variant,side
+            logical :: original_hdr
 
             ! The second box has its mesh hidden. Check top-face picking and occlusion independently.
             associate(p=>s%document%meshes(2)%parts(1))
@@ -196,6 +197,12 @@ contains
                 call pick_scene_patch(s,x,y,kind,variant,number=side,filter=pick_face)
                 call check('A translucent face stays pickable without occluding its opposite', &
                     kind==3.and.variant==owner.and.side==6.and.rear<front.and.rear>clear_depth)
+                original_hdr=scene%light%hdr
+                scene%light%hdr=.true.
+                call pick_scene_patch(s,x,y,kind,variant,number=side,filter=pick_face)
+                call check('HDR preserves transparent face picking and occlusion depth', &
+                    kind==3.and.variant==owner.and.side==6.and.opaque_patch_depth(s,x,y)==rear)
+                scene%light%hdr=original_hdr
                 scene%library%items(2)%value%opacity=0
                 call pick_scene_patch(s,x,y,kind,variant,number=side,filter=pick_face)
                 call check('A zero-opacity face remains selectable for editing',kind==3.and.variant==owner.and.side==6)
@@ -203,7 +210,7 @@ contains
                 entry%face_ids(6)=0
                 call move_alloc(original%items,scene%library%items)
             end associate
-        end subroutine check_material_picking
+        end subroutine picking
 
         integer function pick_cell(index) result(cell)
             integer,intent(in) :: index

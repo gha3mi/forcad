@@ -8,7 +8,7 @@ For textures, use `inspect` with `{"scope":"materials"}` to find the current mat
 
 To generate a texture, use `field` instead of `texture_id` on a named material. Return a scalar from 0 to 1 using tile coordinates `u` and `v`. Reference independent project Number parameters by name in `field`, for example `frac(Bands*u)`. Material inspection returns `texture.parameters` mapping referenced names to parameter IDs. For a field that follows a volume, use `"projection":"uvw"` and a field such as `mix(u,v,w)`. Each volume has independent coordinates. Surfaces use `w=0`. Omit image ID, frame and tile controls for UVW. For a common pattern across multiple patches use a shared spatial projection instead.
 
-For project lighting, read `inspect_view`, then use `set_material` with action `lighting`. Use a camera-space `direction` or a point `position` with a positive half-intensity `range`. Specify `working_frame` or `frame` for local positions. Inspection reports world coordinates.
+For project lighting, read `inspect_view`, then use `set_material` with action `lighting`. Use a camera-space `direction` or a point `position` with a positive half-intensity `range`. Specify `working_frame` or `frame` for local positions. Inspection reports world coordinates. For HDR output, use `hdr: true` with `transfer` set to `srgb` or `linear`. Adjust `exposure` in stops, `white_balance` as three RGB gains from 0 to 8 (1 is neutral), and `compression` from 0 to 1. Use `hdr: false` for standard CAD shading. Omit unchanged settings.
 
 For screenshot requests, use `export_file` with a path such as `.forcad/screenshots/viewport.png` to capture the 3D viewport and keep the conversation private. Use another location if the user requests it.
 

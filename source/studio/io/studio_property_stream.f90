@@ -5,7 +5,7 @@ module studio_property_stream
     use studio_history_storage, only: history_blob,create_history_blob,open_history_blob,release_history_blob
     use studio_project_stream, only: remaining_file_units,integer_units
     use studio_units, only: valid_unit_id
-    use studio_materials, only: material_library,read_materials,write_materials,read_light,write_light, &
+    use studio_materials, only: material_library,read_materials,write_materials,read_light,write_light,display_version, &
         read_material_maps,write_material_maps
     implicit none(type, external)
     private
@@ -44,7 +44,7 @@ contains
             call write_materials(unit,values%library,status)
             if(status==0)call write_material_maps(unit,values%library,status,version=12)
         end if
-        if(status==0.and.allocated(values%light))call write_light(unit,values%light,status,extended=.true.)
+        if(status==0.and.allocated(values%light))call write_light(unit,values%light,status,display_version)
         if(status==0.and.allocated(values%frames))call write_frames(unit,values%frames,status)
         close(unit,iostat=closed)
         saved=status==0.and.closed==0
@@ -81,7 +81,7 @@ contains
         if(status==0)then
             if(has_light)then
                 allocate(values%light)
-                call read_light(unit,values%light,status,extended=.true.)
+                call read_light(unit,values%light,status,display_version)
             end if
         end if
         if(status==0.and.remaining_file_units(unit)>0)then

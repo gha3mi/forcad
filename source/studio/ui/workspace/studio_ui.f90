@@ -1260,13 +1260,16 @@ module studio_ui
             type(debug), optional, intent(out) :: diagnostic
         end subroutine apply_geometry_transform
 
-        module subroutine set_workspace_lighting(s,changed,error,exposure,intensity,direction,reset,point,position,range)
+        module subroutine set_workspace_lighting(s,changed,error,exposure,intensity,direction,reset,point,position,range, &
+                hdr,white_balance,compression,transfer)
             implicit none(type, external)
             type(studio_t),intent(inout),target :: s
             logical,intent(out) :: changed
             character(:),allocatable,intent(out) :: error
             real(dp),intent(in),optional :: exposure,intensity,direction(3),position(3),range
-            logical,intent(in),optional :: reset,point
+            logical,intent(in),optional :: reset,point,hdr
+            real(dp),intent(in),optional :: white_balance(3),compression
+            integer,intent(in),optional :: transfer
         end subroutine set_workspace_lighting
 
         module subroutine set_workspace_material(s,changed,error,rgb,opacity,metallic,roughness,reset, &

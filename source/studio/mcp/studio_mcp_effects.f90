@@ -442,6 +442,8 @@ contains
         if(action=='lighting')then
             text='Project lighting'
             if(args%boolValue('reset'))text='Reset project lighting'
+            text=text//field(args,'hdr','HDR')//field(args,'white_balance','RGB gains')// &
+                field(args,'compression','Highlight compression')//field(args,'transfer','Output transfer')
             if(args%contains('exposure'))text=text//field(args,'exposure')//' stops'
             text=text//field(args,'intensity','Key intensity')//field(args,'direction','Camera direction')// &
                 field(args,'light_type')//field(args,'position')//field(args,'range','Half intensity at')// &

@@ -10,7 +10,7 @@ module studio_live_viewport
     use forcad, only: coordinate_frame
     use qt, only: QColor, QFont, QImage, QPainter, QPainterPath, QPen, QPainter_Antialiasing, Qt_AlignCenter, Qt_DashLine, Qt_DotLine, &
         Qt_NoPen, Qt_SolidLine
-    use studio_state, only: studio_t, dp,mesh_layer,mesh_lattice,viewport_wireframe,viewport_workload_t,viewport_stages_t
+    use studio_state, only: studio_t, dp,mesh_layer,mesh_lattice,viewport_wireframe,viewport_workload_t,viewport_stages_t,viewport_radiance_t
     use studio_construction_draft, only: draft_outline
     use studio_edit_history, only: document_undo_stamp
     use studio_commands, only: parameter_lines_layer
@@ -94,7 +94,8 @@ contains
         call image%delete()
     end function save_viewport_image
 
-    subroutine paint_live_viewport(painter,s,width,height,frame_camera,paths,workload,stages)
+    subroutine paint_live_viewport(painter,s,width,height,frame_camera,paths,workload,stages,radiance)
+        type(viewport_radiance_t),optional,intent(inout) :: radiance
         type(viewport_stages_t),optional,intent(out) :: stages
         type(viewport_workload_t),optional,intent(out) :: workload
         type(interface_path),allocatable,optional,intent(out) :: paths(:)
@@ -187,7 +188,7 @@ contains
         if(s%mesh_view==mesh_layer)call paint_mesh_layer_guides(painter,s,mesh_parts,navigating=navigating)
         if(present(stages))call system_clock(start)
         call paint_viewport_geometry(painter,s,camera,objects,mesh_parts,nint(width),nint(height),mesh_coverage,navigating, &
-            display_quads,stages)
+            display_quads,stages,radiance)
         if(present(stages))call system_clock(split)
         if(present(workload))then
             workload%projected_points=patch_points

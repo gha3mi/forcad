@@ -699,7 +699,9 @@ module studio_mcp_schema
         '(nonzero vector toward the key in camera coordinates: +X right, +Y down, +Z toward viewer). '// &
         'Set light_type to camera or point. A position (XYZ) or positive range switches to point. '// &
         'Range halves key intensity at that distance. Use frame or working_frame for position, unit for position or range. '// &
-        'Direction switches back to camera. Reset with reset=true alone. Inspect via inspect_view. '// &
+        'Direction switches back to camera. Enable hdr=true for white_balance (RGB gains, 1 neutral), '// &
+        'compression (highlight roll-off) and transfer (srgb or linear). Use hdr=false for standard CAD shading. '// &
+        'Reset lighting and output with reset=true alone. Inspect via inspect_view. '// &
         'Use action texture with name to map an existing project image. Read texture.id from inspect scope materials. '// &
         'Set texture_id to that ID, omit to adjust the current mapping or use 0 alone to clear it. No paths or image uploads. '// &
         'Or supply field instead of texture_id. Map u,v in [0,1] and Numbers to linear intensity [0,1], e.g. frac(Bands*u). '// &
@@ -728,6 +730,9 @@ module studio_mcp_schema
 
     character(*), parameter :: spatial_maps='"planar","cylindrical","spherical","box","triplanar"'
     character(*), parameter :: tool_set_material_suffix = &
+        '"hdr":{"type":"boolean"},"transfer":{"type":"string","enum":["srgb","linear"]},'// &
+        '"white_balance":{"type":"array","items":{"type":"number","minimum":0,"maximum":8},"minItems":3,"maxItems":3},'// &
+        '"compression":{"type":"number","minimum":0,"maximum":1},'// &
         '"light_type":{"type":"string","enum":["camera","point"]},"position":'//construct_xyz//','// &
         '"range":{"type":"number","exclusiveMinimum":0},"field":{"type":"string","minLength":1,"maxLength":256},'// &
         '"texture_id":{"type":"integer","minimum":0,"maximum":2147483647},'// &
@@ -766,11 +771,15 @@ module studio_mcp_schema
         '"then":{"maxProperties":3,"description":"Clear a texture using only action, name and texture_id 0."}}]}},'// &
         '{"if":{"required":["action"],"properties":{"action":{"enum":["lighting"]}}},"then":{'// &
         '"propertyNames":{"enum":["action","light_type","position","range","direction","exposure","intensity","reset",'// &
+        '"hdr","white_balance","compression","transfer",'// &
         '"frame","working_frame","unit"]},'//exclusive_frame//','// &
         '"anyOf":[{"required":["light_type"]},{"required":["position"]},{"required":["range"]},'// &
-        '{"required":["direction"]},{"required":["exposure"]},{"required":["intensity"]},{"required":["reset"]}],'// &
+        '{"required":["direction"]},{"required":["exposure"]},{"required":["intensity"]},{"required":["reset"]},'// &
+        '{"required":["hdr"]},{"required":["white_balance"]},{"required":["compression"]},{"required":["transfer"]}],'// &
         '"dependentRequired":{"frame":["position"],"working_frame":["position"]},'// &
         '"allOf":[{"if":{"required":["unit"]},"then":{"anyOf":[{"required":["position"]},{"required":["range"]}]}},'// &
+        '{"if":{"anyOf":[{"required":["white_balance"]},{"required":["compression"]},{"required":["transfer"]}]},'// &
+        '"then":{"properties":{"hdr":{"type":"boolean","const":true}}}},'// &
         '{"if":{"required":["direction"]},"then":{"properties":{"light_type":{"type":"string","enum":["camera"]}}}},'// &
         '{"if":{"anyOf":[{"required":["position"]},{"required":["range"]}]},'// &
         '"then":{"properties":{"light_type":{"type":"string","enum":["point"]}},"not":{"required":["direction"]}}}]}},'// &

@@ -35,7 +35,7 @@ program studio_benchmark
     real(dp) :: camera(5),start_scale
     integer :: repeats,unit,width,height,status,patches(3),projection,stage_unit
     integer(int64) :: rate,peak
-    logical :: started,mesh_visible,field,patch_local
+    logical :: started,mesh_visible,field,patch_local,hdr
     character(:),allocatable :: light
 
     started=.false.
@@ -60,6 +60,7 @@ program studio_benchmark
     call load_project_workspace(scene,directory%path()//'/input.fcad',error,project_directory=directory%path())
     if(len(error)>0)call fail(error)
     if(projection>=0.or.len(light)>0)call apply_finish()
+    if(hdr)scene%document%scene%light%hdr=.true.
     scene%interactive_quality=.false.
     scene%viewport_quality=quality_presentation
     scene%viewport_style=viewport_shaded
@@ -93,6 +94,7 @@ contains
         filter='all'
         projection=-1
         field=.false.
+        hdr=.false.
         patch_local=.false.
         light=''
         repeats=3
@@ -106,12 +108,13 @@ contains
                 print '(a)', 'studio_benchmark [--project FILE] [--case all|fit|close] [--repeat N]', &
                     '                 [--csv NEW_FILE] [--stages NEW_FILE] [--capture NEW_DIRECTORY]', &
                     '                 [--texture uv|planar|cylindrical|spherical|box|triplanar|uvw]', &
-                    '                 [--field] [--patch-local] [--light camera|point]', &
+                    '                 [--field] [--patch-local] [--light camera|point] [--hdr]', &
                     'Defaults to Chess, both views, three measured passes after warm-up.', &
                     'Stage CSV reports wall times and separate band_* totals summed across concurrent workers.'
                 stop
             end if
-            if(key=='--field'.or.key=='--patch-local')then
+            if(key=='--field'.or.key=='--patch-local'.or.key=='--hdr')then
+                if(key=='--hdr')hdr=.true.
                 if(key=='--field')field=.true.
                 if(key=='--patch-local')patch_local=.true.
                 i=i+1
@@ -247,6 +250,7 @@ contains
         if(field)project_name=project_name//' [field]'
         if(patch_local)project_name=project_name//' [patch local]'
         if(len(light)>0)project_name=project_name//' ['//light//' light]'
+        if(scene%document%scene%light%hdr)project_name=project_name//' [HDR]'
         mesh_visible=has_visible_meshes(scene)
         patches=0
         do kind=1,size(patches)

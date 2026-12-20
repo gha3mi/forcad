@@ -249,6 +249,8 @@ contains
         call check_surface_material(ut,ti)
         call check_material_light(ut,ti)
         call check_point_light(ut,ti)
+        call check_hdr_display(ut,ti)
+        call check_hdr_raster(ut,ti)
         call check_texture(ut,ti)
         call check_projections(ut,ti)
         call check_patch_attachment(ut,ti)
@@ -536,6 +538,192 @@ contains
             group='forcad_raster',res=ok.and.all(colors==reference),expected=.true.)
         ti=ti+1
     end subroutine check_point_light
+
+    subroutine check_hdr_display(ut,ti)
+        use forcad_raster, only: raster_light,display_input,display_color,transfer_srgb,transfer_linear, &
+            grid_lighting,shade_grid_colors
+        use forcad_texture, only: srgb_to_linear,linear_to_srgb
+        use, intrinsic :: ieee_arithmetic, only: ieee_is_finite,ieee_value,ieee_quiet_nan
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        real(real64),parameter :: one=1.0_real64,zero=0.0_real64,tol=1.0e-12_real64
+        real(real64),parameter :: gray(3)=0.18_real64,black(3)=zero,white(3)=255*one
+        type(raster_light) :: light
+        type(grid_lighting) :: lighting
+        real(real64) :: input(3),grid(3,4),nan,encoded(0:255)
+        real(real64),allocatable :: reference(:,:),colors(:,:)
+        integer :: i
+        logical :: ok
+
+        encoded=[(real(i,real64),i=0,255)]
+        ok=maxval(abs(linear_to_srgb(srgb_to_linear(encoded))-encoded))<tol
+        ok=ok.and.abs(srgb_to_linear(127.5_real64)-0.214041140482233_real64)<tol
+        light=raster_light(hdr=.true.,transfer=transfer_srgb,compression=zero)
+        ok=ok.and.all(display_color(black,light)==zero)
+        call ut%test(ti)%check(name='sRGB round trips every byte and encodes neutral 18 percent gray as 118', &
+            group='forcad_raster',res=ok.and.all(nint(display_color(gray,light))==118),expected=.true.)
+        ti=ti+1
+
+        nan=ieee_value(one,ieee_quiet_nan)
+        ok=all(ieee_is_finite(display_color([nan,zero,one],light)))
+        light%compression=nan
+        ok=ok.and..not.light%valid()
+        light%compression=2
+        ok=ok.and..not.light%valid()
+        light%compression=one
+        light%white_balance=[zero,one,8*one]
+        ok=ok.and.light%valid()
+        light%white_balance(1)=nan
+        ok=ok.and..not.light%valid()
+        light%white_balance(1)=-one
+        ok=ok.and..not.light%valid()
+        light%white_balance(1)=9
+        ok=ok.and..not.light%valid()
+        light%white_balance=one
+        light%transfer=-1
+        call ut%test(ti)%check(name='Display settings reject invalid gains, compression and transfer and contain nonfinite input', &
+            group='forcad_raster',res=ok.and..not.light%valid(),expected=.true.)
+        ti=ti+1
+
+        light=raster_light(hdr=.true.,white_balance=[one,one/2,2*one],compression=0.5_real64,transfer=transfer_linear)
+        input=display_input(gray,light)
+        ok=maxval(abs(input-gray*light%white_balance))<tol
+        light%exposure=one
+        ok=ok.and.maxval(abs(display_input(gray,light)-2*input))<tol
+        call ut%test(ti)%check(name='One exposure stop doubles white-balanced light before highlight compression', &
+            group='forcad_raster',res=ok.and.maxval(abs(display_color(gray,light)-510*input/(1+input)))<tol,expected=.true.)
+        ti=ti+1
+
+        grid(1,:)=[0,1,0,1]
+        grid(2,:)=[0,0,1,1]
+        grid(3,:)=2
+        lighting=grid_lighting(one,white,black,zero,metallic=one,roughness=zero)
+        lighting%light=raster_light(hdr=.true.,direction=[zero,zero,one])
+        call shade_grid_colors(grid,[2,2],lighting,reference)
+        lighting%amount=one
+        light%direction=lighting%light%direction
+        lighting%light=light
+        call shade_grid_colors(grid,[2,2],lighting,colors)
+        ok=all(ieee_is_finite(colors)).and.minval(colors)>one
+        call ut%test(ti)%check(name='Mirror radiance above one is independent of UI tint and display settings', &
+            group='forcad_raster',res=ok.and.all(colors==reference),expected=.true.)
+        ti=ti+1
+    end subroutine check_hdr_display
+
+    subroutine check_hdr_raster(ut,ti)
+        use forcad_raster, only: raster_light,transfer_linear,transfer_srgb,face_raster,radiance_pixel,display_row,grid_lighting
+        use forcad_texture, only: texture_quad,texture_binding,raster_texture,raster_mapping,bind_texture, &
+            map_texture_quad,texture_color
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        real(real64),parameter :: one=1.0_real64,zero=0.0_real64,bright(3)=[real(real64)::4,2,1]
+        type(face_raster) :: buffer
+        type(raster_light) :: light
+        type(radiance_pixel) :: row(1)
+        type(grid_lighting) :: lighting
+        type(texture_binding) :: binding
+        type(texture_quad) :: quad
+        type(raster_texture) :: image(1)
+        real(real64) :: face(3,4),colors(3,4),sample(3)
+        integer(int32) :: pixel(1),gradient(2)
+        integer :: level
+        logical :: ok
+
+        face(1,:)=[0,1,1,0]
+        face(2,:)=[0,0,1,1]
+        face(3,:)=2
+        colors=spread(bright,2,4)
+        light=raster_light(hdr=.true.,compression=zero,transfer=transfer_linear)
+        call buffer%initialize(1,1,sample_count=1,display=light)
+        call buffer%shaded_quad(face,colors,255)
+        call buffer%resolve_row(1,pixel,linear=row)
+        ok=ibits(pixel(1),0,24)==int(z'FFFFFF',int32).and.buffer%depth_at(zero,zero)==2
+        light%exposure=-3
+        call display_row(row,light,pixel)
+        ok=ok.and.ibits(pixel(1),0,24)==int(z'804020',int32)
+        light%exposure=zero
+        call display_row(row,light,pixel)
+        call ut%test(ti)%check(name='A cached radiance row recovers clipped highlights without shading again', &
+            group='forcad_raster',res=ok.and.ibits(pixel(1),0,24)==int(z'FFFFFF',int32),expected=.true.)
+        ti=ti+1
+
+        ! All four corners fit in the same integer bin, but their linear intensities differ.
+        call buffer%initialize(2,1,sample_count=1,display=light)
+        face(1,:)=[0,2,2,0]
+        colors=spread([one,3*one,3*one,one]/8,1,3)
+        call buffer%shaded_quad(face,colors,255)
+        call buffer%resolve_row(1,gradient)
+        ok=all(ibits(gradient,0,24)==[48,80]*65793)
+
+        ! Adjacent white and black halves form a single pixel of half intensity before sRGB encoding.
+        light%transfer=transfer_srgb
+        call buffer%initialize(1,1,sample_count=16,display=light)
+        face(1,:)=[zero,one/2,one/2,zero]
+        colors=one
+        call buffer%shaded_quad(face,colors,255)
+        face(1,:)=face(1,:)+one/2
+        colors=zero
+        call buffer%shaded_quad(face,colors,255)
+        call buffer%resolve_row(1,pixel)
+        ok=ok.and.ibits(pixel(1),24,8)==255.and.ibits(pixel(1),0,24)==188*65793
+        call ut%test(ti)%check(name='Interpolation and antialiasing resolve in linear light before display conversion', &
+            group='forcad_raster',res=ok,expected=.true.)
+        ti=ti+1
+
+        face(1,:)=[0,3,3,0]
+        face(2,:)=[0,0,3,3]
+        image(1)%pixels=reshape([0_int32,16777215_int32],[2,1])
+        call image(1)%prepare()
+        call bind_texture(binding,1,raster_mapping(),[2,2],highlight=bright)
+        call map_texture_quad(binding,image,face,1,1,quad,level)
+        sample=texture_color(quad,image(1)%pixels,[one/2,one/2],bright,linear_light=.true.)
+        call ut%test(ti)%check(name='Texture filtering preserves bright linear light and leaves selection tint to the UI', &
+            group='forcad_raster',res=level==0.and.all(sample==bright/2),expected=.true.)
+        ti=ti+1
+
+        ! Sample the middle of the image with 50 percent opacity. A missing texture would encode white.
+        face(:2,:)=face(:2,:)-1
+        colors=one
+        call bind_texture(binding,1,raster_mapping(),[2,2])
+        call buffer%initialize(1,1,sample_count=1,display=light)
+        call buffer%shaded_quad(face,colors,128,texture=binding,base=1,images=image)
+        call buffer%resolve_row(1,pixel)
+        ok=ibits(pixel(1),24,8)==128.and.ibits(pixel(1),0,24)==94*65793
+        call ut%test(ti)%check(name='Translucent HDR textures retain opacity and premultiply after display conversion', &
+            group='forcad_raster',res=ok.and.buffer%depth_at(zero,zero)<zero,expected=.true.)
+        ti=ti+1
+
+        ! A half-strength red selection is a display annotation, not a light.
+        call buffer%initialize(1,1,sample_count=4,display=light)
+        lighting=grid_lighting(one,[one,one,one],[255*one,zero,zero],one/2,light=light)
+        colors=0
+        call buffer%shaded_quad(face,colors,255,lighting=lighting)
+        call buffer%resolve_row(1,pixel,linear=row)
+        ok=pixel(1)==int(z'FF800000',int32)
+        light%white_balance=0
+        light%exposure=8
+        call display_row(row,light,pixel)
+        call ut%test(ti)%check(name='Selection keeps its display color under exposure and white balance changes', &
+            group='forcad_raster',res=ok.and.pixel(1)==int(z'FF800000',int32),expected=.true.)
+        ti=ti+1
+
+        ! Mix a translucent white layer over black before applying the output transfer.
+        light=raster_light(hdr=.true.)
+        call buffer%initialize(1,1,sample_count=1,display=light)
+        call buffer%shaded_quad(face,colors,255)
+        face(3,:)=3
+        colors=1
+        call buffer%shaded_quad(face,colors,128)
+        call buffer%resolve_row(1,pixel)
+        ok=pixel(1)==int(z'FFBCBCBC',int32).and.buffer%depth_at(zero,zero)==2
+        call buffer%flat_quad(face,[17,90,201]*one,255)
+        call buffer%resolve_row(1,pixel,linear=row)
+        light%exposure=-8
+        call display_row(row,light,pixel)
+        call ut%test(ti)%check(name='HDR blends transparent light before transfer and leaves opaque mesh ink unchanged', &
+            group='forcad_raster',res=ok.and.pixel(1)==int(z'FF115AC9',int32).and.buffer%depth_at(zero,zero)==3,expected=.true.)
+        ti=ti+1
+    end subroutine check_hdr_raster
 
     subroutine check_texture(ut,ti)
         use forcad_raster, only: raster_texture,raster_mapping,move_texture,texture_binding,bind_texture, &

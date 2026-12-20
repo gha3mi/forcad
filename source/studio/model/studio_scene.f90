@@ -686,7 +686,7 @@ contains
         type(studio_property_values) :: before
 
         changed=.false.
-        error='Use exposure from -8 to 8, intensity from 0 to 8, a nonzero direction and a positive point-light range.'
+        error='Use ±8 stops, intensity and RGB gains from 0 to 8, compression from 0 to 1, a nonzero direction and positive range.'
         if(.not.light%valid())return
         error=''
         if(same_light(scene%light,light))return

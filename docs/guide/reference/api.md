@@ -220,6 +220,41 @@ Omitting `face` selects face 5, the surface at `w = 0`. Keep the default scale, 
 
 Pass `raster_light(point=.true., position=xyz, range=r)` as the `light` argument of `shade_sample_grid` with metallic or roughness set. Use the same coordinates as the projected grid for `xyz` (screen X and Y, model depth Z), a positive distance in model units for `r`, and pixels per model unit for `scale`. The point light has half its initial strength at distance `r`.
 
+## Redisplay a bright surface
+
+With `hdr=.true.`, `render_grid` accepts scene-linear `colors` instead of 0–255 display codes. A linear intensity of 1 represents reference white. Values above 1 survive texture filtering, blending and antialiasing. When using `lighting=`, set `lighting%light` to the same light as `display=` and supply the material base color in sRGB as usual.
+
+This example recovers a highlight by lowering exposure three stops. Only the display conversion runs a second time.
+
+```fortran
+program redisplay
+    use iso_fortran_env, only: real64, int32
+    use forcad_raster, only: face_raster, raster_light, radiance_pixel, &
+        render_grid, display_row, transfer_linear
+    implicit none
+    type(face_raster) :: buffer
+    type(raster_light) :: light
+    type(radiance_pixel) :: saved(1)
+    real(real64) :: grid(3,4), colors(3,4)
+    integer(int32) :: pixel(1)
+
+    grid(1,:) = [0,1,0,1]
+    grid(2,:) = [0,0,1,1]
+    grid(3,:) = 0
+    colors = spread([4,2,1], dim=2, ncopies=4)
+    light = raster_light(hdr=.true., transfer=transfer_linear)
+    call buffer%initialize(1, 1, display=light)
+    call render_grid(buffer, grid, 2, colors=colors)
+    call buffer%resolve_row(1, pixel, linear=saved)
+    print '(z6.6)', ibits(pixel(1), 0, 24)  ! FFFFFF
+    light%exposure = -3
+    call display_row(saved, light, pixel)
+    print '(z6.6)', ibits(pixel(1), 0, 24)  ! 804020
+end program redisplay
+```
+
+For linear RGB channel \(L\), white balance gain \(g\), exposure \(e\) in stops and compression \(c\), the display input is \(x = Lg2^e\). The display maps \(x/(1+cx)\) into the unit interval, then applies `transfer_srgb` or `transfer_linear`. Use `display_input` for the exposed values and `display_color` for unrounded output codes. Rebuild the saved rows when the scene, camera or light source changes.
+
 ## Diagnostics
 
 Check `patch%err%has_error()` before using a result. A warning can accompany a usable result. The ForDebug flag `%ok` is true only when the diagnostic is empty. Use `%has_warning()` or `%has_info()` to distinguish nonfatal notices. [Recover from a rejected edit](../fortran/handle-errors.html) shows how to reset an object before retrying.

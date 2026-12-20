@@ -915,7 +915,7 @@ contains
             use studio_multipatch_controls, only: multipatch_controls_t,multipatch_control_preview_t, &
                 read_document_multipatch_controls,preview_document_multipatch_controls,commit_document_multipatch_controls
             use studio_mcp_controls, only: control_approval_summary,edit_mcp_controls,preview_mcp_controls
-            type(studio_t),intent(inout) :: state
+            type(studio_t),intent(inout),target :: state
             integer,intent(in) :: group,mesh_id
             type(multipatch_controls_t) :: initial,edited,readback
             type(multipatch_control_preview_t) :: preview
@@ -1474,7 +1474,7 @@ contains
         end subroutine check_assistant_assembly_inspection
 
         subroutine check_assistant_mesh_preview()
-            type(studio_t) :: studio
+            type(studio_t),target :: studio
             type(QJsonDocument) :: json
             type(QJsonObject) :: args,result,row
             type(QJsonArray) :: page
@@ -2084,7 +2084,7 @@ contains
             type(QJsonObject) :: schema,object,response,cause
             type(QJsonDocument) :: json
             type(QJsonValue) :: arguments
-            type(studio_t),allocatable :: state
+            type(studio_t),allocatable,target :: state
             character(:),allocatable :: problem
             integer :: i
             character(*),parameter :: point='{"op":"point","name":"Start","origin":[0,0,0]}'

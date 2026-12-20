@@ -13,6 +13,7 @@ Studio saves the oldest format that preserves the project. Each referenced image
 
 | Project data | Minimum format |
 | --- | ---: |
+| [HDR output or retained custom display settings](../reference/studio.html#adjust-hdr-output) | 13 |
 | [Spatial textures anchored to a multipatch member](../reference/studio.html#map-a-texture) | 12 |
 | [Patch-local spatial textures](../reference/studio.html#map-a-texture) | 11 |
 | [Volume UVW fields](../reference/studio.html#follow-a-volume-across-its-faces) | 10 |

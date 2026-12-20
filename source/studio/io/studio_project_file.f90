@@ -15,6 +15,7 @@ module studio_project_file
     use studio_property_stream, only: appearance_fields,valid_appearance
     use studio_materials, only: material_definition,material_count,material_slots,write_materials,read_materials, &
         resolve_materials,resolve_definition,resolve_field,material_is_driven,valid_links,read_light,write_light,same_light,has_position, &
+        same_output,display_version, &
         write_material_maps,read_material_maps
     use studio_textures, only: read_textures,write_textures,texture_count,texture_exists,texture_dimensions
     use studio_multipatch, only: multipatch_draft
@@ -56,7 +57,7 @@ module studio_project_file
     end type patch_record
 
     character(*), parameter :: signature='ForCAD Studio project'
-    integer, parameter :: version=12,endian_marker=int(z'01020304')
+    integer, parameter :: version=display_version,endian_marker=int(z'01020304')
     ! Versions 4 onward use the same per-patch appearance record.
     integer, parameter :: fields_by_version(version)=[5,5,7,spread(appearance_fields,1,version-3)]
 
@@ -325,6 +326,8 @@ contains
         type(studio_patch_catalog),intent(in),optional :: catalog
         integer :: kind,id
 
+        number=display_version
+        if(.not.same_output(scene%light,raster_light()))return
         number=image_version(scene)
         if(number>0)return
         number=5
@@ -374,7 +377,7 @@ contains
             if(status/=0)return
         end if
         if(file_version>=5)then
-            call write_light(unit,scene%light,status,file_version>=8)
+            call write_light(unit,scene%light,status,file_version)
             if(status/=0)return
         end if
         if(file_version>=6)then
@@ -558,7 +561,7 @@ contains
         end if
         if(file_version>=5)then
             error='Invalid or incomplete project lighting.'
-            call read_light(unit,scene%light,status,file_version>=8)
+            call read_light(unit,scene%light,status,file_version)
             if(status/=0)return
         end if
         if(file_version>=6)then

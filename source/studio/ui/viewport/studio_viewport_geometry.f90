@@ -3,12 +3,12 @@ module studio_viewport_geometry
     use studio_scene, only: default_material_rgb,effective_material_id,texture_anchor_frame
     use studio_viewport_transform, only: transform_drag_matches
     use studio_textures, only: texture_exists
-    use studio_materials, only: studio_material
-    use forcad_raster, only: texture_binding,bind_texture,raster_light
+    use studio_materials, only: studio_material,same_illumination
+    use forcad_raster, only: texture_binding,bind_texture,raster_light,display_row
     use forcad_raster, only: render_grid,grid_lighting,shade_grid_colors,bounds_occluded,raster_order,prepare_raster_order
     use, intrinsic :: iso_fortran_env, only: int8,int64
     use qt, only: QColor,QPainter,QPen,Qt_NoPen
-    use studio_state, only: studio_t,dp,mesh_lattice,viewport_wireframe,scene_patch_drawn,studio_mesh_count,viewport_stages_t
+    use studio_state, only: studio_t,dp,mesh_lattice,viewport_wireframe,scene_patch_drawn,studio_mesh_count,viewport_stages_t,viewport_radiance_t
     use studio_workspace_selection, only: mesh_in_selection
     use studio_selection, only: selection_mesh
     use studio_viewport_camera, only: viewport_camera,project_vertex,viewport_sample_count,viewport_raster_step,viewport_preview_raster, &
@@ -29,6 +29,9 @@ module studio_viewport_geometry
     integer,parameter :: dense_preview_patches=1024
     integer,parameter :: parallel_face_count=256,parallel_raster_work=150000,rows_per_band=32
 
+    ! Enough for one resolved UHD image. A larger viewport still renders in bounded bands.
+    integer(int64),parameter :: radiance_budget=160_int64*1024*1024
+
     type :: shared_placement
         type(coordinate_frame) :: frame
         logical :: ready=.false.,valid=.false.
@@ -46,6 +49,7 @@ module studio_viewport_geometry
     end type face_batch
 
     type :: face_colors
+        type(grid_lighting),allocatable :: overlay
         real(dp),allocatable :: rgb(:,:)
         integer :: opacity=255,batch=0
     end type face_colors
@@ -69,7 +73,8 @@ contains
         end do
     end subroutine mark_unmeshed_patches
 
-    subroutine paint_viewport_geometry(painter,s,camera,objects,parts,width,height,mesh_coverage,navigating,display_quads,stages)
+    subroutine paint_viewport_geometry(painter,s,camera,objects,parts,width,height,mesh_coverage,navigating,display_quads,stages,radiance)
+        type(viewport_radiance_t),optional,intent(inout) :: radiance
         type(viewport_stages_t),optional,intent(inout) :: stages
         type(QPainter),intent(inout) :: painter
         type(studio_t),intent(in) :: s
@@ -98,7 +103,7 @@ contains
         integer :: capacity,used,transparent_count,object,part,side,primitive,counts(3),lower(2),upper(2),pixel_step
         integer :: threads,bands,band,band_height,extent(2)
         integer :: samples,last_curve
-        logical :: failed,has_sections
+        logical :: failed,has_sections,capture,parallel
         real(dp) :: bias,mesh_spacing,patch_y(2,size(objects))
         logical :: cad_fill(size(objects)),wireframe,overview,light,motion,translucent_faces
         logical,allocatable :: selected_mesh(:)
@@ -108,6 +113,16 @@ contains
         if(size(objects)+size(parts)==0)return
         motion=.false.
         if(present(navigating))motion=navigating
+        key=s%document%scene%light
+        capture=.false.
+        if(present(radiance))then
+            capture=key%hdr.and..not.motion.and.s%viewport_style/=viewport_wireframe
+            if(capture.and.radiance%valid)then
+                call redisplay(radiance)
+                if(radiance%reused)return
+            end if
+            radiance%valid=.false.
+        end if
         if(present(mesh_coverage))then
             call mark_unmeshed_patches(objects,mesh_coverage,cad_fill)
         else
@@ -138,7 +153,6 @@ contains
         call viewport_geometry_bounds(objects,parts,[width,height],lower,upper,patch_y,patch_bounds,mesh_bounds)
         if(any(lower>=upper))return
         ! Project the world-space source once. Opaque bands and transparent faces share this snapshot.
-        key=s%document%scene%light
         if(key%point)key%position=project_vertex(camera,key%position)
         light=viewport_preview_raster(s)
         mesh_spacing=merge(9.0_dp,4.0_dp,motion)
@@ -196,6 +210,12 @@ contains
                 end if
             end associate
         end do
+        ! Mesh ink and curves are display colors. With no shaded CAD faces,
+        ! keep the ordinary coverage resolve and skip both HDR buffers.
+        if(batch_count==0)then
+            key%hdr=.false.
+            capture=.false.
+        end if
         if(mapped_faces>0)call bind_visible_textures()
         if(.not.light.and.batch_count>=64.and.grid_face_count>=parallel_face_count)call order_grid_faces()
         threads=viewport_thread_count(merge(8,4,.not.light.and.grid_face_count+capacity>=parallel_raster_work))
@@ -262,12 +282,16 @@ contains
         end if
         failed=.false.
         if(present(stages))call system_clock(raster_start)
-        if((pixel_step==1.or.grid_face_count+used>=parallel_face_count).and. &
-            (product(real(upper-lower,dp))>=parallel_raster_work.or.(.not.light.and.grid_face_count+used>=parallel_raster_work)))then
+        parallel=(pixel_step==1.or.grid_face_count+used>=parallel_face_count).and. &
+            (product(real(upper-lower,dp))>=parallel_raster_work.or.(.not.light.and.grid_face_count+used>=parallel_raster_work))
+        if(parallel.or.key%hdr)then
+            ! Keep the extra multisample storage local to each band, even for small HDR images.
+            if(.not.parallel)threads=1
             band_height=min(max(1,rows_per_band*4/max(4,samples)),(extent(2)+2*threads-1)/(2*threads))
             bands=1+(extent(2)-1)/band_height
             call frame%create(extent)
             if(associated(frame%pixels))then
+                if(capture)call reserve_radiance(radiance)
                 if(transparent_count>0)call index_transparent_faces()
                 if(present(stages))allocate(band_ticks(size(stages%bands),bands))
                 !$omp parallel do default(none) schedule(dynamic,1) num_threads(threads) shared(bands,band_height,extent) reduction(.or.:failed)
@@ -281,6 +305,7 @@ contains
             end if
             call frame%release()
             if(.not.failed)then
+                if(capture)radiance%valid=.true.
                 if(present(stages))call finish_raster()
                 return
             end if
@@ -290,6 +315,60 @@ contains
         call paint_band(failed,1)
         if(present(stages))call finish_raster()
     contains
+        subroutine redisplay(cache)
+            type(viewport_radiance_t),intent(inout) :: cache
+            integer :: row,span(2)
+
+            ! Only an explicit display request reaches this point. Check the physical light
+            ! and projection too, since the same lighting editor also moves the source.
+            if(.not.same_illumination(cache%light,key))return
+            if(any(cache%revisions/=[s%document%document_revision,s%document%mesh_generation]))return
+            if(any(cache%projection/=[camera%center,camera%screen,camera%scale,reshape(camera%basis,[9])]))return
+            if(cache%samples/=viewport_sample_count(s))return
+            if(present(stages))call system_clock(raster_start)
+            span=shape(cache%pixels)
+            call frame%create(span)
+            if(associated(frame%pixels))then
+                !$omp parallel do default(none) schedule(static) shared(cache,key,frame,span) &
+                !$omp if(product(span)>=parallel_raster_work) num_threads(viewport_thread_count(8))
+                do row=1,span(2)
+                    call display_row(cache%pixels(:,row),key,frame%pixels(:span(1),row))
+                end do
+                !$omp end parallel do
+                call frame%draw(painter,cache%origin,span,cache%step)
+                display_quads=cache%display_quads
+                cache%reused=.true.
+            end if
+            call frame%release()
+            if(present(stages))then
+                call system_clock(raster_end)
+                stages%raster=raster_end-raster_start
+            end if
+        end subroutine redisplay
+
+        subroutine reserve_radiance(cache)
+            type(viewport_radiance_t),intent(inout) :: cache
+            integer :: status
+
+            capture=.false.
+            if(allocated(cache%pixels))then
+                if(any(shape(cache%pixels)/=extent))deallocate(cache%pixels)
+            end if
+            if(.not.allocated(cache%pixels))then
+                if(product(int(extent,int64))>radiance_budget/(storage_size(cache%pixels)/8))return
+                allocate(cache%pixels(extent(1),extent(2)),stat=status)
+                if(status/=0)return
+            end if
+            cache%light=s%document%scene%light
+            cache%revisions=[s%document%document_revision,s%document%mesh_generation]
+            cache%projection=[camera%center,camera%screen,camera%scale,reshape(camera%basis,[9])]
+            cache%origin=lower
+            cache%step=pixel_step
+            cache%samples=samples
+            cache%display_quads=display_quads
+            capture=.true.
+        end subroutine reserve_radiance
+
         subroutine finish_raster()
             call system_clock(raster_end)
             stages%raster=raster_end-raster_start
@@ -307,7 +386,7 @@ contains
 
             if(present(stages))call system_clock(ticks(1))
             call buffer%initialize(upper(1)-lower(1),upper(2)-lower(2),lower(1),lower(2), &
-                pixel_step=pixel_step,rows=rows,sample_count=samples)
+                pixel_step=pixel_step,rows=rows,sample_count=samples,display=key)
             if(.not.buffer%ready())then
                 failed=.true.
                 return
@@ -344,9 +423,15 @@ contains
             call paint_patch_edges(buffer,rows)
             if(present(stages))call system_clock(ticks(4))
             if(present(rows))then
-                do y=rows(1),rows(2)
-                    call buffer%resolve_row(y-rows(1)+1,frame%pixels(:extent(1),y))
-                end do
+                if(capture)then
+                    do y=rows(1),rows(2)
+                        call buffer%resolve_row(y-rows(1)+1,frame%pixels(:extent(1),y),linear=radiance%pixels(:,y))
+                    end do
+                else
+                    do y=rows(1),rows(2)
+                        call buffer%resolve_row(y-rows(1)+1,frame%pixels(:extent(1),y))
+                    end do
+                end if
             else
                 call buffer%paint(painter)
             end if
@@ -652,6 +737,7 @@ contains
                 colors%opacity=batches(index)%opacity
                 colors%batch=index
                 lighting=face_lighting(s,patch,face,camera%scale,key,associated(batches(index)%texture))
+                if(key%hdr.and.lighting%amount>0)colors%overlay=lighting
                 call projected_face_axes(patch,face,axes,face_counts)
                 if(patch%kind==3)then
                     call shade_grid_colors(patch%boundary(face)%points,face_counts,lighting,colors%rgb)
@@ -730,7 +816,7 @@ contains
                 associate(colors=>shading(quad%face,quad%object))
                     rgb=colors%rgb(:,quad%vertices)
                     call buffer%shaded_quad(points,rgb,opacity,rows,batches(colors%batch)%texture, &
-                        quad%vertices(1),s%document%scene%textures%items)
+                        quad%vertices(1),s%document%scene%textures%items,lighting=colors%overlay)
                 end associate
             else
                 picked=cell_selected(quad%mesh_part,quad%mesh_cell)

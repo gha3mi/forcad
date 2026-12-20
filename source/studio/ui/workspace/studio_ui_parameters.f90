@@ -451,7 +451,7 @@ contains
     ! focus-out order. Existing rows still create editors only on demand.
     subroutine draft_editors(s,opened)
         use, intrinsic :: iso_c_binding, only: c_int
-        type(studio_t),intent(inout),target :: s
+        type(studio_t),intent(inout) :: s
         logical,intent(in) :: opened
         type(QLineEdit) :: field
         type(QtfEventFilter) :: keys
@@ -462,15 +462,15 @@ contains
             do column=0,1
                 call studio_persistent_editor(v%table%ptr,row,column,merge(1_c_int,0_c_int,opened))
             end do
-            if(.not.opened)return
+            if(.not.opened.or..not.associated(s%callback%workspace))return
             call field%attach(studio_table_editor(v%table%ptr,row,0))
             if(field%isNull())return
             if(field%objectName()/='studioParameterName')then
                 call field%setObjectName('studioParameterName')
                 keys=QtfEventFilter(field)
-                call keys%keyPressEvent%connect(draft_key,s)
+                call keys%keyPressEvent%connect(draft_key,s%callback%workspace)
             end if
-            call expression_editor(s,row,field)
+            call expression_editor(s%callback%workspace,row,field)
         end associate
     end subroutine
 

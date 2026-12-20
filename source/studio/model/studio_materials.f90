@@ -46,18 +46,31 @@ module studio_materials
     public :: material_slots,material_count,material_id,valid_material_name,same_library,valid_links
     public :: write_materials,read_materials,import_materials,resolve_materials,resolve_definition,append_material
     public :: same_mapping,read_material_maps,write_material_maps,scaled_mapping
-    public :: has_position,valid_material_fields,material_parameter,same_light,write_light,read_light
+    integer,parameter,public :: display_version=13
+    public :: has_position,valid_material_fields,material_parameter,same_light,same_output,same_illumination,write_light,read_light
 
 contains
 
     pure logical function same_light(a,b) result(same)
         type(raster_light),intent(in) :: a,b
 
-        ! Rescaling a direction can change its normalized components by a few ulps.
-        same=abs(a%exposure-b%exposure)<=0.and.abs(a%intensity-b%intensity)<=0.and. &
-            maxval(abs(a%direction-b%direction))<=8*epsilon(a%exposure).and.(a%point.eqv.b%point).and. &
-            all(a%position==b%position).and.a%range==b%range
+        same=a%exposure==b%exposure.and.same_illumination(a,b).and.same_output(a,b)
     end function same_light
+
+    pure logical function same_illumination(a,b) result(same)
+        type(raster_light),intent(in) :: a,b
+
+        ! Rescaling a direction can change its normalized components by a few ulps.
+        same=a%intensity==b%intensity.and.maxval(abs(a%direction-b%direction))<=8*epsilon(a%exposure).and. &
+            (a%point.eqv.b%point).and.all(a%position==b%position).and.a%range==b%range
+    end function same_illumination
+
+    pure logical function same_output(a,b) result(same)
+        type(raster_light),intent(in) :: a,b
+
+        same=(a%hdr.eqv.b%hdr).and.a%transfer==b%transfer.and.a%compression==b%compression.and. &
+            all(a%white_balance==b%white_balance)
+    end function same_output
 
     pure logical function has_position(light)
         type(raster_light),intent(in) :: light
@@ -65,36 +78,46 @@ contains
         has_position=light%point.or.any(light%position/=0).or.light%range/=1
     end function
 
-    subroutine write_light(unit,light,status,extended)
+    subroutine write_light(unit,light,status,version)
         integer,intent(in) :: unit
         type(raster_light),intent(in) :: light
         integer,intent(out) :: status
-        logical,intent(in) :: extended
+        integer,intent(in) :: version
 
         status=1
         if(.not.light%valid())return
-        if(.not.extended.and.has_position(light))return
+        if(version<8.and.has_position(light))return
+        if(version<display_version.and..not.same_output(light,raster_light()))return
         write(unit,iostat=status)light%exposure,light%intensity,light%direction
-        if(status/=0.or..not.extended)return
+        if(status/=0.or.version<8)return
         write(unit,iostat=status)merge(1,0,light%point),light%position,light%range
+        if(status/=0.or.version<display_version)return
+        write(unit,iostat=status)merge(1,0,light%hdr),light%white_balance,light%compression,light%transfer
         if(status/=0)return
     end subroutine write_light
 
-    subroutine read_light(unit,light,status,extended)
+    subroutine read_light(unit,light,status,version)
         integer,intent(in) :: unit
         type(raster_light),intent(out) :: light
         integer,intent(out) :: status
-        logical,intent(in) :: extended
-        integer :: point
+        integer,intent(in) :: version
+        integer :: point,hdr
 
         read(unit,iostat=status)light%exposure,light%intensity,light%direction
         if(status/=0)return
-        if(extended)then
+        if(version>=8)then
             read(unit,iostat=status)point,light%position,light%range
             if(status/=0)return
             status=1
             if(point<0.or.point>1)return
             light%point=point==1
+        end if
+        if(version>=display_version)then
+            read(unit,iostat=status)hdr,light%white_balance,light%compression,light%transfer
+            if(status/=0)return
+            status=1
+            if(hdr<0.or.hdr>1)return
+            light%hdr=hdr==1
         end if
         status=merge(0,1,light%valid())
     end subroutine read_light

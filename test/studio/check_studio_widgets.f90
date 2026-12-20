@@ -211,7 +211,7 @@ contains
         call check_lattice_coordinates(ut,ti,output_dir)
         call check_join_orientation(ut,ti)
         call check_join_display(ut,ti,output_dir)
-        call check_live_viewport_edits(ut,ti,output_dir)
+        call viewport(ut,ti,output_dir)
         call studio%pages%delete()
     end subroutine run_studio_widgets_tests
 
@@ -855,7 +855,7 @@ contains
         call s%window%delete()
     end subroutine
 
-    subroutine check_live_viewport_edits(ut,ti,directory)
+    subroutine viewport(ut,ti,directory)
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
         character(*),intent(in) :: directory
@@ -1667,10 +1667,70 @@ contains
                 call key(m%light(4),Qt_Key_Return)
                 call check('Invalid elevation restores the input',m%light(4)%text()=='0'.and.document_undo_stamp(w%document)==first)
                 call edit_point_light()
+                call edit_display_output()
                 call m%reset_light%click()
+                call QApplication_processEvents()
+                call QApplication_processEvents()
+                call check('Returning to CAD releases the linear frame',.not.allocated(w%radiance))
                 original=same_light(light,raster_light())
                 call m%mode%setCurrentIndex(0)
                 call check('Lighting reset leaves the assigned finish intact',original.and.m%field(3)%text()=='71')
+            end associate
+        end subroutine
+
+        subroutine edit_display_output()
+            use forcad_raster, only: transfer_linear,transfer_srgb
+            integer(int64) :: before,revision
+            logical :: reused
+
+            before=document_undo_stamp(w%document)
+            revision=w%document%scene%catalog(3)%entries(box)%revision
+            associate(m=>w%material,light=>w%document%scene%light)
+                call m%mode%setCurrentText('Output')
+                call QApplication_processEvents()
+                call QApplication_processEvents()
+                call check('Compact output controls start in CAD mode',m%display_output%isVisible().and. &
+                    m%display_output%currentText()=='CAD'.and..not.m%light(9)%isEnabled().and.w%window%width()==800.and. &
+                    m%light(12)%x()+m%light(12)%width()<=m%pages(8)%width())
+                call m%display_output%setCurrentText('HDR linear')
+                call check('HDR output is opt-in and keeps the point light',light%hdr.and.light%transfer==transfer_linear.and. &
+                    light%point.and.light%range==20.and.m%light(9)%isEnabled().and.document_undo_stamp(w%document)/=before)
+                call QApplication_processEvents()
+                call QApplication_processEvents()
+                call check('An HDR frame is retained for output edits',allocated(w%radiance))
+                call m%light(9)%setText('1.5')
+                call key(m%light(9),Qt_Key_Return)
+                call QApplication_processEvents()
+                call QApplication_processEvents()
+                reused=.false.
+                if(allocated(w%radiance))reused=w%radiance%reused
+                call check('White balance reuses the visible linear frame',reused)
+                before=document_undo_stamp(w%document)
+                call m%light(12)%setText('0.45')
+                call key(m%light(12),Qt_Key_Return)
+                call check('White balance and compression edit independently',all(light%white_balance==[1.5_rk,1.0_rk,1.0_rk]).and. &
+                    abs(light%compression-0.45_rk)<tol.and.abs(light%exposure+1.5_rk)<tol)
+                call invoke_command(w,undo_patch_command)
+                call m%light(12)%setText('2')
+                call key(m%light(12),Qt_Key_Return)
+                call check('Undo and rejected compression preserve the last valid output',document_undo_stamp(w%document)==before.and. &
+                    m%light(12)%text()=='0'.and.light%white_balance(1)==1.5_rk)
+                call m%display_output%setCurrentText('CAD')
+                call m%display_output%setCurrentText('HDR sRGB')
+                call m%mode%setCurrentText('Lighting')
+                call m%light(1)%setText('-2')
+                call key(m%light(1),Qt_Key_Return)
+                call check('Exposure keeps HDR settings without touching geometry',light%hdr.and.light%transfer==transfer_srgb.and. &
+                    light%white_balance(1)==1.5_rk.and.light%exposure==-2.and.w%document%scene%catalog(3)%entries(box)%revision==revision)
+                call QApplication_processEvents()
+                call QApplication_processEvents()
+                call m%light(2)%setText('2')
+                call key(m%light(2),Qt_Key_Return)
+                call QApplication_processEvents()
+                call QApplication_processEvents()
+                reused=.true.
+                if(allocated(w%radiance))reused=w%radiance%reused
+                call check('Changing the light intensity reshades the visible faces',light%intensity==2.and..not.reused)
             end associate
         end subroutine
 
@@ -1885,7 +1945,7 @@ contains
                     m%formula%text()=='(u+v+w)/3'.and.m%bar%width()<=800.and.w%window%width()==800.and. &
                     m%formula%x()+m%formula%width()<=m%pages(7)%width())
                 call m%mode%setCurrentText('Texture')
-                call check('UVW has no tile placement, wrapping or frame controls',m%mode%count()==6.and. &
+                call check('UVW has no tile placement, wrapping or frame controls',m%mode%count()==7.and. &
                     m%projection%currentText()=='Volume UVW'.and..not.m%projection%isEnabled().and. &
                     .not.m%texture_frame%isVisible().and..not.m%wrap%isVisible())
                 call m%mode%setCurrentText('Field')
@@ -1903,7 +1963,7 @@ contains
                 call m%field_space%setCurrentIndex(0)
                 call m%mode%setCurrentText('Texture')
                 call check('Returning to a tile restores the existing projection editor without resampling geometry', &
-                    m%mode%count()==7.and.m%projection%currentText()=='Surface UV'.and.m%projection%isEnabled().and. &
+                    m%mode%count()==8.and.m%projection%currentText()=='Surface UV'.and.m%projection%isEnabled().and. &
                     m%wrap%isVisible().and.scene%catalog(3)%entries(box)%revision==revision)
                 call m%texture%setCurrentIndex(0)
                 call m%mode%setCurrentIndex(1)

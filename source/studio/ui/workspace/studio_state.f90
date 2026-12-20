@@ -4,6 +4,7 @@ module studio_state
     use studio_commands, only: vertex_snap,mesh_ribbon_tab,view_ribbon_tab
     use studio_forcad, only: studio_native_patch,multipatch_join
     use fordebug, only: debug
+    use forcad_raster, only: raster_light,radiance_pixel
     use studio_window_frame, only: window_frame
     use studio_tool_style, only: tool_strip_controls,exit_copy,exit_fill,exit_construction,exit_transform,exit_deformation,exit_control, &
         exit_mesh,exit_join,exit_quality
@@ -71,6 +72,16 @@ module studio_state
         integer(int64) :: mesh=0,patches=0,geometry=0,raster=0,overlay=0,bands(6)=0
     end type viewport_stages_t
 
+    ! Resolved samples for one shaded viewport. Never stored in the document or its history.
+    type,public :: viewport_radiance_t
+        type(radiance_pixel),allocatable :: pixels(:,:)
+        type(raster_light) :: light
+        real(dp) :: projection(15)
+        integer(int64) :: revisions(2),display_quads
+        integer :: origin(2),step,samples
+        logical :: valid=.false.,reused=.false.
+    end type viewport_radiance_t
+
     type :: canvas_gesture_t
         integer :: pointer_button=Qt_NoButton
         logical :: pointer_displaced=.false., probe_dragging=.false., middle_orbit=.false.
@@ -134,7 +145,7 @@ module studio_state
     end type
 
     type :: material_controls
-        type(QWidget) :: bar,pages(7)
+        type(QWidget) :: bar,pages(8)
         type(QLineEdit) :: formula
         character(256) :: formula_text=''
         type(QPushButton) :: import_image
@@ -147,10 +158,10 @@ module studio_state
         type(texture_import_job),pointer :: job=>null()
         logical :: cancelled=.false.
         type(QPushButton) :: reset_light
-        type(QComboBox) :: light_type
-        type(QLabel) :: light_label(8)
-        type(QLineEdit) :: light(8)
-        character(40) :: light_text(8)=''
+        type(QComboBox) :: light_type,display_output
+        type(QLabel) :: light_label(12)
+        type(QLineEdit) :: light(12)
+        character(40) :: light_text(12)=''
         type(QPushButton) :: swatch,reset,create,rename,attach,detach,remove,link
         type(QComboBox) :: mode,face,choice,channel,parameter
         type(QLineEdit) :: field(4),name
@@ -219,9 +230,11 @@ module studio_state
         integer(int64) :: document_revision=0_int64
     end type workspace_diagnostic_t
 
+    integer,parameter,public :: paint_scene=1,paint_display=2
     type, extends(QtfWidget) :: studio_canvas_t
     contains
         procedure :: update => invalidate_canvas
+        procedure :: update_display
     end type studio_canvas_t
 
     type, public :: viewport_deformation_editor
@@ -458,6 +471,7 @@ module studio_state
         type(QtfWidget) :: domain, basis, workspace
         logical :: viewport_frame_is_preview=.false.
         type(QImage) :: viewport_frame
+        type(viewport_radiance_t),allocatable :: radiance
         real(dp) :: viewport_frame_scale=0.0_dp, viewport_frame_camera(3)=0.0_dp
         type(studio_status_t) :: status
         type(QDoubleSpinBox) :: probe_u, probe_v, probe_w
@@ -927,9 +941,17 @@ contains
     subroutine invalidate_canvas(self)
         class(studio_canvas_t),intent(in) :: self
 
-        call self%setProperty('studioSceneNeedsPaint',.true.)
+        call self%setProperty('studioSceneNeedsPaint',paint_scene)
         call self%QWidget%update()
     end subroutine invalidate_canvas
+
+    subroutine update_display(self)
+        class(studio_canvas_t),intent(in) :: self
+
+        ! Qt coalesces updates. A full redraw always takes priority, in either order.
+        if(.not.self%boolProperty('studioSceneNeedsPaint'))call self%setProperty('studioSceneNeedsPaint',paint_display)
+        call self%QWidget%update()
+    end subroutine update_display
 
     subroutine repaint_all(s)
         type(studio_t), intent(inout) :: s

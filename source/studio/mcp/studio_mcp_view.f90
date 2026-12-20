@@ -3,6 +3,7 @@ module studio_mcp_view
     use qt, only: QJsonArray, QJsonObject, QJsonValue_Array, QJsonValue_Bool, QJsonValue_Double, &
         QJsonValue_Object, QJsonValue_String, QTabWidget, qt_string
     use forcad, only: coordinate_frame,world_frame,frame_from_normal
+    use forcad_raster, only: transfer_srgb,transfer_linear
     use studio_mesh_section, only: section_fixed
     use studio_viewport_mesh, only: mesh_section_position
     use studio_units, only: model_length,display_length
@@ -273,10 +274,19 @@ contains
         type(QJsonObject),intent(inout) :: result
         character(:),allocatable,intent(out) :: error
         type(mcp_coordinates) :: coordinates
-        real(dp),allocatable :: exposure,intensity,direction(:),position(:),range
-        logical,allocatable :: point
+        real(dp),allocatable :: exposure,intensity,direction(:),position(:),range,white_balance(:),compression
+        integer,allocatable :: transfer
+        logical,allocatable :: point,hdr
         logical :: changed
 
+        if(args%contains('hdr'))hdr=args%boolValue('hdr')
+        if(args%contains('compression'))compression=args%doubleValue('compression')
+        if(args%contains('white_balance'))then
+            allocate(white_balance(3))
+            error='Give three RGB white balance gains from 0 to 8.'
+            if(.not.vector_arg(args,'white_balance',white_balance))return
+        end if
+        if(args%contains('transfer'))transfer=merge(transfer_linear,transfer_srgb,args%stringValue('transfer')=='linear')
         if(args%contains('exposure'))exposure=args%doubleValue('exposure')
         if(args%contains('intensity'))intensity=args%doubleValue('intensity')
         if(args%contains('direction'))then
@@ -297,7 +307,8 @@ contains
             if(args%contains('range'))range=model_length(args%doubleValue('range'),s%document%model_unit,coordinates%unit)
         end if
         call set_workspace_lighting(s,changed,error,exposure=exposure,intensity=intensity,direction=direction, &
-            reset=args%boolValue('reset'),point=point,position=position,range=range)
+            reset=args%boolValue('reset'),point=point,position=position,range=range, &
+            hdr=hdr,white_balance=white_balance,compression=compression,transfer=transfer)
         if(len(error)>0)return
         call result%insert('changed',changed)
         call describe_lighting(s,result)
@@ -310,6 +321,10 @@ contains
 
         lighting=QJsonObject()
         associate(light=>s%document%scene%light)
+            call lighting%insert('hdr',light%hdr)
+            call insert_numbers(lighting,'white_balance',light%white_balance)
+            call lighting%insert('compression',light%compression)
+            call lighting%insert('transfer',trim(merge('linear','srgb  ',light%transfer==transfer_linear)))
             call lighting%insert('exposure',light%exposure)
             call lighting%insert('intensity',light%intensity)
             call lighting%insert('light_type',trim(merge('point ','camera',light%point)))

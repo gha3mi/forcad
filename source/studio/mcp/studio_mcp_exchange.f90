@@ -353,7 +353,7 @@ contains
     end subroutine import_mcp_file
 
     subroutine export_mcp_file(s,args,result,error)
-        type(studio_t),intent(inout) :: s
+        type(studio_t),intent(inout),target :: s
         type(QJsonObject),intent(in) :: args
         type(QJsonObject),intent(inout) :: result
         character(:),allocatable,intent(out) :: error
@@ -472,7 +472,7 @@ contains
     subroutine publish_staged_export(s,parent,leaf,suffix,source,error,replace,mesh_id,diagnostic)
         type(debug),optional,intent(out) :: diagnostic
         type(debug) :: issue
-        type(studio_t),intent(inout) :: s
+        type(studio_t),intent(inout),target :: s
         integer(c_int),intent(in) :: parent
         character(*),intent(in) :: leaf,suffix
         character(:),allocatable,intent(out) :: source,error
@@ -503,7 +503,7 @@ contains
 
     subroutine write_staged_export(s,suffix,output,source,error,mesh_id,issue)
         type(debug),intent(out) :: issue
-        type(studio_t),intent(inout) :: s
+        type(studio_t),intent(inout),target :: s
         character(*),intent(in) :: suffix,output
         character(:),allocatable,intent(out) :: source,error
         integer,intent(in) :: mesh_id
