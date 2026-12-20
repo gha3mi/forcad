@@ -394,7 +394,140 @@ contains
                 all(target%scene%textures%items(item%texture)%pixels==loaded%scene%textures%items(1)%pixels),expected=.true.)
             ti=ti+1
         end associate
+        call check_field_inputs(ut,ti,loaded,project)
     end subroutine check_generated_field
+
+    subroutine check_field_inputs(ut,ti,doc,project)
+        use, intrinsic :: iso_fortran_env, only: int32,int64
+        use studio_edit_history, only: document_undo_stamp,undo_document_edit,redo_document_edit,document_undo_result_t
+        use studio_materials, only: same_mapping
+        use studio_project_merge, only: merge_studio_document
+        use studio_scene, only: commit_studio_texture
+        use studio_textures, only: texture_count
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(studio_document_t),intent(inout) :: doc
+        character(*),intent(in) :: project
+        character(*),parameter :: formula='mix(frac(Bands*u),frac(Bands*v),Tone)'
+        character(*),parameter :: renamed='mix(frac(Rings*u),frac(Rings*v),Tone)'
+        type(studio_document_t) :: loaded,target
+        type(document_undo_result_t) :: undo
+        character(:),allocatable :: error
+        character(len('ForCAD Studio project')) :: signature
+        integer :: bands,tone,other,driver,image,n,unit,version,solid
+        integer(int32),allocatable :: pixels(:,:)
+        integer(int64) :: before,revision
+        real(rk) :: value
+        logical :: changed,ok,found
+
+        bands=0
+        tone=0
+        other=0
+        call manage_parameter(doc,'create',bands,'Bands','2','number',unit_mm,changed,error)
+        if(.not.changed)error stop error
+        call manage_parameter(doc,'create',tone,'Tone','0.25','number',unit_mm,changed,error)
+        if(.not.changed)error stop error
+        call manage_parameter(doc,'create',other,'Other','4','number',unit_mm,changed,error)
+        if(.not.changed)error stop error
+        driver=doc%patches%design%persistent_id(bands)
+        changed=commit_studio_texture(doc%scene,doc%patches,'Panel',error,field=formula)
+        if(.not.changed)error stop error
+        associate(item=>doc%scene%library%items(1))
+            image=item%texture
+            ok=allocated(item%inputs)
+            if(ok)ok=size(item%inputs)==2.and.any(item%inputs%parameter==driver).and. &
+                any(item%inputs%parameter==doc%patches%design%persistent_id(tone))
+            call ut%test(ti)%check(name='A field links only its referenced Numbers and shares repeated inputs', &
+                group='studio_project_file',res=ok,expected=.true.)
+            ti=ti+1
+        end associate
+        allocate(pixels,source=doc%scene%textures%items(image)%pixels)
+        n=texture_count(doc%scene%textures)
+        call manage_parameter(doc,'set',other,'','8','number',unit_mm,changed,error)
+        call ut%test(ti)%check(name='An unrelated parameter edit leaves the generated image in place', &
+            group='studio_project_file',res=changed.and.doc%scene%library%items(1)%texture==image.and. &
+            texture_count(doc%scene%textures)==n,expected=.true.)
+        ti=ti+1
+        before=document_undo_stamp(doc)
+        call manage_parameter(doc,'delete',bands,'','','',unit_mm,changed,error)
+        call ut%test(ti)%check(name='A referenced Number cannot be deleted while its field is active', &
+            group='studio_project_file',res=.not.changed.and.len(error)>0.and.document_undo_stamp(doc)==before.and. &
+            doc%patches%design%model%id('Bands')==bands.and.doc%scene%library%items(1)%field==formula,expected=.true.)
+        ti=ti+1
+        call manage_parameter(doc,'set',tone,'','1.5','number',unit_mm,changed,error)
+        call doc%patches%design%model%read_parameter(tone,value,found)
+        call ut%test(ti)%check(name='An invalid blend rolls back the Number, field pixels and history together', &
+            group='studio_project_file',res=.not.changed.and.len(error)>0.and.found.and.value==0.25_rk.and. &
+            document_undo_stamp(doc)==before.and.doc%scene%library%items(1)%texture==image.and. &
+            all(doc%scene%textures%items(image)%pixels==pixels),expected=.true.)
+        ti=ti+1
+        call manage_parameter(doc,'rename',bands,'Rings','','',unit_mm,changed,error)
+        call ut%test(ti)%check(name='A rename updates both field tokens without replacing the image', &
+            group='studio_project_file',res=changed.and.doc%scene%library%items(1)%field==renamed.and. &
+            doc%scene%library%items(1)%texture==image.and.texture_count(doc%scene%textures)==n,expected=.true.)
+        ti=ti+1
+        call undo_document_edit(doc,undo)
+        call ut%test(ti)%check(name='One Undo restores both the parameter name and the original formula', &
+            group='studio_project_file',res=undo%changed.and.document_undo_stamp(doc)==before.and. &
+            doc%patches%design%model%id('Bands')==bands.and.doc%scene%library%items(1)%field==formula,expected=.true.)
+        ti=ti+1
+        changed=redo_document_edit(doc,error)
+        if(.not.changed)error stop error
+        call save_project_document(doc,project,error)
+        if(len(error)>0)error stop error
+        open(newunit=unit,file=project,status='old',access='stream',form='unformatted')
+        read(unit) signature,version
+        close(unit)
+        call open_project_document(loaded,project,error)
+        if(len(error)>0)error stop error
+        bands=loaded%patches%design%local_handle(driver)
+        associate(item=>loaded%scene%library%items(1))
+            image=item%texture
+            ok=version==9.and.item%field==renamed.and.loaded%patches%design%model%id('Rings')==bands.and.bands>0
+            ok=ok.and.same_mapping(item%mapping,doc%scene%library%items(1)%mapping)
+            if(ok)ok=all(loaded%scene%textures%items(image)%pixels==pixels)
+            call ut%test(ti)%check(name='Format 9 preserves the renamed field, persistent ID, pixels and placement', &
+                group='studio_project_file',res=ok.and..not.document_has_changes(loaded),expected=.true.)
+            ti=ti+1
+        end associate
+        before=document_undo_stamp(loaded)
+        solid=loaded%patches%patch_count(3)
+        revision=loaded%patches%patch_revision(3,solid)
+        call manage_parameter(loaded,'set',bands,'','4','number',unit_mm,changed,error)
+        if(.not.changed)error stop error
+        image=loaded%scene%library%items(1)%texture
+        ! At (32,225) both tile coordinates equal 31.5 / 256, below either ramp's first wrap.
+        call ut%test(ti)%check(name='Editing a reopened field input changes the pattern without resampling the solid', &
+            group='studio_project_file',res=changed.and.loaded%scene%textures%items(image)%pixels(32,225)>pixels(32,225).and. &
+            loaded%patches%patch_revision(3,solid)==revision,expected=.true.)
+        ti=ti+1
+        call undo_document_edit(loaded,undo)
+        ok=undo%changed.and.document_undo_stamp(loaded)==before.and..not.document_has_changes(loaded)
+        associate(item=>loaded%scene%library%items(1))
+            if(ok)ok=all(loaded%scene%textures%items(item%texture)%pixels==pixels)
+        end associate
+        changed=redo_document_edit(loaded,error)
+        call ut%test(ti)%check(name='Undo and Redo restore the field and its input as one edit',group='studio_project_file', &
+            res=ok.and.changed.and.loaded%scene%library%items(1)%texture==image.and. &
+            loaded%scene%textures%items(image)%pixels(32,225)>pixels(32,225),expected=.true.)
+        ti=ti+1
+        call reset_project_document(target,.false.)
+        target%model_unit=unit_mm
+        other=0
+        call manage_parameter(target,'create',other,'Rings','8','number',unit_mm,changed,error)
+        if(.not.changed)error stop error
+        changed=merge_studio_document(target,loaded,error)
+        if(.not.changed)error stop error
+        call manage_parameter(target,'set',other,'','3','number',unit_mm,changed,error)
+        associate(item=>target%scene%library%items(1))
+            ok=changed
+            if(allocated(item%inputs))ok=ok.and.size(item%inputs)==0
+            if(ok)ok=all(target%scene%textures%items(item%texture)%pixels==loaded%scene%textures%items(image)%pixels)
+            call ut%test(ti)%check(name='A pasted field keeps its pixels despite a matching Number in the destination', &
+                group='studio_project_file',res=ok,expected=.true.)
+            ti=ti+1
+        end associate
+    end subroutine check_field_inputs
 
     subroutine check_project_textures(ut,ti,doc,loaded,project)
         use forcad_raster, only: raster_texture,raster_mapping,projection_planar,projection_uv, &

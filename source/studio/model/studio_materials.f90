@@ -4,14 +4,25 @@ module studio_materials
     use, intrinsic :: iso_fortran_env, only: int64,file_storage_size
     use forcad_raster, only: raster_light,raster_mapping,projection_uv,projection_lengths
     use forcad, only: rk
+    use forcad_parameters, only: field_input,valid_field_name,sample_field,field_references,rewrite_field
+    use forcad_raster, only: raster_texture
+    use studio_textures, only: texture_store,intern_texture
     use studio_dimensions, only: studio_design_t
     use studio_project_stream, only: remaining_file_units,integer_units
-    use studio_presentation_text, only: integer_text
+    use studio_presentation_text, only: integer_text,number_text
     implicit none(type,external)
     private
 
     type,public :: studio_material
         integer :: rgb(3)=-1,opacity=255,metallic=-1,roughness=-1
+    end type
+
+    ! Only referenced Numbers travel with the sampled tile. Names support safe
+    ! token rewrites, values distinguish renames from edits that need new pixels.
+    type :: material_input
+        integer :: parameter=0
+        character(256) :: name=''
+        real(rk) :: value=0
     end type
 
     type,public :: material_definition
@@ -21,7 +32,8 @@ module studio_materials
         integer :: bindings(3)=0
         integer :: texture=0
         type(raster_mapping) :: mapping
-        character(256) :: field=''  ! Recipe for the linked image. Never interpreted while loading or drawing.
+        character(256) :: field=''
+        type(material_input),allocatable :: inputs(:)
     end type
 
     type,public :: material_library
@@ -29,6 +41,7 @@ module studio_materials
     end type
 
     character(*),parameter,public :: material_channels(*)=[character(9)::'opacity','metallic','roughness']
+    public :: generate_field,clear_field,material_is_driven,resolve_field
     public :: material_slots,material_count,material_id,valid_material_name,same_library,valid_links
     public :: write_materials,read_materials,import_materials,resolve_materials,resolve_definition,append_material
     public :: same_mapping,read_material_maps,write_material_maps,scaled_mapping
@@ -208,6 +221,7 @@ contains
             if(.not.used(i))cycle
             item=source%items(i)
             item%bindings=0
+            if(allocated(item%inputs))call freeze_field(item)
             if(item%texture>0)then
                 item%texture=texture_ids(item%texture)
                 item%mapping=scaled_mapping(item%mapping,scale)
@@ -232,6 +246,169 @@ contains
             ok=link%kind==0.and.link%independent.and.link%number
         end associate
     end function
+
+    pure logical function material_is_driven(item)
+        type(material_definition),intent(in) :: item
+        material_is_driven=any(item%bindings/=0).or.allocated(item%inputs)
+    end function
+
+    subroutine clear_field(item)
+        type(material_definition),intent(inout) :: item
+        item%field=''
+        if(allocated(item%inputs))deallocate(item%inputs)
+    end subroutine
+
+    ! Compile against the available dimensionless Numbers only on a formula edit.
+    ! For subsequent updates the persistent IDs avoid scanning all project objects.
+    subroutine generate_field(item,text,design,textures,error)
+        type(material_definition),intent(inout) :: item
+        character(*),intent(in) :: text
+        class(studio_design_t),optional,intent(in) :: design
+        type(texture_store),intent(inout) :: textures
+        character(:),allocatable,intent(out) :: error
+        type(field_input),allocatable :: inputs(:)
+        type(raster_texture) :: tile
+        integer,allocatable :: ids(:),used(:)
+        integer :: i,j,n
+        logical :: found
+
+        n=0
+        if(present(design))then
+            do i=1,design%model%definition_count()
+                if(material_parameter(design,i))n=n+1
+            end do
+        end if
+        allocate(inputs(n),ids(n))
+        n=0
+        if(present(design))then
+            do i=1,design%model%definition_count()
+                if(.not.material_parameter(design,i))cycle
+                inputs(n+1)%name=design%model%name(i)
+                if(.not.valid_field_name(inputs(n+1)%name))cycle
+                call design%model%read_parameter(i,inputs(n+1)%value,found)
+                if(.not.found)cycle
+                n=n+1
+                ids(n)=design%persistent_id(i)
+            end do
+        end if
+        allocate(tile%pixels(256,256))
+        call sample_field(text,tile%pixels,error,inputs=inputs(:n),used=used)
+        if(len(error)>0)return
+        call intern_texture(textures,tile,item%texture,error)
+        if(len(error)>0)return
+        call clear_field(item)
+        item%field=text
+        if(size(used)==0)return
+        allocate(item%inputs(size(used)))
+        do i=1,size(used)
+            j=used(i)
+            item%inputs(i)=material_input(ids(j),inputs(j)%name,inputs(j)%value)
+        end do
+    end subroutine
+
+    subroutine field_arguments(item,inputs)
+        type(material_definition),intent(in) :: item
+        type(field_input),allocatable,intent(out) :: inputs(:)
+        integer :: i
+
+        allocate(inputs(size(item%inputs)))
+        do i=1,size(inputs)
+            inputs(i)%name=trim(item%inputs(i)%name)
+            inputs(i)%value=item%inputs(i)%value
+        end do
+    end subroutine
+
+    ! Preserve the baked image even if substituting all the literals would
+    ! exceed the expression length limit in the destination project.
+    subroutine freeze_field(item)
+        type(material_definition),intent(inout) :: item
+        type(field_input),allocatable :: inputs(:)
+        character(256),allocatable :: literals(:)
+        character(:),allocatable :: text,error
+        integer :: i
+
+        call field_arguments(item,inputs)
+        allocate(literals(size(inputs)))
+        do i=1,size(inputs)
+            literals(i)='('//number_text(inputs(i)%value)//')'
+        end do
+        call rewrite_field(item%field,inputs,literals,text,error)
+        call clear_field(item)
+        if(len(error)==0)item%field=text
+    end subroutine
+
+    ! Without a store this is a file integrity check. Check the expression and
+    ! links against the design without evaluating any pixels on load or save.
+    subroutine resolve_field(item,design,error,textures,changed)
+        type(material_definition),intent(inout) :: item
+        class(studio_design_t),optional,intent(in) :: design
+        character(:),allocatable,intent(out) :: error
+        type(texture_store),optional,intent(inout) :: textures
+        logical,optional,intent(inout) :: changed
+        type(field_input),allocatable :: inputs(:)
+        type(raster_texture) :: tile
+        character(256),allocatable :: names(:)
+        character(:),allocatable :: text,name
+        integer,allocatable :: used(:)
+        integer :: i,handle
+        real(rk) :: value
+        logical :: found,resample
+
+        error=''
+        if(.not.allocated(item%inputs))return
+        resample=.false.
+        do i=1,size(item%inputs)
+            associate(link=>item%inputs(i))
+                error='Material “'//trim(item%name)//'” needs a project Number for '//trim(link%name)//'.'
+                if(.not.present(design))return
+                handle=design%local_handle(link%parameter)
+                if(.not.material_parameter(design,handle))return
+                call design%model%read_parameter(handle,value,found)
+                if(.not.found)return
+                name=design%model%name(handle)
+                if(name/=link%name)then
+                    if(.not.present(textures))return
+                    if(.not.valid_field_name(name).or.len(name)>len(link%name))then
+                        error='Choose a field parameter name other than u, v or pi, up to 256 characters.'
+                        return
+                    end if
+                    if(.not.allocated(names))allocate(names,source=item%inputs%name)
+                    names(i)=name
+                end if
+                if(value/=link%value)then
+                    if(.not.present(textures))return
+                    link%value=value
+                    resample=.true.
+                end if
+            end associate
+        end do
+        error=''
+        if(present(textures).and..not.resample.and..not.allocated(names))return
+        call field_arguments(item,inputs)
+        if(.not.present(textures))then
+            call field_references(item%field,inputs,used,error)
+            if(len(error)>0)return
+            if(size(used)/=size(inputs))error='Invalid parameter links in a material field.'
+            return
+        end if
+        if(allocated(names))then
+            call rewrite_field(item%field,inputs,names,text,error)
+            if(len(error)>0)return
+            item%field=text
+            item%inputs%name=names
+            do i=1,size(inputs)
+                inputs(i)%name=trim(names(i))
+            end do
+        end if
+        if(resample)then
+            allocate(tile%pixels(256,256))
+            call sample_field(item%field,tile%pixels,error,inputs=inputs)
+            if(len(error)>0)return
+            call intern_texture(textures,tile,item%texture,error)
+            if(len(error)>0)return
+        end if
+        if(present(changed))changed=.true.
+    end subroutine
 
     subroutine resolve_definition(item,design,error)
         type(material_definition),intent(inout) :: item
@@ -266,13 +443,25 @@ contains
         end do
     end subroutine
 
-    subroutine resolve_materials(library,design,error)
+    subroutine resolve_materials(library,design,error,textures,changed,validate)
+        logical,optional,intent(in) :: validate
+        type(texture_store),optional,intent(inout) :: textures
+        logical,optional,intent(out) :: changed
         type(material_library),intent(inout) :: library
         class(studio_design_t),optional,intent(in) :: design
         character(:),allocatable,intent(out) :: error
         integer :: i
+        logical :: check_fields
         error=''
+        ! A paired history entry already holds the exact field and image.
+        check_fields=present(textures)
+        if(present(validate))check_fields=check_fields.or.validate
+        if(present(changed))changed=.false.
         do i=1,material_slots(library)
+            if(check_fields.and.allocated(library%items(i)%inputs))then
+                call resolve_field(library%items(i),design,error,textures,changed)
+                if(len(error)>0)return
+            end if
             if(all(library%items(i)%bindings==0))cycle
             call resolve_definition(library%items(i),design,error)
             if(len(error)>0)return
@@ -281,6 +470,8 @@ contains
 
     pure logical function valid_definition(item) result(ok)
         type(material_definition),intent(in) :: item
+        ok=.false.
+        if(allocated(item%inputs).and.item%field=='')return
         ok=all(item%bindings==0).and.item%texture==0.and.item%field==''
         if(item%name=='')return
         ok=.false.
@@ -293,11 +484,11 @@ contains
     end function
 
     ! History keeps stable image IDs. Project files compact the referenced images on save.
-    subroutine write_material_maps(unit,library,status,extended,ids)
+    subroutine write_material_maps(unit,library,status,version,ids)
         integer,intent(in) :: unit
         type(material_library),intent(in) :: library
         integer,intent(out) :: status
-        logical,intent(in) :: extended
+        integer,intent(in) :: version
         integer,optional,intent(in) :: ids(:)
         integer :: i,id,n
         status=0
@@ -316,18 +507,25 @@ contains
                 write(unit,iostat=status)m%projection,merge(1,0,m%repeat),m%scale,m%offset,m%rotation,m%origin,m%x,m%y
             end associate
             if(status/=0)return
-            if(.not.extended)cycle
+            if(version<8)cycle
             n=len_trim(library%items(i)%field)
             write(unit,iostat=status)n,library%items(i)%field(:n)
+            if(status/=0)return
+            if(version<9.or.n==0)cycle
+            if(allocated(library%items(i)%inputs))then
+                write(unit,iostat=status)size(library%items(i)%inputs),library%items(i)%inputs
+            else
+                write(unit,iostat=status)0
+            end if
             if(status/=0)return
         end do
     end subroutine write_material_maps
 
-    subroutine read_material_maps(unit,library,status,extended)
+    subroutine read_material_maps(unit,library,status,version)
         integer,intent(in) :: unit
         type(material_library),intent(inout) :: library
         integer,intent(out) :: status
-        logical,intent(in) :: extended
+        integer,intent(in) :: version
         integer :: i,id,wrap,n,j
         status=0
         do i=1,material_slots(library)
@@ -346,7 +544,7 @@ contains
             end associate
             library%items(i)%texture=id
             status=0
-            if(.not.extended)cycle
+            if(version<8)cycle
             read(unit,iostat=status)n
             if(status/=0)return
             if(n==0)cycle
@@ -363,6 +561,15 @@ contains
                 end do
             end associate
             status=0
+            if(version<9)cycle
+            read(unit,iostat=status)j
+            if(status/=0)return
+            if(j==0)cycle
+            status=1
+            if(j<0.or.j>(n+1)/2)return
+            allocate(library%items(i)%inputs(j))
+            read(unit,iostat=status)library%items(i)%inputs
+            if(status/=0)return
         end do
     end subroutine read_material_maps
 

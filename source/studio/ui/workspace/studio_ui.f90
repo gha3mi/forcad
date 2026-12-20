@@ -1282,7 +1282,7 @@ module studio_ui
             character(*),intent(in) :: name
             integer,optional,intent(in) :: texture
             type(raster_mapping),optional,intent(in) :: mapping
-            type(raster_texture),optional,intent(inout) :: image
+            class(raster_texture),optional,intent(inout) :: image
             character(*),optional,intent(in) :: field
         end subroutine set_workspace_texture
 

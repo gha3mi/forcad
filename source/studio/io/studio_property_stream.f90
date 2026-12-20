@@ -42,7 +42,7 @@ contains
         if(status==0.and.nm>0)write(unit,iostat=status)values%meshes
         if(status==0.and.allocated(values%library))then
             call write_materials(unit,values%library,status)
-            if(status==0)call write_material_maps(unit,values%library,status,extended=.true.)
+            if(status==0)call write_material_maps(unit,values%library,status,version=9)
         end if
         if(status==0.and.allocated(values%light))call write_light(unit,values%light,status,extended=.true.)
         if(status==0.and.allocated(values%frames))call write_frames(unit,values%frames,status)
@@ -75,7 +75,7 @@ contains
             if(has_library)then
                 allocate(values%library)
                 call read_materials(unit,values%library,status)
-                if(status==0)call read_material_maps(unit,values%library,status,extended=.true.)
+                if(status==0)call read_material_maps(unit,values%library,status,version=9)
             end if
         end if
         if(status==0)then

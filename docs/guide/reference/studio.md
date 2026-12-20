@@ -115,13 +115,19 @@ Use images you have permission to share. Studio accepts opaque PNG and JPEG file
 
 ### Generate a texture from a formula
 
-With a named material assigned, open **View → Material → Field**. Enter `frac(8*u)` and press **Enter** for eight repeating gradients. Clear the formula to remove the field. An invalid edit keeps the previous texture.
+To control the number of repeating gradients on a named material, use a project parameter.
+
+1. In [Model → Design → Parameters](../how-to/project-parameters.html), create a **Number** named `Bands` with value `8`.
+2. Select an object with the material assigned. In **View → Material → Field**, enter `frac(Bands*u)` and press **Enter**.
+3. Change `Bands` to `12`. Every use of the material now shows twelve gradients per tile. One **Undo** restores the parameter and texture together.
+
+Renaming the parameter updates the formula. Only independent project **Number** parameters can drive a field. The names `u`, `v` and `pi` are reserved.
 
 - `u` runs from left to right and `v` from bottom to top across one tile. Both range from 0 to 1.
 - `frac(x)` repeats a ramp, `mix(a,b,t)` blends from a to b as t goes from 0 to 1, and `noise(x,y)` gives smooth, repeatable variation.
 - Use up to 256 characters and return a unitless intensity from 0 (black) to 1 (the material color). For a mottled gradient try `mix(u,v,noise(4*u,4*v))`.
 
-Studio samples the formula once into a 256 × 256 image. [Map it](#map-a-texture) like an imported image. The project saves both the editable formula and its pixels.
+Studio generates a 256 × 256 image when the formula or an input changes. [Map it](#map-a-texture) like an imported image. Invalid edits keep the previous texture. Clear the formula to remove the field.
 
 ### Adjust project lighting
 

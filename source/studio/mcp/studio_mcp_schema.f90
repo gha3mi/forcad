@@ -703,7 +703,8 @@ module studio_mcp_schema
         'Use action texture with name to map an existing project image. Read texture.id from inspect scope materials. '// &
         'Set texture_id to that ID, omit to adjust the current mapping or use 0 alone to clear it. No paths or image uploads. '// &
         'Or give field instead of texture_id. A field maps u,v in [0,1] to linear intensity [0,1]. '// &
-        'Use arithmetic, frac(x), mix(a,b,t) and noise(x,y). Set projection and scale in the same call. '// &
+        'Use independent project Numbers by name, e.g. frac(Bands*u). Reserve u, v and pi. '// &
+        'Read linked IDs in texture.parameters. Use arithmetic, frac(x), mix(a,b,t) and noise(x,y). Set projection and scale in the same call. '// &
         'Scale is tile size. UV uses normalized face coordinates. Planar (XY), box and triplanar use model lengths. '// &
         'Cylindrical and spherical U use turns from X toward Y. V uses local Z length or south-to-north fraction respectively. '// &
         'Non-UV projections share a captured frame. Supply frame or working_frame to replace it, otherwise keep it (initially World). '// &

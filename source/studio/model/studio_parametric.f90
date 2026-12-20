@@ -6,10 +6,13 @@ module studio_parametric
         tube_shape,revolve_operation
     use studio_dimensions, only: resolve_fields,add_parameter,rename_parameter,delete_parameter,take_design_error
     use studio_document, only: studio_document_t,publish_changes
-    use studio_materials, only: material_library,material_slots,resolve_materials
+    use studio_materials, only: material_library,material_slots,resolve_materials,material_is_driven
+    use studio_textures, only: texture_count,truncate_textures
+    use studio_scene, only: studio_material_replay,push_material_edit,release_unused_textures
+    use studio_property_stream, only: studio_property_values,save_property_history
     use studio_dimensions, only: dimension_edit,apply_design_change,read_design_geometry,field_expression,store_design_change
     use studio_single_patch, only: studio_patch_catalog,studio_native_patch,publish_native_patches, &
-        patch_history_project
+        patch_history_project,single_patch_undo_stamp
     use studio_history_storage, only: history_blob,release_history_blob
     use studio_units, only: display_length,unit_symbol,unitless,model_units
     use studio_presentation_text, only: compact_scalar,integer_text
@@ -225,23 +228,48 @@ contains
         character(:),allocatable,intent(out) :: error
         type(debug),optional,intent(inout) :: diagnostic
         type(material_library) :: pending
-        integer :: i
+        type(studio_property_values) :: before
+        type(studio_material_replay) :: previous
+        integer :: i,n
+        logical :: linked
 
-        associate(library=>document%scene%library)
+        associate(library=>document%scene%library,textures=>document%scene%textures)
             do i=1,material_slots(library)
-                if(all(library%items(i)%bindings==0))cycle
-                pending=library
-                call resolve_materials(pending,document%patches%design,error)
-                if(len(error)>0)then
-                    if(present(diagnostic))call diagnostic%set(code=2047,category='workspace',location='publish_parameter_edit', &
-                        message=error,suggestion='Keep the Number between 0 and 100 or unlink the property in View → Material.', &
-                        severity=debug_error)
-                    return
-                end if
-                exit
+                if(material_is_driven(library%items(i)))exit
             end do
-            call publish_changes(document,edit,error)
-            if(len(error)==0.and.allocated(pending%items))call move_alloc(pending%items,library%items)
+            if(i>material_slots(library))then
+                call publish_changes(document,edit,error)
+                return
+            end if
+
+            ! Sample changed recipes before publishing any geometry. Store image
+            ! IDs, not pixels, and reuse the patch stamp for one atomic Undo.
+            n=texture_count(textures)
+            pending=library
+            call resolve_materials(pending,document%patches%design,error,textures,linked)
+            if(len(error)>0)then
+                if(present(diagnostic))call diagnostic%set(code=2047,category='workspace',location='publish_parameter_edit', &
+                    message=error,suggestion='Check linked Numbers and texture formulas in View → Material.', &
+                    severity=debug_error)
+            else if(linked)then
+                before%library=library
+                if(.not.save_property_history(before,previous%payload,patch_history_project(document%patches)))then
+                    error='Could not record the linked material change.'
+                end if
+            end if
+            if(len(error)==0)call publish_changes(document,edit,error)
+            if(len(error)>0)then
+                call release_history_blob(previous%payload)
+                call truncate_textures(textures,n)
+                call release_unused_textures(document%scene)
+                return
+            end if
+            call move_alloc(pending%items,library%items)
+            if(linked)then
+                previous%stamp=single_patch_undo_stamp(document%patches)
+                call push_material_edit(document%scene,previous)
+                call release_unused_textures(document%scene)
+            end if
         end associate
     end subroutine
 

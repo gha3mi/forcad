@@ -1,7 +1,8 @@
 module forcad_test_fields
     use, intrinsic :: iso_fortran_env, only: int32
     use forcad_kinds, only: rk
-    use forcad_parameters, only: sample_field, name_index, expression, compile_expression
+    use forcad_parameters, only: sample_field, field_input, field_references, rewrite_field, valid_field_name, &
+        name_index, expression, compile_expression
     use fordebug, only: debug
     use forunittest, only: unit_tests
     implicit none
@@ -109,6 +110,103 @@ contains
         call ut%test(ti)%check(name='Field extensions leave design names and grammar unchanged',group='forcad_parameters', &
             res=ok.and.issue%get_code()==1605,expected=.true.)
         ti=ti+1
+
+        call field_dependencies(ut,ti)
     end subroutine run_field_tests
+
+    subroutine field_dependencies(ut,ti)
+        use, intrinsic :: ieee_arithmetic, only: ieee_value,ieee_quiet_nan
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        integer(int32) :: tile(8,4),other(8,4)
+        type(field_input) :: inputs(3),missing(1)
+        type(debug) :: issue
+        integer,allocatable :: used(:)
+        character(:),allocatable :: error,text
+        logical :: ok
+
+        inputs(1)=field_input('Mix',0.25_rk)
+        inputs(2)=field_input('Unused',123.0_rk)
+        inputs(3)=field_input('Pitch',2.0_rk)
+        call sample_field('mix(frac(PITCH * u), v, (Mix + mix) / 2)',tile,error,inputs=inputs,used=used)
+        ok=len(error)==0.and.allocated(used)
+        if(ok)ok=size(used)==2
+        if(ok)ok=all(used==[3,1])
+        call field_references('PITCH / 0 + v * mix + Pitch',inputs,used,error)
+        ok=ok.and.len(error)==0.and.allocated(used)
+        if(ok)ok=size(used)==2
+        if(ok)ok=all(used==[3,1])
+        call sample_field('mix(frac(2*u), v, 0.25)',other,error)
+        call ut%test(ti)%check(name='Named inputs match literals and report unique dependencies in first-use order', &
+            group='forcad_parameters',res=ok.and.len(error)==0.and.all(tile==other),expected=.true.)
+        ti=ti+1
+
+        call sample_field('Mix',tile,error,inputs=inputs,used=used)
+        ok=len(error)==0.and.all(tile==int(z'898989',int32))
+        if(ok)ok=size(used)==1.and.all(used==1)
+        call sample_field('u + v * 0',tile,error,used=used)
+        call ut%test(ti)%check(name='A constant input uses one sample and coordinate-only expressions return no links', &
+            group='forcad_parameters',res=ok.and.len(error)==0.and.size(used)==0,expected=.true.)
+        ti=ti+1
+
+        call sample_field('u',tile,error,issue,missing)
+        ok=issue%get_code()==1620.and.valid_field_name('U1').and..not.valid_field_name('not a name')
+        missing(1)%name='U'
+        call sample_field('u',tile,error,issue,missing)
+        call ut%test(ti)%check(name='Field inputs need names distinct from coordinates and pi',group='forcad_parameters', &
+            res=ok.and.issue%get_code()==1620.and..not.valid_field_name('v').and..not.valid_field_name('PI'),expected=.true.)
+        ti=ti+1
+
+        inputs(2)%name='mix'
+        call sample_field('Mix',tile,error,issue,inputs)
+        call ut%test(ti)%check(name='Input names are unique regardless of case',group='forcad_parameters', &
+            res=issue%get_code()==1620.and.issue%get_category()=='design',expected=.true.)
+        ti=ti+1
+
+        inputs(2)=field_input('Invalid',ieee_value(0.0_rk,ieee_quiet_nan))
+        call sample_field('Invalid',tile,error,issue,inputs,used)
+        call ut%test(ti)%check(name='Nonfinite inputs fail before sampling or recording dependencies', &
+            group='forcad_parameters',res=issue%get_code()==1619.and..not.allocated(used),expected=.true.)
+        ti=ti+1
+
+        inputs(2)=field_input('mm',0.5_rk)
+        call rewrite_field('Mix ( U, mm * V, MiX * 1 mm / 2 mm )',inputs,[character(8)::'Ratio','Mask','Pitch'],text,error)
+        call ut%test(ti)%check(name='Rewriting references preserves function names, coordinates, units and spacing', &
+            group='forcad_parameters',res=len(error)==0.and.text=='Mix ( U, Mask * V, Ratio * 1 mm / 2 mm )',expected=.true.)
+        ti=ti+1
+
+        inputs(3)%value=-0.5_rk
+        call sample_field('mm - Pitch * u',tile,error,inputs=inputs)
+        ok=len(error)==0
+        call rewrite_field('mm - Pitch * u',inputs,[character(8)::'(0.25)','(0.5)','(-5e-1)'],text,error)
+        ok=ok.and.len(error)==0.and.text=='(0.5) - (-5e-1) * u'
+        call sample_field(text,other,error)
+        call ut%test(ti)%check(name='Freezing inputs reproduces the same tile without the source design', &
+            group='forcad_parameters',res=ok.and.len(error)==0.and.all(tile==other),expected=.true.)
+        ti=ti+1
+
+        call rewrite_field('Mix',inputs(:1),['(1 mm)'],text,error)
+        ok=len(error)>0.and.len(text)==0
+        call rewrite_field('Mix',inputs(:1),['(u + 1)'],text,error)
+        ok=ok.and.len(error)>0
+        call rewrite_field('Mix',inputs(:1),['(1+1)'],text,error)
+        call ut%test(ti)%check(name='Freezing accepts only unitless numeric literals',group='forcad_parameters', &
+            res=ok.and.len(error)>0.and.len(text)==0,expected=.true.)
+        ti=ti+1
+
+        call rewrite_field('Mix',inputs,['A'],text,error)
+        ok=len(error)>0
+        call rewrite_field('Mix + mm',inputs(:2),['A','a'],text,error)
+        ok=ok.and.len(error)>0
+        call rewrite_field('Mix',inputs(:1),['V'],text,error)
+        call ut%test(ti)%check(name='Rewrites reject missing, duplicate and reserved destinations', &
+            group='forcad_parameters',res=ok.and.len(error)>0.and.len(text)==0,expected=.true.)
+        ti=ti+1
+
+        call rewrite_field('Mix + Mix',inputs(:1),[repeat('A',127)],text,error,issue)
+        call ut%test(ti)%check(name='Renaming a repeated input never truncates an oversized recipe',group='forcad_parameters', &
+            res=issue%get_code()==1602.and.len(text)==0,expected=.true.)
+        ti=ti+1
+    end subroutine field_dependencies
 
 end module forcad_test_fields

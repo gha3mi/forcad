@@ -10,7 +10,7 @@ For a [shared material](../reference/studio.html), check the name and affected p
 
 Import a local image in [View → Material → Texture](../reference/studio.html#map-a-texture) first. Then try “Use Panel’s image on Trim. Project onto World XY and repeat every 20 by 10 model units.” For a pipe, try “Wrap the image around the Pipe frame’s Z axis. Repeat four times around and every 20 model units along the axis.” The Assistant can inspect image IDs, dimensions and placement. Material inspection omits the original file path and pixels. A viewport screenshot can show the image.
 
-To generate a texture without importing an image, try “Set Panel’s field to `frac(8*u)` and use planar mapping.” Check the formula and shared material name before approval.
+To [generate a texture](../reference/studio.html#generate-a-texture-from-a-formula) with an existing **Number** parameter, try “Set Panel’s field to `frac(Bands*u)` and use planar mapping.” Check the material and parameter names before approval. Ask “Which parameters drive Panel’s texture?” to verify the links.
 
 Lighting changes apply to the entire project. For example, “Place a point light at (10, 20, 50) mm in the working frame with a range of 40 mm.” This affects all surfaces and volumes with an explicit finish, even if only one object is selected.
 

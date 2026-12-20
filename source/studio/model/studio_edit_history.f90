@@ -2,7 +2,7 @@ module studio_edit_history
     use, intrinsic :: iso_fortran_env, only: int64
     use studio_multipatch_collection, only: refresh_mesh_links,multipatch_undo_stamp,multipatch_construction_stamp,undo_multipatch,redo_multipatch
     use studio_scene, only: studio_material_undo_stamp,undo_studio_material,redo_studio_material, &
-        snapshot_scene_properties,restore_scene_properties
+        snapshot_scene_properties,restore_scene_properties,studio_material_restore,stage_material_history,finish_material_history
     use studio_single_patch, only: single_patch_undo_stamp,undo_single_patch,redo_single_patch,get_patch_undo_targets
     use studio_document, only: studio_document_t,studio_redo_entry_t,studio_mesh_restore, &
         document_mesh_undo_stamp,undo_document_mesh_edit,redo_document_mesh_edit, &
@@ -58,8 +58,10 @@ contains
 
         stamp=0
         stamps=document_history_stamps(document)
-        if(maxval(stamps)==0.or.can_restore_document_redo(document,maxval(stamps)))return
-        select case(maxloc(stamps,dim=1))
+        ! A paired field belongs to its patch. A paired mesh means the
+        ! automatic update for that patch has already been published.
+        if(stamps(undo_mesh)==maxval(stamps).or.can_restore_document_redo(document,maxval(stamps)))return
+        select case(maxloc(stamps,dim=1,back=.true.))
         case(undo_patch)
             stamp=stamps(undo_patch)
         case(undo_assembly)
@@ -117,6 +119,7 @@ contains
         logical, intent(out) :: changed
         character(:), allocatable, intent(out) :: message
         type(studio_property_values) :: appearance
+        type(studio_material_restore) :: material
         type(studio_mesh_restore) :: meshes
         type(studio_mesh_edit) :: inverse
         logical :: saved,linked
@@ -140,8 +143,16 @@ contains
             changed=redo_studio_material(document%scene,replay%material,document%patches)
             if(.not.changed)message='Could not restore appearance history.'
         case(undo_patch)
+            if(replay%material%stamp>0)then
+                if(.not.stage_material_history(document%scene,document%patches,replay%material,.true.,material))then
+                    if(linked)call release_document_mesh_edit(inverse)
+                    message='Could not restore the linked material history.'
+                    return
+                end if
+            end if
             call redo_single_patch(replay%patches,message,document%patches,document%frames)
             changed=len(message)==0
+            if(replay%material%stamp>0)call finish_material_history(document%scene,document%patches,replay%material,material,changed)
         case(undo_assembly)
             if(.not.linked.and.allocated(replay%meshes%prior_ids))then
                 call stage_document_mesh_edit(document,replay%meshes,meshes,saved)
@@ -176,9 +187,10 @@ contains
         type(document_undo_result_t), intent(out) :: undone
         integer(int64) :: stamps(undo_deletion),stamp,construction_stamp
         type(studio_redo_entry_t), allocatable :: replay
+        type(studio_material_restore) :: material
         type(studio_mesh_restore) :: meshes
         type(studio_mesh_edit) :: inverse
-        logical :: saved,linked
+        logical :: saved,linked,paired
         character(:),allocatable :: detail
         integer,allocatable :: prior_appearance(:,:)
 
@@ -192,6 +204,7 @@ contains
         allocate(replay)
         undone%source=maxloc(stamps,dim=1,back=.true.)
         linked=stamps(undo_mesh)==stamp.and.undone%source/=undo_mesh
+        paired=undone%source==undo_patch.and.stamps(undo_material)==stamp
         replay%source=undone%source
         construction_stamp=0
         if(undone%source==undo_assembly)construction_stamp=multipatch_construction_stamp(document%multipatches,document%patches)
@@ -233,6 +246,14 @@ contains
             undone%undid_construction=construction_stamp>0
             if(undone%undid_construction.and.undone%removed_mesh_id>0)call apply_document_mesh_edit(document,meshes)
         case(undo_patch)
+            if(paired)then
+                if(.not.stage_material_history(document%scene,document%patches,replay%material,.false.,material))then
+                    if(linked)call release_document_mesh_edit(inverse)
+                    call release_document_redo(replay)
+                    undone%message='Could not restore the linked material history.'
+                    return
+                end if
+            end if
             call undo_single_patch(undone%patch_kind,undone%message,undone%operation,undone%patch_axis, &
                 undone%assembly_id,catalog=document%patches,replay=replay%patches,frames=document%frames)
             replay%parameter_only=undone%patch_kind<1.and.undone%operation=='dimension'
@@ -247,6 +268,10 @@ contains
         end select
         stamps=document_history_stamps(document)
         undone%changed=stamps(undone%source)/=stamp
+        if(paired)then
+            call finish_material_history(document%scene,document%patches,replay%material,material,undone%changed)
+            stamps(undo_material)=studio_material_undo_stamp(document%scene,document%patches)
+        end if
         if(linked)then
             if(undone%changed)then
                 call apply_linked_mesh_history(document,replay%meshes,.false.,meshes,inverse)

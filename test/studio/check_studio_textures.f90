@@ -4,7 +4,8 @@ module forcad_test_studio_textures
     use forcad_raster, only: raster_texture
     use studio_textures, only: texture_store, load_texture, intern_texture, copy_texture, texture_exists, &
         texture_count, truncate_textures, write_textures, read_textures, texture_dimensions, move_textures, &
-        prepare_textures, release_textures
+        prepare_textures, release_textures, texture_import, texture_storage, stage_texture_match, verify_texture_match, &
+        backup_pending, compress_import
     implicit none
     private
     public :: run_studio_texture_tests
@@ -45,6 +46,8 @@ contains
         call ut%test(ti)%check(name="Identical imports reuse the same pixels", group="studio_textures", &
             res=len(error)==0 .and. id==1 .and. texture_count(store)==1, expected=.true.)
         ti = ti + 1
+
+        call check_worker_texture(ut,ti,png)
 
         call image%fill(QColor(35, 83, 152))
         if (.not. image%save(jpeg)) error stop 'Cannot create JPEG fixture'
@@ -144,7 +147,130 @@ contains
             res=ok .and. texture_count(store)==0 .and. texture_exists(other,1), expected=.true.)
         ti = ti + 1
         call check_texture_cache(ut,ti)
+        call check_large_import(ut,ti,png)
     end subroutine run_studio_texture_tests
+
+    subroutine check_large_import(ut,ti,path)
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        character(*),intent(in) :: path
+        type(texture_import) :: pending
+        type(texture_store) :: store,parked
+        type(QImage) :: image
+        character(:),allocatable :: error
+        integer :: id,raster,backup,unit
+        logical :: ok
+
+        image=QImage(769,513)
+        call image%fill(QColor(35,83,152))
+        if(.not.image%save(path))error stop 'Cannot create large PNG fixture'
+        call image%delete()
+        call load_texture(path,pending,error)
+        if(len(error)/=0)error stop error
+        call intern_texture(store,pending,id,error)
+        if(len(error)/=0)error stop error
+        call texture_storage(store,raster,backup)
+        ok=backup_pending(pending).and.raster>0.and.backup==0
+        call release_textures(store,[integer::])
+        call ut%test(ti)%check(name='An early Undo keeps decoded pixels until background compression finishes', &
+            group='studio_textures',res=ok.and.allocated(store%items(id)%pixels),expected=.true.)
+        ti=ti+1
+        call move_textures(store,parked)
+        call compress_import(pending)
+        call release_textures(store,[integer::],pending)
+        ok=backup_pending(pending).and.texture_count(store)==0
+        call release_textures(parked,[integer::],pending)
+        call ut%test(ti)%check(name='A backup follows its pending image through tab changes', &
+            group='studio_textures',res=ok.and..not.backup_pending(pending),expected=.true.)
+        ti=ti+1
+        call move_textures(parked,store)
+        call texture_storage(store,raster,backup)
+        ok=raster==0.and.backup>0.and..not.backup_pending(pending)
+        call load_texture(path,pending,error)
+        if(len(error)/=0)error stop error
+        if(.not.stage_texture_match(store,pending))error stop 'Expected cached image candidate'
+        call verify_texture_match(pending)
+        call intern_texture(store,pending,id,error)
+        if(len(error)/=0)error stop error
+        call ut%test(ti)%check(name='Reimporting a large detached image reuses its slot without another pending backup', &
+            group='studio_textures',res=ok.and.id==1.and..not.backup_pending(pending).and.texture_count(store)==1,expected=.true.)
+        ti=ti+1
+        ! Same dimensions and row sums, different pixel values.
+        call release_textures(store,[integer::])
+        image=QImage(769,513)
+        call image%fill(QColor(35,83,152))
+        call image%setPixelColor(0,0,QColor(35,83,153))
+        call image%setPixelColor(1,0,QColor(35,83,151))
+        if(.not.image%save(path))error stop 'Cannot create alternate PNG fixture'
+        call image%delete()
+        call load_texture(path,pending,error)
+        if(len(error)/=0)error stop error
+        if(.not.stage_texture_match(store,pending))error stop 'Expected matching fingerprint'
+        call verify_texture_match(pending)
+        call intern_texture(store,pending,id,error)
+        if(len(error)/=0)error stop error
+        call ut%test(ti)%check(name='A fingerprint collision never substitutes different image pixels', &
+            group='studio_textures',res=id==2.and.store%items(id)%pixels(1,1)==int(z'235399'),expected=.true.)
+        ti=ti+1
+        open(newunit=unit,file=path,status='old')
+        close(unit,status='delete')
+    end subroutine
+
+    subroutine check_worker_texture(ut,ti,path)
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        character(*),intent(in) :: path
+        type(texture_import) :: pending
+        type(texture_store) :: store
+        type(raster_texture) :: tile
+        character(:),allocatable :: error
+        integer :: id,raster,encoded,backup,status
+        logical :: ok
+
+        call load_texture(path,pending,error)
+        if(len(error)/=0)error stop error
+        call intern_texture(store,pending,id,error)
+        if(len(error)/=0)error stop error
+        call texture_storage(store,raster,backup)
+        ok=id==1.and..not.allocated(pending%pixels).and.raster==36.and.backup>0
+        call ut%test(ti)%check(name="An import publishes its prepared levels and sanitized backup together", &
+            group="studio_textures",res=ok,expected=.true.)
+        ti=ti+1
+
+        allocate(tile%pixels(4,4))
+        tile%pixels=0
+        tile%pixels(:2,:2)=int(z'ff0000')
+        tile%pixels(3:,:2)=int(z'00ff00')
+        tile%pixels(:2,3:)=int(z'0000ff')
+        tile%pixels(3:,3:)=int(z'ffffff')
+        call tile%prepare(status)
+        if(status/=0)error stop 'Failed to prepare a test texture'
+        ok=all(tile%mips(1)%pixels==tile%pixels(1:4:2,1:4:2)).and.tile%mips(2)%pixels(1,1)==int(z'bcbcbc')
+        call ut%test(ti)%check(name="Even mip levels keep pixel order and average in linear light", &
+            group="studio_textures",res=ok,expected=.true.)
+        ti=ti+1
+
+        call intern_texture(store,tile,id,error)
+        if(len(error)/=0)error stop error
+        call release_textures(store,[0,2,2])
+        call texture_storage(store,raster,encoded)
+        ok=id==2.and.raster==84.and.encoded==backup.and..not.allocated(store%items(1)%pixels)
+        call ut%test(ti)%check(name="Only the other image and the existing import backup remain after detach", &
+            group="studio_textures",res=ok,expected=.true.)
+        ti=ti+1
+
+        call load_texture(path,pending,error)
+        if(len(error)/=0)error stop error
+        call intern_texture(store,pending,id,error)
+        call texture_storage(store,raster,encoded)
+        ok=len(error)==0.and.id==1.and.texture_count(store)==2.and..not.allocated(pending%pixels).and. &
+            .not.allocated(pending%mips).and.raster==120.and.encoded==backup
+        if(ok)ok=store%items(1)%pixels(3,1)==int(z'ff0000').and.store%items(1)%pixels(1,2)==int(z'00ff00').and. &
+            size(store%items(1)%mips)==2.and.store%items(2)%mips(2)%pixels(1,1)==int(z'bcbcbc')
+        call ut%test(ti)%check(name="Reimport revives a dormant ID with the worker pixels and mip levels", &
+            group="studio_textures",res=ok,expected=.true.)
+        ti=ti+1
+    end subroutine check_worker_texture
 
     subroutine check_texture_cache(ut,ti)
         type(unit_tests),intent(inout) :: ut

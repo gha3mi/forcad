@@ -7,7 +7,7 @@ module forcad_parameters
     use fordebug, only: debug,debug_error
     implicit none
     private
-    public :: sample_field
+    public :: sample_field, field_references, rewrite_field, valid_field_name
     public :: name_index, quantity, expression, compile_expression, evaluate_expression
     public :: functions, valid_parameter_name, length_scale, replace_literal, remap_expression
 
@@ -44,6 +44,12 @@ module forcad_parameters
         integer :: powers(2)=0  !! Exponents of model length and radians.
     end type
 
+    !> One named, unitless scalar shared by all samples in a tile.
+    type, public :: field_input
+        character(:), allocatable :: name
+        real(rk) :: value=0.0_rk
+    end type
+
     type :: instruction
         integer :: op=0, id=0
         type(quantity) :: number
@@ -74,6 +80,12 @@ contains
         if (len_trim(name)==0) return
         if (index(letters,name(1:1))==0) return
         valid_parameter_name=verify(trim(name),letters//digits)==0.and.lower(name)/='pi'
+    end function
+
+    !> Tile coordinates take precedence over equally named design parameters.
+    pure logical function valid_field_name(name)
+        character(*), intent(in) :: name
+        valid_field_name=valid_parameter_name(name).and.lower(name)/='u'.and.lower(name)/='v'
     end function
 
     pure integer function bucket(name,n)
@@ -525,7 +537,7 @@ contains
                 if (id==0) then
                     if (field_mode) then
                         call expression_error(error,diagnostic,1608,'compile_expression', &
-                            'Unknown field input.','Use u or v for a normalized tile coordinate.',name)
+                            'Unknown field input.','Use a supplied number or one of the tile coordinates u and v.',name)
                     else
                         call expression_error(error,diagnostic,1608,'compile_expression', &
                             'Unknown parameter.','Define the parameter first or correct the reference.',name)
@@ -841,27 +853,160 @@ contains
         end function
     end function
 
+    ! Reserve the first slots for the caller's inputs so bound reference IDs
+    ! are indices into inputs. Append the two tile coordinates last.
+    subroutine compile_field(text,inputs,formula,references,u,v,error,diagnostic)
+        character(*), intent(in) :: text
+        type(field_input), optional, intent(in) :: inputs(:)
+        type(expression), intent(out) :: formula
+        integer, allocatable, intent(out) :: references(:)
+        integer, intent(out) :: u,v
+        character(:), allocatable, intent(out) :: error
+        type(debug), optional, intent(out) :: diagnostic
+        type(name_index) :: names
+        integer :: i,id
+        logical :: valid
+
+        if (len_trim(text)>256) then
+            call expression_error(error,diagnostic,1602,'compile_field', &
+                'The field expression is too long.','Use at most 256 characters.')
+            return
+        end if
+        if (present(inputs)) then
+            do i=1,size(inputs)
+                valid=allocated(inputs(i)%name)
+                if (valid) valid=valid_field_name(inputs(i)%name).and.names%find(inputs(i)%name)==0
+                if (.not.valid) then
+                    call expression_error(error,diagnostic,1620,'compile_field', &
+                        'Invalid or repeated field name.','Use distinct parameter names other than u, v and pi.')
+                    return
+                end if
+                if (.not.ieee_is_finite(inputs(i)%value)) then
+                    call expression_error(error,diagnostic,1619,'compile_field', &
+                        'Nonfinite field input.','Supply finite scalar values.')
+                    return
+                end if
+                call names%insert(inputs(i)%name,id)
+            end do
+        end if
+        call names%insert('u',u)
+        call names%insert('v',v)
+        call compile_expression(text,names,1.0_rk,formula,references,error,diagnostic,field=.true.)
+    end subroutine
+
+    ! Collect unique input indices in the compiler's lexical reference order.
+    subroutine used_inputs(references,u,used)
+        integer, intent(inout) :: references(:)
+        integer, intent(in) :: u
+        integer, allocatable, intent(out) :: used(:)
+        integer :: i,n
+
+        n=0
+        do i=1,size(references)
+            if (references(i)>=u.or.any(references(:n)==references(i))) cycle
+            n=n+1
+            references(n)=references(i)
+        end do
+        used=references(:n)
+    end subroutine
+
+    !> Check a field's names and grammar without executing it or generating pixels.
+    subroutine field_references(text,inputs,used,error,diagnostic)
+        character(*), intent(in) :: text
+        type(field_input), intent(in) :: inputs(:)
+        integer, allocatable, intent(out) :: used(:)
+        character(:), allocatable, intent(out) :: error
+        type(debug), optional, intent(out) :: diagnostic
+        type(expression) :: formula
+        integer, allocatable :: refs(:)
+        integer :: u,v
+
+        call compile_field(text,inputs,formula,refs,u,v,error,diagnostic)
+        if (len(error)==0) call used_inputs(refs,u,used)
+    end subroutine
+
+    ! Reuse the arithmetic compiler to accept a signed decimal, excluding
+    ! expressions, references and unit suffixes from a frozen field input.
+    logical function field_literal(text) result(valid)
+        character(*), intent(in) :: text
+        type(name_index) :: empty
+        type(expression) :: formula
+        character(:), allocatable :: error
+        integer, allocatable :: refs(:)
+        integer :: n
+
+        n=len_trim(text)
+        valid=.false.
+        if (n<3.or.n>256) return
+        if (text(:1)/='('.or.text(n:n)/=')') return
+        call compile_expression(text(:n),empty,1.0_rk,formula,refs,error)
+        if (len(error)>0) return
+        valid=formula%editable.and.all(formula%code(1)%number%powers==0)
+    end function
+
+    !> Rename input references or freeze them as parenthesized numeric literals.
+    !! Match by input index. A function, unit or coordinate with the same spelling
+    !! as part of a name stays intact. No texels are generated here.
+    subroutine rewrite_field(text,inputs,replacements,rewritten,error,diagnostic)
+        character(*), intent(in) :: text,replacements(:)
+        type(field_input), intent(in) :: inputs(:)
+        character(:), allocatable, intent(out) :: rewritten,error
+        type(debug), optional, intent(out) :: diagnostic
+        type(name_index) :: names
+        type(expression) :: formula
+        integer, allocatable :: refs(:)
+        integer :: u,v,i,id
+        logical :: valid
+
+        rewritten=''
+        if (size(inputs)/=size(replacements)) then
+            call expression_error(error,diagnostic,1636,'rewrite_field', &
+                'Field input count mismatch.','Provide one replacement for each input.')
+            return
+        end if
+        call compile_field(text,inputs,formula,refs,u,v,error,diagnostic)
+        if (len(error)>0) return
+        do i=1,size(inputs)
+            valid=valid_field_name(replacements(i))
+            if (valid) then
+                valid=names%find(replacements(i))==0
+            else
+                valid=field_literal(replacements(i))
+            end if
+            if (.not.valid) then
+                call expression_error(error,diagnostic,1620,'rewrite_field', &
+                    'Invalid field replacement.','Use distinct field names or parenthesized numbers.')
+                return
+            end if
+            call names%insert(replacements(i),id)
+            if (replacements(i)/=inputs(i)%name) call remap_expression(formula,names,0,renamed=id)
+        end do
+        if (len(formula%text)>256) then
+            call expression_error(error,diagnostic,1602,'rewrite_field', &
+                'The updated field expression is too long.','Use at most 256 characters.')
+            return
+        end if
+        call move_alloc(formula%text,rewritten)
+    end subroutine
+
     !> Bake a scalar expression into opaque sRGB texels (0x00RRGGBB). U and V
     !! span the unit tile, with (0,0) at bottom left and row one at the top.
     !! Intensities are linear and dimensionless. Discard output on error.
-    subroutine sample_field(text,pixels,error,diagnostic)
+    !! On success used lists the unique input indices in first reference order.
+    subroutine sample_field(text,pixels,error,diagnostic,inputs,used)
         use forcad_texture, only: grayscale
         character(*), intent(in) :: text
         integer(int32), intent(out) :: pixels(:,:)
         character(:), allocatable, intent(out) :: error
         type(debug), optional, intent(out) :: diagnostic
-        type(name_index) :: names
+        type(field_input), optional, intent(in) :: inputs(:)
+        integer, allocatable, optional, intent(out) :: used(:)
         type(expression) :: formula
-        type(quantity) :: coords(2),value
-        type(quantity), allocatable :: stack(:)
+        type(quantity) :: value
+        type(quantity), allocatable :: stack(:),coords(:)
         integer, allocatable :: references(:)
         integer :: u,v,i,j,nx,ny,w,h
 
-        if (len_trim(text)>256) then
-            call expression_error(error,diagnostic,1602,'sample_field', &
-                'The field expression is too long.','Use at most 256 characters.')
-            return
-        end if
         w=size(pixels,1)
         h=size(pixels,2)
         if (min(w,h)<1.or.max(w,h)>1024) then
@@ -869,11 +1014,10 @@ contains
                 'Invalid field resolution.','Choose 1 to 1024 texels on each axis.')
             return
         end if
-        call names%insert('u',u)
-        call names%insert('v',v)
-        call compile_expression(text,names,1.0_rk,formula,references,error,diagnostic,field=.true.)
+        call compile_field(text,inputs,formula,references,u,v,error,diagnostic)
         if (len(error)>0) return
-        allocate(stack(size(formula%code)))
+        allocate(stack(size(formula%code)),coords(v))
+        if (present(inputs)) coords(:u-1)%value=inputs%value
         ! Constants need one sample. One-dimensional fields need only a row or column.
         nx=merge(w,1,any(references==u))
         ny=merge(h,1,any(references==v))
@@ -900,5 +1044,6 @@ contains
         do j=ny+1,h
             pixels(:,j)=pixels(:,1)
         end do
+        if (present(used)) call used_inputs(references,u,used)
     end subroutine
 end module forcad_parameters

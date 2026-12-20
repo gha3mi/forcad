@@ -742,7 +742,7 @@ contains
             character(*),intent(in) :: solid
             character(*),parameter :: start='{"command":"display.color","arguments":{'
             character(:),allocatable :: revision
-            type(QJsonObject) :: item,links
+            type(QJsonObject) :: item,links,inputs
             type(QJsonArray) :: entries
             integer,allocatable :: faces(:)
             integer :: id,driver,cap
@@ -880,6 +880,28 @@ contains
                 w%document%scene%library%items(1)%texture==1.and.len_trim(w%document%scene%library%items(1)%field)==0)
             call issue(start//'"action":"texture","name":"Base","field":"u+2"}}')
             call check('Invalid fields do not write history',.not.result%boolValue('ok').and.document_undo_stamp(w%document)==stamp)
+            call result%delete()
+            call issue(start//'"action":"texture","name":"Base","field":"mix(u,v,Finish/100)"}}')
+            if(.not.result%boolValue('ok'))error stop result%stringValue('error')
+            call result%delete()
+            args=object('{"scope":"materials","limit":1}')
+            call execute_operation(w,'inspect',args,result)
+            call args%delete()
+            entries=result%arrayValue('materials')
+            item=entries%objectAt(0)
+            links=item%objectValue('texture')
+            inputs=links%objectValue('parameters')
+            call check('Material inspection reports only the field inputs by persistent ID',result%boolValue('ok').and. &
+                inputs%size()==1.and.inputs%intValue('Finish')==driver.and..not.links%contains('pixels'))
+            call inputs%delete()
+            call links%delete()
+            call item%delete()
+            call entries%delete()
+            call result%delete()
+            call activate_command(w,undo_patch_command)
+            call issue(start//'"action":"texture","name":"Base","field":"UnknownNumber*u"}}')
+            call check('An unknown field input leaves the imported image and Undo history intact',.not.result%boolValue('ok').and. &
+                document_undo_stamp(w%document)==stamp.and.w%document%scene%library%items(1)%texture==1)
             call result%delete()
             call issue(start//'"action":"texture","name":"Base","texture_id":0}}')
             if(.not.result%boolValue('ok'))error stop result%stringValue('error')

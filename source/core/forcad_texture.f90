@@ -167,6 +167,23 @@ contains
         integer :: x,y,i,j,rgb(3)
         real(dp) :: average(3),step(2),lo(2),hi(2),weight
 
+        ! An exact 2:1 reduction has four unit weights. Keep the same
+        ! summation order in linear light and skip all footprint clipping.
+        if(all(shape(source)==2*shape(target)))then
+            do y=1,size(target,2)
+                j=2*y-1
+                do x=1,size(target,1)
+                    i=2*x-1
+                    average=linear_rgb(source(i,j))+linear_rgb(source(i+1,j))
+                    average=average+linear_rgb(source(i,j+1))
+                    average=average+linear_rgb(source(i+1,j+1))
+                    rgb=srgb(nint(average*(levels/4.0_dp)))
+                    target(x,y)=ior(shiftl(rgb(1),16),ior(shiftl(rgb(2),8),rgb(3)))
+                end do
+            end do
+            return
+        end if
+
         ! Integrate the exact source footprint so odd dimensions do not bias the last texel.
         step=real(shape(source),dp)/shape(target)
         do y=1,size(target,2)

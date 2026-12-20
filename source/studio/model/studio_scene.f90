@@ -3,13 +3,14 @@ module studio_scene
     use, intrinsic :: iso_c_binding, only: c_double
     use, intrinsic :: iso_fortran_env, only: int64
     use forcad_raster, only: raster_light,raster_mapping,raster_texture
-    use studio_textures, only: texture_store,texture_count,texture_exists,intern_texture,truncate_textures, &
+    use studio_textures, only: texture_import,texture_store,texture_count,texture_exists,intern_texture,truncate_textures, &
         prepare_textures,release_textures,move_textures
     use studio_single_patch, only: single_patch_scene, single_patch_count, single_patch_revision, read_single_patch_scene, &
         single_patch_available, next_patch_revision, usable_undo_stamp, studio_patch_catalog,patch_history_project
     use studio_single_patch, only: read_single_patch_controls,single_patch_controls
     use studio_materials, only: studio_material,material_library,material_definition,material_id,material_slots, &
-        append_material,resolve_definition,valid_material_name,material_channels,same_library,same_light,same_mapping
+        append_material,resolve_definition,valid_material_name,material_channels,same_library,same_light,same_mapping, &
+        generate_field,clear_field
     use studio_history_storage, only: empty_history_blob,history_blob,release_history_blob
     use studio_property_stream, only: studio_property_values,save_property_history,load_property_history,appearance_fields,patch_fields
     implicit none(type, external)
@@ -34,6 +35,13 @@ module studio_scene
         type(history_blob) :: payload=empty_history_blob
     end type studio_material_replay
 
+    type, public :: studio_material_restore
+        private
+        type(studio_property_values) :: target
+        type(studio_material_replay) :: inverse
+        logical :: forward=.false.
+    end type studio_material_restore
+
     type, public :: studio_scene_t
         type(scene_catalog) :: catalog(3)=scene_catalog()
         type(material_library) :: library
@@ -52,6 +60,7 @@ module studio_scene
     public :: set_studio_material,get_studio_material,copy_studio_material,restore_patch_appearance
     public :: commit_studio_light,release_unused_textures
     public :: commit_studio_material,studio_material_undo_stamp,undo_studio_material,redo_studio_material,clear_material_history
+    public :: push_material_edit,stage_material_history,finish_material_history
     public :: snapshot_scene_properties,restore_scene_properties,move_studio_scene,scene_patch_appearance,scene_has_entry
 
 contains
@@ -364,8 +373,12 @@ contains
                 item%name=name
                 k=effective_material_id(scene,kind,variants(1),side)
                 if(k>0)then
-                    item%texture=scene%library%items(k)%texture
-                    item%mapping=scene%library%items(k)%mapping
+                    associate(source=>scene%library%items(k))
+                        item%texture=source%texture
+                        item%mapping=source%mapping
+                        item%field=source%field
+                        if(allocated(source%inputs))item%inputs=source%inputs
+                    end associate
                 end if
                 item%value=effective_material(scene,kind,variants(1),side)
                 if(any(item%value%rgb<0))item%value%rgb=default_material_rgb(:,kind)
@@ -497,16 +510,14 @@ contains
     end function record_appearance
 
     logical function commit_studio_texture(scene,catalog,name,error,texture,mapping,image,field) result(changed)
-        use forcad_parameters, only: sample_field
         type(studio_scene_t),intent(inout) :: scene
         type(studio_patch_catalog),intent(in) :: catalog
         character(*),intent(in) :: name
         character(:),allocatable,intent(out) :: error
         integer,optional,intent(in) :: texture
         type(raster_mapping),optional,intent(in) :: mapping
-        type(raster_texture),optional,intent(inout) :: image
+        class(raster_texture),optional,intent(inout) :: image
         character(*),optional,intent(in) :: field
-        type(raster_texture) :: tile
         type(studio_property_values) :: before
         type(material_definition) :: item
         integer :: slot,n,previous
@@ -522,7 +533,7 @@ contains
         if(present(texture))then
             if(present(image))return
             if(texture/=0.and..not.texture_exists(scene%textures,texture))return
-            if(texture/=previous)item%field=''
+            if(texture/=previous)call clear_field(item)
             item%texture=texture
             if(texture==0)item%mapping=raster_mapping()
         end if
@@ -542,17 +553,13 @@ contains
                 return
             end if
             if(field/=item%field)then
-                allocate(tile%pixels(256,256))
-                call sample_field(field,tile%pixels,error)
+                call generate_field(item,field,catalog%design,scene%textures,error)
                 if(len(error)>0)return
-                call intern_texture(scene%textures,tile,item%texture,error)
-                if(len(error)>0)return
-                item%field=field
             end if
         else if(present(image))then
             call intern_texture(scene%textures,image,item%texture,error)
             if(len(error)>0)return
-            item%field=''
+            call clear_field(item)
         end if
         if(previous==item%texture)then
             if(item%field==scene%library%items(slot)%field.and.same_mapping(scene%library%items(slot)%mapping,item%mapping))return
@@ -574,31 +581,17 @@ contains
 
     ! Library links pin the rendered pixels. History keeps the same IDs even
     ! after the last live link goes away and the pixels are compressed.
-    subroutine release_unused_textures(scene)
+    subroutine release_unused_textures(scene,completed)
+        type(texture_import),optional,intent(inout) :: completed
         type(studio_scene_t),intent(inout) :: scene
 
         if(texture_count(scene%textures)==0)return
         if(allocated(scene%library%items))then
-            call release_textures(scene%textures,scene%library%items%texture)
+            call release_textures(scene%textures,scene%library%items%texture,completed)
         else
-            call release_textures(scene%textures,[integer::])
+            call release_textures(scene%textures,[integer::],completed)
         end if
     end subroutine release_unused_textures
-
-    logical function restore_material_library(scene,library) result(restored)
-        type(studio_scene_t),intent(inout) :: scene
-        type(material_library),intent(inout) :: library
-        character(:),allocatable :: error
-
-        restored=.false.
-        if(allocated(library%items))then
-            call prepare_textures(scene%textures,library%items%texture,error)
-            if(len(error)>0)return
-        end if
-        call move_alloc(library%items,scene%library%items)
-        call release_unused_textures(scene)
-        restored=.true.
-    end function restore_material_library
 
     logical function commit_studio_light(scene,catalog,light,error) result(changed)
         type(studio_scene_t),intent(inout) :: scene
@@ -640,62 +633,99 @@ contains
         scene%materials=[scene%materials,edit]
     end subroutine push_material_edit
 
+    ! Prepare both directions before a parameter edit touches geometry. An
+    ! Undo without a Redo destination does not need an inverse history file.
+    logical function stage_material_history(scene,catalog,replay,forward,staged) result(ready)
+        type(studio_scene_t), intent(inout) :: scene
+        type(studio_patch_catalog), intent(in), optional :: catalog
+        type(studio_material_replay), intent(in), optional :: replay
+        logical, intent(in) :: forward
+        type(studio_material_restore), intent(out) :: staged
+        type(studio_material_replay) :: edit
+        type(studio_property_values) :: current
+        character(:),allocatable :: error
+
+        ready=.false.
+        staged%forward=forward
+        if(forward)then
+            if(.not.present(replay))return
+            edit=replay
+        else
+            if(studio_material_undo_stamp(scene,catalog)==0)return
+            edit=scene%materials(size(scene%materials))
+        end if
+        associate(target=>staged%target,inverse=>staged%inverse)
+            if(.not.load_property_history(edit%payload,target))return
+            if(present(replay))then
+                if(allocated(target%light))current%light=scene%light
+                if(allocated(target%library))current%library=scene%library
+                if(size(target%patches,2)>0)current%patches=snapshot_scene_properties(scene,target%patches(:2,:))
+                if(.not.save_property_history(current,inverse%payload,patch_history_project(catalog)))return
+                inverse%stamp=edit%stamp
+            end if
+            if(allocated(target%library))then
+                if(allocated(target%library%items))then
+                    call prepare_textures(scene%textures,target%library%items%texture,error)
+                    if(len(error)>0)then
+                        call release_history_blob(inverse%payload)
+                        return
+                    end if
+                end if
+            end if
+        end associate
+        ready=.true.
+    end function stage_material_history
+
+    subroutine finish_material_history(scene,catalog,replay,staged,changed)
+        type(studio_scene_t),intent(inout) :: scene
+        type(studio_patch_catalog),intent(in),optional :: catalog
+        type(studio_material_replay),intent(inout),optional :: replay
+        type(studio_material_restore),intent(inout) :: staged
+        logical,intent(in) :: changed
+        integer :: n
+
+        if(.not.changed)then
+            call release_history_blob(staged%inverse%payload)
+            if(allocated(staged%target%library))call release_unused_textures(scene)
+            return
+        end if
+        associate(target=>staged%target)
+            if(allocated(target%library))then
+                call move_alloc(target%library%items,scene%library%items)
+                call release_unused_textures(scene)
+            end if
+            if(allocated(target%light))scene%light=target%light
+            call restore_scene_properties(scene,target%patches,catalog)
+        end associate
+        if(staged%forward)then
+            call push_material_edit(scene,staged%inverse)
+            call release_history_blob(replay%payload)
+        else
+            n=size(scene%materials)
+            call release_history_blob(scene%materials(n)%payload)
+            scene%materials=scene%materials(:n-1)
+            if(present(replay))replay=staged%inverse
+        end if
+    end subroutine finish_material_history
+
     subroutine undo_studio_material(scene,catalog,replay)
         type(studio_scene_t), intent(inout) :: scene
         type(studio_patch_catalog), intent(in), optional :: catalog
         type(studio_material_replay), intent(out), optional :: replay
-        type(studio_material_replay) :: edit
-        type(studio_property_values) :: old,current
-        integer :: n
+        type(studio_material_restore) :: staged
 
-        if(studio_material_undo_stamp(scene,catalog)==0)return
-        n=size(scene%materials)
-        edit=scene%materials(n)
-        if(.not.load_property_history(edit%payload,old))return
-        if(present(replay))then
-            if(allocated(old%light))current%light=scene%light
-            if(allocated(old%library))current%library=scene%library
-            current%patches=snapshot_scene_properties(scene,old%patches(:2,:))
-            if(.not.save_property_history(current,replay%payload,patch_history_project(catalog)))return
-        end if
-        if(allocated(old%library))then
-            if(.not.restore_material_library(scene,old%library))then
-                if(present(replay))call release_history_blob(replay%payload)
-                return
-            end if
-        end if
-        if(present(replay))replay%stamp=edit%stamp
-        if(allocated(old%light))scene%light=old%light
-        call restore_scene_properties(scene,old%patches,catalog)
-        call release_history_blob(edit%payload)
-        scene%materials=scene%materials(:n-1)
+        if(.not.stage_material_history(scene,catalog,replay,.false.,staged))return
+        call finish_material_history(scene,catalog,replay,staged,.true.)
     end subroutine undo_studio_material
 
     logical function redo_studio_material(scene,replay,catalog) result(changed)
         type(studio_scene_t), intent(inout) :: scene
         type(studio_material_replay), intent(inout) :: replay
         type(studio_patch_catalog), intent(in), optional :: catalog
-        type(studio_material_replay) :: edit
-        type(studio_property_values) :: future,current
+        type(studio_material_restore) :: staged
 
-        changed=.false.
-        if(.not.load_property_history(replay%payload,future))return
-        if(allocated(future%light))current%light=scene%light
-        if(allocated(future%library))current%library=scene%library
-        current%patches=snapshot_scene_properties(scene,future%patches(:2,:))
-        if(.not.save_property_history(current,edit%payload,patch_history_project(catalog)))return
-        edit%stamp=replay%stamp
-        if(allocated(future%library))then
-            if(.not.restore_material_library(scene,future%library))then
-                call release_history_blob(edit%payload)
-                return
-            end if
-        end if
-        if(allocated(future%light))scene%light=future%light
-        call restore_scene_properties(scene,future%patches,catalog)
-        call push_material_edit(scene,edit)
-        call release_history_blob(replay%payload)
-        changed=.true.
+        changed=stage_material_history(scene,catalog,replay,.true.,staged)
+        if(changed)call finish_material_history(scene,catalog,replay,staged,.true.)
     end function redo_studio_material
 
     subroutine clear_material_history(scene)

@@ -26,7 +26,7 @@ module studio_state
     use studio_interface_preview, only: interface_review
     use studio_interface_display, only: interface_display,interface_path
     use qt, only: QThread
-    use forcad_raster, only: raster_texture
+    use studio_textures, only: texture_import
     use studio_mesh_operations,only: mesh_source_t,document_mesh_job
     use studio_mesh_updates,only: mesh_update_batch
     use studio_mesh, only: studio_mesh_t
@@ -123,7 +123,8 @@ module studio_state
         character(:),allocatable :: path,error,name
         integer(int64) :: document,stamp
         integer :: slot,face,target(3)
-        type(raster_texture) :: image
+        type(texture_import) :: image
+        logical :: verifying=.false.,compressing=.false.
     end type
 
     type :: material_controls

@@ -1,12 +1,13 @@
 submodule(studio_ui) studio_ui_model_tools
     use forcad, only: coordinate_frame
     use forcad_raster, only: raster_light,raster_mapping,projection_uv,projection_triplanar,projection_lengths
-    use studio_textures, only: load_texture,texture_count,texture_dimensions
+    use studio_textures, only: load_texture,texture_count,texture_dimensions,stage_texture_match, &
+        verify_texture_match,backup_pending,compress_import
     use studio_construction, only: profile_dimension,selected_coordinate_frame
     use studio_viewport_deformation, only: close_deformation_controls
     use studio_mesh_section, only: section_grid,section_fixed
     use studio_document, only: document_mesh_valid
-    use studio_scene, only: scene_patch_appearance,commit_studio_light,commit_studio_texture
+    use studio_scene, only: scene_patch_appearance,commit_studio_light,commit_studio_texture,release_unused_textures
     use studio_property_stream, only: appearance_fields
     use studio_materials, only: material_channels,material_slots,material_parameter
     use studio_boundary_operations, only: boundary_side_label
@@ -1497,8 +1498,8 @@ contains
             call row%addWidget(QLabel('Gray (u, v)'))
             m%formula=QLineEdit(parent=m%pages(7))
             call m%formula%setAccessibleName('Grayscale texture expression')
-            call m%formula%setPlaceholderText('Expression in u and v · result from 0 to 1')
-            call set_status_hint(m%formula,'Normalized tile coordinates u and v. Enter an expression or clear it to remove the field.')
+            call m%formula%setPlaceholderText('u, v and project Numbers · result from 0 to 1')
+            call set_status_hint(m%formula,'Use u, v and independent Numbers, e.g. frac(Bands*u). Clear to remove.')
             call tool_field(m%formula)
             call m%formula%setFixedWidth(410)
             call m%formula%editingFinished%connect(finish_texture_formula,s)
@@ -1833,27 +1834,42 @@ contains
                 deallocate(job)
                 return
             end if
-            ! The worker only owns immutable input and the decoded image. Publish on the UI thread.
-            m%worker=QThread_create(decode_texture,job)
-            if(m%worker%isNull())then
+            if(.not.start_texture_worker(s,job))then
                 deallocate(job)
                 call s%status%showMessage('Unable to start texture import.',4000,warning=.true.)
                 return
             end if
-            m%job=>job
             call m%import_image%setText('Cancel')
             call m%import_image%setAccessibleName('Cancel texture import')
-            call m%worker%start()
-            call m%collect%start(30)
             call s%status%showMessage('Reading texture…',3000)
         end associate
     end procedure import_workspace_texture
+
+    logical function start_texture_worker(s,job) result(started)
+        type(studio_t),intent(inout) :: s
+        type(texture_import_job),pointer,intent(inout) :: job
+
+        associate(m=>s%material)
+            m%worker=QThread_create(decode_texture,job)
+            started=.not.m%worker%isNull()
+            if(.not.started)return
+            m%job=>job
+            call m%worker%start()
+            call m%collect%start(30)
+        end associate
+    end function
 
     subroutine decode_texture(data)
         class(*),intent(inout),optional :: data
         select type(job=>data)
         type is(texture_import_job)
-            call load_texture(job%path,job%image,job%error)
+            if(job%compressing)then
+                call compress_import(job%image)
+            else if(job%verifying)then
+                call verify_texture_match(job%image)
+            else
+                call load_texture(job%path,job%image,job%error)
+            end if
         end select
     end subroutine
 
@@ -1868,6 +1884,25 @@ contains
         end select
     end subroutine
 
+    subroutine publish_texture_backup(s,job)
+        type(studio_t),intent(inout) :: s
+        type(texture_import_job),intent(inout) :: job
+        integer :: i
+
+        ! A tab switch advances the document revision, including on return.
+        ! Only the store that accepted this single in-flight job has a pending slot.
+        call release_unused_textures(s%document%scene,job%image)
+        if(.not.backup_pending(job%image))return
+        if(.not.allocated(s%project_tabs%items))return
+        do i=1,size(s%project_tabs%items)
+            if(.not.allocated(s%project_tabs%items(i)%document))cycle
+            associate(doc=>s%project_tabs%items(i)%document)
+                call release_unused_textures(doc%scene,job%image)
+                if(.not.backup_pending(job%image))return
+            end associate
+        end do
+    end subroutine
+
     module procedure finish_texture_import
         type(texture_import_job),pointer :: job
         character(:),allocatable :: error
@@ -1880,15 +1915,37 @@ contains
             call m%worker%delete()
             job=>m%job
             nullify(m%job)
-            if(.not.shutdown)then
-                call m%import_image%setText('Import…')
-                call m%import_image%setAccessibleName('Import texture image')
+            if(job%compressing)then
+                if(.not.shutdown)then
+                    call publish_texture_backup(s,job)
+                    call m%import_image%setEnabled(.true.)
+                end if
+            else if(.not.shutdown)then
                 if(texture_target_current(s,job))then
                     error='Unable to start texture import.'
                     if(allocated(job%error))error=job%error
+                    if(len(error)==0.and..not.job%verifying)then
+                        job%verifying=stage_texture_match(s%document%scene%textures,job%image)
+                        if(job%verifying)then
+                            if(start_texture_worker(s,job))return
+                            error='Unable to verify the cached texture.'
+                        end if
+                    end if
+                    changed=.false.
                     if(len(error)==0)call set_workspace_texture(s,changed,error,job%name,image=job%image)
+                    if(changed.and.backup_pending(job%image))then
+                        job%compressing=.true.
+                        if(start_texture_worker(s,job))then
+                            call m%import_image%setEnabled(.false.)
+                        else
+                            call publish_texture_backup(s,job)
+                        end if
+                    end if
                     if(len(error)>0)call s%status%showMessage(error,5000,warning=.true.)
                 end if
+                call m%import_image%setText('Import…')
+                call m%import_image%setAccessibleName('Import texture image')
+                if(associated(m%job))return
             end if
             deallocate(job)
         end associate

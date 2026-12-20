@@ -13,7 +13,7 @@ module studio_project_file
         scene_patch_appearance,restore_patch_appearance
     use studio_property_stream, only: appearance_fields,valid_appearance
     use studio_materials, only: material_definition,material_count,material_slots,write_materials,read_materials, &
-        resolve_materials,resolve_definition,valid_links,read_light,write_light,same_light,has_position, &
+        resolve_materials,resolve_definition,resolve_field,material_is_driven,valid_links,read_light,write_light,same_light,has_position, &
         write_material_maps,read_material_maps
     use studio_textures, only: read_textures,write_textures,texture_count,texture_exists
     use studio_multipatch, only: multipatch_draft
@@ -55,9 +55,9 @@ module studio_project_file
     end type patch_record
 
     character(*), parameter :: signature='ForCAD Studio project'
-    integer, parameter :: version=8,endian_marker=int(z'01020304')
+    integer, parameter :: version=9,endian_marker=int(z'01020304')
     integer, parameter :: fields_by_version(version)=[5,5,7,appearance_fields,appearance_fields,appearance_fields, &
-        appearance_fields,appearance_fields]
+        appearance_fields,appearance_fields,appearance_fields]
 
 contains
     subroutine reset_project_document(document,include_templates)
@@ -163,11 +163,12 @@ contains
         if(len_trim(path)==0.or.index(path,c_null_char)/=0)return
         ! A dangling project parameter must never replace a valid file.
         do i=1,material_slots(scene%library)
-            if(all(scene%library%items(i)%bindings==0))cycle
+            if(.not.material_is_driven(scene%library%items(i)))cycle
             error='A material references a missing project parameter.'
             if(.not.present(catalog))return
             item=scene%library%items(i)
             call resolve_definition(item,catalog%design,error)
+            if(len(error)==0)call resolve_field(item,catalog%design,error)
             if(len(error)>0)return
         end do
         error='Could not create a temporary file next to the project.'
@@ -237,7 +238,7 @@ contains
             n=n+1
             ids(i)=n
         end do
-        call write_material_maps(unit,scene%library,status,file_version>=8,ids)
+        call write_material_maps(unit,scene%library,status,file_version,ids)
         if(status==0)call write_textures(unit,scene%textures,used,status)
     end subroutine write_project_images
 
@@ -247,7 +248,7 @@ contains
         integer,intent(out) :: status
         logical,allocatable :: used(:)
 
-        call read_material_maps(unit,scene%library,status,file_version>=8)
+        call read_material_maps(unit,scene%library,status,file_version)
         if(status/=0)return
         status=1
         if(image_version(scene)>file_version)return
@@ -261,6 +262,10 @@ contains
         type(studio_scene_t),intent(in) :: scene
         integer :: i
 
+        number=9
+        do i=1,material_slots(scene%library)
+            if(allocated(scene%library%items(i)%inputs))return
+        end do
         number=8
         if(has_position(scene%light))return
         number=0
@@ -510,8 +515,6 @@ contains
             error='Invalid or incomplete material library.'
             call read_materials(unit,scene%library,status)
             if(status/=0)return
-            call resolve_materials(scene%library,staged%design,error)
-            if(len(error)>0)return
         end if
         if(file_version>=5)then
             error='Invalid or incomplete project lighting.'
@@ -523,6 +526,8 @@ contains
             call read_project_images(unit,scene,file_version,status)
             if(status/=0)return
         end if
+        call resolve_materials(scene%library,staged%design,error,validate=.true.)
+        if(len(error)>0)return
         error='Invalid geometry, design or material reference in the project.'
         done=0
         total=sum(int(counts,int64))

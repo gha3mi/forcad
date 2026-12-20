@@ -6,6 +6,7 @@ module studio_textures
     implicit none(type,external)
     private
     public :: texture_store,texture_count,texture_exists,load_texture,intern_texture,copy_texture,truncate_textures
+    public :: texture_storage,stage_texture_match,verify_texture_match,backup_pending,compress_import
     public :: write_textures,read_textures,move_textures,texture_dimensions,prepare_textures,release_textures
 
     integer,parameter :: max_file=64*1024**2,max_axis=8192,max_pixels=4096**2,max_assets=1024
@@ -16,7 +17,17 @@ module studio_textures
     type :: texture_record
         integer :: dims(2)=0,bytes=0
         integer(int64) :: fingerprint=0
+        logical :: pending=.false.
         character(kind=c_char),allocatable :: png(:)
+    end type
+
+    ! Only a worker import owns an in-flight backup. Dropping a cancelled
+    ! job frees both arrays without publishing either one to the project.
+    type,extends(raster_texture),public :: texture_import
+        private
+        type(texture_record) :: backup
+        integer(c_int32_t),allocatable :: snapshot(:,:)
+        integer :: destination=0
     end type
 
     ! IDs are stable slots. Undo records refer to them without copying any image data.
@@ -99,11 +110,101 @@ contains
 
     subroutine load_texture(path,image,error)
         character(*),intent(in) :: path
-        type(raster_texture),intent(out) :: image
+        class(raster_texture),intent(out) :: image
         character(:),allocatable,intent(out) :: error
+        integer :: status
 
         call decode_texture(path,len_trim(path),.true.,store_bytes,image,error)
+        if(len(error)/=0)return
+        select type(image)
+        type is(texture_import)
+            ! Large new imports can be displayed before compression. The worker
+            ! owns a bounded copy of just the base level until the second pass.
+            if(size(image%pixels)>512**2)then
+                image%backup%fingerprint=fingerprint(image%pixels)
+                allocate(image%snapshot,source=image%pixels,stat=status)
+                if(status==0)return
+            end if
+            call cache_png(image%pixels,image%backup,max_file)
+        end select
     end subroutine load_texture
+
+    ! Copy at most one candidate. The worker must not retain an address in
+    ! the store, since Undo, tab changes and project close may all move it.
+    logical function stage_texture_match(store,image) result(found)
+        type(texture_store),intent(in) :: store
+        type(texture_import),intent(inout) :: image
+        integer :: i,status
+
+        found=.false.
+        if(.not.allocated(image%snapshot))return
+        do i=1,texture_count(store)
+            if(allocated(store%items(i)%pixels))cycle
+            associate(entry=>store%cache(i))
+                if(entry%fingerprint/=image%backup%fingerprint.or.any(entry%dims/=shape(image%pixels)))cycle
+                if(.not.allocated(entry%png))cycle
+                allocate(image%backup%png,source=entry%png,stat=status)
+                if(status/=0)return
+                deallocate(image%snapshot)
+                image%backup%dims=entry%dims
+                image%backup%bytes=entry%bytes
+                found=.true.
+                return
+            end associate
+        end do
+    end function
+
+    ! Decoding the existing PNG is much cheaper than encoding a large image.
+    ! Never deduplicate on dimensions or fingerprint alone.
+    subroutine verify_texture_match(image)
+        type(texture_import),intent(inout) :: image
+        type(raster_texture) :: candidate
+        character(:),allocatable :: error
+
+        call restore_image(image%backup,candidate,error)
+        if(len(error)==0)then
+            if(all(candidate%pixels==image%pixels))return
+        end if
+        deallocate(image%backup%png)
+        call cache_png(image%pixels,image%backup,max_file)
+    end subroutine
+
+    logical function backup_pending(image)
+        type(texture_import),intent(in) :: image
+        backup_pending=image%destination>0
+    end function
+
+    subroutine compress_import(image)
+        type(texture_import),intent(inout) :: image
+
+        if(.not.allocated(image%snapshot))return
+        call cache_png(image%snapshot,image%backup,max_file)
+        deallocate(image%snapshot)
+    end subroutine
+
+    ! The slot belongs to the original document, independent of subsequent
+    ! selection, visibility, Undo, and tab changes. Never change history here.
+    subroutine finish_import_backup(store,image,used)
+        logical,intent(in) :: used(:)
+        type(texture_store),intent(inout) :: store
+        type(texture_import),intent(inout) :: image
+        integer :: id
+
+        id=image%destination
+        if(id<=0.or.id>texture_count(store))return
+        associate(entry=>store%cache(id))
+            if(.not.entry%pending.or.entry%fingerprint/=image%backup%fingerprint)return
+            image%destination=0
+            entry%pending=.false.
+            if(.not.allocated(image%backup%png))return
+            ! After an early Undo the backup replaces the raster, so the two
+            ! representations need not both fit in the remaining cache space.
+            if(size(image%backup%png)>entry%bytes+texture_space(store))return
+            call move_alloc(image%backup%png,entry%png)
+            if(.not.used(id))store%items(id)=raster_texture()
+        end associate
+        call trim_backups(store)
+    end subroutine
 
     subroutine decode_texture(source,length,from_file,available,image,error)
         integer,intent(in) :: length
@@ -193,13 +294,50 @@ contains
         end do
     end subroutine trim_backups
 
-    subroutine release_textures(store,ids)
+    ! Resident payload only. The undo reservation can be larger.
+    pure subroutine texture_storage(store,raster_bytes,png_bytes)
+        type(texture_store),intent(in) :: store
+        integer,intent(out) :: raster_bytes,png_bytes
+        integer :: i
+
+        raster_bytes=0
+        png_bytes=0
+        do i=1,texture_count(store)
+            associate(entry=>store%cache(i))
+                if(allocated(store%items(i)%pixels))raster_bytes=raster_bytes+entry%bytes
+                if(allocated(entry%png))png_bytes=png_bytes+size(entry%png)
+            end associate
+        end do
+    end subroutine texture_storage
+
+    ! Compression is optional. On any failure keep the intact raster.
+    subroutine cache_png(pixels,entry,limit)
+        integer(c_int32_t),contiguous,intent(in) :: pixels(:,:)
+        type(texture_record),intent(inout) :: entry
+        integer,intent(in) :: limit
+        integer :: length,status
+        character(kind=c_char),pointer :: bytes(:)
+        type(c_ptr) :: handle,data
+
+        status=studio_texture_encode(pixels,size(pixels,1),size(pixels,2),handle,data,length)
+        if(status/=0)return
+        if(length>0.and.length<=min(max_file,limit))then
+            allocate(entry%png(length),stat=status)
+            if(status==0)then
+                call c_f_pointer(data,bytes,[length])
+                entry%png=bytes
+                entry%fingerprint=fingerprint(pixels)
+            end if
+        end if
+        call studio_texture_free(handle)
+    end subroutine cache_png
+
+    subroutine release_textures(store,ids,completed)
+        type(texture_import),optional,intent(inout) :: completed
         type(texture_store),intent(inout) :: store
         integer,intent(in) :: ids(:)
         logical :: used(max_assets)
-        integer :: i,n,available,length,status
-        character(kind=c_char),pointer :: bytes(:)
-        type(c_ptr) :: handle,data
+        integer :: i,n,available
 
         n=texture_count(store)
         if(n==0)return
@@ -209,25 +347,19 @@ contains
             if(.not.texture_exists(store,ids(i)))return
             used(ids(i))=.true.
         end do
+        if(present(completed))then
+            call finish_import_backup(store,completed,used(:n))
+            return
+        end if
         available=texture_space(store)
         do i=1,n
             if(used(i).or..not.allocated(store%items(i)%pixels))cycle
             associate(entry=>store%cache(i),image=>store%items(i))
+                if(entry%pending)cycle
                 if(.not.allocated(entry%png))then
-                    ! Compression is optional. On any failure keep the intact raster.
-                    status=studio_texture_encode(image%pixels,entry%dims(1),entry%dims(2),handle,data,length)
-                    if(status/=0)cycle
-                    if(length>0.and.length<=min(max_file,entry%bytes+available))then
-                        allocate(entry%png(length),stat=status)
-                        if(status==0)then
-                            call c_f_pointer(data,bytes,[length])
-                            entry%png=bytes
-                            entry%fingerprint=fingerprint(image%pixels)
-                            available=available-max(0,length-entry%bytes)
-                        end if
-                    end if
-                    call studio_texture_free(handle)
+                    call cache_png(image%pixels,entry,entry%bytes+available)
                     if(.not.allocated(entry%png))cycle
+                    available=available-max(0,size(entry%png)-entry%bytes)
                 end if
                 image=raster_texture()
             end associate
@@ -323,10 +455,35 @@ contains
 
     subroutine intern_texture(store,image,id,error)
         type(texture_store),intent(inout) :: store
-        type(raster_texture),intent(inout) :: image
+        class(raster_texture),intent(inout) :: image
         integer,intent(out) :: id
         character(:),allocatable,intent(out) :: error
 
+        integer :: i
+
+        ! A byte-for-byte match of two sanitized PNGs proves identical pixels.
+        ! Revive a dormant ID from the worker arrays without decoding it again.
+        select type(image)
+        type is(texture_import)
+            if(allocated(image%backup%png))then
+                do i=1,texture_count(store)
+                    if(allocated(store%items(i)%pixels))cycle
+                    associate(entry=>store%cache(i))
+                        if(.not.allocated(entry%png))cycle
+                        if(image%backup%fingerprint/=entry%fingerprint)cycle
+                        if(size(entry%png)/=size(image%backup%png))cycle
+                        if(any(entry%png/=image%backup%png))cycle
+                    end associate
+                    call move_texture(image%raster_texture,store%items(i))
+                    deallocate(image%backup%png)
+                    call trim_backups(store)
+                    id=i
+                    error=''
+                    return
+                end do
+            end if
+        end select
+        ! Other encodings and direct callers still compare the decoded pixels.
         call inspect_texture(store,image,id,error)
         if(id==0.and.len(error)==0)call append_texture(store,image,id,error)
     end subroutine intern_texture
@@ -351,7 +508,7 @@ contains
 
     subroutine append_texture(store,image,id,error)
         type(texture_store),intent(inout) :: store
-        type(raster_texture),intent(inout) :: image
+        class(raster_texture),intent(inout) :: image
         integer,intent(out) :: id
         character(:),allocatable,intent(out) :: error
         integer :: status
@@ -368,6 +525,15 @@ contains
         call move_texture(image,store%items(id))
         store%cache(id)%dims=shape(store%items(id)%pixels)
         store%cache(id)%bytes=image_bytes(store%cache(id)%dims)
+        select type(image)
+        type is(texture_import)
+            call move_alloc(image%backup%png,store%cache(id)%png)
+            store%cache(id)%fingerprint=image%backup%fingerprint
+            if(allocated(image%snapshot))then
+                store%cache(id)%pending=.true.
+                image%destination=id
+            end if
+        end select
         call trim_backups(store)
         error=''
     end subroutine append_texture
@@ -388,6 +554,7 @@ contains
             resized%cache(i)%dims=store%cache(i)%dims
             resized%cache(i)%bytes=store%cache(i)%bytes
             resized%cache(i)%fingerprint=store%cache(i)%fingerprint
+            resized%cache(i)%pending=store%cache(i)%pending
             call move_alloc(store%cache(i)%png,resized%cache(i)%png)
         end do
         call move_textures(resized,store)

@@ -1672,16 +1672,17 @@ contains
         subroutine edit_texture(slot)
             use forcad_raster, only: projection_planar,projection_uv
             use studio_ui, only: import_workspace_texture
-            use studio_textures, only: texture_count
+            use studio_textures, only: texture_count,texture_storage
             integer,intent(in) :: slot
             type(QImage) :: image
             character(:),allocatable :: path
             integer(int64) :: before,revision
-            integer :: top
+            integer :: top,raster,backup
             logical :: ok
 
             path=directory//'material.png'
-            image=QImage(5,3)
+            ! Exercise the actual two-stage decode and backup worker on a large image.
+            image=QImage(768,512)
             call image%fill(QColor(48,126,185))
             if(.not.image%save(path))error stop 'Cannot prepare material image'
             call image%delete()
@@ -1711,6 +1712,9 @@ contains
                 call check('A decoded image reaches the shared face material',texture_count(scene%textures)==1.and. &
                     m%texture%currentIndex()==1.and.scene%library%items(slot)%texture==1.and.m%projection%isEnabled().and. &
                     m%texture%x()+m%texture%width()<m%import_image%x().and.m%wrap%x()+m%wrap%width()<=m%pages(5)%width())
+                call texture_storage(scene%textures,raster,backup)
+                call check('Large imports finish the background backup without disabling future imports', &
+                    m%import_image%isEnabled().and.raster>0.and.backup>0)
                 image=QImage(2,2)
                 call image%fill(QColor(192,96,60))
                 if(.not.image%save(directory//'pending.png'))error stop 'Cannot prepare pending image'
@@ -1894,7 +1898,7 @@ contains
             use studio_materials, only: material_count
             type(QToolButton),intent(inout) :: button
             character(:),allocatable :: error
-            integer :: id,driver,rgb(3),opacity,roughness,slot
+            integer :: id,driver,rgb(3),opacity,roughness,slot,image,updated
             integer(int64) :: before
             logical :: changed
 
@@ -1950,11 +1954,20 @@ contains
                 call check('Face roughness follows the project Number',roughness==35.and..not.m%field(4)%isEnabled())
                 call get_studio_material(scene,3,box,rgb,opacity,roughness=roughness,face=6)
                 call check('A copied finish is independent on the opposite face',roughness==-1.and.material_count(scene%library)==2)
+                call m%mode%setCurrentText('Field')
+                call m%formula%setText('frac(SurfaceFinish*u)')
+                call key(m%formula,Qt_Key_Return)
+                slot=m%linked
+                image=scene%library%items(slot)%texture
                 call apply_parameter_edit(w,'rename',id,'Sheen','','number',unit_mm,changed,error)
                 call check('A linked material parameter can be renamed',changed.and.len(error)==0)
+                call check('Rename updates the field editor without regenerating the image',image>0.and. &
+                    m%formula%text()=='frac(Sheen*u)'.and.scene%library%items(slot)%texture==image)
                 call apply_parameter_edit(w,'set',driver,'','33.5','number',unit_mm,changed,error)
                 call get_studio_material(scene,3,box,rgb,opacity,roughness=roughness,face=5)
+                updated=scene%library%items(slot)%texture
                 call check('Dependent expressions update the linked face',changed.and.roughness==67)
+                call check('A changed driver also updates the field through its dependent Number',updated>0.and.updated/=image)
                 before=document_undo_stamp(w%document)
                 call apply_parameter_edit(w,'set',driver,'','50.5','number',unit_mm,changed,error)
                 call check('Out-of-range values are rejected atomically',.not.changed.and.len(error)>0.and. &
@@ -1965,9 +1978,12 @@ contains
                 call invoke_command(w,undo_patch_command)
                 call get_studio_material(scene,3,box,rgb,opacity,roughness=roughness,face=5)
                 call check('Parameter Undo also restores the face finish',roughness==35)
+                call check('The same Undo restores the field on the selected face',scene%library%items(slot)%texture==image)
                 call invoke_command(w,redo_patch_command)
                 call get_studio_material(scene,3,box,rgb,opacity,roughness=roughness,face=5)
                 call check('Parameter Redo refreshes exactly the linked values',roughness==67)
+                call check('One Redo restores the linked image and formula',scene%library%items(slot)%texture==updated.and. &
+                    m%formula%text()=='frac(Sheen*u)')
                 call m%mode%setCurrentText('Links')
                 call m%parameter%setCurrentIndex(0)
                 call m%link%click()

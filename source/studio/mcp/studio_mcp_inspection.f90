@@ -326,6 +326,16 @@ contains
                 texture=QJsonObject()
                 call texture%insert('id',definition%texture)
                 if(definition%field/='')call texture%insert('field',trim(definition%field))
+                if(allocated(definition%inputs))then
+                    bindings=QJsonObject()
+                    do i=1,size(definition%inputs)
+                        associate(link=>definition%inputs(i))
+                            call bindings%insert(trim(link%name),link%parameter)
+                        end associate
+                    end do
+                    call texture%insert('parameters',bindings)
+                    call bindings%delete()
+                end if
                 associate(image=>s%document%scene%textures%items(definition%texture),m=>definition%mapping)
                     call texture%insert('width',size(image%pixels,1))
                     call texture%insert('height',size(image%pixels,2))

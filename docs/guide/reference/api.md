@@ -143,16 +143,27 @@ The other choices are `projection_planar`, `projection_spherical`, `projection_b
 ```fortran
 program field_tile
     use iso_fortran_env, only: int32
-    use forcad_parameters, only: sample_field
+    use forcad_kinds, only: rk
+    use forcad_parameters, only: field_input, sample_field
     implicit none
     integer(int32) :: pixels(256,256)
+    type(field_input) :: inputs(1)
+    integer, allocatable :: used(:)
     character(:), allocatable :: error
 
-    call sample_field('mix(u,v,noise(4*u,4*v))', pixels, error)
+    inputs(1) = field_input('Bands', 8.0_rk)
+    call sample_field('frac(Bands*u)', pixels, error, inputs=inputs, used=used)
     if (len(error) > 0) error stop error
     print '(z6.6)', pixels(1,1)
 end program field_tile
 ```
+
+Both `inputs` and `used` are optional. Provide finite, unitless values and distinct names (case-insensitive). Check names with `valid_field_name`. On success, `used` lists each referenced input index once, in order of first use. Here `used` is `[1]` because the tile coordinate `u` is built in.
+
+Two routines in `forcad_parameters` work without sampling pixels.
+
+- `field_references(text, inputs, used, error)` checks the syntax and resolves names.
+- `rewrite_field(text, inputs, replacements, rewritten, error)` changes only input references. Supply one replacement per input. For this example, `['Count']` renames `Bands` and `['(8)']` fixes its value at eight.
 
 Pass an allocated image's `pixels` array directly to `sample_field`, then call `prepare` on success. Discard the output on error. Keep the image when changing projection or view.
 
