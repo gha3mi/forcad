@@ -91,6 +91,44 @@ See [Evaluate a surface point and its tangents](../fortran/evaluate-a-surface.ht
 | `assemble_sensitivities` | Patch-local derivatives combined for independent multipatch controls and log weights | [Length gradient at a shared control](../fortran/shared-control-sensitivity.html), [volume gradients at a shared face](../fortran/shared-face-volume-sensitivity.html) |
 | `cmp_elem(shared=.true.)` / `interface_quadrature` | Global element connectivity / paired interface parameters and integration weights | [Solve across two volumes and verify face flux](../iga/solve-two-volumes-poisson.html) |
 
+## Texture a quad grid
+
+`forcad_raster` takes decoded RGB pixels in `(column, row)` order, starting at the top left. Each integer holds `0x00RRGGBB`. Prepare each image once and pass its one-based index to `bind_texture`. Several grids can share the same image array.
+
+This example maps a two-by-two image to a single quad with white vertex colors. The first grid axis varies fastest. UV starts at the lower left, so the second sample on raster row two reads blue.
+
+```fortran
+program textured_quad
+    use iso_fortran_env, only: int32, real64
+    use forcad_raster, only: face_raster, raster_texture, raster_mapping, &
+        texture_binding, bind_texture, render_grid
+    implicit none
+    type(face_raster) :: buffer
+    type(raster_texture) :: images(1)
+    type(texture_binding) :: binding
+    real(real64) :: grid(3,4), colors(3,4)
+    integer(int32) :: row(6)
+    integer :: status
+
+    allocate(images(1)%pixels(2,2))
+    images(1)%pixels = reshape([16711680, 65280, 255, 16777215], [2,2])
+    call images(1)%prepare(status)
+    if (status /= 0) error stop 'Invalid image'
+    call bind_texture(binding, 1, raster_mapping(repeat=.false.), [2,2])
+
+    grid(1,:) = [0,6,0,6]
+    grid(2,:) = [0,0,6,6]
+    grid(3,:) = 0
+    colors = 255
+    call buffer%initialize(6, 6, sample_count=1)
+    call render_grid(buffer, grid, 2, colors=colors, texture=binding, images=images)
+    call buffer%resolve_row(2, row)
+    print '(z6.6)', ibits(row(2), 0, 24)  ! 0000FF
+end program textured_quad
+```
+
+For a shared plane, set `planar=.true.` on the mapping and supply its orthonormal `x` and `y` axes, `origin` and tile lengths in `scale`. If the points are already projected, pass the orthographic camera to `bind_texture`. See [Studio texture placement](studio.html#map-a-texture) for the corresponding controls.
+
 ## Diagnostics
 
 Check `patch%err%has_error()` before using a result. A warning can accompany a usable result. The ForDebug flag `%ok` is true only when the diagnostic is empty. Use `%has_warning()` or `%has_info()` to distinguish nonfatal notices. [Recover from a rejected edit](../fortran/handle-errors.html) shows how to reset an object before retrying.

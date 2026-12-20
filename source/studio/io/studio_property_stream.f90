@@ -5,7 +5,8 @@ module studio_property_stream
     use studio_history_storage, only: history_blob,create_history_blob,open_history_blob,release_history_blob
     use studio_project_stream, only: remaining_file_units,integer_units
     use studio_units, only: valid_unit_id
-    use studio_materials, only: material_library,read_materials,write_materials,read_light,write_light
+    use studio_materials, only: material_library,read_materials,write_materials,read_light,write_light, &
+        read_material_maps,write_material_maps
     implicit none(type, external)
     private
     public :: studio_property_values,save_property_history,load_property_history,valid_appearance
@@ -39,7 +40,10 @@ contains
         write(unit,iostat=status)values%units,np,nm,allocated(values%library),allocated(values%light)
         if(status==0.and.np>0)write(unit,iostat=status)values%patches
         if(status==0.and.nm>0)write(unit,iostat=status)values%meshes
-        if(status==0.and.allocated(values%library))call write_materials(unit,values%library,status)
+        if(status==0.and.allocated(values%library))then
+            call write_materials(unit,values%library,status)
+            if(status==0)call write_material_maps(unit,values%library,status)
+        end if
         if(status==0.and.allocated(values%light))call write_light(unit,values%light,status)
         if(status==0.and.allocated(values%frames))call write_frames(unit,values%frames,status)
         close(unit,iostat=closed)
@@ -71,6 +75,7 @@ contains
             if(has_library)then
                 allocate(values%library)
                 call read_materials(unit,values%library,status)
+                if(status==0)call read_material_maps(unit,values%library,status)
             end if
         end if
         if(status==0)then

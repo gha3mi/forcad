@@ -467,7 +467,7 @@ contains
         case('pattern_selection')
             dependent=.not.args%contains('targets')
         case('set_material')
-            dependent=args%stringValue('action')/='lighting'
+            dependent=args%stringValue('action')/='lighting'.and.args%stringValue('action')/='texture'
         case('transform_selection','deform_selection','inspect_lattice')
             dependent=.true.
         case('delete')

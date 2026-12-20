@@ -52,11 +52,11 @@ module studio_viewport_scene
     type :: projected_patch
         real(dp), allocatable :: points(:,:)
         type(display_grid) :: boundary(6)
-        integer :: boundary_counts(3)=1
+        integer :: boundary_counts(3)=1,source_counts(3)=1
         integer :: kind, variant, counts(3)
         type(studio_material) :: material
         type(studio_material),allocatable :: faces(:)
-        logical :: opaque=.true.
+        logical :: opaque=.true.,diagnostic=.false.
         integer :: feature,feature_number
         integer :: selected_features(3)=0
         logical :: selected, selection_marked, group_member, is_point
@@ -252,6 +252,7 @@ contains
                     object%counts=display%entries(variant)%counts
                     object%points=project_points(s,camera,display%entries(variant)%grids(1)%points,moving)
                 else if(rendering.and..not.moving.and..not.refined.and.kind>1)then
+                    object%source_counts=entry%patch%sample_counts
                     object%counts=display_grid_counts(entry%patch%points,object%counts,screen_spans(i),spacing)
                     object%points=project_display_grid(s,camera,entry%patch%points,entry%patch%sample_counts,object%counts)
                 else

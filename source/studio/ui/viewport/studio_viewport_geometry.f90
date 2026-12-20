@@ -1,7 +1,9 @@
 module studio_viewport_geometry
     use forcad_utils, only: quad_grid_offsets
-    use studio_scene, only: default_material_rgb
+    use studio_scene, only: default_material_rgb,effective_material_id
+    use studio_textures, only: texture_exists
     use studio_materials, only: studio_material
+    use forcad_raster, only: texture_binding,bind_texture
     use forcad_raster, only: render_grid,grid_lighting,shade_grid_colors,bounds_occluded,raster_order,prepare_raster_order
     use, intrinsic :: iso_fortran_env, only: int8,int64
     use qt, only: QColor,QPainter,QPen,Qt_NoPen
@@ -33,12 +35,13 @@ module studio_viewport_geometry
     type :: face_batch
         integer :: first,last
         real(dp) :: ymin,ymax
-        integer :: object=0,face=0,width=0,opacity=255
+        integer :: object=0,face=0,width=0,opacity=255,material=0
+        type(texture_binding),pointer :: texture=>null()
     end type face_batch
 
     type :: face_colors
         real(dp),allocatable :: rgb(:,:)
-        integer :: opacity=255
+        integer :: opacity=255,batch=0
     end type face_colors
 
     type :: mesh_cell_selection
@@ -76,11 +79,12 @@ contains
         type(mesh_cell_selection) :: selection(size(parts))
         integer,allocatable :: smooth_edges(:),transparent(:)
         type(face_batch),allocatable :: batches(:)
+        type(texture_binding),allocatable,target :: textures(:)
         real(dp),allocatable :: transparent_y(:,:)
         type(screen_bounds),allocatable :: patch_bounds(:,:),mesh_bounds(:)
         integer,allocatable :: mesh_first(:),face_order(:)
         integer(int64) :: grid_face_count
-        integer :: batch_count,mesh_group,mesh_count,group
+        integer :: batch_count,mesh_group,mesh_count,group,mapped_faces
         integer :: axes(2),face_counts(2),opacity
         integer :: capacity,used,transparent_count,object,part,side,primitive,counts(3),lower(2),upper(2),pixel_step
         integer :: threads,bands,band,band_height,extent(2)
@@ -160,6 +164,7 @@ contains
         allocate(quads(capacity),batches(6*count(cad_fill.and.objects%kind==3)+count(cad_fill.and.objects%kind==2)+size(parts)))
         grid_face_count=0
         batch_count=0
+        mapped_faces=0
         used=0
         do object=1,size(objects)
             associate(patch=>objects(object))
@@ -174,6 +179,7 @@ contains
                 end if
             end associate
         end do
+        if(mapped_faces>0)call bind_visible_textures()
         if(.not.light.and.batch_count>=64.and.grid_face_count>=parallel_face_count)call order_grid_faces()
         threads=viewport_thread_count(merge(8,4,.not.light.and.grid_face_count+capacity>=parallel_raster_work))
         if(used>0)then
@@ -342,11 +348,13 @@ contains
                         if(batch%opacity/=255)cycle
                         associate(b=>patch_bounds(batch%face,batch%object))
                             if(bounds_occluded(buffer,[b%lower,b%far],[b%upper,b%near],rows))cycle
-                            lighting=face_lighting(s,patch,batch%face,camera%scale)
+                            lighting=face_lighting(s,patch,batch%face,camera%scale,associated(batch%texture))
                             if(patch%kind==2)then
-                                call render_grid(buffer,patch%points,batch%width,rows,order,lighting)
+                                call render_grid(buffer,patch%points,batch%width,rows,order,lighting, &
+                                    texture=batch%texture,images=s%document%scene%textures%items)
                             else
-                                call render_grid(buffer,patch%boundary(batch%face)%points,batch%width,rows,order,lighting)
+                                call render_grid(buffer,patch%boundary(batch%face)%points,batch%width,rows,order,lighting, &
+                                    texture=batch%texture,images=s%document%scene%textures%items)
                             end if
                         end associate
                     end associate
@@ -478,7 +486,7 @@ contains
             real(dp),intent(in) :: points(:,:)
             type(projected_patch),intent(in) :: patch
             integer,intent(in) :: face,object_index
-            integer :: axes(2),face_counts(2),before,alpha
+            integer :: axes(2),face_counts(2),before,alpha,id,image
 
             alpha=255
             if(.not.patch%opaque)alpha=face_opacity(patch,face)
@@ -503,7 +511,39 @@ contains
             batches(batch_count)%face=face
             batches(batch_count)%width=face_counts(1)
             batches(batch_count)%opacity=alpha
+
+            if(patch%diagnostic.or..not.allocated(s%document%scene%textures%items))return
+            id=effective_material_id(s%document%scene,patch%kind,patch%variant,face)
+            if(id==0)return
+            image=s%document%scene%library%items(id)%texture
+            if(.not.texture_exists(s%document%scene%textures,image))return
+            batches(batch_count)%material=id
+            mapped_faces=mapped_faces+1
         end subroutine stage_face
+
+        ! Storage scales with visible textured faces. Bands share read-only mappings and pixels.
+        subroutine bind_visible_textures()
+            integer :: i,next,axes(2),face_counts(2),status
+            type(grid_lighting) :: lighting
+
+            allocate(textures(mapped_faces),stat=status)
+            if(status/=0)return
+            next=0
+            do i=1,batch_count
+                associate(batch=>batches(i))
+                    if(batch%material==0)cycle
+                    associate(patch=>objects(batch%object),finish=>s%document%scene%library%items(batch%material))
+                        next=next+1
+                        call projected_face_axes(patch,batch%face,axes,face_counts)
+                        lighting=face_lighting(s,patch,batch%face,camera%scale,.true.)
+                        call bind_texture(textures(next),finish%texture, &
+                            finish%mapping,face_counts,patch%source_counts(axes),camera%center,camera%basis, &
+                            camera%screen,camera%scale,lighting%amount*lighting%tint)
+                        batch%texture=>textures(next)
+                    end associate
+                end associate
+            end do
+        end subroutine bind_visible_textures
 
         subroutine shade_batch(index)
             integer,intent(in) :: index
@@ -516,7 +556,8 @@ contains
             face=batches(index)%face
             associate(patch=>objects(patch_id),colors=>shading(face,patch_id))
                 colors%opacity=batches(index)%opacity
-                lighting=face_lighting(s,patch,face,camera%scale)
+                colors%batch=index
+                lighting=face_lighting(s,patch,face,camera%scale,associated(batches(index)%texture))
                 call projected_face_axes(patch,face,axes,face_counts)
                 if(patch%kind==3)then
                     call shade_grid_colors(patch%boundary(face)%points,face_counts,lighting,colors%rgb)
@@ -592,8 +633,11 @@ contains
                 if(.not.quad_may_cover_sample(buffer,points))return
             end if
             if(quad%mesh_part==0)then
-                rgb=shading(quad%face,quad%object)%rgb(:,quad%vertices)
-                call buffer%shaded_quad(points,rgb,opacity,rows)
+                associate(colors=>shading(quad%face,quad%object))
+                    rgb=colors%rgb(:,quad%vertices)
+                    call buffer%shaded_quad(points,rgb,opacity,rows,batches(colors%batch)%texture, &
+                        quad%vertices(1),s%document%scene%textures%items)
+                end associate
             else
                 picked=cell_selected(quad%mesh_part,quad%mesh_cell)
                 color=mesh_face_color(points,[1,2,3,4],camera%scale,quad%selected,picked,opacity,parts(quad%mesh_part)%source_rgb)
@@ -843,7 +887,8 @@ contains
         end do
     end subroutine append_face
 
-    function face_lighting(s,patch,side,scale) result(lighting)
+    function face_lighting(s,patch,side,scale,textured) result(lighting)
+        logical,intent(in) :: textured
         type(studio_t),intent(in) :: s
         type(projected_patch),intent(in) :: patch
         integer,intent(in) :: side
@@ -855,6 +900,7 @@ contains
         finish=patch%material
         if(allocated(patch%faces))finish=patch%faces(side)
         base=real(default_material_rgb(:,patch%kind),dp)
+        if(textured)base=255
         if(all(finish%rgb>=0))base=real(finish%rgb,dp)
         tint=0
         amount=0

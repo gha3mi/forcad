@@ -69,7 +69,7 @@ contains
             context=workspace_command_context(s)
             if(entry%route=='set_material')then
                 inputs=args%objectValue('arguments')
-                context%project_lighting=inputs%stringValue('action')=='lighting'
+                context%project_appearance=inputs%stringValue('action')=='lighting'.or.inputs%stringValue('action')=='texture'
                 call inputs%delete()
             end if
             available=command_available(entry,context)
@@ -367,7 +367,7 @@ contains
         if(details)catalog=studio_mcp_catalog()
         if(.not.s%home_active)then
             context=workspace_command_context(s)
-            context%project_lighting=.true.
+            context%project_appearance=.true.
         end if
         indices=search_commands(context,args%stringValue('query'))
         do i=1,size(indices)

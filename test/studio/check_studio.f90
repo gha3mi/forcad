@@ -10,6 +10,7 @@ program check_studio
     use forcad_test_studio_interfaces, only: run_studio_interface_tests
     use forcad_test_studio_patch, only: run_studio_patch_tests
     use forcad_test_studio_multipatch_refinement, only: run_studio_multipatch_refinement_tests
+    use forcad_test_studio_textures, only: run_studio_texture_tests
     use forcad_test_studio_project_file, only: run_studio_project_file_tests
     use test_actions, only: run_studio_assistant_actions_tests, run_assistant_panel_tests, run_registry_tests
     use forcad_test_studio_chat_history, only: run_studio_chat_history_tests
@@ -27,7 +28,7 @@ program check_studio
 
     implicit none
 
-    integer, parameter :: ntests = 1370
+    integer, parameter :: ntests = 1408
 
     type(QTemporaryDir) :: directory
     type(QApplication) :: app
@@ -71,6 +72,7 @@ program check_studio
     if (set_process_environment('QT_QPA_PLATFORM', 'offscreen') /= 0) error stop 'Cannot initialize the offscreen Qt test platform'
     app = QApplication()
     call run_assistant_panel_tests(ut, ti)
+    call run_studio_texture_tests(ut, ti, export_directory)
     call run_studio_composer_tests(ut, ti, export_directory)
     call run_mesh_update_tests(ut,ti,export_directory)
     call run_assembly_tests(ut, ti, export_directory)

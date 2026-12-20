@@ -1,10 +1,13 @@
 module forcad_raster
+    use forcad_texture, only: raster_texture,raster_mapping,move_texture,texture_binding,bind_texture, &
+        texture_quad,map_texture_quad,texture_color
     use forcad_utils, only: quad_grid_offsets
     use, intrinsic :: iso_fortran_env, only: int8,int32,int64,dp=>real64
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     implicit none(type, external)
     private
 
+    public :: raster_texture,raster_mapping,move_texture,texture_binding,bind_texture
     public :: bounds_occluded, shade_grid_colors, prepare_raster_order
     public :: projected_face_light,shade_sample_grid,render_grid
     public :: quad_may_cover_sample, projected_face_hit
@@ -32,7 +35,7 @@ module forcad_raster
         real(dp) :: scale,base(3),tint(3),amount
         ! Unit fractions. Two unset channels retain the original CAD lighting.
         real(dp) :: metallic=-1.0_dp,roughness=-1.0_dp
-        type(raster_light) :: light
+        type(raster_light) :: light=raster_light()
     end type grid_lighting
 
     interface shade_grid_colors
@@ -159,14 +162,24 @@ contains
     pure logical function quad_may_cover_sample(self,points) result(covered)
         class(face_raster),intent(in) :: self
         real(dp),intent(in) :: points(3,4)
+        real(dp) :: lo(2),hi(2)
+
+        lo=[minval(points(1,:)),minval(points(2,:))]
+        hi=[maxval(points(1,:)),maxval(points(2,:))]
+        covered=bounds_may_cover_sample(self,lo,hi)
+    end function quad_may_cover_sample
+
+    pure logical function bounds_may_cover_sample(self,lo,hi) result(covered)
+        class(face_raster),intent(in) :: self
+        real(dp),intent(in) :: lo(2),hi(2)
         real(dp) :: lower,upper,sample_step,first_sample
         integer :: axis
 
         sample_step=real(self%pixel_step,dp)/self%sample_rows
         covered=.false.
         do axis=1,2
-            lower=minval(points(axis,:))-self%origin(axis)
-            upper=maxval(points(axis,:))-self%origin(axis)
+            lower=lo(axis)-self%origin(axis)
+            upper=hi(axis)-self%origin(axis)
             if(.not.(upper-lower<sample_step))cycle
             first_sample=self%offsets(axis,1)*self%pixel_step
             lower=max(0.0_dp,lower-self%sample_margin*self%pixel_step)
@@ -175,7 +188,7 @@ contains
             if(first_sample+sample_step*ceiling((lower-first_sample)/sample_step,kind=int64)>upper)return
         end do
         covered=.true.
-    end function quad_may_cover_sample
+    end function bounds_may_cover_sample
 
     pure logical function light_valid(self) result(ok)
         class(raster_light),intent(in) :: self
@@ -565,7 +578,9 @@ contains
         call render_grid(self,points,width,rows,order,colors=colors)
     end subroutine shaded_grid
 
-    subroutine render_grid(self,points,width,rows,order,lighting,colors)
+    subroutine render_grid(self,points,width,rows,order,lighting,colors,texture,images)
+        type(texture_binding),optional,intent(in) :: texture
+        type(raster_texture),optional,intent(in) :: images(:)
         class(face_raster),intent(inout) :: self
         real(dp),contiguous,intent(in) :: points(:,:)
         real(dp),optional,contiguous,intent(in) :: colors(:,:)
@@ -610,9 +625,14 @@ contains
             do base=start,start+width-2
                 vertices=base+offsets
                 quad=points(:,vertices)
-                if(maxval(quad(2,:))<ymin.or.minval(quad(2,:))>ymax)cycle
-                if(maxval(quad(1,:))<xmin.or.minval(quad(1,:))>xmax)cycle
-                if(.not.quad_may_cover_sample(self,quad))cycle
+                ! Reuse the screen bounds for band culling, sample coverage and rasterization.
+                lower(2)=minval(quad(2,:))
+                upper(2)=maxval(quad(2,:))
+                if(upper(2)<ymin.or.lower(2)>ymax)cycle
+                lower(1)=minval(quad(1,:))
+                upper(1)=maxval(quad(1,:))
+                if(upper(1)<xmin.or.lower(1)>xmax)cycle
+                if(.not.bounds_may_cover_sample(self,lower,upper))cycle
                 if(.not.visible_quad(self,quad,rows,pos,lower,upper,first,last))cycle
                 if(present(lighting))then
                     do k=1,4
@@ -627,7 +647,11 @@ contains
                     rgb=colors(:,vertices)
                 end if
                 if(.not.all(ieee_is_finite(rgb)))cycle
-                call fill_quad(self,pos,lower,upper,first,last,255,rgb(:,1),rgb,order)
+                if(present(texture).and.present(images))then
+                    call textured_fill(self,pos,lower,upper,first,last,255,rgb,texture,images,quad,base,order)
+                else
+                    call fill_quad(self,pos,lower,upper,first,last,255,rgb(:,1),rgb,order)
+                end if
             end do
         end do
     end subroutine render_grid
@@ -694,14 +718,17 @@ contains
         hidden=.true.
     end function span_occluded
 
-    subroutine shaded_quad(self,points,colors,opacity,rows)
+    subroutine shaded_quad(self,points,colors,opacity,rows,texture,base,images)
+        type(texture_binding),optional,intent(in) :: texture
+        type(raster_texture),optional,intent(in) :: images(:)
+        integer,optional,intent(in) :: base
         class(face_raster),intent(inout) :: self
         real(dp),intent(in) :: points(3,4),colors(3,4)
         integer,intent(in) :: opacity
         integer,optional,intent(in) :: rows(2)
 
         if(.not.all(ieee_is_finite(colors)))return
-        call draw_quad(self,points,opacity,colors(:,1),rows,colors)
+        call draw_quad(self,points,opacity,colors(:,1),rows,colors,texture,base,images)
     end subroutine shaded_quad
 
     subroutine flat_quad(self,points,rgb,opacity,rows)
@@ -731,7 +758,9 @@ contains
         z=depth
     end subroutine store_opaque
 
-    subroutine planar_fill(self,pos,first,last,slope,alpha,fragment,map,shading,order)
+    subroutine planar_fill(self,pos,first,last,slope,alpha,fragment,map,shading,order,pattern,texels)
+        type(texture_quad),intent(in),optional :: pattern
+        integer(int32),intent(in),optional,contiguous :: texels(:,:)
         class(face_raster),intent(inout) :: self
         real(dp),intent(in) :: pos(3,4),slope(2)
         integer,intent(in) :: first(2),last(2),alpha
@@ -739,7 +768,7 @@ contains
         type(projected_quad),intent(in) :: map
         type(quad_shading),intent(in),optional :: shading
         type(raster_order),optional,intent(inout) :: order
-        real(dp) :: uv(2),hit_depth,sample_depth
+        real(dp) :: uv(2),hit_depth,sample_depth,shade(3)
         integer(int32) :: ink
         logical :: hit
         real(dp) :: sx(2),sy,d,lo,hi,ceiling
@@ -790,7 +819,9 @@ contains
                             if(sample_depth<self%depth(s,x,y))cycle
                             call quad_point(map,[x-1+self%offsets(1,s),sy],uv,hit_depth,hit,.false.)
                             if(.not.hit)cycle
-                            ink=shaded_fragment(shading,uv,alpha)
+                            shade=interpolate_shading(shading,uv)
+                            if(present(pattern))shade=texture_color(pattern,texels,uv,shade)
+                            ink=fragment_color(shade,alpha)
                             if(alpha==255)then
                                 call store_opaque(self%depth(s,x,y),self%colors(s,x,y),s,x,y,sample_depth,ink,order)
                             else
@@ -819,23 +850,32 @@ contains
         class(face_raster),intent(inout) :: self
         real(dp),intent(in) :: points(3,4)
         integer,intent(in),optional :: rows(2)
-        real(dp),intent(out) :: pos(3,4),lower(2),upper(2)
+        real(dp),intent(inout) :: lower(2),upper(2)
+        real(dp),intent(out) :: pos(3,4)
         integer,intent(out) :: first(2),last(2)
 
         visible=.false.
         if(.not.all(ieee_is_finite(points)))return
-        pos=points
-        pos(1,:)=points(1,:)-self%origin(1)
-        pos(2,:)=points(2,:)-self%origin(2)
-        if(self%pixel_step/=1)pos(:2,:)=pos(:2,:)/self%pixel_step
-        lower=[minval(pos(1,:)),minval(pos(2,:))]
-        upper=[maxval(pos(1,:)),maxval(pos(2,:))]
+        lower=lower-self%origin
+        upper=upper-self%origin
+        if(self%pixel_step/=1)then
+            lower=lower/self%pixel_step
+            upper=upper/self%pixel_step
+        end if
         call face_sample_span(self,lower,upper,first,last,rows)
         if(any(first>last))return
-        visible=.not.span_occluded(self,first,last,minval(points(3,:)),maxval(points(3,:)))
+        if(span_occluded(self,first,last,minval(points(3,:)),maxval(points(3,:))))return
+        visible=.true.
+        pos(1,:)=points(1,:)-self%origin(1)
+        pos(2,:)=points(2,:)-self%origin(2)
+        pos(3,:)=points(3,:)
+        if(self%pixel_step/=1)pos(:2,:)=pos(:2,:)/self%pixel_step
     end function visible_quad
 
-    subroutine draw_quad(self,points,opacity,rgb,rows,colors)
+    subroutine draw_quad(self,points,opacity,rgb,rows,colors,texture,base,images)
+        type(texture_binding),optional,intent(in) :: texture
+        type(raster_texture),optional,intent(in) :: images(:)
+        integer,optional,intent(in) :: base
         class(face_raster),intent(inout) :: self
         real(dp),intent(in) :: points(3,4),rgb(3)
         integer,intent(in) :: opacity
@@ -846,11 +886,43 @@ contains
 
         if(opacity<=0.or..not.self%ready())return
         if(.not.all(ieee_is_finite(rgb)))return
+        lower=[minval(points(1,:)),minval(points(2,:))]
+        upper=[maxval(points(1,:)),maxval(points(2,:))]
         if(.not.visible_quad(self,points,rows,pos,lower,upper,first,last))return
-        call fill_quad(self,pos,lower,upper,first,last,min(opacity,255),rgb,colors)
+        if(present(texture).and.present(images).and.present(base).and.present(colors))then
+            call textured_fill(self,pos,lower,upper,first,last,min(opacity,255),colors,texture,images,points,base)
+        else
+            call fill_quad(self,pos,lower,upper,first,last,min(opacity,255),rgb,colors)
+        end if
     end subroutine draw_quad
 
-    subroutine fill_quad(self,pos,lo_bounds,hi_bounds,first,last,alpha,rgb,colors,order)
+    ! Keep texture setup and its array descriptor out of the ordinary CAD path.
+    subroutine textured_fill(self,pos,lower,upper,first,last,alpha,colors,texture,images,points,base,order)
+        type(raster_texture),intent(in) :: images(:)
+        class(face_raster),intent(inout) :: self
+        real(dp),intent(in) :: pos(3,4),lower(2),upper(2),colors(3,4),points(3,4)
+        integer,intent(in) :: first(2),last(2),alpha,base
+        type(texture_binding),intent(in) :: texture
+        type(raster_order),optional,intent(inout) :: order
+        type(texture_quad) :: pattern
+        integer :: level
+
+        call map_texture_quad(texture,images,points,base,self%pixel_step,pattern,level)
+        select case(level)
+        case(-1)
+            call fill_quad(self,pos,lower,upper,first,last,alpha,colors(:,1),colors,order)
+        case(0)
+            call fill_quad(self,pos,lower,upper,first,last,alpha,colors(:,1),colors,order,pattern,images(texture%image)%pixels)
+        case default
+            call fill_quad(self,pos,lower,upper,first,last,alpha,colors(:,1),colors,order,pattern, &
+                images(texture%image)%mips(level)%pixels)
+        end select
+    end subroutine textured_fill
+
+    subroutine fill_quad(self,pos,lo_bounds,hi_bounds,first,last,alpha,rgb,colors,order,pattern,texels)
+        type(texture_quad),intent(in),optional :: pattern
+        integer(int32),intent(in),optional,contiguous :: texels(:,:)
+        real(dp) :: shade(3)
         class(face_raster),intent(inout) :: self
         real(dp),intent(in) :: pos(3,4),rgb(3),lo_bounds(2),hi_bounds(2)
         integer,intent(in) :: alpha,first(2),last(2)
@@ -879,7 +951,11 @@ contains
             shading%v=colors(:,4)-rgb
             shading%uv=colors(:,3)-colors(:,4)-shading%u
             smooth=any(shading%u/=0).or.any(shading%v/=0).or.any(shading%uv/=0)
-            if(smooth.and.maxval(upper-lower)>=1.5_dp)smooth=.not.uniform_display_color(colors)
+            if(present(pattern))then
+                smooth=.true.
+            else if(smooth.and.maxval(upper-lower)>=1.5_dp)then
+                smooth=.not.uniform_display_color(colors)
+            end if
         end if
         if(.not.smooth)fragment=fragment_color(rgb,alpha)
         if(map%det/=0)then
@@ -889,7 +965,7 @@ contains
                 jac=[map%det,map%det-map%a,map%det+vdet,map%det-map%a+vdet]
                 if(all(jac>=0).or.all(jac<=0))then
                     if(smooth)then
-                        call planar_fill(self,pos,first,last,slope,alpha,0_int32,map,shading,order)
+                        call planar_fill(self,pos,first,last,slope,alpha,0_int32,map,shading,order,pattern,texels)
                     else
                         call planar_fill(self,pos,first,last,slope,alpha,fragment,map,order=order)
                     end if
@@ -946,7 +1022,11 @@ contains
                     end if
                     call quad_point(map,xy,uv,depth,hit,.true.)
                     if(.not.hit.or.depth<self%depth(s,x,y))cycle
-                    if(smooth)fragment=shaded_fragment(shading,uv,alpha)
+                    if(smooth)then
+                        shade=interpolate_shading(shading,uv)
+                        if(present(pattern))shade=texture_color(pattern,texels,uv,shade)
+                        fragment=fragment_color(shade,alpha)
+                    end if
                     if(alpha==255)then
                         call store_opaque(self%depth(s,x,y),self%colors(s,x,y),s,x,y,depth,fragment,order)
                     else
@@ -1211,13 +1291,13 @@ contains
             ior(shiftl(int(rgb(2),int32),8),int(rgb(3),int32))))
     end function packed_rgba
 
-    pure integer(int32) function shaded_fragment(shading,uv,alpha) result(color)
+    pure function interpolate_shading(shading,uv) result(rgb)
         type(quad_shading),intent(in) :: shading
         real(dp),intent(in) :: uv(2)
-        integer,intent(in) :: alpha
+        real(dp) :: rgb(3)
 
-        color=fragment_color(shading%base+uv(1)*shading%u+uv(2)*(shading%v+uv(1)*shading%uv),alpha)
-    end function shaded_fragment
+        rgb=shading%base+uv(1)*shading%u+uv(2)*(shading%v+uv(1)*shading%uv)
+    end function interpolate_shading
 
     pure logical function uniform_display_color(colors) result(uniform)
         real(dp),intent(in) :: colors(3,4)

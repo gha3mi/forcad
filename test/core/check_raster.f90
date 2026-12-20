@@ -248,6 +248,7 @@ contains
         call check_grid_lighting(ut,ti)
         call check_surface_material(ut,ti)
         call check_material_light(ut,ti)
+        call check_texture(ut,ti)
         call band%initialize(12,7,rows=[8,9])
         call ut%test(ti)%check(name='A band entirely outside the viewport has no pixel storage', &
             group='forcad_raster',res=band%ready(),expected=.false.)
@@ -448,6 +449,129 @@ contains
             group='forcad_raster',res=ok.and.ibits(pixel(2),0,8)==64.and.ibits(pixel(1),0,8)<64,expected=.true.)
         ti=ti+1
     end subroutine check_material_light
+
+    subroutine check_texture(ut,ti)
+        use forcad_raster, only: raster_texture,raster_mapping,move_texture,texture_binding,bind_texture, &
+            face_raster,render_grid
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(face_raster) :: buffer
+        type(raster_texture) :: image(1)
+        type(raster_texture) :: input
+        type(raster_mapping) :: mapping
+        type(texture_binding) :: texture
+        integer(int32),parameter :: red=16711680,green=65280,blue=255,white=16777215
+        integer(int32) :: reference(6,6),pixels(6)
+        integer :: row,status
+        real(real64) :: grid(3,4),refined(3,6),colors(3,6),basis(3,3),center(3)
+        logical :: ok
+
+        input%pixels=reshape([red,green,blue,white],[2,2])
+        call input%prepare(status)
+        call move_texture(input,image(1))
+        ok=status==0.and.allocated(image(1)%mips).and..not.allocated(input%pixels).and.mapping%valid()
+        mapping%scale(1)=0
+        ok=ok.and..not.mapping%valid()
+        mapping=raster_mapping(planar=.true.)
+        mapping%y=mapping%x
+        call ut%test(ti)%check(name='Texture preparation transfers all levels and rejects zero scales and parallel axes', &
+            group='forcad_raster',res=ok.and..not.mapping%valid(),expected=.true.)
+        ti=ti+1
+
+        grid(1,:)=[0,6,0,6]
+        grid(2,:)=[0,0,6,6]
+        grid(3,:)=0
+        colors=255
+        mapping=raster_mapping(repeat=.false.)
+        call bind_texture(texture,1,mapping,[2,2])
+        call buffer%initialize(6,6,sample_count=1)
+        call render_grid(buffer,grid,2,colors=colors(:,:4),texture=texture,images=image)
+        do row=1,6
+            call buffer%resolve_row(row,reference(:,row))
+        end do
+        ok=all(ibits(reference([2,5],2),0,24)==[blue,white]).and.all(ibits(reference([2,5],5),0,24)==[red,green])
+        call ut%test(ti)%check(name='Native face UV starts at the lower left and samples the image within one quad', &
+            group='forcad_raster',res=ok.and.buffer%depth_at(1.5_real64,4.5_real64)==0,expected=.true.)
+        ti=ti+1
+
+        ! Navigation has retained columns 1, 3 and 4 of a four-column source grid.
+        refined(1,:)=[0,4,6,0,4,6]
+        refined(2,:)=[0,0,0,6,6,6]
+        refined(3,:)=0
+        call bind_texture(texture,1,mapping,[3,2],[4,2])
+        call buffer%initialize(6,6,sample_count=1)
+        call render_grid(buffer,refined,3,colors=colors,texture=texture,images=image)
+        ok=.true.
+        do row=1,6
+            call buffer%resolve_row(row,pixels)
+            ok=ok.and.all(pixels==reference(:,row))
+        end do
+        call ut%test(ti)%check(name='Decimated display grids retain the original UV coordinates across quad edges', &
+            group='forcad_raster',res=ok,expected=.true.)
+        ti=ti+1
+
+        mapping%planar=.true.
+        mapping%origin=[7,8,9]
+        mapping%x=[0.6_real64,0.0_real64,0.8_real64]
+        mapping%scale=3
+        basis(1,:)=mapping%x
+        basis(2,:)=mapping%y
+        basis(3,:)=[-0.8_real64,0.0_real64,0.6_real64]
+        center=mapping%origin+1.5_real64*(mapping%x+mapping%y)
+        call bind_texture(texture,1,mapping,[2,2],center=center,basis=basis,screen=[3,3]*1.0_real64,scale=2.0_real64)
+        call buffer%initialize(6,6,sample_count=1)
+        call render_grid(buffer,refined(:,[1,2,4,5]),2,colors=colors(:,:4),texture=texture,images=image)
+        call render_grid(buffer,refined(:,[6,3,5,2]),2,colors=colors(:,:4),texture=texture,images=image)
+        ok=.true.
+        do row=1,6
+            call buffer%resolve_row(row,pixels)
+            ok=ok.and.all(pixels==reference(:,row))
+        end do
+        call ut%test(ti)%check(name='A tilted shared frame preserves texture scale and orientation across a swapped reversed join', &
+            group='forcad_raster',res=ok,expected=.true.)
+        ti=ti+1
+
+        mapping=raster_mapping(offset=[0.5_real64,0.0_real64])
+        call bind_texture(texture,1,mapping,[2,2])
+        call buffer%initialize(6,6,sample_count=1)
+        call render_grid(buffer,grid,2,colors=colors(:,:4),texture=texture,images=image)
+        call buffer%resolve_row(2,pixels)
+        ok=ibits(pixels(2),0,24)==white
+        mapping%repeat=.false.
+        call bind_texture(texture,1,mapping,[2,2])
+        call buffer%initialize(6,6,sample_count=1)
+        call render_grid(buffer,grid,2,colors=colors(:,:4),texture=texture,images=image)
+        call buffer%resolve_row(2,pixels)
+        call ut%test(ti)%check(name='A shifted image wraps negative coordinates in repeat mode and clamps to the edge otherwise', &
+            group='forcad_raster',res=ok.and.ibits(pixels(2),0,24)==blue,expected=.true.)
+        ti=ti+1
+
+        mapping=raster_mapping(rotation=90.0_real64)
+        call bind_texture(texture,1,mapping,[2,2])
+        call buffer%initialize(6,6,sample_count=1)
+        call render_grid(buffer,grid,2,colors=colors(:,:4),texture=texture,images=image)
+        call buffer%resolve_row(2,pixels)
+        call ut%test(ti)%check(name='Rotating the repeated texture counterclockwise maps the red corner to the lower left', &
+            group='forcad_raster',res=ibits(pixels(2),0,24)==red,expected=.true.)
+        ti=ti+1
+
+        call buffer%initialize(6,6,sample_count=1)
+        call buffer%shaded_quad(grid(:,[1,2,4,3]),colors(:,:4),128,texture=texture,base=1,images=image)
+        call buffer%resolve_row(2,pixels)
+        ok=ibits(pixels(2),24,8)==128.and.ibits(pixels(2),0,24)==shiftl(128,16)
+        call ut%test(ti)%check(name='Translucent textures preserve premultiplied opacity and leave depth unchanged', &
+            group='forcad_raster',res=ok.and.buffer%depth_at(1.5_real64,1.5_real64)<0,expected=.true.)
+        ti=ti+1
+
+        mapping=raster_mapping(scale=[0.01_real64,0.01_real64])
+        call bind_texture(texture,1,mapping,[2,2])
+        call buffer%initialize(6,6,sample_count=1)
+        call render_grid(buffer,grid,2,colors=colors(:,:4),texture=texture,images=image)
+        call buffer%resolve_row(2,pixels)
+        call ut%test(ti)%check(name='Subpixel tiles converge to a stable mip average in linear light', &
+            group='forcad_raster',res=all(ibits(pixels,0,24)==188*65793),expected=.true.)
+        ti=ti+1
+    end subroutine check_texture
 
     subroutine draw_test_faces(buffer)
         use forcad_raster, only: face_raster

@@ -418,7 +418,10 @@ contains
             call event%ignore()
             return
         end if
+        ! A save prompt may start a nested event loop before the window actually closes.
+        if(associated(s%material%job))s%material%cancelled=.true.
         if(confirm_all_project_tabs(s))then
+            call finish_texture_import(s,shutdown=.true.)
             call close_mesh_sizing(s,shutdown=.true.)
             call finish_display_refinement(s)
             if(s%remember_workspace.and..not.s%home_active)call save_preferences(s)

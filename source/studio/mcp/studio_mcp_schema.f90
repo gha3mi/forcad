@@ -698,6 +698,10 @@ module studio_mcp_schema
         'Use action lighting without a selection for exposure (stops), intensity (key multiplier) or direction '// &
         '(nonzero vector toward the key in camera coordinates: +X right, +Y down, +Z toward viewer). '// &
         'Use action lighting with reset=true alone for defaults. Read lighting via inspect_view. '// &
+        'Use action texture with name to map an existing project image. Read texture.id from inspect scope materials. '// &
+        'Set texture_id to that ID, omit to adjust the current mapping or use 0 alone to clear it. No paths or image uploads. '// &
+        'Projection uv uses normalized patch coordinates. Planar uses a snapshot of frame XY (World by default). '// &
+        'Scale gives tile dimensions in UV or model units, offset in tiles, rotation in degrees CCW. Set repeat=false to clamp. '// &
         'For appearance select one patch or multipatch. '// &
         'Without action, edit unlinked appearance only. RGB and opacity are bytes (255 opaque). Metallic and roughness '// &
         'are whole percentages for surfaces and volumes. Omitted values are preserved. For surfaces and volumes, use create '// &
@@ -707,11 +711,15 @@ module studio_mcp_schema
         'Edit and bind affect every use. Setting a literal clears its binding. '// &
         'Bind a channel to a project Number parameter (0–100 percent) by inspect_design ID. Use parameter 0 to unlink. Remove unused names only.",'// &
         '"inputSchema":{"type":"object","minProperties":1,"properties":{'// &
-        '"action":{"type":"string","enum":["create","assign","edit","detach","remove","bind","rename","lighting"]},'// &
+        '"action":{"type":"string","enum":["create","assign","edit","detach","remove","bind","rename","lighting","texture"]},'// &
         '"name":{"type":"string","minLength":1,"maxLength":64},"new_name":{"type":"string","minLength":1,"maxLength":64},'// &
         '"direction":'//construct_xyz//','
 
     character(*), parameter :: tool_set_material_suffix = &
+        '"texture_id":{"type":"integer","minimum":0,"maximum":2147483647},"projection":{"type":"string","enum":["uv","planar"]},'// &
+        '"frame":'//frame_schema//',"working_frame":{"type":"boolean"},"repeat":{"type":"boolean"},"rotation":{"type":"number"},'// &
+        '"scale":{"type":"array","items":{"type":"number","exclusiveMinimum":0},"minItems":2,"maxItems":2},'// &
+        '"offset":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":2},'// &
         '"face":{"type":"integer","minimum":1,"maximum":6},'// &
         '"channel":{"type":"string","enum":["opacity","metallic","roughness"]},'// &
         '"parameter":{"type":"integer","minimum":0,"maximum":2147483647},'// &
@@ -722,6 +730,14 @@ module studio_mcp_schema
         '{"if":{"required":["reset"]},"then":{"propertyNames":{"enum":["reset","face","action"]},'// &
         '"properties":{"action":{"enum":["lighting"]}},"not":{"required":["action","face"]},'// &
         '"description":"Reset appearance, a face override, or lighting separately."}},'// &
+        '{"if":{"required":["action"],"properties":{"action":{"enum":["texture"]}}},"then":{'// &
+        '"required":["name"],"anyOf":[{"required":["texture_id"]},{"required":["projection"]},{"required":["scale"]},'// &
+        '{"required":["offset"]},{"required":["rotation"]},{"required":["repeat"]}],'// &
+        '"propertyNames":{"enum":["action","name","texture_id","projection",'// &
+        '"scale","offset","rotation","repeat","frame","working_frame"]},'//exclusive_frame//','// &
+        '"allOf":[{"if":{"anyOf":[{"required":["frame"]},{"required":["working_frame"]}]},"then":{"required":["projection"],'// &
+        '"properties":{"projection":{"enum":["planar"]}}}},{"if":{"required":["texture_id"],"properties":{"texture_id":{"const":0}}},'// &
+        '"then":{"propertyNames":{"enum":["action","name","texture_id"]}}}]}},'// &
         '{"if":{"required":["action"],"properties":{"action":{"enum":["lighting"]}}},"then":{'// &
         '"propertyNames":{"enum":["action","direction","exposure","intensity","reset"]},'// &
         '"anyOf":[{"required":["direction"]},{"required":["exposure"]},{"required":["intensity"]},{"required":["reset"]}]}},'// &

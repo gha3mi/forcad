@@ -13,7 +13,8 @@ module studio_project_file
         scene_patch_appearance,restore_patch_appearance
     use studio_property_stream, only: appearance_fields,valid_appearance
     use studio_materials, only: material_definition,material_count,material_slots,write_materials,read_materials, &
-        resolve_materials,resolve_definition,valid_links,read_light,write_light,same_light
+        resolve_materials,resolve_definition,valid_links,read_light,write_light,same_light,write_material_maps,read_material_maps
+    use studio_textures, only: read_textures,write_textures,texture_count,texture_exists
     use studio_multipatch, only: multipatch_draft
     use studio_multipatch_stream, only: write_group,read_group
     use studio_multipatch_collection, only: multipatch_collection,count_multipatches,restore_multipatch_definitions,clear_multipatch_history
@@ -53,8 +54,8 @@ module studio_project_file
     end type patch_record
 
     character(*), parameter :: signature='ForCAD Studio project'
-    integer, parameter :: version=5,endian_marker=int(z'01020304')
-    integer, parameter :: fields_by_version(version)=[5,5,7,appearance_fields,appearance_fields]
+    integer, parameter :: version=6,endian_marker=int(z'01020304')
+    integer, parameter :: fields_by_version(version)=[5,5,7,appearance_fields,appearance_fields,appearance_fields]
 
 contains
     subroutine reset_project_document(document,include_templates)
@@ -201,12 +202,67 @@ contains
 
     ! Use the oldest layout that represents the live project. Unassigned
     ! definitions are reusable, while deleted slots carry no material data.
+    subroutine referenced_images(scene,used,status)
+        type(studio_scene_t),intent(in) :: scene
+        logical,allocatable,intent(out) :: used(:)
+        integer,intent(out) :: status
+        integer :: i,id
+        allocate(used(texture_count(scene%textures)),source=.false.)
+        status=1
+        do i=1,material_slots(scene%library)
+            id=scene%library%items(i)%texture
+            if(id==0)cycle
+            if(.not.texture_exists(scene%textures,id))return
+            used(id)=.true.
+        end do
+        if(any(used))status=0
+    end subroutine referenced_images
+
+    subroutine write_project_images(unit,scene,status)
+        integer,intent(in) :: unit
+        type(studio_scene_t),intent(in) :: scene
+        integer,intent(out) :: status
+        integer,allocatable :: ids(:)
+        logical,allocatable :: used(:)
+        integer :: i,n
+
+        call referenced_images(scene,used,status)
+        if(status/=0)return
+        allocate(ids(size(used)),source=0)
+        n=0
+        do i=1,size(used)
+            if(.not.used(i))cycle
+            n=n+1
+            ids(i)=n
+        end do
+        call write_material_maps(unit,scene%library,status,ids)
+        if(status==0)call write_textures(unit,scene%textures,used,status)
+    end subroutine write_project_images
+
+    subroutine read_project_images(unit,scene,status)
+        integer,intent(in) :: unit
+        type(studio_scene_t),intent(inout) :: scene
+        integer,intent(out) :: status
+        logical,allocatable :: used(:)
+
+        call read_material_maps(unit,scene%library,status)
+        if(status/=0)return
+        call read_textures(unit,scene%textures,status)
+        if(status/=0)return
+        call referenced_images(scene,used,status)
+        if(.not.all(used))status=1
+    end subroutine read_project_images
+
     integer function document_version(scene,counts,catalog) result(number)
         type(studio_scene_t),intent(in) :: scene
         integer,intent(in) :: counts(3)
         type(studio_patch_catalog),intent(in),optional :: catalog
         integer :: kind,id
 
+        number=6
+        if(allocated(scene%library%items))then
+            if(any(scene%library%items%texture/=0))return
+        end if
         number=5
         if(.not.same_light(scene%light,raster_light()))return
         number=4
@@ -254,6 +310,10 @@ contains
         end if
         if(file_version>=5)then
             call write_light(unit,scene%light,status)
+            if(status/=0)return
+        end if
+        if(file_version>=6)then
+            call write_project_images(unit,scene,status)
             if(status/=0)return
         end if
         do kind=1,3
@@ -435,6 +495,11 @@ contains
         if(file_version>=5)then
             error='Invalid or incomplete project lighting.'
             call read_light(unit,scene%light,status)
+            if(status/=0)return
+        end if
+        if(file_version>=6)then
+            error='Invalid or incomplete project texture or mapping.'
+            call read_project_images(unit,scene,status)
             if(status/=0)return
         end if
         error='Invalid geometry, design or material reference in the project.'

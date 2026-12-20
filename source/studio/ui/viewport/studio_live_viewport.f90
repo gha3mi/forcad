@@ -146,6 +146,7 @@ contains
             do object=1,size(objects)
                 associate(patch=>objects(object))
                     if(patch%group_member)then
+                        patch%diagnostic=.true.
                         patch%material%rgb=patch_color(s%join_view,patch%variant,patch%material%rgb)
                         patch%material%metallic=-1
                         patch%material%roughness=-1

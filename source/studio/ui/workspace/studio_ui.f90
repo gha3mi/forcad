@@ -161,7 +161,7 @@ module studio_ui
     public :: show_workspace_copies
     public :: generate_workspace_mesh
     public :: selected_mesh_section_frame
-    public :: set_workspace_lighting
+    public :: set_workspace_lighting,set_workspace_texture,import_workspace_texture
     public :: set_workspace_material,select_workspace_mesh_cell,set_workspace_mesh_view,set_workspace_mesh_section,has_visible_meshes
     public :: set_patch_visibility,set_mesh_visibility,rename_project_patch,set_parameter_probe
     public :: apply_parameter_edit
@@ -1272,6 +1272,30 @@ module studio_ui
             character(*), intent(in), optional :: action,name,channel,new_name
             integer, intent(in), optional :: face,parameter
         end subroutine set_workspace_material
+
+        module subroutine set_workspace_texture(s,changed,error,name,texture,mapping,image)
+            use forcad_raster, only: raster_mapping,raster_texture
+            implicit none(type, external)
+            type(studio_t),intent(inout),target :: s
+            logical,intent(out) :: changed
+            character(:),allocatable,intent(out) :: error
+            character(*),intent(in) :: name
+            integer,optional,intent(in) :: texture
+            type(raster_mapping),optional,intent(in) :: mapping
+            type(raster_texture),optional,intent(inout) :: image
+        end subroutine set_workspace_texture
+
+        module subroutine import_workspace_texture(s,path)
+            implicit none(type, external)
+            type(studio_t),intent(inout),target :: s
+            character(*),intent(in),optional :: path
+        end subroutine import_workspace_texture
+
+        module subroutine finish_texture_import(s,shutdown)
+            implicit none(type, external)
+            type(studio_t),intent(inout),target :: s
+            logical,intent(in) :: shutdown
+        end subroutine finish_texture_import
 
         module subroutine select_workspace_mesh_cell(s,id,number,part,cell,error)
             implicit none(type, external)

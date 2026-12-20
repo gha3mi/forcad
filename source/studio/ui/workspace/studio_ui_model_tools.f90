@@ -1,11 +1,12 @@
 submodule(studio_ui) studio_ui_model_tools
     use forcad, only: coordinate_frame
-    use forcad_raster, only: raster_light
+    use forcad_raster, only: raster_light,raster_mapping
+    use studio_textures, only: load_texture,texture_count
     use studio_construction, only: profile_dimension,selected_coordinate_frame
     use studio_viewport_deformation, only: close_deformation_controls
     use studio_mesh_section, only: section_grid,section_fixed
     use studio_document, only: document_mesh_valid
-    use studio_scene, only: scene_patch_appearance,commit_studio_light
+    use studio_scene, only: scene_patch_appearance,commit_studio_light,commit_studio_texture
     use studio_property_stream, only: appearance_fields
     use studio_materials, only: material_channels,material_slots,material_parameter
     use studio_boundary_operations, only: boundary_side_label
@@ -15,7 +16,7 @@ submodule(studio_ui) studio_ui_model_tools
     use studio_mesh_updates, only: mesh_update_batch,mesh_manual,mesh_automatic,mesh_deferred,mesh_update_revisions, &
         stale_mesh_ids,prepare_mesh_updates,run_mesh_updates,publish_mesh_updates
     use studio_commands, only: mesh_ribbon_tab
-    use studio_state, only: sync_tool_row,scene_mesh_drawn,scene_patch_drawn,scene_drawn_patch_count
+    use studio_state, only: sync_tool_row,scene_mesh_drawn,scene_patch_drawn,scene_drawn_patch_count,texture_import_job
     use qt, only: QThread_create,QTimer,QCheckBox,QShortcut,Qt_WidgetWithChildrenShortcut,QButtonGroup
     use studio_icons,only: icon_mesh_coarser,icon_mesh_finer
     use fordebug, only: debug,debug_error
@@ -1307,6 +1308,18 @@ contains
         error=''
     end procedure set_workspace_material
 
+    module procedure set_workspace_texture
+        changed=.false.
+        error='Open a project to edit a texture.'
+        if(s%home_active)return
+        changed=commit_studio_texture(s%document%scene,s%document%patches,name,error,texture,mapping,image)
+        if(.not.changed)return
+        call refresh_edit_actions(s)
+        call sync_project_title(s)
+        call s%surface%update()
+        call s%status%showMessage('Updated texture · '//trim(name),3500)
+    end procedure set_workspace_texture
+
     module procedure select_workspace_mesh_cell
         integer :: i,count,counts(3),stride(3),corner(3),axis,j,node
 
@@ -1362,7 +1375,7 @@ contains
             m%mode=QComboBox()
             call m%mode%setAccessibleName('Material editor page')
             call m%mode%setFixedWidth(126)
-            call m%mode%addItems([character(10)::'Values','Library','Lighting','Links'])
+            call m%mode%addItems([character(8)::'Values','Library','Lighting'])
             call m%mode%currentIndexChanged%connect(material_page_changed,s)
             call outer%addWidget(m%mode)
             do i=1,size(m%pages)
@@ -1456,6 +1469,7 @@ contains
             call set_status_hint(m%link,'Use a project Number from 0 to 100. Choose Literal to keep the value and unlink.')
             call m%link%clicked%connect(link_material,s)
             call row%addWidget(m%link)
+            call build_texture_controls(s)
             call outer%addStretch()
             dismiss=QPushButton('')
             call dismiss%setAccessibleName('Close material editor')
@@ -1474,6 +1488,302 @@ contains
         call row%setContentsMargins(0,0,0,0)
         call row%setSpacing(5)
     end function
+
+    subroutine build_texture_controls(s)
+        use studio_tool_style, only: tool_field
+        type(studio_t),intent(inout),target :: s
+        character(*),parameter :: labels(*)=[character(10)::'Tile U','Tile V','Offset U','Offset V','Turn °']
+        character(*),parameter :: hints(*)=[character(80):: &
+            'Tile width · positive UV fraction or model length for XY projection.', &
+            'Tile height · positive UV fraction or model length for XY projection.', &
+            'U offset · fraction of a tile.', 'V offset · fraction of a tile.', 'Rotation in degrees.']
+        type(QHBoxLayout) :: row
+        integer :: i
+
+        associate(m=>s%material)
+            row=material_row(m%pages(5))
+            m%texture=QComboBox()
+            call m%texture%setFixedWidth(170)
+            call m%texture%setAccessibleName('Project image')
+            call set_status_hint(m%texture,'Reuse an image by ID. None removes it from this material.')
+            call m%texture%currentIndexChanged%connect(texture_option_changed,s)
+            call row%addWidget(m%texture)
+            m%import_image=QPushButton('Import…')
+            call m%import_image%setFixedWidth(84)
+            call m%import_image%setAccessibleName('Import texture image')
+            call set_status_hint(m%import_image,'Embed a local PNG or JPEG in the project. Only share images you have rights to use.')
+            call m%import_image%clicked%connect(choose_texture_image,s)
+            call row%addWidget(m%import_image)
+            m%projection=QComboBox()
+            call m%projection%setAccessibleName('Texture projection')
+            call m%projection%setFixedWidth(148)
+            call set_status_hint(m%projection,'Surface UV follows each face. XY captures a frame for continuous mapping across faces.')
+            call m%projection%currentIndexChanged%connect(texture_option_changed,s)
+            call row%addWidget(m%projection)
+            m%wrap=QComboBox()
+            call m%wrap%setFixedWidth(94)
+            call m%wrap%setAccessibleName('Texture wrapping')
+            call m%wrap%addItems([character(6)::'Repeat','Clamp'])
+            call set_status_hint(m%wrap,'Repeat the image or extend its edge colors beyond the tile.')
+            call m%wrap%currentIndexChanged%connect(texture_option_changed,s)
+            call row%addWidget(m%wrap)
+            m%collect=QTimer(m%bar)
+            call m%collect%timeout%connect(collect_texture,s)
+
+            row=material_row(m%pages(6))
+            call row%setSpacing(4)
+            do i=1,size(m%mapping)
+                call row%addWidget(QLabel(trim(labels(i))))
+                m%mapping(i)=QLineEdit(parent=m%pages(6))
+                call m%mapping(i)%setAccessibleName('Texture · '//trim(labels(i)))
+                call set_status_hint(m%mapping(i),trim(hints(i)))
+                call tool_field(m%mapping(i))
+                call m%mapping(i)%setFixedWidth(60)
+                call m%mapping(i)%editingFinished%connect(finish_mapping_field,s)
+                call row%addWidget(m%mapping(i))
+            end do
+        end associate
+    end subroutine
+
+    subroutine sync_texture_controls(s,page)
+        type(studio_t),intent(inout) :: s
+        integer,intent(in) :: page
+        type(coordinate_frame) :: frame
+        real(dp) :: values(5)
+        character(:),allocatable :: text
+        integer :: i,projection
+
+        associate(m=>s%material,images=>s%document%scene%textures,frames=>s%document%frames)
+            associate(item=>s%document%scene%library%items(m%linked))
+                if(page==5)then
+                    values=[item%mapping%scale,item%mapping%offset,item%mapping%rotation]
+                    do i=1,size(values)
+                        text=number_text(values(i))
+                        if(text/=m%mapping_text(i))call m%mapping(i)%setText(text)
+                        m%mapping_text(i)=text
+                    end do
+                    return
+                end if
+                ! IDs are stable during a document session. Append only new images on refresh.
+                if(m%texture%count()>texture_count(images)+1)call m%texture%clear()
+                if(m%texture%count()==0)call m%texture%addItem('None')
+                do i=m%texture%count(),texture_count(images)
+                    associate(pixels=>images%items(i)%pixels)
+                        text='#'//integer_text(i)//' · '//integer_text(size(pixels,1))//' × '//integer_text(size(pixels,2))
+                        call m%texture%addItem(text)
+                    end associate
+                end do
+                call m%texture%setCurrentIndex(item%texture)
+                call m%projection%clear()
+                call m%projection%addItem('Surface UV')
+                projection=0
+                do i=0,frames%count()
+                    call m%projection%addItem('XY · '//frames%name_at(i))
+                    if(.not.item%mapping%planar)cycle
+                    frame=frames%placement_at(i)
+                    if(all(item%mapping%origin==frame%origin).and.all(item%mapping%x==frame%axes(:,1)).and. &
+                        all(item%mapping%y==frame%axes(:,2)))projection=i+1
+                end do
+                ! A projection is a snapshot. Later frame edits must leave the image in place.
+                if(item%mapping%planar.and.projection==0)then
+                    projection=m%projection%count()
+                    call m%projection%addItem('XY · Stored')
+                end if
+                call m%projection%setCurrentIndex(projection)
+                call m%projection%setEnabled(item%texture>0)
+                call m%wrap%setCurrentIndex(merge(0,1,item%mapping%repeat))
+                call m%wrap%setEnabled(item%texture>0)
+            end associate
+        end associate
+    end subroutine
+
+    subroutine texture_option_changed(index,data)
+        integer,intent(in) :: index
+        class(*),intent(inout),optional :: data
+        type(raster_mapping) :: mapping
+        type(coordinate_frame) :: frame
+        character(:),allocatable :: error,name
+        logical :: changed
+        integer :: projection,texture
+
+        select type(s=>data)
+        type is(studio_t)
+            associate(m=>s%material)
+                if(index<0.or.m%syncing.or.m%linked<=0.or.m%mode%currentIndex()/=4)return
+                if(.not.material_target_current(s))return
+                associate(item=>s%document%scene%library%items(m%linked))
+                    name=trim(item%name)
+                    mapping=item%mapping
+                    texture=item%texture
+                end associate
+                if(texture/=m%texture%currentIndex())then
+                    call set_workspace_texture(s,changed,error,name,texture=m%texture%currentIndex())
+                else
+                    projection=m%projection%currentIndex()
+                    mapping%repeat=m%wrap%currentIndex()==0
+                    if(projection<=s%document%frames%count()+1)then
+                        mapping%planar=projection>0
+                        frame=s%document%frames%placement_at(max(0,projection-1))
+                        mapping%origin=frame%origin
+                        mapping%x=frame%axes(:,1)
+                        mapping%y=frame%axes(:,2)
+                    end if
+                    call set_workspace_texture(s,changed,error,name,mapping=mapping)
+                end if
+                if(len(error)>0)then
+                    call sync_material_strip(s)
+                    call s%status%showMessage(error,4000,warning=.true.)
+                end if
+            end associate
+        end select
+    end subroutine
+
+    subroutine finish_mapping_field(data)
+        class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
+        type(raster_mapping) :: mapping
+        character(:),allocatable :: text,error,name
+        real(dp) :: value
+        integer :: i
+        logical :: changed
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        associate(m=>s%material)
+            if(.not.material_target_current(s).or.m%syncing.or.m%linked<=0)return
+            do i=1,size(m%mapping)
+                text=trim(adjustl(m%mapping(i)%text()))
+                if(text/=m%mapping_text(i))exit
+            end do
+            if(i>size(m%mapping))return
+            error='Enter a finite number.'
+            if(parse_parameter_number(s%widgets%interval_validator,text,value))then
+                name=trim(s%document%scene%library%items(m%linked)%name)
+                mapping=s%document%scene%library%items(m%linked)%mapping
+                select case(i)
+                case(1,2)
+                    mapping%scale(i)=value
+                case(3,4)
+                    mapping%offset(i-2)=value
+                case default
+                    mapping%rotation=value
+                end select
+                call set_workspace_texture(s,changed,error,name,mapping=mapping)
+            end if
+            call m%mapping(i)%setText(trim(m%mapping_text(i)))
+            if(len(error)>0)call s%status%showMessage(error,4000,warning=.true.)
+        end associate
+    end subroutine
+
+    subroutine choose_texture_image(data)
+        class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        if(associated(s%material%job))then
+            s%material%cancelled=.true.
+            call s%status%showMessage('Texture import cancelled',3000)
+        else
+            call import_workspace_texture(s)
+        end if
+    end subroutine
+
+    logical function texture_target_current(s,job) result(current)
+        type(studio_t),intent(in) :: s
+        type(texture_import_job),intent(in) :: job
+
+        current=.false.
+        if(.not.material_target_current(s).or.s%material%cancelled)return
+        if(s%document%document_revision/=job%document.or.any(s%material%target/=job%target))return
+        if(s%material%linked/=job%slot.or.s%material%face%currentIndex()/=job%face)return
+        if(document_undo_stamp(s%document)/=job%stamp)return
+        if(job%slot>material_slots(s%document%scene%library))return
+        current=s%document%scene%library%items(job%slot)%name==job%name
+    end function
+
+    module procedure import_workspace_texture
+        type(texture_import_job),pointer :: job
+
+        associate(m=>s%material)
+            if(.not.material_target_current(s).or.m%linked<=0.or.associated(m%job))return
+            allocate(job)
+            job%document=s%document%document_revision
+            job%stamp=document_undo_stamp(s%document)
+            job%slot=m%linked
+            job%target=m%target
+            job%face=m%face%currentIndex()
+            job%name=trim(s%document%scene%library%items(m%linked)%name)
+            m%cancelled=.false.
+            if(present(path))then
+                job%path=path
+            else
+                job%path=QFileDialog_getOpenFileName('Import texture',filter='Images (*.png *.jpg *.jpeg *.PNG *.JPG *.JPEG)',parent=s%window)
+            end if
+            if(len_trim(job%path)==0.or..not.texture_target_current(s,job))then
+                deallocate(job)
+                return
+            end if
+            ! The worker only owns immutable input and the decoded image. Publish on the UI thread.
+            m%worker=QThread_create(decode_texture,job)
+            if(m%worker%isNull())then
+                deallocate(job)
+                call s%status%showMessage('Unable to start texture import.',4000,warning=.true.)
+                return
+            end if
+            m%job=>job
+            call m%import_image%setText('Cancel')
+            call m%import_image%setAccessibleName('Cancel texture import')
+            call m%worker%start()
+            call m%collect%start(30)
+            call s%status%showMessage('Reading texture…',3000)
+        end associate
+    end procedure import_workspace_texture
+
+    subroutine decode_texture(data)
+        class(*),intent(inout),optional :: data
+        select type(job=>data)
+        type is(texture_import_job)
+            call load_texture(job%path,job%image,job%error)
+        end select
+    end subroutine
+
+    subroutine collect_texture(data)
+        class(*),intent(inout),optional :: data
+        select type(s=>data)
+        type is(studio_t)
+            if(.not.associated(s%material%job))return
+            if(s%opening_project.or.s%project_tabs%changing)return
+            if(s%material%worker%isRunning())return
+            call finish_texture_import(s,shutdown=.false.)
+        end select
+    end subroutine
+
+    module procedure finish_texture_import
+        type(texture_import_job),pointer :: job
+        character(:),allocatable :: error
+        logical :: changed
+
+        associate(m=>s%material)
+            if(.not.associated(m%job))return
+            call m%collect%stop()
+            call m%worker%wait()
+            call m%worker%delete()
+            job=>m%job
+            nullify(m%job)
+            if(.not.shutdown)then
+                call m%import_image%setText('Import…')
+                call m%import_image%setAccessibleName('Import texture image')
+                if(texture_target_current(s,job))then
+                    error='Unable to start texture import.'
+                    if(allocated(job%error))error=job%error
+                    if(len(error)==0)call set_workspace_texture(s,changed,error,job%name,image=job%image)
+                    if(len(error)>0)call s%status%showMessage(error,5000,warning=.true.)
+                end if
+            end if
+            deallocate(job)
+        end associate
+    end procedure finish_texture_import
 
     subroutine build_light_controls(s)
         use studio_tool_style, only: tool_field
@@ -1595,9 +1905,23 @@ contains
         type is(studio_t)
             if(index<0.or.s%material%syncing)return
             call sync_material_strip(s)
-            if(s%material%mode%currentIndex()==2)then
+            if(.not.s%material%active)return
+            select case(s%material%mode%currentIndex())
+            case(1)
+                if(s%material%linked<=0)call s%status%showMessage('Create or assign a project material to edit textures and parameter links.',4500)
+            case(2)
                 call s%status%showMessage('Set Metallic or Roughness to see project lighting.',4000)
-            end if
+            case(4)
+                call s%status%showMessage('Import or select an image. Use Mapping to adjust tile size, offset and rotation.',4500)
+            case(5)
+                if(s%document%scene%library%items(s%material%linked)%mapping%planar)then
+                    call s%status%showMessage(length_caption('Tile size in model units',s%document%model_unit)//' · Offsets in tile fractions.',4500)
+                else
+                    call s%status%showMessage('A 1 × 1 tile covers each face. Offsets are fractions of a tile.',4500)
+                end if
+            case default
+                return
+            end select
         end select
     end subroutine
 
@@ -1631,9 +1955,22 @@ contains
                 call m%mode%insertItem(0,title)
                 call set_status_hint(m%mode,title//' · Shared edits affect every assigned patch and face.')
             end if
-            if(id>0.and.m%mode%count()==3)call m%mode%addItem('Links')
-            if(id<=0.and.m%mode%count()==4)call m%mode%removeItem(3)
+            if(id>0)then
+                if(m%mode%count()==3)call m%mode%addItems([character(7)::'Links','Texture'])
+                if(library%items(id)%texture>0)then
+                    if(m%mode%count()==5)call m%mode%addItem('Mapping')
+                else if(m%mode%count()==6)then
+                    call m%mode%removeItem(5)
+                    if(page==5)page=4
+                end if
+            else
+                do while(m%mode%count()>3)
+                    call m%mode%removeItem(3)
+                end do
+            end if
             if(kind==1.or.page>=m%mode%count())page=0
+            if(page/=5)m%mapping_text=''
+            call m%mode%setFixedWidth(merge(106,126,page>=4))
             call m%mode%setVisible(kind>1)
             call m%mode%setCurrentIndex(page)
             do i=1,size(m%pages)
@@ -1646,7 +1983,7 @@ contains
                     if(library%items(i)%name/='')call m%choice%addItem(trim(library%items(i)%name))
                 end do
                 if(id>0)call m%choice%setCurrentText(trim(library%items(id)%name))
-                call set_status_hint(m%choice,'Choose a project material, then click Assign to use it on the target.')
+                call set_status_hint(m%choice,'Assign or create a material to edit its texture and parameter links.')
                 call m%attach%setEnabled(m%choice%count()>0)
                 call m%remove%setEnabled(m%choice%count()>0)
                 call m%rename%setEnabled(m%choice%count()>0)
@@ -1657,12 +1994,14 @@ contains
                     call set_status_hint(m%detach,'Clear the face override to inherit the volume appearance.')
                 else
                     call m%detach%setText('Detach')
-                    call set_status_hint(m%detach,'Keep the current values as independent local properties.')
+                    call set_status_hint(m%detach,'Keep the color and finish locally. Detaching removes the texture.')
                 end if
             else if(page==2)then
                 call sync_light_controls(s)
             else if(page==3)then
                 call sync_material_parameters(s,library%items(id)%bindings(m%channel%currentIndex()+1))
+            else if(page>=4)then
+                call sync_texture_controls(s,page)
             end if
         end associate
     end subroutine
@@ -1700,6 +2039,10 @@ contains
 
         associate(m=>s%material)
             if(.not.m%active.or.m%syncing)return
+            ! Invalidate permanently even if Redo or a later selection restores the same target.
+            if(associated(m%job))then
+                if(.not.texture_target_current(s,m%job))m%cancelled=.true.
+            end if
             m%active=material_target_current(s)
             if(m%active)then
                 call selected_geometry(s,kind,variants,name)
@@ -1765,7 +2108,10 @@ contains
             call s%material%mode%setCurrentIndex(0)
             call s%material%face%setCurrentIndex(0)
             call s%material%name%clear()
+            call s%material%texture%clear()
+            s%material%mapping_text=''
             s%material%syncing=.false.
+            if(associated(s%material%job))s%material%cancelled=.true.
             s%material%displayed='?'
             s%material%document=s%document%document_revision
             s%material%target=[s%entity_kind,selected_patch_id(s),s%selected_multipatch]
@@ -1787,6 +2133,7 @@ contains
         s=>callback_workspace(data)
         if(.not.associated(s))return
         s%material%active=.false.
+        if(associated(s%material%job))s%material%cancelled=.true.
         call sync_tool_row(s)
         call s%surface%setFocus()
     end subroutine

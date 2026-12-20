@@ -26,6 +26,7 @@ module studio_state
     use studio_interface_preview, only: interface_review
     use studio_interface_display, only: interface_display,interface_path
     use qt, only: QThread
+    use forcad_raster, only: raster_texture
     use studio_mesh_operations,only: mesh_source_t,document_mesh_job
     use studio_mesh_updates,only: mesh_update_batch
     use studio_mesh, only: studio_mesh_t
@@ -118,8 +119,23 @@ module studio_state
         logical :: snapped=.false.,numeric=.false.
     end type viewport_transform_t
 
+    type,public :: texture_import_job
+        character(:),allocatable :: path,error,name
+        integer(int64) :: document,stamp
+        integer :: slot,face,target(3)
+        type(raster_texture) :: image
+    end type
+
     type :: material_controls
-        type(QWidget) :: bar,pages(4)
+        type(QWidget) :: bar,pages(6)
+        type(QPushButton) :: import_image
+        type(QComboBox) :: texture,projection,wrap
+        type(QLineEdit) :: mapping(5)
+        character(40) :: mapping_text(5)=''
+        type(QTimer) :: collect
+        type(QThread) :: worker
+        type(texture_import_job),pointer :: job=>null()
+        logical :: cancelled=.false.
         type(QPushButton) :: reset_light
         type(QLineEdit) :: light(4)
         character(40) :: light_text(4)=''

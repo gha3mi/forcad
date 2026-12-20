@@ -311,7 +311,7 @@ contains
     function material_identity(s,id) result(item)
         type(studio_t),intent(in) :: s
         integer,intent(in) :: id
-        type(QJsonObject) :: item,bindings
+        type(QJsonObject) :: item,bindings,texture
         integer :: i
 
         item=QJsonObject()
@@ -321,6 +321,28 @@ contains
             associate(value=>definition%value)
                 call describe_finish(item,value%rgb,value%opacity,value%metallic,value%roughness)
             end associate
+            if(definition%texture>0)then
+                texture=QJsonObject()
+                call texture%insert('id',definition%texture)
+                associate(image=>s%document%scene%textures%items(definition%texture),m=>definition%mapping)
+                    call texture%insert('width',size(image%pixels,1))
+                    call texture%insert('height',size(image%pixels,2))
+                    call texture%insert('repeat',m%repeat)
+                    call insert_numbers(texture,'scale',m%scale)
+                    call insert_numbers(texture,'offset',m%offset)
+                    call texture%insert('rotation',m%rotation)
+                    if(m%planar)then
+                        call texture%insert('projection','planar')
+                        call insert_numbers(texture,'origin',m%origin)
+                        call insert_numbers(texture,'x_direction',m%x)
+                        call insert_numbers(texture,'y_direction',m%y)
+                    else
+                        call texture%insert('projection','uv')
+                    end if
+                end associate
+                call item%insert('texture',texture)
+                call texture%delete()
+            end if
             if(any(definition%bindings>0))then
                 bindings=QJsonObject()
                 do i=1,size(material_channels)

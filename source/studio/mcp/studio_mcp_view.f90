@@ -135,7 +135,10 @@ contains
             return
         end if
         if(args%contains('face'))face=args%intValue('face')
-        if(args%boolValue('reset'))then
+        if(args%stringValue('action')=='texture')then
+            label=args%stringValue('name')
+            call set_texture_mapping(s,args,label,changed,error)
+        else if(args%boolValue('reset'))then
             call set_workspace_material(s,changed,error,reset=.true.,face=face)
         else
             if(args%contains('rgb'))then
@@ -167,6 +170,65 @@ contains
         end if
         call describe_selection(s,result)
     end subroutine set_material
+
+    subroutine set_texture_mapping(s,args,label,changed,error)
+        use studio_ui, only: set_workspace_texture
+        use forcad_raster, only: raster_mapping
+        use studio_mcp_arguments, only: mcp_coordinates,read_coordinates,real_array_arg
+        type(studio_t),intent(inout),target :: s
+        type(QJsonObject),intent(in) :: args
+        character(*),intent(in) :: label
+        logical,intent(out) :: changed
+        character(:),allocatable,intent(out) :: error
+        type(mcp_coordinates) :: coordinates
+        type(raster_mapping) :: mapping
+        real(dp),allocatable :: pair(:)
+        integer :: slot
+        integer,allocatable :: id
+
+        changed=.false.
+        error='Choose a named material from inspect scope materials.'
+        slot=material_id(s%document%scene%library,label)
+        if(slot==0)return
+        mapping=s%document%scene%library%items(slot)%mapping
+        if(args%contains('frame').or.args%contains('working_frame'))then
+            error='Choose planar projection when supplying a frame.'
+            if(args%stringValue('projection')/='planar')return
+        end if
+        if(args%contains('texture_id'))then
+            id=args%intValue('texture_id')
+            if(id==0)then
+                error='Supply texture_id 0 with just the material name and action to clear the image.'
+                if(args%size()/=3)return
+                call set_workspace_texture(s,changed,error,label,texture=0)
+                return
+            end if
+            ! Do not expose images retained only for history through guessed IDs.
+            error='Choose a texture.id from inspect scope materials. Import new images in the Material bar.'
+            if(.not.any(s%document%scene%library%items%texture==id))return
+        end if
+        if(args%contains('projection'))then
+            mapping%planar=args%stringValue('projection')=='planar'
+            call read_coordinates(args,s%document%frames,s%document%model_unit,coordinates,error)
+            if(len(error)>0)return
+            mapping%origin=coordinates%frame%origin
+            mapping%x=coordinates%frame%axes(:,1)
+            mapping%y=coordinates%frame%axes(:,2)
+        end if
+        if(args%contains('scale'))then
+            error='Give two positive tile lengths.'
+            if(.not.real_array_arg(args,'scale',pair,2))return
+            mapping%scale=pair
+        end if
+        if(args%contains('offset'))then
+            error='Give two offsets in tiles.'
+            if(.not.real_array_arg(args,'offset',pair,2))return
+            mapping%offset=pair
+        end if
+        if(args%contains('rotation'))mapping%rotation=args%doubleValue('rotation')
+        if(args%contains('repeat'))mapping%repeat=args%boolValue('repeat')
+        call set_workspace_texture(s,changed,error,label,texture=id,mapping=mapping)
+    end subroutine set_texture_mapping
 
     subroutine set_lighting(s,args,result,error)
         use studio_ui, only: set_workspace_lighting

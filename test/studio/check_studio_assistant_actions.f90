@@ -715,8 +715,13 @@ contains
         end subroutine
 
         subroutine named_material_operations(solid)
+            use forcad_raster, only: raster_texture
+            use studio_ui, only: set_workspace_texture
             use qt, only: QJsonArray
             use studio_presentation_text, only: integer_text
+            type(raster_texture) :: image
+            character(:),allocatable :: problem
+            logical :: updated
             character(*),intent(in) :: solid
             character(*),parameter :: start='{"command":"display.color","arguments":{'
             character(:),allocatable :: revision
@@ -787,6 +792,41 @@ contains
             call links%delete()
             call item%delete()
             call entries%delete()
+            call result%delete()
+            allocate(image%pixels(2,3),source=127)
+            call set_workspace_texture(w,updated,problem,'Base',image=image)
+            if(.not.updated)error stop problem
+            stamp=document_undo_stamp(w%document)
+            call issue(start//'"action":"texture","name":"Cap","path":"arbitrary.png"}}')
+            call check('Texture edits cannot open paths',.not.result%boolValue('ok').and.document_undo_stamp(w%document)==stamp)
+            call result%delete()
+            call issue(start//'"action":"texture","name":"Cap","projection":"uv","frame":"World"}}')
+            call check('UV projection rejects conflicting frame arguments',.not.result%boolValue('ok'))
+            call result%delete()
+            call submit(start//'"action":"texture","name":"Cap","texture_id":1,"scale":[2,4],"projection":"planar",'// &
+                '"frame":"World","rotation":25,"offset":[0.5,0],"repeat":false}}')
+            call wait_for_review()
+            call check('Texture approval names the shared definition and projection before changing it', &
+                index(review,'Cap')>0.and.index(review,'planar')>0.and.document_undo_stamp(w%document)==stamp)
+            call decide_studio_mcp_approval(.true.)
+            call receive()
+            item=result%objectValue('material')
+            links=item%objectValue('texture')
+            call check('Texture metadata reports image dimensions and mapped values only',result%boolValue('ok').and. &
+                links%intValue('width')==2.and.links%intValue('height')==3.and.links%intValue('id')==1.and. &
+                links%intValue('rotation')==25.and..not.links%boolValue('repeat').and.links%stringValue('projection')=='planar'.and. &
+                .not.links%contains('path').and..not.links%contains('pixels'))
+            call links%delete()
+            call item%delete()
+            call result%delete()
+            call activate_command(w,undo_patch_command)
+            call check('One Undo restores the prior shared texture assignment',document_undo_stamp(w%document)==stamp.and. &
+                w%document%scene%library%items(cap)%texture==0)
+            call issue(start//'"action":"texture","name":"Base","texture_id":0}}')
+            if(.not.result%boolValue('ok'))error stop result%stringValue('error')
+            call result%delete()
+            call issue(start//'"action":"texture","name":"Cap","texture_id":1}}')
+            call check('An Assistant cannot reattach a texture retained only for Undo',.not.result%boolValue('ok'))
             call result%delete()
             stamp=document_undo_stamp(w%document)
             call issue(start//'"action":"rename","name":"Cap","new_name":"Base"}}')
@@ -933,7 +973,8 @@ contains
                 if(len(review)>0)return
                 call QThread_msleep(10)
             end do
-            error stop 'No operation review received'
+            call receive()
+            error stop 'No operation review received. '//result%stringValue('error')
         end subroutine wait_for_review
 
         subroutine receive()

@@ -226,6 +226,7 @@ contains
         call ut%test(ti)%check(name="Out-of-range exposure leaves the open project intact",group="studio_project_file", &
             res=len(error)>0.and.same_light(doc%scene%light,loaded%scene%light),expected=.true.)
         ti=ti+1
+        call check_project_textures(ut,ti,doc,loaded,project)
         doc%scene%light=raster_light()
         binding=0
         call manage_parameter(doc,'create',binding,'Roughness','35','number',unit_mm,changed,error)
@@ -248,5 +249,98 @@ contains
             ti=ti+1
         end associate
     end subroutine run_studio_project_file_tests
+
+    subroutine check_project_textures(ut,ti,doc,loaded,project)
+        use forcad_raster, only: raster_texture,raster_mapping
+        use studio_textures, only: texture_count
+        use studio_materials, only: same_mapping,read_light
+        use studio_scene, only: commit_studio_texture
+        use studio_document, only: studio_redo_entry_t,undo_document_merge,redo_document_merge
+        use studio_project_merge, only: merge_studio_document
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(studio_document_t),intent(inout) :: doc,loaded
+        character(*),intent(in) :: project
+        type(studio_document_t) :: target
+        type(studio_redo_entry_t) :: replay
+        type(raster_texture) :: image
+        type(raster_mapping) :: mapping
+        type(raster_light) :: light
+        type(material_library) :: definitions
+        character(:),allocatable :: error
+        character(len('ForCAD Studio project')) :: signature
+        integer :: unit,version,metadata(14),design_unit,status,position
+        logical :: changed
+
+        allocate(image%pixels(2,2),source=121)
+        changed=commit_studio_texture(doc%scene,doc%patches,'Panel',error,image=image)
+        if(.not.changed)error stop error
+        allocate(image%pixels(2,2))
+        image%pixels=reshape([255,225,12,100],[2,2])
+        mapping%planar=.true.
+        mapping%repeat=.false.
+        mapping%scale=[2,3]
+        mapping%offset=[0.25_rk,-0.5_rk]
+        mapping%origin=[4,5,6]
+        mapping%y=[0,0,1]
+        mapping%rotation=37
+        changed=commit_studio_texture(doc%scene,doc%patches,'Panel',error,mapping=mapping,image=image)
+        if(.not.changed)error stop error
+        changed=commit_studio_texture(doc%scene,doc%patches,'Trim',error,texture=2)
+        if(.not.changed)error stop error
+        call save_project_document(doc,project,error,remember_path=.true.)
+        if(len(error)>0)error stop error
+        call open_project_document(loaded,project,error)
+        if(len(error)>0)error stop error
+        call ut%test(ti)%check(name='Only the shared image is saved and its compressed pixels reopen exactly', &
+            group='studio_project_file',res=texture_count(loaded%scene%textures)==1.and. &
+            all(loaded%scene%library%items%texture==[1,0,1]).and. &
+            all(loaded%scene%textures%items(1)%pixels==reshape([255,225,12,100],[2,2])),expected=.true.)
+        ti=ti+1
+        call ut%test(ti)%check(name='Planar and UV mappings remain independent across a round trip',group='studio_project_file', &
+            res=same_mapping(loaded%scene%library%items(1)%mapping,mapping).and. &
+            .not.loaded%scene%library%items(3)%mapping%planar.and..not.document_has_changes(loaded),expected=.true.)
+        ti=ti+1
+        changed=commit_studio_texture(doc%scene,doc%patches,'Panel',error,mapping=mapping)
+        call ut%test(ti)%check(name='An identical mapping does not dirty the saved document',group='studio_project_file', &
+            res=.not.changed.and.len(error)==0.and..not.document_has_changes(doc),expected=.true.)
+        ti=ti+1
+        mapping%scale(1)=0
+        changed=commit_studio_texture(doc%scene,doc%patches,'Panel',error,mapping=mapping)
+        call ut%test(ti)%check(name='Invalid tile sizes cannot change a reference',group='studio_project_file', &
+            res=.not.changed.and.len(error)>0.and..not.document_has_changes(doc),expected=.true.)
+        ti=ti+1
+        call reset_project_document(target,.false.)
+        target%model_unit=unit_mm
+        changed=merge_studio_document(target,loaded,error)
+        if(.not.changed)error stop error
+        associate(items=>target%scene%library%items)
+            call ut%test(ti)%check(name='Paste converts the planar frame and tile lengths but preserves UV and offsets', &
+                group='studio_project_file',res=all(abs(items(1)%mapping%origin-[40,50,60])<1.0e-10_rk).and. &
+                all(abs(items(1)%mapping%scale-[20,30])<1.0e-10_rk).and.all(abs(items(1)%mapping%offset-mapping%offset)<=0).and. &
+                all(abs(items(2)%mapping%scale-1)<=0).and.texture_count(target%scene%textures)==1,expected=.true.)
+            ti=ti+1
+        end associate
+        call undo_document_merge(target,error,replay%merge)
+        if(material_slots(target%scene%library)/=0)error stop error
+        call redo_document_merge(target,replay%merge,changed,error)
+        if(.not.changed)error stop error
+        call ut%test(ti)%check(name='One merge Undo and Redo restores both links to the same image',group='studio_project_file', &
+            res=all(target%scene%library%items%texture==1).and.texture_count(target%scene%textures)==1,expected=.true.)
+        ti=ti+1
+        open(newunit=unit,file=project,status='old',access='stream',form='unformatted',action='readwrite')
+        read(unit) signature,version,metadata,design_unit
+        call read_materials(unit,definitions,status)
+        if(version/=6.or.status/=0)error stop 'Expected texture project header'
+        call read_light(unit,light,status)
+        if(status/=0)error stop 'Expected project lighting'
+        inquire(unit,pos=position)
+        write(unit,pos=position)999
+        close(unit)
+        call open_project_document(loaded,project,error)
+        call ut%test(ti)%check(name='Dangling image IDs reject the file without replacing open textures',group='studio_project_file', &
+            res=len(error)>0.and.loaded%scene%library%items(1)%texture==1.and.texture_count(loaded%scene%textures)==1,expected=.true.)
+        ti=ti+1
+    end subroutine check_project_textures
 
 end module forcad_test_studio_project_file

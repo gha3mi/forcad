@@ -212,6 +212,9 @@ contains
                 if(args%stringValue('action')=='lighting')then
                     target%activity='Project lighting'
                     return
+                else if(args%stringValue('action')=='texture')then
+                    target%activity='Material texture'
+                    return
                 end if
             end if
             if(present(result))call read_selected_target(result,'selected_items',target)

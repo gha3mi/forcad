@@ -153,7 +153,7 @@ contains
 
         if(name=='set_material')then
             select case(args%stringValue('action'))
-            case('edit','bind')
+            case('edit','bind','texture')
                 id=material_id(s%document%scene%library,args%stringValue('name'))
                 if(id>0)effect%targets=material_targets(s%document%scene,id,s%document%patches)
                 return
@@ -459,8 +459,20 @@ contains
         case('assign')
             text='Assign '//label//sep//scope
             return
+        case('texture')
+            text='Texture on '//label//sep//target
+            if(args%contains('texture_id'))then
+                if(args%intValue('texture_id')==0)then
+                    text='Clear '//text
+                    return
+                end if
+                text=text//field(args,'texture_id','Project image')
+            end if
+            text=text//field(args,'projection')//field(args,'frame')//field(args,'working_frame')// &
+                field(args,'scale','Tile size')//field(args,'offset','Offset in tiles')//field(args,'rotation','Degrees')//field(args,'repeat')
+            return
         case('detach')
-            text='Detach material'//sep//target//sep//'Keep local appearance'
+            text='Detach material'//sep//target//sep//'Keep local finish and color without texture'
             return
         case('rename')
             text='Rename shared material'//sep//label//arrow//args%stringValue('new_name')//line//'Keep all assignments and bindings'

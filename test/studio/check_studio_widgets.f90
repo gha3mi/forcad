@@ -1623,6 +1623,111 @@ contains
             end associate
         end subroutine
 
+        subroutine edit_texture(slot)
+            use studio_ui, only: import_workspace_texture
+            use studio_textures, only: texture_count
+            integer,intent(in) :: slot
+            type(QImage) :: image
+            character(:),allocatable :: path
+            integer(int64) :: before,revision
+            integer :: top
+            logical :: ok
+
+            path=directory//'material.png'
+            image=QImage(5,3)
+            call image%fill(QColor(48,126,185))
+            if(.not.image%save(path))error stop 'Cannot prepare material image'
+            call image%delete()
+            top=w%columns%y()
+            before=document_undo_stamp(w%document)
+            associate(m=>w%material,scene=>w%document%scene)
+                revision=scene%catalog(3)%entries(box)%revision
+                call m%mode%setCurrentText('Texture')
+                call QApplication_processEvents()
+                call check('Texture controls fit the compact strip',m%pages(5)%isVisible().and.m%bar%width()<=800.and. &
+                    w%window%width()==800.and.w%columns%y()==top.and..not.m%projection%isEnabled())
+                call import_workspace_texture(w,path)
+                if(associated(m%job))call m%import_image%click()
+                call settle_texture()
+                call check('Cancelling image import leaves the library and Undo unchanged',texture_count(scene%textures)==0.and. &
+                    document_undo_stamp(w%document)==before)
+                call import_workspace_texture(w,path)
+                call m%mode%setCurrentIndex(1)
+                call m%face%setCurrentIndex(0)
+                call m%face%setCurrentIndex(5)
+                call settle_texture()
+                call check('Changing the face and back invalidates pending image import',texture_count(scene%textures)==0.and. &
+                    document_undo_stamp(w%document)==before)
+                call m%mode%setCurrentText('Texture')
+                call import_workspace_texture(w,path)
+                call settle_texture()
+                call check('A decoded image reaches the shared face material',texture_count(scene%textures)==1.and. &
+                    m%texture%currentIndex()==1.and.scene%library%items(slot)%texture==1.and.m%projection%isEnabled().and. &
+                    m%texture%x()+m%texture%width()<m%import_image%x().and.m%wrap%x()+m%wrap%width()<=m%pages(5)%width())
+                image=QImage(2,2)
+                call image%fill(QColor(192,96,60))
+                if(.not.image%save(directory//'pending.png'))error stop 'Cannot prepare pending image'
+                call image%delete()
+                call import_workspace_texture(w,directory//'pending.png')
+                call invoke_command(w,undo_patch_command)
+                ok=document_undo_stamp(w%document)==before.and.scene%library%items(slot)%texture==0.and.m%texture%currentIndex()==0
+                call invoke_command(w,redo_patch_command)
+                call settle_texture()
+                call check('One Undo and Redo restore the texture and discard pending imports',ok.and. &
+                    scene%library%items(slot)%texture==1.and.texture_count(scene%textures)==1)
+                before=document_undo_stamp(w%document)
+                call import_workspace_texture(w,path)
+                call settle_texture()
+                call check('Repeating an import reuses pixels without a new edit',document_undo_stamp(w%document)==before.and. &
+                    texture_count(scene%textures)==1.and.m%texture%currentIndex()==1)
+                call m%projection%setCurrentText('XY · Tilted')
+                call m%wrap%setCurrentText('Clamp')
+                associate(mapping=>scene%library%items(slot)%mapping)
+                    call check('Planar projection captures the tilted working plane and clamp mode',mapping%planar.and. &
+                        all(mapping%origin==f%origin).and.all(mapping%x==f%axes(:,1)).and.all(mapping%y==f%axes(:,2)).and..not.mapping%repeat)
+                end associate
+                call m%mode%setCurrentText('Mapping')
+                call QApplication_processEvents()
+                call check('Mapping fits a single compact strip',m%pages(6)%isVisible().and.m%bar%width()<=800.and. &
+                    w%window%width()==800.and.w%columns%y()==top)
+                before=document_undo_stamp(w%document)
+                call m%mapping(1)%setText('0')
+                call key(m%mapping(1),Qt_Key_Return)
+                call check('Zero tile width restores the input without history',document_undo_stamp(w%document)==before.and. &
+                    m%mapping(1)%text()=='1')
+                call m%mapping(1)%setText('2.5')
+                call key(m%mapping(1),Qt_Key_Return)
+                call m%mapping(4)%setText('-0.25')
+                call key(m%mapping(4),Qt_Key_Return)
+                before=document_undo_stamp(w%document)
+                call m%mapping(5)%setText('45')
+                call key(m%mapping(5),Qt_Key_Return)
+                associate(mapping=>scene%library%items(slot)%mapping)
+                    ok=all(mapping%scale==[2.5_rk,1.0_rk]).and.all(mapping%offset==[0.0_rk,-0.25_rk]).and.mapping%rotation==45
+                end associate
+                call invoke_command(w,undo_patch_command)
+                call check('Mapping edits are independent and preserve geometry samples',ok.and.document_undo_stamp(w%document)==before.and. &
+                    m%mapping(5)%text()=='0'.and.m%mapping(1)%text()=='2.5'.and.scene%catalog(3)%entries(box)%revision==revision)
+                call m%mode%setCurrentText('Texture')
+                call m%texture%setCurrentIndex(0)
+                call m%texture%setCurrentIndex(1)
+                call check('Cleared images remain reusable with default UV projection',scene%library%items(slot)%texture==1.and. &
+                    m%projection%currentIndex()==0.and.m%wrap%currentText()=='Repeat'.and.texture_count(scene%textures)==1)
+                call m%texture%setCurrentIndex(0)
+                call m%mode%setCurrentIndex(1)
+            end associate
+        end subroutine
+
+        subroutine settle_texture()
+            integer :: i
+            do i=1,400
+                call QApplication_processEvents()
+                if(.not.associated(w%material%job))return
+                call QThread_msleep(5)
+            end do
+            error stop 'Texture import did not finish'
+        end subroutine
+
         subroutine shared_material(button)
             use studio_ui, only: apply_parameter_edit
             use studio_materials, only: material_count
@@ -1672,6 +1777,7 @@ contains
                 call invoke_command(w,undo_patch_command)
                 call check('One Undo restores the previous material name',document_undo_stamp(w%document)==before.and. &
                     scene%library%items(slot)%name=='Panel'.and.m%choice%currentText()=='Panel')
+                call edit_texture(slot)
                 call m%name%setText('Inset')
                 call m%create%click()
                 call m%mode%setCurrentText('Links')

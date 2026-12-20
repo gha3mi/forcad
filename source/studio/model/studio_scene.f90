@@ -2,12 +2,13 @@
 module studio_scene
     use, intrinsic :: iso_c_binding, only: c_double
     use, intrinsic :: iso_fortran_env, only: int64
-    use forcad_raster, only: raster_light
+    use forcad_raster, only: raster_light,raster_mapping,raster_texture
+    use studio_textures, only: texture_store,texture_count,texture_exists,intern_texture,truncate_textures
     use studio_single_patch, only: single_patch_scene, single_patch_count, single_patch_revision, read_single_patch_scene, &
         single_patch_available, next_patch_revision, usable_undo_stamp, studio_patch_catalog,patch_history_project
     use studio_single_patch, only: read_single_patch_controls,single_patch_controls
     use studio_materials, only: studio_material,material_library,material_definition,material_id,material_slots, &
-        append_material,resolve_definition,valid_material_name,material_channels,same_library,same_light
+        append_material,resolve_definition,valid_material_name,material_channels,same_library,same_light,same_mapping
     use studio_history_storage, only: empty_history_blob,history_blob,release_history_blob
     use studio_property_stream, only: studio_property_values,save_property_history,load_property_history,appearance_fields,patch_fields
     implicit none(type, external)
@@ -35,13 +36,14 @@ module studio_scene
     type, public :: studio_scene_t
         type(scene_catalog) :: catalog(3)=scene_catalog()
         type(material_library) :: library
+        type(texture_store) :: textures
         type(raster_light) :: light
         type(studio_material_replay),allocatable,private :: materials(:)
         logical :: framed=.false.
         real(dp) :: center(3)=0.0_dp, span(2)=1.0_dp, radius=1.0_dp
     end type studio_scene_t
 
-    public :: effective_material,material_targets
+    public :: effective_material,material_targets,effective_material_id,commit_studio_texture
     public :: geometry_center,view_basis
     public :: refresh_studio_scene, studio_scene_is_visible, studio_scene_set_visible, frame_studio_scene
     public :: studio_scene_count, studio_scene_control_position
@@ -62,13 +64,14 @@ contains
             call move_alloc(source%catalog(kind)%entries,destination%catalog(kind)%entries)
         end do
         call move_alloc(source%library%items,destination%library%items)
+        call move_alloc(source%textures%items,destination%textures%items)
         call move_alloc(source%materials,destination%materials)
         destination%light=source%light
         destination%framed=source%framed
         destination%center=source%center
         destination%span=source%span
         destination%radius=source%radius
-        source=studio_scene_t()
+        source=studio_scene_t(library=material_library(),textures=texture_store(),light=raster_light())
     end subroutine move_studio_scene
 
     logical function project_patch_exists(include_templates,kind,variant,patches) result(present_in_project)
@@ -225,12 +228,11 @@ contains
         end associate
     end subroutine restore_patch_appearance
 
-    pure function effective_material(scene,kind,variant,face) result(value)
+    pure integer function effective_material_id(scene,kind,variant,face) result(id)
         type(studio_scene_t),intent(in) :: scene
         integer,intent(in) :: kind,variant
         integer,optional,intent(in) :: face
-        type(studio_material) :: value
-        integer :: id
+        id=0
         if(.not.scene_has_entry(scene,kind,variant))return
         associate(entry=>scene%catalog(kind)%entries(variant))
             id=entry%material_id
@@ -239,12 +241,22 @@ contains
                     if(entry%face_ids(face)>0)id=entry%face_ids(face)
                 end if
             end if
-            if(id>0.and.id<=material_slots(scene%library))then
-                value=scene%library%items(id)%value
-            else
-                value=entry%studio_material
-            end if
         end associate
+        if(id<0.or.id>material_slots(scene%library))id=0
+    end function effective_material_id
+
+    pure function effective_material(scene,kind,variant,face) result(value)
+        type(studio_scene_t),intent(in) :: scene
+        integer,intent(in) :: kind,variant
+        integer,optional,intent(in) :: face
+        type(studio_material) :: value
+        integer :: id
+        id=effective_material_id(scene,kind,variant,face)
+        if(id>0)then
+            value=scene%library%items(id)%value
+        else if(scene_has_entry(scene,kind,variant))then
+            value=scene%catalog(kind)%entries(variant)%studio_material
+        end if
     end function
 
     subroutine get_studio_material(scene,kind,variant,rgb,opacity,metallic,roughness,face)
@@ -349,6 +361,11 @@ contains
                 if(present(error))error='This material name is already in use.'
                 if(id>0)return
                 item%name=name
+                k=effective_material_id(scene,kind,variants(1),side)
+                if(k>0)then
+                    item%texture=scene%library%items(k)%texture
+                    item%mapping=scene%library%items(k)%mapping
+                end if
                 item%value=effective_material(scene,kind,variants(1),side)
                 if(any(item%value%rgb<0))item%value%rgb=default_material_rgb(:,kind)
                 id=material_slots(scene%library)+1
@@ -393,7 +410,7 @@ contains
                 if(present(error))error='Detach this material from all patches and faces before removing it.'
                 if(size(targets,2)>0)return
                 deallocate(targets)
-                item=material_definition()
+                item=material_definition(value=studio_material(),mapping=raster_mapping())
             case default
                 ! Assignment leaves the definition unchanged.
             end select
@@ -474,6 +491,56 @@ contains
         edit%stamp=next_patch_revision()
         call push_material_edit(scene,edit)
     end function record_appearance
+
+    logical function commit_studio_texture(scene,catalog,name,error,texture,mapping,image) result(changed)
+        type(studio_scene_t),intent(inout) :: scene
+        type(studio_patch_catalog),intent(in) :: catalog
+        character(*),intent(in) :: name
+        character(:),allocatable,intent(out) :: error
+        integer,optional,intent(in) :: texture
+        type(raster_mapping),optional,intent(in) :: mapping
+        type(raster_texture),optional,intent(inout) :: image
+        type(studio_property_values) :: before
+        type(material_definition) :: item
+        integer :: slot,n
+
+        changed=.false.
+        error='Choose an existing project material.'
+        slot=material_id(scene%library,name)
+        if(slot==0)return
+        item=scene%library%items(slot)
+        error='Choose one project image or import a new one.'
+        if(present(texture))then
+            if(present(image))return
+            if(texture/=0.and..not.texture_exists(scene%textures,texture))return
+            item%texture=texture
+            if(texture==0)item%mapping=raster_mapping()
+        end if
+        if(present(mapping))then
+            error='Assign a texture before changing its mapping.'
+            if(item%texture==0.and..not.present(image))return
+            error='Use a valid projection frame, positive tile sizes and finite mapping values.'
+            if(.not.mapping%valid())return
+            item%mapping=mapping
+        end if
+        error=''
+        n=texture_count(scene%textures)
+        if(present(image))then
+            call intern_texture(scene%textures,image,item%texture,error)
+            if(len(error)>0)return
+        end if
+        associate(old=>scene%library%items(slot))
+            if(old%texture==item%texture.and.same_mapping(old%mapping,item%mapping))return
+        end associate
+        before%library=scene%library
+        changed=record_appearance(scene,catalog,before)
+        if(.not.changed)then
+            call truncate_textures(scene%textures,n)
+            error='Could not record the texture edit in the history.'
+            return
+        end if
+        scene%library%items(slot)=item
+    end function commit_studio_texture
 
     logical function commit_studio_light(scene,catalog,light,error) result(changed)
         type(studio_scene_t),intent(inout) :: scene

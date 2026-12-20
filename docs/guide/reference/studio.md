@@ -87,10 +87,25 @@ Select a surface, volume or multipatch. Choose **View → Material**, then **Lib
 - **New** copies the current values into a named material and assigns it. Enter a unique name first.
 - **Assign** uses an existing material. Editing **Shared** values updates every patch and face using it. For members with different links, assign a common material or detach them before editing.
 - To rename a material, select it, enter a new name and click the pencil. Assignments and parameter links stay intact.
-- **Detach** keeps the current values as local properties. **Remove** deletes an unused library entry.
+- **Detach** keeps the current color and finish locally and removes the texture. **Remove** deletes an unused library entry.
 - For a single volume, select **Whole** or one of its six faces in **Library**. A face override takes precedence over the whole volume. **Clear** restores inheritance on that face. **Reset** on the whole object also clears its face overrides.
 
 When a volume splits, its exterior keeps the original face materials. Each new cut face inherits its volume’s material, including on connected patches. Reversing U, V or W keeps the finish on the same physical face. An extracted boundary surface takes the face finish, while an interior section takes the volume finish.
+
+### Map a texture
+
+1. Select a surface, volume, face or multipatch. In **View → Material → Library**, create or assign a named material. For the image's original colors under neutral light, set the shared color to white. Other colors tint the image.
+2. Choose **Texture → Import…** and select an opaque PNG or JPEG, or choose an image already in the project. Set **Repeat** to tile it or **Clamp** to extend the edge colors. Choose **None** to clear the texture.
+3. Choose a projection and adjust **Mapping**. Each edit updates every use of the shared material. Use **Undo** to reverse one change.
+
+| Projection | Placement | Tile U and Tile V |
+| --- | --- | --- |
+| **Surface UV** | Follows each face from its lower-left parameter corner. Splitting a patch restarts UV on each new face. | Fractions of the parameter range. Set both to 1 for a single image. |
+| **XY · World** or **XY · a named frame** | Projects one image across all faces from the same plane, even where parameter directions change. | Lengths in model units. A 20 × 10 tile in a millimetre project spans 20 mm by 10 mm. |
+
+Offsets are fractions of a tile. **Turn °** rotates counterclockwise. A planar projection keeps the chosen frame's position and axes when the frame changes. Choose the frame again to update it. Use a plane facing the surface to avoid stretching along steep sides.
+
+Use images you have permission to share. Studio accepts a single image up to 64 MiB, 8,192 pixels per axis and 16,777,216 pixels total. The project limit is 256 MiB of decoded images including filtering levels. Clearing an image keeps it available in the session for Undo. [Saving](../how-to/save-project.html) embeds only images still linked to materials.
 
 ### Adjust project lighting
 

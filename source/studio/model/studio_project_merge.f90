@@ -7,6 +7,8 @@ module studio_project_merge
     use studio_multipatch, only: multipatch_draft
     use studio_multipatch_collection, only: multipatch_collection, count_multipatches, restore_multipatch_definitions
     use studio_scene, only: refresh_studio_scene, frame_studio_scene, scene_patch_appearance, restore_patch_appearance
+    use forcad_raster, only: raster_mapping
+    use studio_textures, only: texture_exists,texture_count,copy_texture,truncate_textures
     use studio_materials, only: material_slots,import_materials,valid_links
     use studio_property_stream, only: appearance_fields
     use studio_selection, only: selection_target_t, selection_patch, selection_control, selection_assembly, selection_mesh
@@ -34,7 +36,7 @@ contains
         type(merge_targets) :: targets
         type(multipatch_collection) :: assemblies
         type(studio_mesh_t),allocatable :: meshes(:)
-        integer,allocatable :: patch_ids(:,:),assembly_ids(:)
+        integer,allocatable :: patch_ids(:,:),assembly_ids(:),texture_ids(:)
         logical,allocatable :: used(:)
         integer :: prior_assemblies,prior_meshes,i,rank
         real(c_double) :: scale
@@ -63,6 +65,7 @@ contains
             if(len(message)==0.and.source%model_unit==destination%model_unit)then
                 call patches%import_dimensions(source%patches,patch_ids,destination%model_unit,message)
             end if
+            if(len(message)==0)call stage_images(destination,source,used,texture_ids,scale,message)
             if(len(message)>0)then
                 call undo_single_patch(rank,detail,catalog=patches)
                 if(len(detail)>0)message=message//' '//detail
@@ -83,7 +86,7 @@ contains
         call record_document_merge(destination,prior_assemblies,prior_meshes,operation)
         was_framed=destination%scene%framed
         call refresh_studio_scene(destination%scene,catalog=destination%patches)
-        call restore_transferred_appearance(destination,source,patch_ids,used)
+        call restore_transferred_appearance(destination,source,patch_ids,used,texture_ids,scale)
         if(.not.was_framed)call frame_studio_scene(destination%scene)
         if(present(added))call list_added_objects(targets,patch_ids,assembly_ids,prior_assemblies,prior_meshes,added)
         merged=.true.
@@ -367,16 +370,51 @@ contains
         end do
     end subroutine collect_material_targets
 
-    subroutine restore_transferred_appearance(destination,source,patch_ids,used)
+    subroutine stage_images(destination,source,used,ids,scale,message)
+        type(studio_document_t),intent(inout) :: destination
+        type(studio_document_t),intent(in) :: source
+        logical,intent(in) :: used(:)
+        integer,allocatable,intent(out) :: ids(:)
+        real(c_double),intent(in) :: scale
+        character(:),allocatable,intent(out) :: message
+        integer :: i,id,n
+        type(raster_mapping) :: mapping
+
+        allocate(ids(texture_count(source%scene%textures)),source=0)
+        n=texture_count(destination%scene%textures)
+        message=''
+        do i=1,size(used)
+            if(.not.used(i))cycle
+            id=source%scene%library%items(i)%texture
+            if(id==0)cycle
+            mapping=source%scene%library%items(i)%mapping
+            if(mapping%planar)then
+                mapping%origin=mapping%origin*scale
+                mapping%scale=mapping%scale*scale
+            end if
+            if(.not.texture_exists(source%scene%textures,id).or..not.mapping%valid())then
+                message='A selected texture or its mapping cannot be transferred.'
+                exit
+            end if
+            if(ids(id)/=0)cycle
+            call copy_texture(destination%scene%textures,source%scene%textures%items(id),ids(id),message)
+            if(len(message)>0)exit
+        end do
+        if(len(message)>0)call truncate_textures(destination%scene%textures,n)
+    end subroutine stage_images
+
+    subroutine restore_transferred_appearance(destination,source,patch_ids,used,texture_ids,scale)
         type(studio_document_t),intent(inout) :: destination
         type(studio_document_t),intent(in) :: source
         integer,intent(in) :: patch_ids(:,:)
         logical,intent(in) :: used(:)
+        integer,intent(in) :: texture_ids(:)
+        real(c_double),intent(in) :: scale
         integer,allocatable :: ids(:)
         integer :: rank,id,variant,fields(appearance_fields),i
 
         ! Remap each material once, including definitions shared by several faces.
-        if(any(used))call import_materials(destination%scene%library,source%scene%library,used,ids)
+        if(any(used))call import_materials(destination%scene%library,source%scene%library,used,ids,texture_ids,scale)
 
         do rank=1,3
             if(.not.allocated(source%scene%catalog(rank)%entries))cycle

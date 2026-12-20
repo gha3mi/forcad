@@ -2,7 +2,7 @@
 ! Links use persistent project IDs. Resolved values stay out of the rendering loop.
 module studio_materials
     use, intrinsic :: iso_fortran_env, only: int64,file_storage_size
-    use forcad_raster, only: raster_light
+    use forcad_raster, only: raster_light,raster_mapping
     use forcad, only: rk
     use studio_dimensions, only: studio_design_t
     use studio_project_stream, only: remaining_file_units,integer_units
@@ -19,6 +19,8 @@ module studio_materials
         type(studio_material) :: value
         ! Persistent project Number IDs, in percent. Zero means a literal.
         integer :: bindings(3)=0
+        integer :: texture=0
+        type(raster_mapping) :: mapping
     end type
 
     type,public :: material_library
@@ -28,6 +30,7 @@ module studio_materials
     character(*),parameter,public :: material_channels(*)=[character(9)::'opacity','metallic','roughness']
     public :: material_slots,material_count,material_id,valid_material_name,same_library,valid_links
     public :: write_materials,read_materials,import_materials,resolve_materials,resolve_definition,append_material
+    public :: same_mapping,read_material_maps,write_material_maps
     public :: valid_material_fields,material_parameter,same_light,write_light,read_light
 
 contains
@@ -119,6 +122,13 @@ contains
         ok=.true.
     end function
 
+    pure logical function same_mapping(a,b) result(same)
+        type(raster_mapping),intent(in) :: a,b
+        same=(a%planar.eqv.b%planar).and.(a%repeat.eqv.b%repeat).and. &
+            all(abs(a%scale-b%scale)<=0).and.all(abs(a%offset-b%offset)<=0).and.abs(a%rotation-b%rotation)<=0
+        if(same.and.a%planar)same=all(abs(a%origin-b%origin)<=0).and.all(abs(a%x-b%x)<=0).and.all(abs(a%y-b%y)<=0)
+    end function same_mapping
+
     pure logical function same_library(a,b) result(same)
         type(material_library),intent(in) :: a,b
         integer :: i
@@ -127,6 +137,10 @@ contains
         do i=1,min(material_slots(a),material_slots(b))
             associate(x=>a%items(i),y=>b%items(i))
                 if(x%name/=y%name.or.any(x%bindings/=y%bindings))return
+                if(x%texture/=y%texture)return
+                if(x%texture>0)then
+                    if(.not.same_mapping(x%mapping,y%mapping))return
+                end if
                 if(any(x%value%rgb/=y%value%rgb).or.x%value%opacity/=y%value%opacity)return
                 if(x%value%metallic/=y%value%metallic.or.x%value%roughness/=y%value%roughness)return
             end associate
@@ -143,7 +157,10 @@ contains
 
     ! Build a single old-to-new map. Imported definitions do not reference the
     ! source parameter graph, even if a destination parameter has the same ID.
-    subroutine import_materials(destination,source,used,ids)
+    subroutine import_materials(destination,source,used,ids,texture_ids,scale)
+        use, intrinsic :: iso_fortran_env, only: real64
+        integer,intent(in) :: texture_ids(:)
+        real(real64),intent(in) :: scale
         type(material_library),intent(inout) :: destination
         type(material_library),intent(in) :: source
         logical,intent(in) :: used(:)
@@ -156,6 +173,13 @@ contains
             if(.not.used(i))cycle
             item=source%items(i)
             item%bindings=0
+            if(item%texture>0)then
+                item%texture=texture_ids(item%texture)
+                if(item%mapping%planar)then
+                    item%mapping%origin=item%mapping%origin*scale
+                    item%mapping%scale=item%mapping%scale*scale
+                end if
+            end if
             serial=1
             do while(material_id(destination,item%name)>0)
                 serial=serial+1
@@ -225,11 +249,68 @@ contains
 
     pure logical function valid_definition(item) result(ok)
         type(material_definition),intent(in) :: item
-        ok=all(item%bindings==0)
+        ok=all(item%bindings==0).and.item%texture==0
         if(item%name=='')return
+        ok=.false.
+        if(item%texture<0)return
+        if(item%texture>0)then
+            if(.not.item%mapping%valid())return
+        end if
         ok=valid_material_name(item%name).and.all(item%bindings>=0).and. &
             valid_material_fields(item%value%rgb,item%value%opacity,item%value%metallic,item%value%roughness)
     end function
+
+    ! History keeps stable image IDs. Project files compact the referenced images on save.
+    subroutine write_material_maps(unit,library,status,ids)
+        integer,intent(in) :: unit
+        type(material_library),intent(in) :: library
+        integer,intent(out) :: status
+        integer,optional,intent(in) :: ids(:)
+        integer :: i,id
+        status=0
+        do i=1,material_slots(library)
+            id=library%items(i)%texture
+            if(id>0.and.present(ids))then
+                status=1
+                if(id>size(ids))return
+                id=ids(id)
+                if(id<=0)return
+            end if
+            write(unit,iostat=status)id
+            if(status/=0)return
+            if(id==0)cycle
+            associate(m=>library%items(i)%mapping)
+                write(unit,iostat=status)merge(1,0,m%planar),merge(1,0,m%repeat),m%scale,m%offset,m%rotation,m%origin,m%x,m%y
+            end associate
+            if(status/=0)return
+        end do
+    end subroutine write_material_maps
+
+    subroutine read_material_maps(unit,library,status)
+        integer,intent(in) :: unit
+        type(material_library),intent(inout) :: library
+        integer,intent(out) :: status
+        integer :: i,id,planar,wrap
+        status=0
+        do i=1,material_slots(library)
+            read(unit,iostat=status)id
+            if(status/=0)return
+            if(id==0)cycle
+            status=1
+            if(id<0.or.library%items(i)%name=='')return
+            associate(m=>library%items(i)%mapping)
+                read(unit,iostat=status)planar,wrap,m%scale,m%offset,m%rotation,m%origin,m%x,m%y
+                if(status/=0)return
+                status=1
+                if(min(planar,wrap)<0.or.max(planar,wrap)>1)return
+                m%planar=planar==1
+                m%repeat=wrap==1
+                if(.not.m%valid())return
+            end associate
+            library%items(i)%texture=id
+            status=0
+        end do
+    end subroutine read_material_maps
 
     ! Check the fixed record size before allocating, independent of derived-type padding.
     subroutine write_materials(unit,library,status)
