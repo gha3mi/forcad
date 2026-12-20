@@ -708,7 +708,8 @@ module studio_mcp_schema
         'Read linked IDs in texture.parameters. Use arithmetic, frac(x), mix(a,b,t) and noise(x,y). '// &
         'Scale is tile size. UV uses normalized face coordinates. Planar (XY), box and triplanar use model lengths. '// &
         'Cylindrical and spherical U use turns from X toward Y. V uses local Z length or south-to-north fraction respectively. '// &
-        'Only spatial projections use a frame. Set frame or working_frame to replace the current one (initially World). '// &
+        'With a spatial projection, use frame or working_frame for one fixed placement across patches, '// &
+        'or patch_local=true to follow each patch independently. Use patch_local=false for World. '// &
         'Offset in tiles, rotation in degrees CCW. Set repeat=false to clamp. '// &
         'For appearance select one patch or multipatch. '// &
         'Without action, edit unlinked appearance only. RGB and opacity are bytes (255 opaque). Metallic and roughness '// &
@@ -729,7 +730,7 @@ module studio_mcp_schema
         '"range":{"type":"number","exclusiveMinimum":0},"field":{"type":"string","minLength":1,"maxLength":256},'// &
         '"texture_id":{"type":"integer","minimum":0,"maximum":2147483647},'// &
         '"projection":{"type":"string","enum":["uv","uvw",'//spatial_maps//']},'// &
-        coordinate_fields//',"repeat":{"type":"boolean"},"rotation":{"type":"number"},'// &
+        coordinate_fields//',"patch_local":{"type":"boolean"},"repeat":{"type":"boolean"},"rotation":{"type":"number"},'// &
         '"scale":{"type":"array","items":{"type":"number","exclusiveMinimum":0},"minItems":2,"maxItems":2},'// &
         '"offset":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":2},'// &
         '"face":{"type":"integer","minimum":1,"maximum":6},'// &
@@ -746,11 +747,13 @@ module studio_mcp_schema
         '"required":["name"],"anyOf":[{"required":["field"]},{"required":["texture_id"]},{"required":["projection"]},{"required":["scale"]},'// &
         '{"required":["offset"]},{"required":["rotation"]},{"required":["repeat"]}],'// &
         '"propertyNames":{"enum":["action","name","field","texture_id","projection",'// &
-        '"scale","offset","rotation","repeat","frame","working_frame"]},'//exclusive_frame//','// &
+        '"scale","offset","rotation","repeat","frame","working_frame","patch_local"]},'//exclusive_frame//','// &
         '"allOf":[{"not":{"required":["field","texture_id"]}},'// &
+        '{"not":{"required":["frame","patch_local"]}},{"not":{"required":["working_frame","patch_local"]}},'// &
         '{"if":{"required":["projection"],"properties":{"projection":{"type":"string","enum":["uvw"]}}},'// &
         '"then":{"propertyNames":{"enum":["action","name","projection","field"]}}},'// &
-        '{"if":{"anyOf":[{"required":["frame"]},{"required":["working_frame"]}]},"then":{"required":["projection"],'// &
+        '{"if":{"anyOf":[{"required":["frame"]},{"required":["working_frame"]},{"required":["patch_local"]}]},'// &
+        '"then":{"required":["projection"],'// &
         '"properties":{"projection":{"type":"string","enum":['//spatial_maps//']}}}},'// &
         '{"if":{"required":["texture_id"],"properties":{"texture_id":{"type":"integer","maximum":0}}},'// &
         '"then":{"maxProperties":3,"description":"Clear a texture using only action, name and texture_id 0."}}]}},'// &

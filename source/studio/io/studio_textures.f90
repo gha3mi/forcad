@@ -6,7 +6,7 @@ module studio_textures
     implicit none(type,external)
     private
     public :: texture_store,texture_count,texture_exists,load_texture,intern_texture,copy_texture,truncate_textures
-    public :: texture_storage,stage_texture_match,verify_texture_match,backup_pending,compress_import
+    public :: texture_storage,uses_pending_texture,stage_texture_match,verify_texture_match,backup_pending,compress_import
     public :: write_textures,read_textures,move_textures,texture_dimensions,prepare_textures,release_textures
 
     integer,parameter :: max_file=64*1024**2,max_axis=8192,max_pixels=4096**2,max_assets=1024
@@ -168,6 +168,22 @@ contains
     logical function backup_pending(image)
         type(texture_import),intent(in) :: image
         backup_pending=image%destination>0
+    end function
+
+    ! Only a referenced image needs a backup before saving. Unpublished
+    ! imports and images detached by Undo are absent from this list.
+    pure logical function uses_pending_texture(store,ids) result(pending)
+        type(texture_store),intent(in) :: store
+        integer,intent(in) :: ids(:)
+        integer :: i,id
+
+        pending=.false.
+        do i=1,size(ids)
+            id=ids(i)
+            if(id<1.or.id>texture_count(store))cycle
+            pending=store%cache(id)%pending
+            if(pending)return
+        end do
     end function
 
     subroutine compress_import(image)

@@ -261,7 +261,7 @@ contains
             call s%status%showMessage('Project already open in another tab · Choose another file',6500,warning=.true.)
             return
         end if
-        call save_project_document(document,path,error,remember_path=.true.)
+        call save_tab_file(s,index,path,.true.,error)
         if(len(error)>0)then
             call s%status%showMessage('Could not save the project',6500,warning=.true.,detail=error)
             return
@@ -271,6 +271,37 @@ contains
         call s%status%showMessage('Saved '//document_display_name(document),3500)
         saved=.true.
     end function write_tab_project
+
+    ! The Assistant stages a private copy and remembers the path only after
+    ! the file has been published inside the approved working directory.
+    module procedure save_workspace_project
+        call save_tab_file(s,s%project_tabs%active,path,.false.,error)
+    end procedure save_workspace_project
+
+    subroutine save_tab_file(s,index,path,remember_path,error)
+        use studio_textures,only: uses_pending_texture
+        type(studio_t),intent(inout),target :: s
+        integer,intent(in) :: index
+        character(*),intent(in) :: path
+        logical,intent(in) :: remember_path
+        character(:),allocatable,intent(out) :: error
+        type(studio_document_t),pointer :: document
+
+        error='A project file operation is already in progress.'
+        if(s%project_io_busy)return
+        document=>tab_document(s,index)
+        if(associated(s%material%job))then
+            associate(scene=>document%scene)
+                if(s%material%job%compressing.and.allocated(scene%library%items))then
+                    if(uses_pending_texture(scene%textures,scene%library%items%texture))then
+                        call wait_project_worker(s,s%material%worker)
+                        call finish_texture_import(s,shutdown=.false.)
+                    end if
+                end if
+            end associate
+        end if
+        call save_project_document(document,path,error,remember_path)
+    end subroutine save_tab_file
 
     function choose_project_save_path(window,document,suggestion,save_as) result(path)
         type(QMainWindow),intent(in) :: window
@@ -305,17 +336,61 @@ contains
         end select
     end subroutine read_project_worker
 
-    module procedure read_workspace_project
-        use qt,only: QThread,QThread_create,QApplication_processEvents
+    ! Keep repaints and status updates flowing without admitting another
+    ! project operation, tab switch, mesh publication or import callback.
+    subroutine wait_project_worker(s,worker,reading)
+        use qt,only: QThread,QApplication_processEvents
         use studio_project_file,only: reading_meshes,framing_geometry
+        type(studio_t),intent(inout) :: s
+        type(QThread),intent(in) :: worker
+        integer,optional,intent(in) :: reading
+        integer :: progress,previous
+        logical :: enabled,changing
+
+        s%project_io_busy=.true.
+        call worker%wait(merge(150,30,present(reading)))
+        if(.not.worker%isFinished())then
+            enabled=s%window%isEnabled()
+            changing=s%project_tabs%changing
+            s%project_tabs%changing=.true.
+            call s%window%setEnabled(.false.)
+            previous=-huge(1)
+            if(.not.present(reading))call s%status%setProgress('Saving project · Texture')
+            do while(.not.worker%isFinished())
+                if(present(reading))then
+                    !$omp atomic read
+                    progress=reading
+                    if(progress/=previous)then
+                        select case(progress)
+                        case(reading_meshes)
+                            call s%status%setProgress('Reading meshes')
+                        case(framing_geometry)
+                            call s%status%setProgress('Fitting the view')
+                        case default
+                            call s%status%setProgress('Opening project · Geometry',progress)
+                        end select
+                        previous=progress
+                    end if
+                end if
+                call QApplication_processEvents()
+                call worker%wait(30)
+            end do
+            call s%status%setProgress('')
+            call s%window%setEnabled(enabled)
+            s%project_tabs%changing=changing
+        end if
+        call worker%wait()
+        s%project_io_busy=.false.
+    end subroutine wait_project_worker
+
+    module procedure read_workspace_project
+        use qt,only: QThread,QThread_create
         use studio_viewport_camera,only: viewport_thread_count
         type(project_read_t),target :: project
         type(QThread) :: worker
-        integer :: progress,previous
-        logical :: enabled
 
-        error='A project is already opening.'
-        if(s%opening_project)return
+        error='A project file operation is already in progress.'
+        if(s%project_io_busy)return
         project%path=path
         project%threads=viewport_thread_count(8)
         worker=QThread_create(read_project_worker,project)
@@ -323,36 +398,9 @@ contains
             error='Could not start the project reader.'
             return
         end if
-        s%opening_project=.true.
         call worker%start()
-        call worker%wait(150)
-        if(.not.worker%isFinished())then
-            enabled=s%window%isEnabled()
-            call s%window%setEnabled(.false.)
-            previous=-huge(1)
-            do while(.not.worker%isFinished())
-                !$omp atomic read
-                progress=project%progress
-                if(progress/=previous)then
-                    select case(progress)
-                    case(reading_meshes)
-                        call s%status%setProgress('Reading meshes')
-                    case(framing_geometry)
-                        call s%status%setProgress('Fitting the view')
-                    case default
-                        call s%status%setProgress('Opening project · Geometry',progress)
-                    end select
-                    previous=progress
-                end if
-                call QApplication_processEvents()
-                call worker%wait(30)
-            end do
-            call s%status%setProgress('')
-            call s%window%setEnabled(enabled)
-        end if
-        call worker%wait()
+        call wait_project_worker(s,worker,project%progress)
         call worker%delete()
-        s%opening_project=.false.
         error=project%error
         if(len(error)>0)return
         if(present(incoming))then
@@ -414,7 +462,7 @@ contains
 
         s=>callback_workspace(data)
         if(.not.associated(s))return
-        if(s%opening_project)then
+        if(s%project_io_busy)then
             call event%ignore()
             return
         end if

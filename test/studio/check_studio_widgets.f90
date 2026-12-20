@@ -1050,7 +1050,7 @@ contains
             call open_project_tab(w,path,error)
             call check('A late read error keeps the active project and releases the window',len(error)>0.and. &
                 w%project_tabs%active==tab.and.w%document%document_revision==before.and.w%window%isEnabled().and. &
-                .not.w%opening_project.and..not.progress%isVisible())
+                .not.w%project_io_busy.and..not.progress%isVisible())
             call invoke_command(w,home_command)
             call QApplication_processEvents()
             call check('Home keeps Messages and hides viewport performance',w%home_active.and. &
@@ -1708,7 +1708,7 @@ contains
                     document_undo_stamp(w%document)==before)
                 call m%mode%setCurrentText('Texture')
                 call import_workspace_texture(w,path)
-                call settle_texture()
+                call save_pending_texture(slot)
                 call check('A decoded image reaches the shared face material',texture_count(scene%textures)==1.and. &
                     m%texture%currentIndex()==1.and.scene%library%items(slot)%texture==1.and.m%projection%isEnabled().and. &
                     m%texture%x()+m%texture%width()<m%import_image%x().and.m%wrap%x()+m%wrap%width()<=m%pages(5)%width())
@@ -1865,6 +1865,7 @@ contains
             use studio_coordinate_frames, only: frame_collection
             integer,intent(in) :: slot
             type(frame_collection) :: saved
+            type(coordinate_frame) :: named
             integer(int64) :: before
             logical :: ok
 
@@ -1894,6 +1895,27 @@ contains
                     index(status_hint_text(m%mapping(2)),'pole to pole')>0.and.w%window%width()==800.and. &
                     m%mapping(5)%x()+m%mapping(5)%width()<=m%pages(6)%width())
                 saved=w%document%frames
+                named=f
+                named%origin(1)=12
+                if(.not.w%document%frames%append('Patch local',named))error stop 'Texture frame name fixture'
+                call m%mode%setCurrentText('Texture')
+                before=document_undo_stamp(w%document)
+                call m%texture_frame%setCurrentText('Patch local')
+                associate(mapping=>scene%library%items(slot)%mapping)
+                    call check('Patch local preserves tile settings and clears the captured frame',mapping%patch_local.and. &
+                        all(mapping%origin==0).and.mapping%scale(1)==2.5_rk.and.mapping%offset(2)==-0.25_rk.and. &
+                        m%texture_frame%currentText()=='Patch local'.and.w%window%width()==800)
+                end associate
+                call invoke_command(w,undo_patch_command)
+                call check('Undo restores the tilted texture frame in one edit',document_undo_stamp(w%document)==before.and. &
+                    .not.scene%library%items(slot)%mapping%patch_local.and.m%texture_frame%currentText()=='Tilted')
+                call invoke_command(w,redo_patch_command)
+                call m%texture_frame%setCurrentIndex(w%document%frames%count())
+                call check('A user frame named Patch local remains distinct from patch attachment', &
+                    .not.scene%library%items(slot)%mapping%patch_local.and.m%texture_frame%currentText()/='Patch local'.and. &
+                    all(scene%library%items(slot)%mapping%origin==named%origin))
+                call m%texture_frame%setCurrentText('Tilted')
+                call m%mode%setCurrentText('Mapping')
                 w%document%frames=frame_collection()
                 call m%mode%setCurrentText('Texture')
                 call m%projection%setCurrentText('Box')
@@ -1912,18 +1934,55 @@ contains
                 call invoke_command(w,undo_patch_command)
                 call check('One Undo restores the stored triplanar frame',ok.and.document_undo_stamp(w%document)==before.and. &
                     all(scene%library%items(slot)%mapping%origin==f%origin).and.m%texture_frame%currentText()=='Stored')
+                call m%texture_frame%setCurrentText('Patch local')
                 w%document%frames=saved
                 call m%projection%setCurrentText('Surface UV')
                 call check('Returning to Surface UV disables frame selection',.not.m%texture_frame%isEnabled().and. &
+                    .not.scene%library%items(slot)%mapping%patch_local.and. &
                     m%texture_frame%currentText()=='World'.and.all(scene%library%items(slot)%mapping%origin==0))
             end associate
         end subroutine
 
-        subroutine settle_texture()
+        subroutine save_pending_texture(slot)
+            use studio_ui, only: save_workspace_project
+            use studio_project_file, only: open_project_document
+            use studio_textures, only: texture_count, texture_dimensions
+            integer,intent(in) :: slot
+            type(studio_document_t) :: saved
+            character(:),allocatable :: path,error
+            integer(int64) :: before
+            logical :: ok
+
+            path=directory//'saving-texture.fcad'
+            before=document_undo_stamp(w%document)
+            ! No event delivery yet. The initial import still belongs to the worker.
+            call save_workspace_project(w,path,error)
+            if(len(error)==0)call open_project_document(saved,path,error)
+            call check('Save leaves unpublished imports with the worker',len(error)==0.and.associated(w%material%job).and. &
+                texture_count(saved%scene%textures)==0.and.document_undo_stamp(w%document)==before)
+            call settle_texture(stop_at_backup=.true.)
+            if(.not.associated(w%material%job))error stop 'Expected pending texture compression'
+            before=document_undo_stamp(w%document)
+            call save_workspace_project(w,path,error)
+            ok=len(error)==0.and..not.associated(w%material%job).and..not.w%project_io_busy.and.w%window%isEnabled()
+            call check('Save collects the referenced backup without changing history or leaving the window busy', &
+                ok.and.document_undo_stamp(w%document)==before)
+            if(len(error)==0)call open_project_document(saved,path,error)
+            ok=len(error)==0.and.texture_count(saved%scene%textures)==1
+            if(ok)ok=saved%scene%library%items(slot)%texture==1.and.all(texture_dimensions(saved%scene%textures,1)==[768,512])
+            if(ok)ok=all(saved%scene%textures%items(1)%pixels==w%document%scene%textures%items(1)%pixels)
+            call check('The saved project restores the published texture and its material link exactly',ok)
+        end subroutine
+
+        subroutine settle_texture(stop_at_backup)
+            logical,optional,intent(in) :: stop_at_backup
             integer :: i
             do i=1,400
                 call QApplication_processEvents()
                 if(.not.associated(w%material%job))return
+                if(present(stop_at_backup))then
+                    if(stop_at_backup.and.w%material%job%compressing)return
+                end if
                 call QThread_msleep(5)
             end do
             error stop 'Texture import did not finish'

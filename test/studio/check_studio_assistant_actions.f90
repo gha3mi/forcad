@@ -287,6 +287,10 @@ contains
                 '{"action":"texture","name":"Panel","projection":"uvw","scale":[1,1]}', &
                 '{"action":"texture","name":"Panel","projection":"uvw","texture_id":1}', &
                 '{"action":"texture","name":"Panel","projection":"uvw","working_frame":true}', &
+                '{"action":"texture","name":"A","projection":"uv","patch_local":true}', &
+                '{"action":"texture","name":"A","projection":"uvw","patch_local":false}', &
+                '{"action":"texture","name":"A","projection":"box","patch_local":true,"frame":"World"}', &
+                '{"action":"texture","name":"A","projection":"box","patch_local":true,"working_frame":true}', &
                 '{"action":"bind","name":"Panel","channel":"roughness"}', &
                 '{"action":"bind","name":"Panel","channel":"rgb","parameter":1}']
             type(QJsonObject) :: selection
@@ -855,6 +859,24 @@ contains
             call links%delete()
             call item%delete()
             call result%delete()
+            stamp=document_undo_stamp(w%document)
+            call submit(start//'"action":"texture","name":"Base","projection":"box","patch_local":true}}')
+            call wait_for_review()
+            call check('Patch attachment is visible before approval',index(review,'Patch local')>0.and. &
+                document_undo_stamp(w%document)==stamp)
+            call decide_studio_mcp_approval(.true.)
+            call receive()
+            item=result%objectValue('material')
+            links=item%objectValue('texture')
+            call check('Per-patch projection inspection omits the former world placement',result%boolValue('ok').and. &
+                links%boolValue('patch_local').and..not.links%contains('origin').and..not.links%contains('x_direction'))
+            call links%delete()
+            call item%delete()
+            call result%delete()
+            call activate_command(w,undo_patch_command)
+            call check('Undo recovers the captured frame before per-patch mapping',document_undo_stamp(w%document)==stamp.and. &
+                .not.w%document%scene%library%items(1)%mapping%patch_local.and. &
+                all(abs(w%document%scene%library%items(1)%mapping%origin-[10,20,30])<1.0d-10))
             call issue(start//'"action":"texture","name":"Base","projection":"box","frame":"World"}}')
             call check('The Assistant can replace a captured frame on a box map',result%boolValue('ok').and. &
                 all(abs(w%document%scene%library%items(1)%mapping%origin)<=0))

@@ -157,7 +157,7 @@ contains
 
     pure logical function same_mapping(a,b) result(same)
         type(raster_mapping),intent(in) :: a,b
-        same=a%projection==b%projection.and.(a%repeat.eqv.b%repeat).and. &
+        same=a%projection==b%projection.and.(a%repeat.eqv.b%repeat).and.(a%patch_local.eqv.b%patch_local).and. &
             all(abs(a%scale-b%scale)<=0).and.all(abs(a%offset-b%offset)<=0).and.abs(a%rotation-b%rotation)<=0
         if(same.and.a%projection/=projection_uv)same=all(abs(a%origin-b%origin)<=0).and.all(abs(a%x-b%x)<=0).and.all(abs(a%y-b%y)<=0)
     end function same_mapping
@@ -540,7 +540,12 @@ contains
             if(status/=0)return
             if(id==0)cycle
             associate(m=>library%items(i)%mapping)
+                if(version<11.and.m%patch_local)then
+                    status=1
+                    return
+                end if
                 write(unit,iostat=status)m%projection,merge(1,0,m%repeat),m%scale,m%offset,m%rotation,m%origin,m%x,m%y
+                if(status==0.and.version>=11)write(unit,iostat=status)merge(1,0,m%patch_local)
             end associate
             if(status/=0)return
             if(version<8)cycle
@@ -562,7 +567,7 @@ contains
         type(material_library),intent(inout) :: library
         integer,intent(out) :: status
         integer,intent(in) :: version
-        integer :: i,id,wrap,n,j
+        integer :: i,id,wrap,n,j,attachment
         status=0
         do i=1,material_slots(library)
             read(unit,iostat=status)id
@@ -576,6 +581,14 @@ contains
                 status=1
                 if(wrap<0.or.wrap>1)return
                 m%repeat=wrap==1
+                attachment=0
+                if(version>=11)then
+                    read(unit,iostat=status)attachment
+                    if(status/=0)return
+                    status=1
+                    if(attachment<0.or.attachment>1)return
+                end if
+                m%patch_local=attachment==1
                 if(.not.m%valid())return
                 if(m%projection==projection_uvw.and.version<10)return
             end associate

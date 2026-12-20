@@ -56,9 +56,9 @@ module studio_project_file
     end type patch_record
 
     character(*), parameter :: signature='ForCAD Studio project'
-    integer, parameter :: version=10,endian_marker=int(z'01020304')
+    integer, parameter :: version=11,endian_marker=int(z'01020304')
     integer, parameter :: fields_by_version(version)=[5,5,7,appearance_fields,appearance_fields,appearance_fields, &
-        appearance_fields,appearance_fields,appearance_fields,appearance_fields]
+        appearance_fields,appearance_fields,appearance_fields,appearance_fields,appearance_fields]
 
 contains
     subroutine reset_project_document(document,include_templates)
@@ -270,10 +270,11 @@ contains
         do i=1,material_slots(scene%library)
             associate(item=>scene%library%items(i))
                 if(item%texture==0)cycle
-                if(item%mapping%projection==projection_uvw)then
-                    number=10
+                if(item%mapping%patch_local)then
+                    number=11
                     return
                 end if
+                if(item%mapping%projection==projection_uvw)number=10
                 if(allocated(item%inputs))then
                     number=max(number,9)
                 else if(item%field/='')then

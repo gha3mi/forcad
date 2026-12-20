@@ -1,18 +1,18 @@
 module studio_viewport_geometry
-    use forcad_utils, only: quad_grid_offsets
+    use forcad_utils, only: quad_grid_offsets,coordinate_frame
     use studio_scene, only: default_material_rgb,effective_material_id
     use studio_textures, only: texture_exists
     use studio_materials, only: studio_material
-    use forcad_raster, only: texture_binding,bind_texture,raster_light
+    use forcad_raster, only: texture_binding,bind_texture,raster_light,patch_texture_frame
     use forcad_raster, only: render_grid,grid_lighting,shade_grid_colors,bounds_occluded,raster_order,prepare_raster_order
     use, intrinsic :: iso_fortran_env, only: int8,int64
     use qt, only: QColor,QPainter,QPen,Qt_NoPen
-    use studio_state, only: studio_t,dp,mesh_lattice,viewport_wireframe,scene_patch_drawn,studio_mesh_count
+    use studio_state, only: studio_t,dp,mesh_lattice,viewport_wireframe,scene_patch_drawn,studio_mesh_count,viewport_stages_t
     use studio_workspace_selection, only: mesh_in_selection
     use studio_selection, only: selection_mesh
     use studio_viewport_camera, only: viewport_camera,project_vertex,viewport_sample_count,viewport_raster_step,viewport_preview_raster, &
         viewport_navigation_active,viewport_thread_count
-    use studio_viewport_primitives, only: screen_quad,draw_dot
+    use studio_viewport_primitives, only: screen_quad,draw_dot,preview_transform
     use studio_viewport_scene, only: projected_patch,corner_sample,edge_total,projected_edge_range,projected_face_axes, &
         pick_face,pick_edge,pick_vertex,face_opacity
     use studio_viewport_mesh, only: projected_mesh_part,mesh_covered_patches,add_mesh_faces,mesh_face_color,mesh_section_color
@@ -63,7 +63,8 @@ contains
         end do
     end subroutine mark_unmeshed_patches
 
-    subroutine paint_viewport_geometry(painter,s,camera,objects,parts,width,height,mesh_coverage,navigating,display_quads)
+    subroutine paint_viewport_geometry(painter,s,camera,objects,parts,width,height,mesh_coverage,navigating,display_quads,stages)
+        type(viewport_stages_t),optional,intent(inout) :: stages
         type(QPainter),intent(inout) :: painter
         type(studio_t),intent(in) :: s
         type(viewport_camera),intent(in) :: camera
@@ -84,12 +85,13 @@ contains
         real(dp),allocatable :: transparent_y(:,:)
         type(screen_bounds),allocatable :: patch_bounds(:,:),mesh_bounds(:)
         integer,allocatable :: mesh_first(:),face_order(:)
-        integer(int64) :: grid_face_count
+        integer(int64) :: grid_face_count,raster_start,raster_end
+        integer(int64),allocatable :: band_ticks(:,:)
         integer :: batch_count,mesh_group,mesh_count,group,mapped_faces
         integer :: axes(2),face_counts(2),opacity
         integer :: capacity,used,transparent_count,object,part,side,primitive,counts(3),lower(2),upper(2),pixel_step
         integer :: threads,bands,band,band_height,extent(2)
-        integer :: samples
+        integer :: samples,last_curve
         logical :: failed,has_sections
         real(dp) :: bias,mesh_spacing,patch_y(2,size(objects))
         logical :: cad_fill(size(objects)),wireframe,overview,light,motion,translucent_faces
@@ -170,9 +172,14 @@ contains
         batch_count=0
         mapped_faces=0
         used=0
+        last_curve=0
         do object=1,size(objects)
             associate(patch=>objects(object))
-                if(.not.cad_fill(object).or.patch%kind==1)cycle
+                if(.not.cad_fill(object))cycle
+                if(patch%kind==1)then
+                    last_curve=object
+                    cycle
+                end if
                 if(patch%selected.and..not.s%layers(1))cycle
                 if(patch%kind==2)then
                     call stage_face(patch%points,patch,1,object)
@@ -248,6 +255,7 @@ contains
             if(transparent_count>0)call sort_depth_indices(quads%depth,transparent,1,transparent_count)
         end if
         failed=.false.
+        if(present(stages))call system_clock(raster_start)
         if((pixel_step==1.or.grid_face_count+used>=parallel_face_count).and. &
             (product(real(upper-lower,dp))>=parallel_raster_work.or.(.not.light.and.grid_face_count+used>=parallel_raster_work)))then
             band_height=min(max(1,rows_per_band*4/max(4,samples)),(extent(2)+2*threads-1)/(2*threads))
@@ -255,9 +263,10 @@ contains
             call frame%create(extent)
             if(associated(frame%pixels))then
                 if(transparent_count>0)call index_transparent_faces()
+                if(present(stages))allocate(band_ticks(4,bands))
                 !$omp parallel do default(none) schedule(dynamic,1) num_threads(threads) shared(bands,band_height,extent) reduction(.or.:failed)
                 do band=1,bands
-                    call paint_band(failed,[(band-1)*band_height+1,min(band*band_height,extent(2))])
+                    call paint_band(failed,band,[(band-1)*band_height+1,min(band*band_height,extent(2))])
                 end do
                 !$omp end parallel do
                 if(.not.failed)call frame%draw(painter,lower,extent,pixel_step)
@@ -265,18 +274,32 @@ contains
                 failed=.true.
             end if
             call frame%release()
-            if(.not.failed)return
+            if(.not.failed)then
+                if(present(stages))call finish_raster()
+                return
+            end if
+            if(allocated(band_ticks))deallocate(band_ticks)
         end if
-        call paint_band(failed)
+        if(present(stages))allocate(band_ticks(4,1),source=0_int64)
+        call paint_band(failed,1)
+        if(present(stages))call finish_raster()
     contains
+        subroutine finish_raster()
+            call system_clock(raster_end)
+            stages%raster=raster_end-raster_start
+            stages%bands=sum(band_ticks,dim=2)
+        end subroutine finish_raster
 
-        subroutine paint_band(failed,rows)
+        subroutine paint_band(failed,index,rows)
             logical,intent(inout) :: failed
+            integer,intent(in) :: index
             integer,optional,intent(in) :: rows(2)
             type(viewport_depth_t) :: buffer
+            integer(int64) :: ticks(5)
             integer :: i,primitive,y
             real(dp) :: ymin,ymax
 
+            if(present(stages))call system_clock(ticks(1))
             call buffer%initialize(upper(1)-lower(1),upper(2)-lower(2),lower(1),lower(2), &
                 pixel_step=pixel_step,rows=rows,sample_count=samples)
             if(.not.buffer%ready())then
@@ -288,9 +311,10 @@ contains
                 ymin=lower(2)+(rows(1)-1)*real(pixel_step,dp)
                 ymax=lower(2)+rows(2)*real(pixel_step,dp)
             end if
+            if(present(stages))call system_clock(ticks(2))
             call paint_opaque_faces(buffer,rows)
             if(s%mesh_shaded.and.has_sections)call draw_sections(.false.,buffer,rows)
-            do i=1,size(objects)
+            do i=1,last_curve
                 if(.not.cad_fill(i).or.objects(i)%kind/=1)cycle
                 if(present(rows))then
                     if(patch_y(2,i)<ymin-5.0_dp.or.patch_y(1,i)>ymax+5.0_dp)cycle
@@ -304,15 +328,22 @@ contains
                 primitive=transparent(i)
                 call paint_quad_fill(buffer,quads(primitive),quad_opacity(quads(primitive)),rows)
             end do
+            if(present(stages))call system_clock(ticks(3))
             if(allocated(mesh_first))call paint_mesh_edge_band(buffer,rows)
             if(has_sections)call draw_sections(.true.,buffer,rows)
             call paint_patch_edges(buffer,rows)
+            if(present(stages))call system_clock(ticks(4))
             if(present(rows))then
                 do y=rows(1),rows(2)
                     call buffer%resolve_row(y-rows(1)+1,frame%pixels(:extent(1),y))
                 end do
             else
                 call buffer%paint(painter)
+            end if
+            if(present(stages))then
+                call system_clock(ticks(5))
+                ! Each parallel iteration owns one column. No atomics or per-quad clocks.
+                band_ticks(:,index)=ticks(2:)-ticks(:4)
             end if
         end subroutine paint_band
 
@@ -399,7 +430,7 @@ contains
                 end if
                 suppressed=0
                 if(objects(index)%kind==2.and.objects(index)%variant>0.and.allocated(smooth_edges))suppressed=smooth_edges(objects(index)%variant)
-                call draw_patch_lines(s,objects(index),bias,camera%scale,suppressed,buffer,rows)
+                call draw_patch_lines(s,objects(index),bias,camera%scale,suppressed,buffer,rows,bounds=patch_bounds(1,index))
             end do
         end subroutine paint_patch_edges
 
@@ -527,23 +558,46 @@ contains
 
         ! Storage scales with visible textured faces. Bands share read-only mappings and pixels.
         subroutine bind_visible_textures()
-            integer :: i,next,axes(2),face_counts(2),status
+            integer :: i,next,axes(2),face_counts(2),status,anchor
             type(grid_lighting) :: lighting
+            type(coordinate_frame) :: placement
+            logical :: valid
 
             allocate(textures(mapped_faces),stat=status)
             if(status/=0)return
             next=0
+            anchor=0
+            valid=.false.
             do i=1,batch_count
                 associate(batch=>batches(i))
                     if(batch%material==0)cycle
                     associate(patch=>objects(batch%object),finish=>s%document%scene%library%items(batch%material))
+                        ! Batches are grouped by patch. Compute its frame once for all visible faces,
+                        ! independent of the display sampling grid and which faces have overrides.
+                        if(finish%mapping%patch_local)then
+                            if(anchor/=batch%object)then
+                                anchor=batch%object
+                                valid=.false.
+                                associate(net=>s%document%scene%catalog(patch%kind)%entries(patch%variant)%patch)
+                                    if(.not.allocated(net%controls))cycle
+                                    if(patch%moving)then
+                                        call patch_texture_frame(net%controls,net%control_counts,placement,valid,s%transform_drag%linear)
+                                        if(valid)placement%origin=preview_transform(s%transform_drag,placement%origin)
+                                    else
+                                        call patch_texture_frame(net%controls,net%control_counts,placement,valid)
+                                    end if
+                                end associate
+                            end if
+                            if(.not.valid)cycle
+                        end if
                         next=next+1
                         call projected_face_axes(patch,batch%face,axes,face_counts)
                         lighting=face_lighting(s,patch,batch%face,camera%scale,key,.true.)
                         call bind_texture(textures(next),finish%texture, &
                             finish%mapping,face_counts,patch%source_counts(axes),camera%center,camera%basis, &
-                            camera%screen,camera%scale,lighting%amount*lighting%tint,face=merge(batch%face,5,patch%kind==3))
-                        batch%texture=>textures(next)
+                            camera%screen,camera%scale,lighting%amount*lighting%tint,face=merge(batch%face,5,patch%kind==3), &
+                            attachment=placement)
+                        if(textures(next)%image>0)batch%texture=>textures(next)
                     end associate
                 end associate
             end do
@@ -919,8 +973,9 @@ contains
         lighting=grid_lighting(scale,base,tint,amount,0.01_dp*finish%metallic,0.01_dp*finish%roughness,key)
     end function face_lighting
 
-    subroutine draw_patch_lines(s,patch,bias,scale,suppressed_edges,buffer,rows,painter)
+    subroutine draw_patch_lines(s,patch,bias,scale,suppressed_edges,buffer,rows,painter,bounds)
         type(QPainter),optional,intent(inout) :: painter
+        type(screen_bounds),optional,intent(in) :: bounds
         integer,optional,intent(in) :: rows(2)
         type(studio_t),intent(in) :: s
         type(projected_patch),intent(in) :: patch
@@ -929,7 +984,7 @@ contains
         type(viewport_depth_t),intent(inout),optional :: buffer
         real(dp) :: ink(3),width,pen_ink(3),pen_width,span(3),tolerance
         integer :: first,last,stride
-        real(dp) :: lower(3),upper(3)
+        type(screen_bounds) :: grid
         integer :: edge,step,sides(2),vertex,alpha,hover(2),pen_alpha
         logical :: selected,emphasized,prehighlight,edges,wireframe,closed(3)
 
@@ -956,13 +1011,13 @@ contains
         if(.not.(edges.or.selected.or.any(hover/=0).or.patch%feature/=0.or.any(patch%selected_features/=0)))return
         closed=.false.
         if(edges.and..not.wireframe.and.any(patch%counts(:patch%kind)>=4))then
-            lower=patch%points(:,1)
-            upper=lower
-            do step=2,size(patch%points,2)
-                lower=min(lower,patch%points(:,step))
-                upper=max(upper,patch%points(:,step))
-            end do
-            span=upper-lower
+            ! Surface bounds already cover this grid. Volumes have separate face grids.
+            if(patch%kind==2.and.present(bounds))then
+                grid=bounds
+            else
+                grid=projected_bounds(patch%points)
+            end if
+            span=[grid%upper-grid%lower,grid%near-grid%far]
             span(:2)=span(:2)/scale
             tolerance=1.0e-7_dp*maxval(span)
             closed(:patch%kind)=[(smooth_closed_axis(patch,step,scale,tolerance),step=1,patch%kind)]

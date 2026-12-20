@@ -31,7 +31,7 @@ submodule(studio_ui) studio_ui_model_tools
     use studio_workspace_widgets, only: set_menu_heading
     implicit none(type, external)
     real(dp),parameter :: light_radians=acos(-1.0_dp)/180.0_dp
-    character(*),parameter :: volume_label='Volume UVW'
+    character(*),parameter :: volume_label='Volume UVW',patch_label='Patch local'
     character(80),parameter :: projection_hints(projection_uv:projection_uvw)=[character(80):: &
         'Surface UV starts a new tile on each face.', &
         'Planar uses the XY plane of the selected frame.', &
@@ -1562,7 +1562,7 @@ contains
             m%texture_frame=QComboBox()
             call m%texture_frame%setAccessibleName('Texture frame')
             call m%texture_frame%setFixedWidth(112)
-            call set_status_hint(m%texture_frame,'Capture the origin and axes. Later changes to the frame leave the texture in place.')
+            call set_status_hint(m%texture_frame,'Patch local follows each patch. World and named frames stay fixed.')
             call m%texture_frame%currentIndexChanged%connect(texture_option_changed,s)
             call row%addWidget(m%texture_frame)
             m%wrap=QComboBox()
@@ -1677,14 +1677,19 @@ contains
                 call m%wrap%show()
                 call m%texture_frame%clear()
                 frame_id=merge(0,-1,item%mapping%projection==projection_uv)
+                if(item%mapping%patch_local)frame_id=frames%count()+1
                 do i=0,frames%count()
-                    call m%texture_frame%addItem(frames%name_at(i))
+                    ! Preserve frame indices. Disambiguate names that coincide with the two special choices.
+                    text=frames%name_at(i)
+                    if(text==patch_label.or.text=='Stored'.or.index(text,'Frame · ')==1)text='Frame · '//text
+                    call m%texture_frame%addItem(text)
                     if(frame_id>=0)cycle
                     frame=frames%placement_at(i)
                     if(all(item%mapping%origin==frame%origin).and.all(item%mapping%x==frame%axes(:,1)).and. &
                         all(item%mapping%y==frame%axes(:,2)))frame_id=i
                 end do
-                ! A projection is a snapshot. Later frame edits must leave the image in place.
+                call m%texture_frame%addItem(patch_label)
+                ! A captured frame remains usable after the named frame is edited or removed.
                 if(frame_id<0)then
                     frame_id=m%texture_frame%count()
                     call m%texture_frame%addItem('Stored')
@@ -1729,8 +1734,9 @@ contains
                     else
                         frame_id=m%texture_frame%currentIndex()
                     end if
-                    if(frame_id>=0.and.frame_id<=s%document%frames%count())then
-                        frame=s%document%frames%placement_at(frame_id)
+                    if(frame_id>=0.and.frame_id<=s%document%frames%count()+1)then
+                        mapping%patch_local=frame_id>s%document%frames%count()
+                        frame=s%document%frames%placement_at(merge(0,frame_id,mapping%patch_local))
                         mapping%origin=frame%origin
                         mapping%x=frame%axes(:,1)
                         mapping%y=frame%axes(:,2)
@@ -1920,7 +1926,7 @@ contains
         select type(s=>data)
         type is(studio_t)
             if(.not.associated(s%material%job))return
-            if(s%opening_project.or.s%project_tabs%changing)return
+            if(s%project_io_busy.or.s%project_tabs%changing)return
             if(s%material%worker%isRunning())return
             call finish_texture_import(s,shutdown=.false.)
         end select
@@ -2818,7 +2824,7 @@ contains
 
     logical function mesh_updates_paused(s) result(paused)
         type(studio_t),intent(in) :: s
-        paused=s%updating.or.s%opening_project.or.s%dragging.or.s%control_dragging.or.s%deformation%drag.or. &
+        paused=s%updating.or.s%project_io_busy.or.s%dragging.or.s%control_dragging.or.s%deformation%drag.or. &
             s%canvas_gesture%pointer_button/=Qt_NoButton.or.viewport_zoom_active(s)
     end function
 
@@ -3490,7 +3496,7 @@ contains
         select type(s=>data)
         type is(studio_t)
             associate(t=>s%mesh_tool)
-                if(.not.associated(t%job))return
+                if(s%project_io_busy.or..not.associated(t%job))return
                 if(t%worker%isRunning())return
                 call t%worker%wait()
                 call t%worker%delete()

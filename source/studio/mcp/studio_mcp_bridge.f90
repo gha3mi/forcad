@@ -297,7 +297,7 @@ contains
         type(QWidget) :: modal
 
         if(dispatching.or..not.associated(workspace))return
-        if(workspace%opening_project)return
+        if(workspace%project_io_busy)return
         if(assistant_session%root_fd>=0)then
             if(.not.assistant_session_current())call stop_studio_mcp(.true.)
         end if

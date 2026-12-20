@@ -226,17 +226,14 @@ contains
             if(args%size()>2+merge(1,0,args%contains('field'))+merge(1,0,args%contains('projection')))return
             mapping=raster_mapping(projection=projection_uvw,repeat=.false.)
         end if
-        if(args%contains('frame').or.args%contains('working_frame'))then
-            error='Choose a frame-based projection when supplying a frame.'
-            if(.not.args%contains('projection').or.mapping%projection==projection_uv)return
-        end if
-        ! Keep a captured frame when changing projection. A first switch from
-        ! UV starts in World unless the caller supplied a frame.
-        if(args%contains('frame').or.args%contains('working_frame').or. &
+        ! Spatial projections share the current placement. Only an explicit change
+        ! or switching to or from parametric UV resets it.
+        if(args%contains('frame').or.args%contains('working_frame').or.args%contains('patch_local').or. &
             (args%contains('projection').and.(mapping%projection==projection_uv.or. &
             s%document%scene%library%items(slot)%mapping%projection==projection_uv)))then
             call read_coordinates(args,s%document%frames,s%document%model_unit,coordinates,error)
             if(len(error)>0)return
+            mapping%patch_local=args%boolValue('patch_local',.false.)
             mapping%origin=coordinates%frame%origin
             mapping%x=coordinates%frame%axes(:,1)
             mapping%y=coordinates%frame%axes(:,2)

@@ -638,6 +638,8 @@ contains
     end subroutine check_volume_field
 
     subroutine check_project_textures(ut,ti,doc,loaded,project)
+        use, intrinsic :: iso_fortran_env, only: int64
+        use studio_edit_history, only: document_undo_stamp
         use forcad_raster, only: raster_texture,raster_mapping,projection_planar,projection_uv, &
             projection_cylindrical,projection_spherical,projection_box,projection_triplanar
         use studio_textures, only: texture_count
@@ -653,9 +655,10 @@ contains
         type(studio_redo_entry_t) :: replay
         type(raster_texture) :: image
         type(studio_material_replay) :: restore
-        type(raster_mapping) :: mapping
+        type(raster_mapping) :: mapping,box
         type(raster_light) :: light
         type(material_library) :: definitions
+        integer(int64) :: before
         character(:),allocatable :: error
         character(len('ForCAD Studio project')) :: signature
         integer :: unit,version,metadata(14),design_unit,status,position
@@ -796,6 +799,58 @@ contains
         call open_project_document(loaded,project,error)
         call ut%test(ti)%check(name='An unsupported mapping for the declared version cannot replace the project', &
             group='studio_project_file',res=len(error)>0.and.same_mapping(loaded%scene%library%items(3)%mapping,mapping),expected=.true.)
+        ti=ti+1
+
+        ! Change only attachment. Both mappings store the canonical axes and origin.
+        box=raster_mapping(projection=projection_box,scale=mapping%scale,offset=mapping%offset)
+        changed=commit_studio_texture(doc%scene,doc%patches,'Panel',error,mapping=box)
+        if(.not.changed)error stop error
+        before=document_undo_stamp(doc)
+        box%patch_local=.true.
+        changed=commit_studio_texture(doc%scene,doc%patches,'Panel',error,mapping=box)
+        if(.not.changed)error stop error
+        call undo_studio_material(doc%scene,doc%patches,restore)
+        call ut%test(ti)%check(name='One Undo returns a patch-local image to World without changing its tile', &
+            group='studio_project_file',res=document_undo_stamp(doc)==before.and. &
+            .not.doc%scene%library%items(1)%mapping%patch_local.and. &
+            all(doc%scene%library%items(1)%mapping%scale==box%scale),expected=.true.)
+        ti=ti+1
+        changed=redo_studio_material(doc%scene,restore,doc%patches)
+        call ut%test(ti)%check(name='One Redo restores attachment on the same image',group='studio_project_file', &
+            res=changed.and.same_mapping(doc%scene%library%items(1)%mapping,box).and. &
+            doc%scene%library%items(1)%texture==doc%scene%library%items(3)%texture,expected=.true.)
+        ti=ti+1
+        call save_project_document(doc,project,error)
+        if(len(error)>0)error stop error
+        call open_project_document(loaded,project,error)
+        if(len(error)>0)error stop error
+        open(newunit=unit,file=project,status='old',access='stream',form='unformatted',action='readwrite')
+        read(unit) signature,version,metadata,design_unit
+        associate(items=>loaded%scene%library%items)
+            call ut%test(ti)%check(name='Format 11 preserves fixed and patch-local placements on one embedded image', &
+                group='studio_project_file',res=version==11.and.texture_count(loaded%scene%textures)==1.and. &
+                same_mapping(items(1)%mapping,box).and.same_mapping(items(3)%mapping,mapping),expected=.true.)
+            ti=ti+1
+        end associate
+        call read_materials(unit,definitions,status)
+        if(status/=0)error stop 'Expected material definitions'
+        call read_light(unit,light,status,extended=.true.)
+        if(status/=0)error stop 'Expected extended lighting'
+        read(unit) metadata(:3),box%scale,box%offset,box%rotation,box%origin,box%x,box%y
+        inquire(unit,pos=position)
+        write(unit,pos=position)2
+        close(unit)
+        call open_project_document(loaded,project,error)
+        call ut%test(ti)%check(name='A malformed attachment flag leaves the open material intact', &
+            group='studio_project_file',res=len(error)>0.and.loaded%scene%library%items(1)%mapping%patch_local,expected=.true.)
+        ti=ti+1
+        open(newunit=unit,file=project,status='old',access='stream',form='unformatted',action='readwrite')
+        write(unit,pos=position)1
+        write(unit,pos=1)signature,10
+        close(unit)
+        call open_project_document(loaded,project,error)
+        call ut%test(ti)%check(name='A downgraded header cannot silently discard patch attachment', &
+            group='studio_project_file',res=len(error)>0.and.loaded%scene%library%items(1)%mapping%patch_local,expected=.true.)
         ti=ti+1
     end subroutine check_project_textures
 

@@ -30,12 +30,12 @@ program studio_benchmark
     type(studio_t),target :: scene
     type(QApplication) :: app
     type(QTemporaryDir) :: directory
-    character(:),allocatable :: project,project_name,filter,csv,capture,error,csv_prefix,csv_suffix
+    character(:),allocatable :: project,project_name,filter,csv,capture,error,csv_prefix,csv_suffix,stages
     character(80) :: threads
     real(dp) :: camera(5),start_scale
-    integer :: repeats,unit,width,height,status,patches(3),projection
+    integer :: repeats,unit,width,height,status,patches(3),projection,stage_unit
     integer(int64) :: rate,peak
-    logical :: started,mesh_visible,field
+    logical :: started,mesh_visible,field,patch_local
     character(:),allocatable :: light
 
     started=.false.
@@ -78,6 +78,7 @@ program studio_benchmark
     if(filter/='close')call run_view('fit')
     if(filter/='fit')call run_view('close')
     if(len(csv)>0)close(unit)
+    if(len(stages)>0)close(stage_unit)
     peak=benchmark_peak_bytes()
     if(peak>=0)print '(a,f0.1,a)','Peak resident memory ',real(peak,dp)/1048576,' MiB'
     call finish()
@@ -92,23 +93,27 @@ contains
         filter='all'
         projection=-1
         field=.false.
+        patch_local=.false.
         light=''
         repeats=3
         csv=''
+        stages=''
         capture=''
         i=1
         do while(i<=command_argument_count())
             key=argument(i)
             if(key=='--help')then
                 print '(a)', 'studio_benchmark [--project FILE] [--case all|fit|close] [--repeat N]', &
-                    '                 [--csv NEW_FILE] [--capture NEW_DIRECTORY]', &
+                    '                 [--csv NEW_FILE] [--stages NEW_FILE] [--capture NEW_DIRECTORY]', &
                     '                 [--texture uv|planar|cylindrical|spherical|box|triplanar|uvw]', &
-                    '                 [--field] [--light camera|point]', &
-                    'Defaults to Chess, both views, three measured passes after warm-up.'
+                    '                 [--field] [--patch-local] [--light camera|point]', &
+                    'Defaults to Chess, both views, three measured passes after warm-up.', &
+                    'Stage CSV reports wall times and separate band_* totals summed across concurrent workers.'
                 stop
             end if
-            if(key=='--field')then
-                field=.true.
+            if(key=='--field'.or.key=='--patch-local')then
+                if(key=='--field')field=.true.
+                if(key=='--patch-local')patch_local=.true.
                 i=i+1
                 cycle
             end if
@@ -134,6 +139,8 @@ contains
                 if(repeats<1)error stop 'Expected a positive repeat count'
             case('--csv')
                 csv=value
+            case('--stages')
+                stages=value
             case('--capture')
                 capture=value
             case default
@@ -142,7 +149,11 @@ contains
             i=i+2
         end do
         if(projection==projection_uvw)field=.true.
+        if(len(stages)>0.and.stages==csv)error stop 'Choose separate files for --stages and --csv'
         if(field.and.projection<0)projection=projection_uv
+        if(patch_local.and.(projection<=projection_uv.or.projection==projection_uvw)) then
+          error stop 'Use --patch-local with a spatial --texture projection'
+        end if
     end subroutine options
 
     function argument(i) result(text)
@@ -191,6 +202,7 @@ contains
             material%value%rgb=255
             if(projection>=0)then
                 mapping%projection=projection
+                mapping%patch_local=patch_local
                 if(projection==projection_uvw)then
                     mapping%repeat=.false.
                     call generate_field(material,'mix(u,v,w)',textures=model%textures,error=error)
@@ -233,6 +245,7 @@ contains
         project_name=project(last_path_separator(project)+1:)
         if(projection>=0)project_name=project_name//' ['//trim(projection_name(projection))//']'
         if(field)project_name=project_name//' [field]'
+        if(patch_local)project_name=project_name//' [patch local]'
         if(len(light)>0)project_name=project_name//' ['//light//' light]'
         mesh_visible=has_visible_meshes(scene)
         patches=0
@@ -252,6 +265,13 @@ contains
         if(len(capture)>0)then
             if(QDir_exists(capture))call fail('Capture directory already exists')
             if(.not.QDir_mkpath(capture))call fail('Cannot create capture directory')
+        end if
+        if(len(stages)>0)then
+            open(newunit=stage_unit,file=stages,status='new',action='write',iostat=io)
+            if(io/=0)call fail('Cannot create a new stage timing file')
+            write(stage_unit,'(a)')'view,action,rep,frame,elapsed_ms,render_ms,mesh_projection_ms,cad_projection_ms,'// &
+                'geometry_setup_ms,raster_ms,overlay_ms,other_render_ms,band_init_ms,band_faces_ms,band_lines_ms,band_resolve_ms'
+            allocate(scene%frame_stages)
         end if
         if(len(csv)==0)return
         open(newunit=unit,file=csv,status='new',action='write',iostat=io)
@@ -305,6 +325,7 @@ contains
                     else
                         elapsed(i,rep,action)=ms
                         if(len(csv)>0)call record(view,trim(actions(action)),rep,i,ms)
+                        if(len(stages)>0)call record_stages(view,trim(actions(action)),rep,i,ms)
                     end if
                 end do
                 if(action==1)call mouse(QEvent_MouseButtonRelease,x,y,Qt_RightButton,Qt_NoButton)
@@ -440,6 +461,20 @@ contains
             patches,merge(1,0,mesh_visible),repeats,frames,viewport_sample_count(scene),start_scale, &
             scene%frame_workload%projected_points,scene%frame_workload%display_quads
     end subroutine record
+
+    subroutine record_stages(view,action,rep,i,ms)
+        character(*),intent(in) :: view,action
+        integer,intent(in) :: rep,i
+        real(dp),intent(in) :: ms
+        real(dp) :: wall(5),render
+
+        render=scene%canvas_gesture%frame_time_ms
+        associate(t=>scene%frame_stages)
+            wall=real([t%mesh,t%patches,t%geometry,t%raster,t%overlay],dp)*(1000.0_dp/rate)
+            write(stage_unit,'(a,",",a,2(",",i0),12(",",f0.6))')view,action,rep,i,ms,render,wall,render-sum(wall), &
+                real(t%bands,dp)*(1000.0_dp/rate)
+        end associate
+    end subroutine record_stages
 
     subroutine report(view,action,data)
         character(*),intent(in) :: view,action

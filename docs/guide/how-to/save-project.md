@@ -9,10 +9,11 @@ Reopen the file with **Project → Open**. Double-click a linked feature under *
 
 The project keeps the geometry, assemblies, meshes, [working frames](working-frame.html), units and formulas. Undo history stays in the current session. [Chats, attachments and viewport captures](../assistant/project-data.html) are stored separately.
 
-Studio saves the oldest format that preserves the project. Each referenced image is stored once without its original path or metadata. Generated textures keep their editable formula.
+Studio saves the oldest format that preserves the project. Each referenced image is stored once without its original path or metadata. Generated textures keep their editable formula. If a linked image is still compressing, Save waits for that image and shows progress. An import that has not yet appeared on the material is excluded.
 
 | Project data | Minimum format |
 | --- | ---: |
+| [Patch-local spatial textures](../reference/studio.html#map-a-texture) | 11 |
 | [Volume UVW fields](../reference/studio.html#follow-a-volume-across-its-faces) | 10 |
 | [Texture formulas](../reference/studio.html#generate-a-texture-from-a-formula) linked to project parameters | 9 |
 | Texture formulas without parameter links or point light settings | 8 |

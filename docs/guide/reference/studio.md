@@ -109,7 +109,12 @@ When a volume splits, its exterior keeps the original face materials. Each new c
 
 For a pipe, choose **Cylindrical** with U = 0.25 and V = 20 in a millimetre project. The image repeats four times around the pipe and every 20 mm along it. A turn starts on +X and runs toward +Y. Use a whole number of repeats around the circumference to align the seam.
 
-Offsets are fractions of a tile. **Turn °** rotates counterclockwise. Choose **World** or a named frame to capture its placement. Later edits to the frame leave the image in place. Select the frame again to update it. Switching to **Surface UV** resets the frame.
+Offsets are fractions of a tile. **Turn °** rotates counterclockwise. For spatial projections, choose how the image moves.
+
+- **World** or a **named frame** keeps one projection across patches. Studio captures the frame when selected. Select it again to pick up later frame edits.
+- **Patch local** moves and rotates with each patch while keeping physical tile lengths. The first control anchors the image. U sets the X axis and V sets the XY plane. At a collapsed corner, Studio uses the next independent directions. A patch with no usable plane keeps its base finish.
+
+Use a shared frame for patterns that span joins. **Patch local** restarts on every patch, so splitting or reversing a patch can change the pattern. Switching to **Surface UV** resets the frame.
 
 Use images you have permission to share. Studio accepts opaque PNG and JPEG files up to 64 MiB, 8,192 pixels per axis and 16,777,216 pixels total. The project reserves space for up to 1,024 image IDs and 256 MiB including filtering levels. Clearing the last link lets Studio compress the image in memory. Its ID and storage reservation stay available for Undo until the project closes. [Saving](../how-to/save-project.html) embeds only images still linked to materials.
 

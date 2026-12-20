@@ -56,7 +56,7 @@ module studio_viewport_scene
         integer :: kind, variant, counts(3)
         type(studio_material) :: material
         type(studio_material),allocatable :: faces(:)
-        logical :: opaque=.true.,diagnostic=.false.
+        logical :: opaque=.true.,diagnostic=.false.,moving=.false.
         integer :: feature,feature_number
         integer :: selected_features(3)=0
         logical :: selected, selection_marked, group_member, is_point
@@ -239,6 +239,7 @@ contains
                     object%feature_number=s%viewport_feature(4)
                 end if
                 moving=preview_active.and.(object%selected.or.(s%selected_multipatch>0.and.object%group_member))
+                object%moving=moving
                 refined=rendering.and..not.light.and.display_grid_current(s,kind,variant)
                 if(kind==edit_kind)then
                     slot=edit_slots(variant)

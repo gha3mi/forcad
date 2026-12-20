@@ -346,9 +346,12 @@ contains
                         call insert_numbers(texture,'offset',m%offset)
                         call texture%insert('rotation',m%rotation)
                         if(m%projection/=projection_uv)then
-                            call insert_numbers(texture,'origin',m%origin)
-                            call insert_numbers(texture,'x_direction',m%x)
-                            call insert_numbers(texture,'y_direction',m%y)
+                            call texture%insert('patch_local',m%patch_local)
+                            if(.not.m%patch_local)then
+                                call insert_numbers(texture,'origin',m%origin)
+                                call insert_numbers(texture,'x_direction',m%x)
+                                call insert_numbers(texture,'y_direction',m%y)
+                            end if
                         end if
                     end if
                 end associate

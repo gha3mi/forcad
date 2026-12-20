@@ -251,6 +251,7 @@ contains
         call check_point_light(ut,ti)
         call check_texture(ut,ti)
         call check_projections(ut,ti)
+        call check_patch_attachment(ut,ti)
         call check_volume_projection(ut,ti)
         call band%initialize(12,7,rows=[8,9])
         call ut%test(ti)%check(name='A band entirely outside the viewport has no pixel storage', &
@@ -818,6 +819,83 @@ contains
             color=texture_color(quad,image(1)%pixels,uv,light)
         end function
     end subroutine check_projections
+
+    subroutine check_patch_attachment(ut,ti)
+        use forcad_utils, only: coordinate_frame
+        use forcad_raster, only: raster_texture,raster_mapping,bind_texture,texture_binding,patch_texture_frame, &
+            projection_planar,projection_triplanar,projection_uv,projection_uvw
+        use forcad_texture, only: texture_quad,map_texture_quad,texture_color
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(coordinate_frame) :: fixed,placed,dragged
+        type(raster_mapping) :: mapping
+        type(raster_texture) :: image(1)
+        type(texture_binding) :: binding
+        type(texture_quad) :: quad
+        real(real64) :: net(3,8),moved(3,8),rotation(3,3),grid(3,4),color(3),other(3)
+        real(real64),parameter :: shift(3)=[13,-7,11],light(3)=[255,255,255]
+        integer :: level,mode
+        logical :: ok,valid
+
+        net(:,:4)=reshape([0,0,0, 4,0,0, 0,4,0, 4,4,0],[3,4])
+        net(:,5:)=net(:,:4)+spread([0,0,3],2,4)
+        rotation=reshape([0,3,4, -5,0,0, 0,-4,3],[3,3])/5.0_real64
+        moved=matmul(rotation,net)+spread(shift,2,8)
+        call patch_texture_frame(net,[2,2,2],fixed,ok)
+        call patch_texture_frame(moved,[2,2,2],placed,valid)
+        call ut%test(ti)%check(name='Patch placement follows a translated and tilted volume',group='forcad_raster', &
+            res=ok.and.valid.and.maxval(abs(placed%axes-rotation))<1.0e-12_real64.and.all(placed%origin==shift),expected=.true.)
+        ti=ti+1
+        call patch_texture_frame(net(:,:4),[2,2,1],dragged,ok,rotation)
+        call ut%test(ti)%check(name='Live and committed texture axes agree',group='forcad_raster', &
+            res=ok.and.maxval(abs(placed%axes-dragged%axes))<1.0e-12_real64,expected=.true.)
+        ti=ti+1
+
+        image(1)%pixels=reshape([16711680,65280,255,16777215],[2,2])
+        call image(1)%prepare()
+        mapping=raster_mapping(patch_local=.true.)
+        call bind_texture(binding,1,mapping,[2,2])
+        ok=mapping%projection==projection_uv.and..not.mapping%valid().and.binding%image==0
+        mapping%projection=projection_uvw
+        mapping%repeat=.false.
+        ok=ok.and..not.mapping%valid()
+        mapping%projection=projection_planar
+        call bind_texture(binding,1,mapping,[2,2])
+        mapping%origin=shift
+        call ut%test(ti)%check(name='Patch attachment requires a spatial projection and a single frame',group='forcad_raster', &
+            res=ok.and.binding%image==0.and..not.mapping%valid(),expected=.true.)
+        ti=ti+1
+        mapping%origin=0
+        mapping%scale=6
+        ok=.true.
+        do mode=projection_planar,projection_triplanar
+            mapping%projection=mode
+            grid=net(:,[5,6,8,7])
+            call bind_texture(binding,1,mapping,[2,2],attachment=fixed)
+            call map_texture_quad(binding,image,grid,1,1,quad,level)
+            color=texture_color(quad,image(1)%pixels,[0.25_real64,0.65_real64],light)
+            grid=moved(:,[5,6,8,7])
+            call bind_texture(binding,1,mapping,[2,2],attachment=placed)
+            call map_texture_quad(binding,image,grid,1,1,quad,level)
+            other=texture_color(quad,image(1)%pixels,[0.25_real64,0.65_real64],light)
+            ok=ok.and.binding%image==1.and.maxval(abs(other-color))<1.0e-9_real64
+        end do
+        call ut%test(ti)%check(name='All spatial projections follow a rigid motion without changing color', &
+            group='forcad_raster',res=ok,expected=.true.)
+        ti=ti+1
+        net(:,2)=net(:,1)
+        call patch_texture_frame(net,[2,2,2],placed,ok)
+        call patch_texture_frame(net(:,:4),[2,2,1],fixed,valid)
+        call ut%test(ti)%check(name='Collapsed corners use the next independent directions',group='forcad_raster', &
+            res=ok.and.valid.and.placed%valid().and.fixed%valid(),expected=.true.)
+        ti=ti+1
+        net=0
+        call patch_texture_frame(net,[2,2,2],placed,ok)
+        call patch_texture_frame(net,[2,3,2],fixed,valid)
+        call ut%test(ti)%check(name='Degenerate or incomplete nets cannot supply a patch frame',group='forcad_raster', &
+            res=ok.or.valid,expected=.false.)
+        ti=ti+1
+    end subroutine check_patch_attachment
 
     subroutine check_volume_projection(ut,ti)
         use forcad_raster, only: raster_texture,raster_mapping,texture_binding,bind_texture,projection_uvw,valid_uvw_extent

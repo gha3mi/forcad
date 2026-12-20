@@ -152,6 +152,7 @@ module studio_ui
     public :: build_ui, refresh_probe_coordinates, refresh_inspector, refresh_knot_table, sync_controls, invoke_command, show_ready, set_panel_visibility
     public :: select_entity, open_studio_scene, show_scene_multipatch, rebuild_project_tree
     public :: show_home, on_studio_close, mark_project_saved, open_project_path, new_studio_project
+    public :: save_workspace_project
     public :: open_studio_sample, load_project_workspace, open_project_tab, import_studio_project, copy_project_selection, paste_project_selection
     public :: activate_project_tab, close_project_tab, start_project_tab
     public :: prepare_workspace_deformation,active_length_unit,set_workspace_grid_spacing,mesh_source_selection
@@ -432,6 +433,13 @@ module studio_ui
             implicit none(type, external)
             type(studio_t), intent(inout) :: s
         end subroutine mark_project_saved
+
+        module subroutine save_workspace_project(s,path,error)
+            implicit none(type,external)
+            type(studio_t),intent(inout),target :: s
+            character(*),intent(in) :: path
+            character(:),allocatable,intent(out) :: error
+        end subroutine save_workspace_project
 
         module logical function write_project(s,save_as) result(saved)
             implicit none(type, external)

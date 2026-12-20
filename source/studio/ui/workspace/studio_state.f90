@@ -65,6 +65,12 @@ module studio_state
         integer(int64) :: projected_points=0_int64,display_quads=0_int64
     end type viewport_workload_t
 
+    ! Optional benchmark counters in system clock ticks. Concurrent bands
+    ! contribute worker time, separate from the elapsed raster time.
+    type,public :: viewport_stages_t
+        integer(int64) :: mesh=0,patches=0,geometry=0,raster=0,overlay=0,bands(4)=0
+    end type viewport_stages_t
+
     type :: canvas_gesture_t
         integer :: pointer_button=Qt_NoButton
         logical :: pointer_displaced=.false., probe_dragging=.false., middle_orbit=.false.
@@ -506,7 +512,7 @@ module studio_state
         integer :: normal_columns(3) = [264,1041,342], normal_center(2) = [488,293]
         logical :: remember_workspace = .false.
         logical :: home_active=.false., resume_assistant=.false.
-        logical :: opening_project=.false.
+        logical :: project_io_busy=.false.
         logical :: geometry_edges=.true.
         integer :: viewport_style=viewport_shaded,viewport_quality=quality_balanced
         logical :: layers(viewport_layer_count) = default_viewport_layers,temporary_points=.false.
@@ -515,6 +521,7 @@ module studio_state
         type(quality_settings_t) :: custom_quality
         type(QTimer) :: performance_timer
         type(viewport_workload_t) :: frame_workload
+        type(viewport_stages_t),allocatable :: frame_stages
         integer(int64) :: first_frame=0_int64,last_frame=0_int64
         integer :: frames_drawn=0
         logical :: world_grid=.true., interactive_quality=.true.

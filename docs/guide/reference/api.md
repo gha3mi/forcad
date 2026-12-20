@@ -136,6 +136,17 @@ call bind_texture(binding, 1, raster_mapping(projection=projection_cylindrical, 
 
 The other choices are `projection_planar`, `projection_spherical`, `projection_box` and `projection_triplanar`. Supply `origin` and orthonormal `x` and `y` axes for a local frame. Pass the orthographic camera to `bind_texture` for projected points. `projection_lengths(projection)` identifies the tile axes measured in model units. See [texture placement](studio.html#map-a-texture) for orientation and scale.
 
+To attach a planar texture to a patch, import `coordinate_frame` from `forcad_utils` and `patch_texture_frame` and `projection_planar` from `forcad_raster`. Declare `type(coordinate_frame) :: placement` and `logical :: ok`. In the quad example above, move the binding call below the grid initialization and replace it with
+
+```fortran
+call patch_texture_frame(grid, [2,2,1], placement, ok)
+if (.not. ok) error stop 'No independent control directions'
+call bind_texture(binding, 1, raster_mapping(projection=projection_planar, &
+    patch_local=.true., scale=[6.0_real64, 6.0_real64]), [2,2], attachment=placement)
+```
+
+Here the four corners are also the control net. For higher degrees, pass the Cartesian controls in a `(3,n)` array with U varying fastest. The counts are `[nu,nv,1]` for a surface or `[nu,nv,nw]` for a volume. Recompute the frame when the controls change and share it across all faces.
+
 ## Generate a texture
 
 `sample_field` evaluates a [scalar field](studio.html#generate-a-texture-from-a-formula) at tile pixel centers. Each axis can have 1 to 1024 pixels. Linear intensity becomes a grayscale sRGB value in the same format as `raster_texture%pixels`.

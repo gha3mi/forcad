@@ -10,7 +10,7 @@ module studio_live_viewport
     use forcad, only: coordinate_frame
     use qt, only: QColor, QFont, QImage, QPainter, QPainterPath, QPen, QPainter_Antialiasing, Qt_AlignCenter, Qt_DashLine, Qt_DotLine, &
         Qt_NoPen, Qt_SolidLine
-    use studio_state, only: studio_t, dp,mesh_layer,mesh_lattice,viewport_wireframe,viewport_workload_t
+    use studio_state, only: studio_t, dp,mesh_layer,mesh_lattice,viewport_wireframe,viewport_workload_t,viewport_stages_t
     use studio_construction_draft, only: draft_outline
     use studio_edit_history, only: document_undo_stamp
     use studio_commands, only: parameter_lines_layer
@@ -94,7 +94,8 @@ contains
         call image%delete()
     end function save_viewport_image
 
-    subroutine paint_live_viewport(painter,s,width,height,frame_camera,paths,workload)
+    subroutine paint_live_viewport(painter,s,width,height,frame_camera,paths,workload,stages)
+        type(viewport_stages_t),optional,intent(out) :: stages
         type(viewport_workload_t),optional,intent(out) :: workload
         type(interface_path),allocatable,optional,intent(out) :: paths(:)
         type(QPainter), intent(inout) :: painter
@@ -106,7 +107,7 @@ contains
         type(projected_mesh_part), allocatable :: mesh_parts(:)
         real(dp), allocatable :: controls(:,:),slice(:,:)
         real(dp) :: marker(3)
-        integer(int64) :: patch_points,display_quads
+        integer(int64) :: patch_points,display_quads,start,split,finish
         integer :: counts(3), dimension, point, object, side
         logical,allocatable :: show_guides(:),mesh_coverage(:,:),mesh_sources_selected(:,:)
         logical :: active_visible,preview,navigating,empty
@@ -123,15 +124,22 @@ contains
             return
         end if
         preview=transform_drag_matches(s)
+        if(present(stages))call system_clock(start)
         call project_visible_meshes(s,camera,preview,mesh_parts,clip=[0.0_dp,0.0_dp,width,height])
         navigating=dense_mesh_navigation(s,mesh_parts)
         call mesh_covered_patches(s,mesh_coverage)
+        if(present(stages))call system_clock(split)
         if((navigating.or.s%viewport_style/=viewport_wireframe).and.s%selected_multipatch==0.and. &
             .not.(s%physical_knots.or.s%layers(2)).and.any(mesh_coverage))then
             call project_scene(s,camera,objects,preview,clip=[0.0_dp,0.0_dp,width,height],display=.true., &
                 covered=mesh_coverage,source_selected=mesh_sources_selected,projected_points=patch_points)
         else
             call project_scene(s,camera,objects,preview,clip=[0.0_dp,0.0_dp,width,height],display=.true.,projected_points=patch_points)
+        end if
+        if(present(stages))then
+            call system_clock(finish)
+            stages%mesh=split-start
+            stages%patches=finish-split
         end if
         dimension=s%live_scene%dimension
         counts=s%live_scene%sample_counts
@@ -177,7 +185,10 @@ contains
             call painter%setRenderHint(QPainter_Antialiasing,.false.)
         end if
         if(s%mesh_view==mesh_layer)call paint_mesh_layer_guides(painter,s,mesh_parts,navigating=navigating)
-        call paint_viewport_geometry(painter,s,camera,objects,mesh_parts,nint(width),nint(height),mesh_coverage,navigating,display_quads)
+        if(present(stages))call system_clock(start)
+        call paint_viewport_geometry(painter,s,camera,objects,mesh_parts,nint(width),nint(height),mesh_coverage,navigating, &
+            display_quads,stages)
+        if(present(stages))call system_clock(split)
         if(present(workload))then
             workload%projected_points=patch_points
             do object=1,size(mesh_parts)
@@ -233,6 +244,11 @@ contains
             end if
         end if
         call painter%restore()
+        if(present(stages))then
+            call system_clock(finish)
+            stages%geometry=split-start-stages%raster
+            stages%overlay=finish-split
+        end if
     end subroutine paint_live_viewport
 
     subroutine paint_probe_marker(painter,s,camera)

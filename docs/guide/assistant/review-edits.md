@@ -8,7 +8,9 @@ Ask the Assistant to build a new assembly to create its patches and joins togeth
 
 For a [shared material](../reference/studio.html), check the name and affected patches before approving a change. To keep other objects unchanged, ask for a new material on the selected object or a single volume face. For example, “Copy the current finish to a new material called Panel on the W max face. Set roughness to 35%.”
 
-Import a local image in [View → Material → Texture](../reference/studio.html#map-a-texture) first. Then try “Use Panel’s image on Trim. Project onto World XY and repeat every 20 by 10 model units.” For a pipe, try “Wrap the image around the Pipe frame’s Z axis. Repeat four times around and every 20 model units along the axis.” The Assistant can inspect image IDs, dimensions and placement. Material inspection omits the original file path and pixels. A viewport screenshot can show the image.
+Import a local image in [View → Material → Texture](../reference/studio.html#map-a-texture) first. Then try “Use Panel’s image on Trim. Project onto World XY and repeat every 20 by 10 model units.” For a pipe, try “Wrap the image around the Pipe frame’s Z axis. Repeat four times around and every 20 model units along the axis.” To move a pattern with a patch, try “Use box projection on Trim with Patch local.” Each patch gets its own origin and axes. For a continuous pattern across joins, use a shared frame.
+
+The Assistant can inspect image IDs, dimensions and placement. Material inspection omits the original file path and pixels. A viewport screenshot can show the image.
 
 To [generate a texture](../reference/studio.html#generate-a-texture-from-a-formula) with an existing **Number** parameter, try “Set Panel’s field to `frac(Bands*u)` and use planar mapping.” For a pattern that follows one volume, try “Set Panel’s field to `mix(u,v,w)` with Volume UVW.” Each volume has its own coordinates. Check the material and parameter names before approval. Ask “Which parameters drive Panel’s texture?” to verify the links.
 

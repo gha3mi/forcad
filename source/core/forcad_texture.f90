@@ -1,6 +1,8 @@
 ! Immutable RGB texture data and projection onto native tensor-product face grids.
 module forcad_texture
-    use, intrinsic :: iso_fortran_env, only: int32,dp=>real64
+    use forcad_kinds, only: rk
+    use forcad_utils, only: coordinate_frame,frame_from_points
+    use, intrinsic :: iso_fortran_env, only: int32,int64,dp=>real64
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     implicit none(type,external)
     private
@@ -29,6 +31,7 @@ module forcad_texture
         logical :: repeat=.true.
         real(dp) :: scale(2)=1,offset(2)=0,rotation=0 !! Tile lengths, translation in tiles, counterclockwise degrees.
         real(dp) :: origin(3)=0,x(3)=[1,0,0],y(3)=[0,1,0]
+        logical :: patch_local=.false. !! Resolve the spatial frame from the control net at draw time.
     contains
         procedure :: valid => valid_mapping
     end type
@@ -59,7 +62,7 @@ module forcad_texture
     integer,parameter :: srgb(0:levels)=[(nint(255*merge(12.92_dp*channel/levels, &
         1.055_dp*(real(channel,dp)/levels)**(1/2.4_dp)-0.055_dp,channel<=12)),channel=0,levels)]
 
-    public :: grayscale,move_texture,bind_texture,map_texture_quad,texture_color
+    public :: grayscale,move_texture,bind_texture,map_texture_quad,texture_color,patch_texture_frame
     public :: projection_name,projection_code,projection_lengths,valid_uvw_extent
 
 contains
@@ -117,15 +120,68 @@ contains
         valid=.false.
         if(self%projection<projection_uv.or.self%projection>projection_uvw)return
         if(.not.all(ieee_is_finite([self%scale,self%offset,self%rotation,self%origin,self%x,self%y])))return
-        if(self%projection==projection_uvw)then
-            valid=.not.self%repeat.and.all(self%scale==1).and.all(self%offset==0).and.self%rotation==0.and. &
-                all(self%origin==0).and.all(self%x==[1,0,0]).and.all(self%y==[0,1,0])
-            return
+        if(self%patch_local.or.self%projection==projection_uvw)then
+            if(any(self%origin/=0).or.any(self%x/=[1,0,0]).or.any(self%y/=[0,1,0]))return
+            if(self%patch_local.and.(self%projection==projection_uv.or.self%projection==projection_uvw))return
+            if(self%projection==projection_uvw)then
+                valid=.not.self%repeat.and.all(self%scale==1).and.all(self%offset==0).and.self%rotation==0
+                return
+            end if
         end if
         if(any(self%scale<tiny(1.0_dp)).or.any(abs(self%x)>1+tol).or.any(abs(self%y)>1+tol))return
         valid=abs(dot_product(self%x,self%y))<=tol.and.abs(dot_product(self%x,self%x)-1)<=tol.and. &
             abs(dot_product(self%y,self%y)-1)<=tol
     end function
+
+    !> Attach a spatial projection to the first control and the U and V tangents.
+    !! Controls are Cartesian columns in U-fastest order. For collapsed corners
+    !! try W, then a noncollinear pair from the net. Never use a display grid.
+    !! A live linear transform acts on the two tangents. The caller moves the
+    !! origin with the same pivot and translation used for the patch.
+    pure subroutine patch_texture_frame(controls,counts,frame,ok,linear)
+        real(dp),intent(in) :: controls(:,:)
+        integer,intent(in) :: counts(3)
+        type(coordinate_frame),intent(out) :: frame
+        logical,intent(out) :: ok
+        real(dp),intent(in),optional :: linear(3,3)
+        real(dp) :: x(3),edge(3)
+        integer :: i,j,n,plane
+        logical :: have_x
+
+        ok=.false.
+        if(size(controls,1)/=3.or.any(counts<[2,2,1]))return
+        n=size(controls,2)
+        if(int(counts(1),int64)*counts(2)>n)return
+        plane=counts(1)*counts(2)
+        if(int(plane,int64)*counts(3)/=n)return
+        have_x=.false.
+        do i=1,n+2
+            select case(i)
+            case(1)
+                j=2
+            case(2)
+                j=1+counts(1)
+            case(3)
+                if(counts(3)==1)cycle
+                j=1+plane
+            case default
+                j=i-2
+                if(j==2.or.j==1+counts(1).or.j==1+plane)cycle
+            end select
+            edge=controls(:,j)-controls(:,1)
+            if(present(linear))edge=matmul(linear,edge)
+            if(all(edge==0))cycle
+            if(.not.have_x)then
+                x=edge
+                have_x=.true.
+                cycle
+            end if
+            call frame_from_points([0.0_rk,0.0_rk,0.0_rk],real(x,rk),real(edge,rk),frame,ok)
+            if(.not.ok)cycle
+            frame%origin=real(controls(:,1),rk)
+            return
+        end do
+    end subroutine patch_texture_frame
 
     subroutine move_texture(from,to)
         type(raster_texture),intent(inout) :: from
@@ -225,18 +281,20 @@ contains
         c=[a(2)*b(3)-a(3)*b(2),a(3)*b(1)-a(1)*b(3),a(1)*b(2)-a(2)*b(1)]
     end function
 
-    subroutine bind_texture(binding,image,mapping,counts,source_counts,center,basis,screen,scale,highlight,face)
+    subroutine bind_texture(binding,image,mapping,counts,source_counts,center,basis,screen,scale,highlight,face,attachment)
         !! Use the index of the prepared image in the texture array supplied at draw time.
         !! An omitted camera uses world XYZ directly. The default mapping uses normalized
         !! NURBS parameters in the supplied face grid order (UV, VW or WU).
         !! For UVW, face 1 to 6 selects U min/max, V min/max or W min/max. A surface uses W min.
+        !! Supply the frame from patch_texture_frame for a patch-local mapping.
         type(texture_binding),intent(out) :: binding
         integer,intent(in) :: image
         type(raster_mapping),intent(in) :: mapping
         integer,intent(in) :: counts(2)
         integer,intent(in),optional :: source_counts(2),face
         real(dp),intent(in),optional :: center(3),basis(3,3),screen(2),scale,highlight(3)
-        real(dp) :: c,s,angle
+        type(coordinate_frame),intent(in),optional :: attachment
+        real(dp) :: c,s,angle,origin(3),x(3),y(3)
 
         if(image<1.or.any(counts<2))return
         if(.not.mapping%valid())return
@@ -267,24 +325,35 @@ contains
             binding%tile(:,2)=[s,c]/mapping%scale
         end if
         if(binding%projection/=projection_uv)then
-            binding%frame(1,:)=mapping%x
-            binding%frame(2,:)=mapping%y
-            binding%frame(3,:)=cross(mapping%x,mapping%y)
+            if(mapping%patch_local)then
+                if(.not.present(attachment))return
+                if(.not.attachment%valid())return
+                origin=real(attachment%origin,dp)
+                x=real(attachment%axes(:,1),dp)
+                y=real(attachment%axes(:,2),dp)
+            else
+                origin=mapping%origin
+                x=mapping%x
+                y=mapping%y
+            end if
+            binding%frame(1,:)=x
+            binding%frame(2,:)=y
+            binding%frame(3,:)=cross(x,y)
             binding%origin=0
             ! Fold the inverse camera and the planar tile transform into the frame once per face.
             if(mapping%projection==projection_planar)then
-                binding%frame(1,:)=(c*mapping%x+s*mapping%y)/mapping%scale(1)
-                binding%frame(2,:)=(-s*mapping%x+c*mapping%y)/mapping%scale(2)
+                binding%frame(1,:)=(c*x+s*y)/mapping%scale(1)
+                binding%frame(2,:)=(-s*x+c*y)/mapping%scale(2)
                 binding%origin(:2)=binding%offset
             end if
             if(present(scale))then
                 if(.not.(present(center).and.present(basis).and.present(screen)).or.scale<=0)return
-                binding%origin=binding%origin+matmul(binding%frame,center-mapping%origin)
+                binding%origin=binding%origin+matmul(binding%frame,center-origin)
                 binding%frame=matmul(binding%frame,transpose(basis))
                 binding%frame(:,:2)=binding%frame(:,:2)/scale
                 binding%origin=binding%origin-matmul(binding%frame(:,:2),screen)
             else
-                binding%origin=binding%origin-matmul(binding%frame,mapping%origin)
+                binding%origin=binding%origin-matmul(binding%frame,origin)
             end if
             if(.not.all(ieee_is_finite(binding%frame)).or..not.all(ieee_is_finite(binding%origin)))return
         end if
