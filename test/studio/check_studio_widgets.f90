@@ -1571,9 +1571,90 @@ contains
             call invoke_command(w,redo_patch_command)
             call get_studio_material(w%document%scene,3,box,rgb,opacity,metallic,roughness)
             call check('Redo clears the finish and restores opaque display',metallic==-1.and.roughness==-1.and.opacity==255)
+            call shared_material(button)
             call w%window%resize(1200,800)
             call w%widgets%ribbon_tabs%setCurrentIndex(model_ribbon_tab)
             call QApplication_processEvents()
+        end subroutine
+
+        subroutine shared_material(button)
+            use studio_ui, only: apply_parameter_edit
+            use studio_materials, only: material_count
+            type(QToolButton),intent(inout) :: button
+            character(:),allocatable :: error
+            integer :: id,driver,rgb(3),opacity,roughness
+            integer(int64) :: before
+            logical :: changed
+
+            driver=0
+            call apply_parameter_edit(w,'create',driver,'FinishInput','17.5','number',unit_mm,changed,error)
+            id=0
+            call apply_parameter_edit(w,'create',id,'SurfaceFinish','2 * FinishInput','number',unit_mm,changed,error)
+            call select_patch(box,3)
+            call button%click()
+            before=document_undo_stamp(w%document)
+            associate(m=>w%material,scene=>w%document%scene)
+                call m%mode%setCurrentIndex(1)
+                call QApplication_processEvents()
+                call check('Library fits one compact strip',m%pages(2)%isVisible().and.m%bar%width()<=800.and.w%window%width()==800)
+                call m%name%setText('Panel')
+                call m%create%click()
+                call check('New material assigns one shared definition',m%linked>0.and.material_count(scene%library)==1)
+                call invoke_command(w,undo_patch_command)
+                call check('Undo removes both assignment and definition',material_count(scene%library)==0.and. &
+                    document_undo_stamp(w%document)==before)
+                call invoke_command(w,redo_patch_command)
+                call check('Material Redo keeps the selected object and editor active',m%active.and.m%linked>0.and.m%bar%isVisible())
+                call m%mode%setCurrentIndex(1)
+                call m%face%setCurrentIndex(5)
+                call m%attach%click()
+                call m%field(3)%setText('64')
+                call key(m%field(3),Qt_Key_Return)
+                call check('A face and its volume can share one finish',m%linked>0.and. &
+                    scene%catalog(3)%entries(box)%face_ids(5)==m%linked.and.m%field(3)%text()=='64')
+                call m%mode%setCurrentIndex(1)
+                call m%name%setText('Inset')
+                call m%create%click()
+                call m%mode%setCurrentIndex(2)
+                call m%channel%setCurrentIndex(2)
+                call m%parameter%setCurrentText('SurfaceFinish')
+                call m%link%click()
+                call get_studio_material(scene,3,box,rgb,opacity,roughness=roughness,face=5)
+                call check('Face roughness follows the project Number',roughness==35.and..not.m%field(4)%isEnabled())
+                call get_studio_material(scene,3,box,rgb,opacity,roughness=roughness,face=6)
+                call check('A copied finish is independent on the opposite face',roughness==-1.and.material_count(scene%library)==2)
+                call apply_parameter_edit(w,'rename',id,'Sheen','','number',unit_mm,changed,error)
+                call check('A linked material parameter can be renamed',changed.and.len(error)==0)
+                call apply_parameter_edit(w,'set',driver,'','33.5','number',unit_mm,changed,error)
+                call get_studio_material(scene,3,box,rgb,opacity,roughness=roughness,face=5)
+                call check('Dependent expressions update the linked face',changed.and.roughness==67)
+                before=document_undo_stamp(w%document)
+                call apply_parameter_edit(w,'set',driver,'','50.5','number',unit_mm,changed,error)
+                call check('Out-of-range values are rejected atomically',.not.changed.and.len(error)>0.and. &
+                    document_undo_stamp(w%document)==before)
+                call apply_parameter_edit(w,'delete',id,'','','number',unit_mm,changed,error)
+                call check('Used material parameters cannot be deleted',.not.changed.and.len(error)>0.and. &
+                    document_undo_stamp(w%document)==before)
+                call invoke_command(w,undo_patch_command)
+                call get_studio_material(scene,3,box,rgb,opacity,roughness=roughness,face=5)
+                call check('Parameter Undo also restores the face finish',roughness==35)
+                call invoke_command(w,redo_patch_command)
+                call get_studio_material(scene,3,box,rgb,opacity,roughness=roughness,face=5)
+                call check('Parameter Redo refreshes exactly the linked values',roughness==67)
+                call m%mode%setCurrentIndex(2)
+                call m%parameter%setCurrentIndex(0)
+                call m%link%click()
+                call check('Unlink preserves the current literal',m%field(4)%text()=='67'.and.m%field(4)%isEnabled())
+                call m%mode%setCurrentIndex(1)
+                call m%detach%click()
+                call get_studio_material(scene,3,box,rgb,opacity,roughness=roughness,face=5)
+                call check('Clearing a face restores its inherited value',roughness==-1)
+                call m%mode%setCurrentIndex(1)
+                call m%face%setCurrentIndex(0)
+                call m%detach%click()
+                call check('Detached material keeps its local finish',m%linked==0.and.m%field(3)%text()=='64')
+                call m%reset%click()
+            end associate
         end subroutine
 
         subroutine inline_scene_rename()

@@ -12,6 +12,7 @@ module studio_edit_history
         document_properties_undo_stamp,undo_document_properties,redo_document_properties, &
         remember_document_redo,take_document_redo,release_document_redo,discard_stale_redo,can_restore_document_redo
     use studio_document, only: studio_mesh_edit,stage_linked_mesh_history,apply_linked_mesh_history,release_document_mesh_edit
+    use studio_materials, only: resolve_materials
     use studio_property_stream, only: studio_property_values,save_property_history,load_property_history
     implicit none(type, external)
     private
@@ -83,15 +84,17 @@ contains
         call discard_stale_redo(document,document_undo_stamp(document))
     end subroutine prune_document_redo
 
-    logical function redo_document_edit(document,error) result(changed)
+    logical function redo_document_edit(document,error,properties_only) result(changed)
         type(studio_document_t), intent(inout) :: document
         character(:), allocatable, optional, intent(out) :: error
+        logical, optional, intent(out) :: properties_only
         type(studio_redo_entry_t), allocatable :: replay
         integer(int64) :: stamp
         character(:), allocatable :: message
 
         changed=.false.
         if(present(error))error=''
+        if(present(properties_only))properties_only=.false.
         stamp=document_undo_stamp(document)
         call discard_stale_redo(document,stamp)
         call take_document_redo(document,replay)
@@ -99,6 +102,8 @@ contains
 
         call replay_document_edit(document,replay,changed,message)
         if(changed)then
+            if(present(properties_only))properties_only=replay%source==undo_material.or.replay%parameter_only
+            if(replay%source==undo_patch)call resolve_materials(document%scene%library,document%patches%design,message)
             call release_document_redo(replay)
         else
             call remember_document_redo(document,replay,stamp)
@@ -174,6 +179,7 @@ contains
         type(studio_mesh_restore) :: meshes
         type(studio_mesh_edit) :: inverse
         logical :: saved,linked
+        character(:),allocatable :: detail
 
         undone%operation=''
         undone%message=''
@@ -228,6 +234,7 @@ contains
         case(undo_patch)
             call undo_single_patch(undone%patch_kind,undone%message,undone%operation,undone%patch_axis, &
                 undone%assembly_id,catalog=document%patches,replay=replay%patches,frames=document%frames)
+            replay%parameter_only=undone%patch_kind<1.and.undone%operation=='dimension'
         case(undo_project_merge)
             call undo_document_merge(document,undone%message,replay%merge)
         case(undo_deletion)
@@ -251,6 +258,7 @@ contains
             end if
         end if
         if(undone%changed)then
+            if(undone%source==undo_patch)call resolve_materials(document%scene%library,document%patches%design,detail)
             call remember_document_redo(document,replay,maxval(stamps))
         else
             call release_document_redo(replay)

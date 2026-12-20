@@ -27,7 +27,8 @@ module studio_viewport_scene
         preview_document_multipatch_controls, set_multipatch_control_displacement,assembly_control_ids
     use studio_multipatch_collection, only: count_multipatches,multipatch_contains
     use studio_single_patch, only: single_patch_scene
-    use studio_scene, only: get_studio_material
+    use studio_scene, only: studio_scene_t, scene_has_entry, effective_material
+    use studio_materials, only: studio_material
     use studio_viewport_camera, only: viewport_camera, prepare_camera, project_vertex, workspace_view_hit, &
         in_drawable_view,project_viewport_box,viewport_clip_intersects,viewport_preview_raster,viewport_thread_count
     use studio_viewport_mesh, only: mesh_replaces_patch_fill,mesh_covered_patches,pick_mesh_cell
@@ -43,7 +44,7 @@ module studio_viewport_scene
     public :: projected_control_patch, project_selected_controls, pick_selected_control, selected_controls_available
     public :: viewport_patch_target, multipatch_control_scope, project_shared_controls, pick_shared_control
     public :: shared_control_position,viewport_control_position, project_control_dependencies
-    public :: projected_edge, projected_edge_range, projected_face_axes
+    public :: projected_edge, projected_edge_range, projected_face_axes, face_opacity
     public :: pick_automatic, pick_face, pick_edge, pick_vertex, pick_control_points
 
     real(dp), parameter :: control_hit_radius=6.0_dp, control_drag_slop=3.0_dp
@@ -53,8 +54,10 @@ module studio_viewport_scene
         type(display_grid) :: boundary(6)
         integer :: boundary_counts(3)=1
         integer :: kind, variant, counts(3)
-        integer :: rgb(3),opacity,feature,feature_number
-        real(dp) :: metallic=-1.0_dp,roughness=-1.0_dp
+        type(studio_material) :: material
+        type(studio_material),allocatable :: faces(:)
+        logical :: opaque=.true.
+        integer :: feature,feature_number
         integer :: selected_features(3)=0
         logical :: selected, selection_marked, group_member, is_point
     end type projected_patch
@@ -145,7 +148,6 @@ contains
                     if(snapping)then
                         if(s%live_scene%valid.and.kind==s%live_scene%dimension.and.variant==s%live_scene%variant)cycle
                         if(multipatch_contains(s%document%multipatches,s%selected_multipatch,kind,variant))cycle
-                        if(s%document%scene%catalog(kind)%entries(variant)%opacity==0)cycle
                     end if
                     edited=.false.
                     if(kind==edit_kind)edited=edit_slots(variant)/=0
@@ -191,8 +193,7 @@ contains
                 object%selection_marked=.false.
                 object%group_member=.false.
                 object%is_point=object%kind==1.and.size(grid%points,2)==1
-                object%rgb=[100,193,201]
-                object%opacity=255
+                object%material%rgb=[100,193,201]
                 object%feature=0
                 object%feature_number=0
                 if(object%kind==3)then
@@ -230,10 +231,7 @@ contains
                 end if
                 object%counts=entry%patch%sample_counts
                 object%is_point=kind==1.and.entry%patch%control_counts(1)==1
-                object%rgb=entry%rgb
-                object%opacity=entry%opacity
-                object%metallic=0.01_dp*entry%metallic
-                object%roughness=0.01_dp*entry%roughness
+                call resolve_material(s%document%scene,kind,variant,object)
                 object%feature=0
                 object%feature_number=0
                 if(object%selected.and.all(s%viewport_feature(:2)==[kind,variant]))then
@@ -759,6 +757,34 @@ contains
         end do
     end function project_display_grid
 
+    ! Resolve links once, before parallel raster bands. Most patches need no face storage.
+    pure subroutine resolve_material(scene,kind,variant,object)
+        type(studio_scene_t),intent(in) :: scene
+        integer,intent(in) :: kind,variant
+        type(projected_patch),intent(inout) :: object
+        integer :: side
+
+        object%material=effective_material(scene,kind,variant)
+        object%opaque=object%material%opacity==255
+        if(kind/=3)return
+        associate(ids=>scene%catalog(kind)%entries(variant)%face_ids)
+            if(all(ids==0))return
+            allocate(object%faces(6),source=object%material)
+            do side=1,6
+                if(ids(side)>0)object%faces(side)=effective_material(scene,kind,variant,side)
+            end do
+            object%opaque=all(object%faces%opacity==255)
+        end associate
+    end subroutine resolve_material
+
+    pure integer function face_opacity(object,side) result(opacity)
+        type(projected_patch),intent(in) :: object
+        integer,intent(in) :: side
+
+        opacity=object%material%opacity
+        if(allocated(object%faces))opacity=object%faces(side)%opacity
+    end function face_opacity
+
     pure subroutine projected_face_axes(object,side,axes,counts)
         type(projected_patch),intent(in) :: object
         integer,intent(in) :: side
@@ -836,14 +862,15 @@ contains
 
     logical function show_volume_slice(s) result(shown)
         type(studio_t),intent(in) :: s
-        integer :: rgb(3),opacity
+        type(projected_patch) :: active
 
         shown=.false.
         if(s%selected_multipatch>0.or.s%live_scene%dimension/=3)return
         shown=s%layers(2).or..not.s%layers(1)
         if(shown)return
-        call get_studio_material(s%document%scene,3,s%live_scene%variant,rgb,opacity)
-        shown=opacity<255
+        if(.not.scene_has_entry(s%document%scene,3,s%live_scene%variant))return
+        call resolve_material(s%document%scene,3,s%live_scene%variant,active)
+        shown=.not.active%opaque
     end function show_volume_slice
 
     logical function active_patch_visible(s) result(visible)
@@ -1400,7 +1427,8 @@ contains
         nearest_depth=-huge(1.0_dp)
         do i=1,size(objects)
             associate(object=>objects(i))
-                if(object%selected.or.object%opacity==0)cycle
+                if(object%selected)cycle
+                if(.not.allocated(object%faces).and.object%material%opacity==0)cycle
                 kind=object%kind
                 variant=object%variant
                 if(multipatch_contains(s%document%multipatches,s%selected_multipatch,kind,variant))cycle
@@ -1409,7 +1437,7 @@ contains
                 if(kind==1)then
                     call nearest_curve_parameter(object%points,target(:2),normalized(1),hit,distance,depth)
                 else
-                    call nearest_patch_face(object,target(:2),hit,distance,depth,face,normalized)
+                    call nearest_patch_face(object,target(:2),hit,distance,depth,face,normalized,minimum_opacity=1)
                 end if
                 if(.not.hit.or.distance>snap_pick_radius**2)cycle
                 ! Locate the cursor at the rendered target's depth before exact native projection.
@@ -1577,10 +1605,11 @@ contains
         call project_scene(s,camera,objects,clip=cursor_clip(x,y),highlights=.false.)
         do i=1,size(objects)
             associate(object=>objects(i))
-                if(object%kind==1.or.object%opacity<255)cycle
+                if(object%kind==1)cycle
+                if(.not.object%opaque.and..not.allocated(object%faces))cycle
                 if(object%selected.and..not.s%layers(1))cycle
                 if(mesh_replaces_patch_fill(s,object%kind,object%variant))cycle
-                call nearest_patch_face(object,[x,y],hit,distance,candidate,side)
+                call nearest_patch_face(object,[x,y],hit,distance,candidate,side,minimum_opacity=255)
                 if(hit.and.distance==0.0_dp)depth=max(depth,candidate)
             end associate
         end do
@@ -1673,13 +1702,15 @@ contains
         end do
     end subroutine nearest_patch_edge
 
-    subroutine nearest_patch_face(object,click,hit,distance,depth,face,normalized)
+    subroutine nearest_patch_face(object,click,hit,distance,depth,face,normalized,minimum_opacity)
         type(projected_patch), intent(in) :: object
         real(dp), intent(in) :: click(2)
         logical, intent(out) :: hit
         real(dp), intent(out) :: distance,depth
         integer,intent(out) :: face
         real(dp),intent(out),optional :: normalized(3)
+        integer,intent(in),optional :: minimum_opacity
+        logical :: eligible(6)
         integer :: side,axes(2),counts(2)
         real(dp) :: padding
 
@@ -1691,7 +1722,11 @@ contains
             padding=snap_pick_radius
         end if
         if(object%kind==3)then
+            ! Geometry picks ignore appearance. Only snapping and mesh occlusion filter faces.
+            eligible=.true.
+            if(present(minimum_opacity).and.allocated(object%faces))eligible=object%faces%opacity>=minimum_opacity
             do side=1,6
+                if(.not.eligible(side))cycle
                 call projected_face_axes(object,side,axes,counts)
                 call test_face(object%boundary(side)%points,side,axes,counts)
             end do
@@ -1702,6 +1737,7 @@ contains
         if(hit.or.present(normalized))return
         if(object%kind==3)then
             do side=1,6
+                if(.not.eligible(side))cycle
                 call test_vertices(object%boundary(side)%points)
             end do
         else

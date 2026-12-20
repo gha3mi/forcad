@@ -16,6 +16,7 @@ module studio_mcp_view
     use studio_inspector, only: update_inspector_section
     use studio_canvas_input, only: min_domain_zoom,max_domain_zoom,domain_pitch_limit
     use studio_domain_projection, only: cube_yaw,cube_pitch
+    use studio_materials, only: material_id
     use studio_scene, only: project_patch_exists
     use studio_multipatch_collection, only: count_multipatches
     use studio_ui, only: active_length_unit,select_patch, select_project_mesh, select_multipatch_group, set_workspace_material, select_workspace_mesh_cell, &
@@ -31,7 +32,7 @@ module studio_mcp_view
         snap_off_command, snap_vertex_command, snap_closest_command,snap_grid_command,control_drag_base, show_knots_command, domain_probe_command, domain_select_command
     use studio_mcp_arguments, only: insert_numbers,only_fields,bounded_integer,optional_boolean,number_arg, &
         axis_number,constraint_keys,unit_name
-    use studio_mcp_inspection, only: describe_selection, describe_probe, patch_identity, assembly_identity, mesh_identity, &
+    use studio_mcp_inspection, only: material_identity, describe_selection, describe_probe, patch_identity, assembly_identity, mesh_identity, &
         active_rank, patch_kind
     use studio_viewport_camera, only: viewport_camera, workspace_view_bounds, prepare_camera, &
         live_yaw_offset, live_pitch_offset, wrap_view_angle, viewport_zoom_range,world_camera_angles,camera_projection, &
@@ -122,12 +123,16 @@ contains
         type(QJsonObject),intent(inout) :: result
         character(:),allocatable,intent(out) :: error
         type(QJsonArray) :: channels
-        integer,allocatable :: rgb(:),opacity,metallic,roughness
+        type(QJsonObject) :: material
+        integer,allocatable :: rgb(:),opacity,metallic,roughness,face,parameter
+        character(:),allocatable :: action,label,channel
+        integer :: id
         logical :: changed
 
         ! Both direct and named operations validate the tool schema before dispatch.
+        if(args%contains('face'))face=args%intValue('face')
         if(args%boolValue('reset'))then
-            call set_workspace_material(s,changed,error,reset=.true.)
+            call set_workspace_material(s,changed,error,reset=.true.,face=face)
         else
             if(args%contains('rgb'))then
                 channels=args%arrayValue('rgb')
@@ -137,10 +142,23 @@ contains
             if(args%contains('opacity'))opacity=args%intValue('opacity')
             if(args%contains('metallic'))metallic=args%intValue('metallic')
             if(args%contains('roughness'))roughness=args%intValue('roughness')
-            call set_workspace_material(s,changed,error,rgb,opacity,metallic,roughness)
+            if(args%contains('action'))action=args%stringValue('action')
+            if(args%contains('name'))label=args%stringValue('name')
+            if(args%contains('channel'))channel=args%stringValue('channel')
+            if(args%contains('parameter'))parameter=args%intValue('parameter')
+            call set_workspace_material(s,changed,error,rgb,opacity,metallic,roughness, &
+                action=action,name=label,face=face,channel=channel,parameter=parameter)
         end if
         if(len(error)>0)return
         call result%insert('changed',changed)
+        if(allocated(label))then
+            id=material_id(s%document%scene%library,label)
+            if(id>0)then
+                material=material_identity(s,id)
+                call result%insert('material',material)
+                call material%delete()
+            end if
+        end if
         call describe_selection(s,result)
     end subroutine set_material
 

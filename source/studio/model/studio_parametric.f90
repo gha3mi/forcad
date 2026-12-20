@@ -6,6 +6,7 @@ module studio_parametric
         tube_shape,revolve_operation
     use studio_dimensions, only: resolve_fields,add_parameter,rename_parameter,delete_parameter,take_design_error
     use studio_document, only: studio_document_t,publish_changes
+    use studio_materials, only: material_library,material_slots,resolve_materials
     use studio_dimensions, only: dimension_edit,apply_design_change,read_design_geometry,field_expression,store_design_change
     use studio_single_patch, only: studio_patch_catalog,studio_native_patch,publish_native_patches, &
         patch_history_project
@@ -217,6 +218,33 @@ contains
         end function
     end subroutine
 
+    ! Stage the entire dependency chain before publishing any geometry or Undo entry.
+    subroutine publish_parameter_edit(document,edit,error,diagnostic)
+        type(studio_document_t),intent(inout) :: document
+        type(dimension_edit),intent(in) :: edit
+        character(:),allocatable,intent(out) :: error
+        type(debug),optional,intent(inout) :: diagnostic
+        type(material_library) :: pending
+        integer :: i
+
+        associate(library=>document%scene%library)
+            do i=1,material_slots(library)
+                if(all(library%items(i)%bindings==0))cycle
+                pending=library
+                call resolve_materials(pending,document%patches%design,error)
+                if(len(error)>0)then
+                    if(present(diagnostic))call diagnostic%set(code=2047,category='workspace',location='publish_parameter_edit', &
+                        message=error,suggestion='Keep the Number between 0 and 100 or unlink the property in View → Material.', &
+                        severity=debug_error)
+                    return
+                end if
+                exit
+            end do
+            call publish_changes(document,edit,error)
+            if(len(error)==0.and.allocated(pending%items))call move_alloc(pending%items,library%items)
+        end associate
+    end subroutine
+
     ! Project-wide parameter operations share the same history as patch edits.
     ! IDs are local to the active design. Copies retain their formula and unit.
     subroutine manage_parameter(document,action,id,name,expression,quantity,display,changed,error,outputs,diagnostic)
@@ -293,7 +321,7 @@ contains
                 error=unit_error(powers,edit%angle,edit%number,diagnostic)
             end if
         end associate
-        if(len(error)==0)call publish_changes(document,edit,error)
+        if(len(error)==0)call publish_parameter_edit(document,edit,error,diagnostic)
         if(len(error)>0)then
             call apply_design_change(document%patches%design,edit,.false.,detail)
             return
@@ -364,7 +392,7 @@ contains
                 return
             end if
         end associate
-        call publish_changes(document,edit,error)
+        call publish_parameter_edit(document,edit,error,diagnostic)
         if(len(error)>0)then
             call apply_design_change(document%patches%design,edit,.false.,detail)
             return

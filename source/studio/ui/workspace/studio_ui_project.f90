@@ -1693,16 +1693,27 @@ contains
     module procedure redo_project_edit
         type(QScrollBar) :: scrollbar
         integer :: assembly,mesh,kind,scroll,previous_units(2)
+        logical :: properties_only
         character(:), allocatable :: error
 
         scrollbar=s%widgets%project_browser%tree%verticalScrollBar()
         scroll=scrollbar%value()
         previous_units=[s%document%model_unit,s%document%display_unit]
-        if(.not.redo_document_edit(s%document,error))then
+        if(.not.redo_document_edit(s%document,error,properties_only))then
             if(len(error)>0)call s%status%showMessage(error,5000,warning=.true.)
             return
         end if
         call close_deformation_controls(s)
+        ! A material or scalar-only edit keeps the selection and native samples intact.
+        if(properties_only)then
+            call refresh_inspector(s)
+            call sync_controls(s)
+            call refresh_edit_actions(s)
+            call sync_project_title(s)
+            call s%surface%update()
+            call s%status%showMessage('Project edit redone',3500)
+            return
+        end if
         assembly=s%selected_multipatch
         mesh=s%selected_mesh
         kind=s%entity_kind
@@ -1738,6 +1749,7 @@ contains
         if(undone%patch_kind<1)then
             call refresh_inspector(s)
             call sync_controls(s)
+            call s%surface%update()
             return
         end if
         s%live_scene%valid=.false.

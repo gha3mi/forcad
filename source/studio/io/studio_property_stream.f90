@@ -4,15 +4,17 @@ module studio_property_stream
     use studio_history_storage, only: history_blob,create_history_blob,open_history_blob,release_history_blob
     use studio_project_stream, only: remaining_file_units,integer_units
     use studio_units, only: valid_unit_id
+    use studio_materials, only: material_library,read_materials,write_materials
     implicit none(type, external)
     private
     public :: studio_property_values,save_property_history,load_property_history,valid_appearance
 
-    ! Project and undo records share visibility, RGB, opacity, metallic and roughness.
-    integer,parameter,public :: appearance_fields=7,patch_fields=2+appearance_fields
+    ! Visibility, RGB, opacity, finish, assignment and six optional volume faces.
+    integer,parameter,public :: appearance_fields=14,patch_fields=2+appearance_fields
 
     type :: studio_property_values
         type(frame_collection),allocatable :: frames
+        type(material_library),allocatable :: library
         integer :: units(2)=-1
         integer, allocatable :: patches(:,:),meshes(:,:)
     end type studio_property_values
@@ -32,9 +34,10 @@ contains
         call create_history_blob(blob,unit,status,project)
         saved=.false.
         if(status/=0)return
-        write(unit,iostat=status)values%units,np,nm
+        write(unit,iostat=status)values%units,np,nm,allocated(values%library)
         if(status==0.and.np>0)write(unit,iostat=status)values%patches
         if(status==0.and.nm>0)write(unit,iostat=status)values%meshes
+        if(status==0.and.allocated(values%library))call write_materials(unit,values%library,status)
         if(status==0.and.allocated(values%frames))call write_frames(unit,values%frames,status)
         close(unit,iostat=closed)
         saved=status==0.and.closed==0
@@ -46,12 +49,14 @@ contains
         type(studio_property_values), intent(out) :: values
         integer :: unit,status,closed,np,nm
 
+        logical :: has_library
+
         call open_history_blob(blob,unit,status)
         loaded=.false.
         if(status/=0)return
         np=0
         nm=0
-        read(unit,iostat=status)values%units,np,nm
+        read(unit,iostat=status)values%units,np,nm,has_library
         if(status==0)then
             if(min(np,nm)<0.or.patch_fields*int(np,int64)+2_int64*nm>remaining_file_units(unit)/integer_units)status=1
         end if
@@ -59,6 +64,12 @@ contains
         if(status==0)allocate(values%meshes(2,nm),stat=status)
         if(status==0.and.np>0)read(unit,iostat=status)values%patches
         if(status==0.and.nm>0)read(unit,iostat=status)values%meshes
+        if(status==0)then
+            if(has_library)then
+                allocate(values%library)
+                call read_materials(unit,values%library,status)
+            end if
+        end if
         if(status==0.and.remaining_file_units(unit)>0)then
             allocate(values%frames)
             call read_frames(unit,values%frames,status)
@@ -75,7 +86,9 @@ contains
         valid=.false.
         if(fields(1)<0.or.fields(1)>1.or.fields(5)<0.or.fields(5)>255)return
         if(any(fields(2:4)>255).or.(any(fields(2:4)<0).and..not.all(fields(2:4)==-1)))return
-        if(kind==1.and.any(fields(6:7)/=-1))return
+        if(any(fields(8:)<0))return
+        if(kind==1.and.(any(fields(6:7)/=-1).or.fields(8)/=0))return
+        if(kind/=3.and.any(fields(9:)/=0))return
         if(any(fields(6:7)<-1).or.any(fields(6:7)>100))return
         valid=.true.
     end function valid_appearance

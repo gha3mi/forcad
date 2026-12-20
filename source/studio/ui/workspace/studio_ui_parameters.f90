@@ -2,7 +2,7 @@
 ! No retained copies of geometry and no evaluation on search or selection.
 submodule(studio_ui) studio_ui_parameters
     use qt, only: Qt_NoFocus,QHeaderView,QHeaderView_Stretch,QHeaderView_ResizeToContents,QCompleter,Qt_CaseInsensitive, &
-        QFontMetrics,Qt_ElideMiddle,Qt_Key_Tab
+        QFontMetrics,Qt_ElideMiddle,Qt_Key_Tab,Qt_Key_Return,Qt_Key_Enter
     use forcad_parameters, only: functions
     use studio_command_registry, only: lowercase
     use studio_inspector, only: inspector_action
@@ -468,7 +468,7 @@ contains
             if(field%objectName()/='studioParameterName')then
                 call field%setObjectName('studioParameterName')
                 keys=QtfEventFilter(field)
-                call keys%keyPressEvent%connect(name_key,s)
+                call keys%keyPressEvent%connect(draft_key,s)
             end if
             call expression_editor(s,row,field)
         end associate
@@ -488,19 +488,30 @@ contains
         end associate
     end subroutine
 
-    subroutine name_key(event,data)
+    subroutine draft_key(event,data)
         type(QKeyEvent),intent(in) :: event
         class(*),intent(inout),optional :: data
         type(studio_t),pointer :: s
         type(QLineEdit) :: field
 
-        if(event%key()/=Qt_Key_Tab.or.event%modifiers()/=Qt_NoModifier)return
+        if(event%modifiers()/=Qt_NoModifier)return
         s=>callback_workspace(data)
         if(.not.associated(s))return
         associate(v=>s%parameters)
-            if(.not.v%creating.or.v%table%currentColumn()/=0)return
-            call event%accept()
-            call open_expression(s,size(v%ids),field)
+            if(.not.v%creating.or.v%binding)return
+            select case(event%key())
+            case(Qt_Key_Tab)
+                if(v%table%currentColumn()/=0)return
+                call event%accept()
+                call open_expression(s,size(v%ids),field)
+            case(Qt_Key_Return,Qt_Key_Enter)
+                if(v%table%currentColumn()/=1)return
+                ! Consume Enter before the delegate queues another commit on the retired draft row.
+                call event%accept()
+                call save_parameter(s)
+            case default
+                return
+            end select
         end associate
     end subroutine
 
@@ -522,15 +533,19 @@ contains
         type(studio_t),intent(inout),target :: s
         integer,intent(in) :: row
         type(QLineEdit),intent(out) :: field
+        type(QtfEventFilter) :: keys
         associate(v=>s%parameters)
             call field%attach(studio_table_editor(v%table%ptr,row,1))
             if(field%isNull())return
             if(field%objectName()=='studioExpression')return
             call field%setObjectName('studioExpression')
+            if(v%creating)then
+                keys=QtfEventFilter(field)
+                call keys%keyPressEvent%connect(draft_key,s)
+            end if
             call field%setCompleter(v%completion)
             call update_completions(s,'')
             call field%textEdited%connect(complete_expression,s)
-            if(v%creating)call field%returnPressed%connect(save_parameter,s)
         end associate
     end subroutine
 

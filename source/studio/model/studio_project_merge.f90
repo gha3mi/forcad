@@ -7,6 +7,8 @@ module studio_project_merge
     use studio_multipatch, only: multipatch_draft
     use studio_multipatch_collection, only: multipatch_collection, count_multipatches, restore_multipatch_definitions
     use studio_scene, only: refresh_studio_scene, frame_studio_scene, scene_patch_appearance, restore_patch_appearance
+    use studio_materials, only: material_slots,import_materials,valid_links
+    use studio_property_stream, only: appearance_fields
     use studio_selection, only: selection_target_t, selection_patch, selection_control, selection_assembly, selection_mesh
     use studio_single_patch, only: studio_patch_catalog, undo_single_patch, studio_native_patch, single_patch_count, single_patch_available, &
         single_patch_name, single_patch_mesh_revision, studio_patch_resolution, copy_single_patch_geometry, publish_native_patches
@@ -33,6 +35,7 @@ contains
         type(multipatch_collection) :: assemblies
         type(studio_mesh_t),allocatable :: meshes(:)
         integer,allocatable :: patch_ids(:,:),assembly_ids(:)
+        logical,allocatable :: used(:)
         integer :: prior_assemblies,prior_meshes,i,rank
         real(c_double) :: scale
         logical :: was_framed
@@ -41,6 +44,8 @@ contains
         merged=.false.
         if(present(added))allocate(added(0))
         call collect_merge_targets(source,selection,targets,message)
+        if(len(message)>0)return
+        call collect_material_targets(source,targets%patches,used,message)
         if(len(message)>0)return
         scale=display_length(1.0_c_double,source%model_unit,destination%model_unit)
         operation='Project import'
@@ -78,7 +83,7 @@ contains
         call record_document_merge(destination,prior_assemblies,prior_meshes,operation)
         was_framed=destination%scene%framed
         call refresh_studio_scene(destination%scene,catalog=destination%patches)
-        call restore_transferred_appearance(destination,source,patch_ids)
+        call restore_transferred_appearance(destination,source,patch_ids,used)
         if(.not.was_framed)call frame_studio_scene(destination%scene)
         if(present(added))call list_added_objects(targets,patch_ids,assembly_ids,prior_assemblies,prior_meshes,added)
         merged=.true.
@@ -337,18 +342,54 @@ contains
         end do
     end function unique_mesh_name
 
-    subroutine restore_transferred_appearance(destination,source,patch_ids)
+    subroutine collect_material_targets(source,selected,used,message)
+        type(studio_document_t),intent(in) :: source
+        logical,intent(in) :: selected(:,:)
+        logical,allocatable,intent(out) :: used(:)
+        character(:),allocatable,intent(out) :: message
+        integer :: kind,id,i,fields(appearance_fields)
+
+        message=''
+        allocate(used(material_slots(source%scene%library)),source=.false.)
+        if(size(used)==0)return
+        do kind=1,3
+            do id=1,size(selected,1)
+                if(.not.selected(id,kind))cycle
+                fields=scene_patch_appearance(source%scene,kind,id)
+                if(.not.valid_links(source%scene%library,fields))then
+                    message='A selected material is no longer available to copy.'
+                    return
+                end if
+                do i=8,appearance_fields
+                    if(fields(i)>0)used(fields(i))=.true.
+                end do
+            end do
+        end do
+    end subroutine collect_material_targets
+
+    subroutine restore_transferred_appearance(destination,source,patch_ids,used)
         type(studio_document_t),intent(inout) :: destination
         type(studio_document_t),intent(in) :: source
         integer,intent(in) :: patch_ids(:,:)
-        integer :: rank,id,variant
+        logical,intent(in) :: used(:)
+        integer,allocatable :: ids(:)
+        integer :: rank,id,variant,fields(appearance_fields),i
+
+        ! Remap each material once, including definitions shared by several faces.
+        if(any(used))call import_materials(destination%scene%library,source%scene%library,used,ids)
 
         do rank=1,3
             if(.not.allocated(source%scene%catalog(rank)%entries))cycle
             do id=1,min(size(patch_ids,1),size(source%scene%catalog(rank)%entries))
                 variant=patch_ids(id,rank)
                 if(variant==0)cycle
-                call restore_patch_appearance(destination%scene,rank,variant,scene_patch_appearance(source%scene,rank,id))
+                fields=scene_patch_appearance(source%scene,rank,id)
+                if(allocated(ids))then
+                    do i=8,appearance_fields
+                        if(fields(i)>0)fields(i)=ids(fields(i))
+                    end do
+                end if
+                call restore_patch_appearance(destination%scene,rank,variant,fields)
             end do
         end do
     end subroutine restore_transferred_appearance

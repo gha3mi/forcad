@@ -107,7 +107,7 @@ contains
         real(dp), allocatable :: controls(:,:),slice(:,:)
         real(dp) :: marker(3)
         integer(int64) :: patch_points,display_quads
-        integer :: counts(3), dimension, point, object
+        integer :: counts(3), dimension, point, object, side
         logical,allocatable :: show_guides(:),mesh_coverage(:,:),mesh_sources_selected(:,:)
         logical :: active_visible,preview,navigating,empty
 
@@ -146,9 +146,16 @@ contains
             do object=1,size(objects)
                 associate(patch=>objects(object))
                     if(patch%group_member)then
-                        patch%rgb=patch_color(s%join_view,patch%variant,patch%rgb)
-                        patch%metallic=-1.0_dp
-                        patch%roughness=-1.0_dp
+                        patch%material%rgb=patch_color(s%join_view,patch%variant,patch%material%rgb)
+                        patch%material%metallic=-1
+                        patch%material%roughness=-1
+                        if(allocated(patch%faces))then
+                            do side=1,6
+                                patch%faces(side)%rgb=patch%material%rgb
+                            end do
+                            patch%faces%metallic=-1
+                            patch%faces%roughness=-1
+                        end if
                     end if
                 end associate
             end do
@@ -954,7 +961,7 @@ contains
                     end do
                     cycle
                 end if
-                skin=object%kind==3.and.s%layers(1).and.object%opacity==255
+                skin=object%kind==3.and.s%layers(1).and.object%opaque
                 if(skin)then
                     front(0)=.false.
                     front(1:)=[(volume_face_front(object%points,object%counts,side),side=1,6)]
@@ -1016,7 +1023,7 @@ contains
         call painter%setPen(QPen(QColor(124,190,212,merge(109,171,wireframe)),0.85_dp))
         front(0)=.false.
         front(1:)=.true.
-        if(object%kind==3.and..not.wireframe.and.s%layers(1).and.object%opacity==255)then
+        if(object%kind==3.and..not.wireframe.and.s%layers(1).and.object%opaque)then
             front(1:)=[(volume_face_front(object%points,object%counts,side),side=1,6)]
         end if
         if(object%kind==2)then
@@ -1072,7 +1079,7 @@ contains
                 end if
                 front(0)=.false.
                 front(1:)=.true.
-                if(object%kind==3.and.s%layers(1).and.object%opacity==255)then
+                if(object%kind==3.and.s%layers(1).and.object%opaque)then
                     front(1:)=[(volume_face_front(object%points,object%counts,side),side=1,6)]
                 end if
                 do edge=1,edge_total(object%kind)

@@ -192,8 +192,12 @@ contains
             use studio_scene,only: get_studio_material
             character(*),parameter :: finish='{"command":"display.color","arguments":'// &
                 '{"rgb":[45,92,107],"opacity":192,"metallic":100,"roughness":25}}'
-            character(64),parameter :: invalid(*)=[character(64)::'{}','{"metallic":-1}','{"roughness":101}', &
-                '{"metallic":2.5}','{"reset":false}','{"reset":true,"roughness":20}']
+            character(90),parameter :: invalid(*)=[character(90)::'{}','{"metallic":-1}','{"roughness":101}', &
+                '{"metallic":2.5}','{"reset":false}','{"reset":true,"roughness":20}','{"reset":true,"face":7}', &
+                '{"action":"create"}','{"action":"edit","name":"Panel"}','{"action":"detach","opacity":0}', &
+                '{"action":"assign","name":"Panel","roughness":15}','{"face":1,"opacity":255}', &
+                '{"action":"bind","name":"Panel","channel":"roughness"}', &
+                '{"action":"bind","name":"Panel","channel":"rgb","parameter":1}']
             type(QJsonObject) :: selection
             integer(int64) :: initial_stamp,finish_stamp,partial_stamp
             integer :: i,id,rgb(3),opacity,metallic,roughness
@@ -209,7 +213,7 @@ contains
                 refused=refused.and.len(error)>0
                 call args%delete()
             end do
-            call check('Invalid percentages and ambiguous resets fail before review',refused)
+            call check('An invalid material action or field fails before review',refused)
             call submit(finish)
             call wait_for_review()
             call check('Review shows finish percentages before the edit',index(review,'100%')>0.and.index(review,'25%')>0.and. &
@@ -637,8 +641,136 @@ contains
             call w%parameters%highlight%click()
             call check('Select dependents follows all branches once',w%selection%count()==12)
             call w%parameters%inspect%click()
-
+            call named_material_operations(solid)
         end subroutine
+
+        subroutine named_material_operations(solid)
+            use qt, only: QJsonArray
+            use studio_presentation_text, only: integer_text
+            character(*),intent(in) :: solid
+            character(*),parameter :: start='{"command":"display.color","arguments":{'
+            character(:),allocatable :: revision
+            type(QJsonObject) :: item,links
+            type(QJsonArray) :: entries
+            integer,allocatable :: faces(:)
+            integer :: id,driver
+            integer(int64) :: stamp
+
+            call issue('{"command":"design.inspect"}')
+            revision=result%stringValue('design_revision')
+            call result%delete()
+            call issue('{"command":"design.edit","arguments":{"design_revision":"'//revision// &
+                '","action":"create","name":"Finish","quantity":"number","input":{"value":75}}}')
+            if(.not.result%boolValue('ok'))error stop result%stringValue('error')
+            item=result%objectValue('parameter')
+            driver=item%intValue('id')
+            call item%delete()
+            call result%delete()
+            args=object('{"kind":"volume","id":'//solid//'}')
+            call execute_operation(w,'select',args,result)
+            call args%delete()
+            if(.not.result%boolValue('ok'))error stop result%stringValue('error')
+            call result%delete()
+            call issue(start//'"action":"create","name":"Base","metallic":35}}')
+            item=result%objectValue('selection')
+            id=item%intValue('material_id')
+            call check('A new named material is assigned to the selected volume',result%boolValue('ok').and.id>0.and. &
+                item%intValue('metallic')==35)
+            call item%delete()
+            call result%delete()
+            stamp=document_undo_stamp(w%document)
+            call issue(start//'"metallic":15}}')
+            call check('A local edit cannot silently change a shared material',.not.result%boolValue('ok').and. &
+                document_undo_stamp(w%document)==stamp)
+            call result%delete()
+            session=start_studio_mcp(for_assistant=.true.,require_approval=.true.)
+            call submit(start//'"action":"edit","name":"Base","metallic":50}}')
+            call wait_for_review()
+            call check('Shared material approval describes all affected patches',index(review,'Base')>0.and. &
+                index(review,'1 patch')>0.and.index(review,'50%')>0.and.document_undo_stamp(w%document)==stamp)
+            call decide_studio_mcp_approval(.true.)
+            call receive()
+            item=result%objectValue('material')
+            call check('Approval updates the named definition',result%boolValue('ok').and.item%intValue('metallic')==50)
+            call item%delete()
+            call result%delete()
+            call activate_command(w,undo_patch_command)
+            call check('One Undo reverts a shared material edit',document_undo_stamp(w%document)==stamp)
+            call issue(start//'"action":"create","name":"Cap","face":6,"roughness":10}}')
+            if(.not.result%boolValue('ok'))error stop result%stringValue('error')
+            call result%delete()
+            call issue(start//'"action":"bind","name":"Cap","channel":"roughness","parameter":'//integer_text(driver)//'}}')
+            item=result%objectValue('material')
+            call check('Binding uses a persistent Number ID to resolve the finish',result%boolValue('ok').and. &
+                driver>0.and.item%intValue('roughness')==75)
+            call item%delete()
+            call result%delete()
+            args=object('{"scope":"materials","offset":1,"limit":1}')
+            call execute_operation(w,'inspect',args,result)
+            call args%delete()
+            entries=result%arrayValue('materials')
+            item=entries%objectAt(0)
+            links=item%objectValue('bindings')
+            call check('Material inspection pages definitions with their bindings',result%intValue('material_count')==2.and. &
+                entries%size()==1.and.item%stringValue('name')=='Cap'.and.links%intValue('roughness')==driver)
+            call links%delete()
+            call item%delete()
+            call entries%delete()
+            call result%delete()
+            call issue(start//'"action":"edit","name":"Cap","roughness":30}}')
+            item=result%objectValue('material')
+            call check('Setting a literal removes the channel binding',result%boolValue('ok').and. &
+                item%intValue('roughness')==30.and..not.item%contains('bindings'))
+            call item%delete()
+            call result%delete()
+            call issue(start//'"action":"assign","name":"Cap","face":1}}')
+            item=result%objectValue('selection')
+            entries=item%arrayValue('face_material_ids')
+            faces=entries%toInts()
+            if(size(faces)/=6)error stop 'Expected six volume face IDs'
+            call check('Face assignment preserves the base material and other overrides',item%intValue('material_id')==id.and. &
+                faces(1)>0.and.faces(1)==faces(6).and.all(faces(2:5)==0))
+            call entries%delete()
+            call item%delete()
+            call result%delete()
+            stamp=document_undo_stamp(w%document)
+            args=object('{"kind":"volume","id":'//solid//',"name":"Panel copy"}')
+            call execute_operation(w,'copy_patch',args,result)
+            call args%delete()
+            item=result%objectValue('created')
+            entries=item%arrayValue('face_material_ids')
+            call check('An Assistant copy shares the source finish and its face links',item%intValue('material_id')==id.and. &
+                entries%size()==6.and.all(entries%toInts()==faces))
+            call entries%delete()
+            call item%delete()
+            call result%delete()
+            call activate_command(w,undo_patch_command)
+            call check('Copying an assigned patch records a single edit',document_undo_stamp(w%document)==stamp)
+            args=object('{"kind":"volume","id":'//solid//'}')
+            call execute_operation(w,'select',args,result)
+            call args%delete()
+            call result%delete()
+            call issue(start//'"action":"remove","name":"Cap"}}')
+            call check('Face references prevent deletion of a material',.not.result%boolValue('ok'))
+            call result%delete()
+            call issue(start//'"reset":true,"face":1}}')
+            call result%delete()
+            call issue(start//'"reset":true,"face":6}}')
+            item=result%objectValue('selection')
+            call check('Face reset restores inheritance without unlinking the volume',result%boolValue('ok').and. &
+                .not.item%contains('face_material_ids').and.item%intValue('material_id')==id)
+            call item%delete()
+            call result%delete()
+            call issue(start//'"action":"remove","name":"Cap"}}')
+            call check('A released material can be removed',result%boolValue('ok').and.result%boolValue('changed'))
+            call result%delete()
+            call issue(start//'"action":"detach"}}')
+            item=result%objectValue('selection')
+            call check('Detach keeps the resolved finish as a local value',result%boolValue('ok').and. &
+                .not.item%contains('material_id').and.item%intValue('metallic')==35)
+            call item%delete()
+            call result%delete()
+        end subroutine named_material_operations
 
         real(rk) function solid_volume(corner) result(value)
             use studio_single_patch,only: copy_single_patch_geometry

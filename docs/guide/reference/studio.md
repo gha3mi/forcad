@@ -78,7 +78,20 @@ Select a patch or multipatch in **Scene** and choose **View → Material**. Clic
 
 For shaded surfaces and volumes, set **Metallic** from 0% (nonmetal) to 100% (metal). Lower **Roughness** for sharper highlights or raise it for softer reflections. When both fields show **Auto**, Studio uses its usual CAD shading. Setting one uses 0% metallic or 50% roughness for the other until you edit it.
 
-Press **Enter** or leave a field to finish an edit. **Mixed** means the members have different values. Editing that field changes only that property across the multipatch. **Reset** clears all appearance overrides. Each edit takes one **Undo**.
+Press **Enter** or leave a field to finish an edit. **Mixed** means that members have different values. Changing one field leaves the others alone. Each edit takes one **Undo**.
+
+### Share a material
+
+Select a surface, volume or multipatch. In **View → Material**, use the first menu to switch between the values and the **Library**. A new project starts with an empty library.
+
+- **New** copies the current values into a named material and assigns it. Enter a unique name first.
+- **Assign** uses an existing material. Editing **Shared** values updates every patch and face using it. For members with different links, assign a common material or detach them before editing.
+- **Detach** keeps the current values as local properties. **Remove** deletes an unused library entry.
+- For a single volume, select **Whole** or one of its six faces in **Library**. A face override takes precedence over the whole volume. **Clear** restores inheritance on that face. **Reset** on the whole object also clears its face overrides.
+
+### Drive a finish with a parameter
+
+Create a **Number** under [Model → Parameters](../how-to/project-parameters.html). Use a value or expression between 0 and 100. In the assigned material's **Links** page, choose **Opacity**, **Metallic** or **Roughness**, select the Number and click **Set link**. Change the parameter to update every use. To edit the value directly again, choose **Literal** and click **Set link**.
 
 ### Customize viewport quality
 

@@ -1166,10 +1166,11 @@ module studio_ui
             integer, intent(in) :: kind, variant
         end subroutine on_assistant_geometry_changed
 
-        module subroutine on_assistant_model_created(s,group,kind,variant,mesh_id)
+        module subroutine on_assistant_model_created(s,group,kind,variant,mesh_id,source_patch)
             implicit none(type, external)
             type(studio_t), intent(inout), target :: s
             integer, intent(in) :: group, kind, variant, mesh_id
+            integer, intent(in), optional :: source_patch
         end subroutine on_assistant_model_created
 
         module function workspace_command_context(s) result(context)
@@ -1250,13 +1251,15 @@ module studio_ui
             type(debug), optional, intent(out) :: diagnostic
         end subroutine apply_geometry_transform
 
-        module subroutine set_workspace_material(s,changed,error,rgb,opacity,metallic,roughness,reset)
+        module subroutine set_workspace_material(s,changed,error,rgb,opacity,metallic,roughness,reset,action,name,face,channel,parameter)
             implicit none(type, external)
             type(studio_t), intent(inout), target :: s
             logical, intent(out) :: changed
             character(:), allocatable, intent(out) :: error
             integer, intent(in), optional :: rgb(3), opacity, metallic, roughness
             logical, intent(in), optional :: reset
+            character(*), intent(in), optional :: action,name,channel
+            integer, intent(in), optional :: face,parameter
         end subroutine set_workspace_material
 
         module subroutine select_workspace_mesh_cell(s,id,number,part,cell,error)

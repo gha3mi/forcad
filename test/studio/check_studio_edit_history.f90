@@ -23,7 +23,9 @@ contains
             commit_document_deletion,clear_document_history
         use studio_coordinate_frames, only: frame_collection
         use studio_project_merge, only: merge_studio_document
-        use studio_scene, only: set_studio_material,get_studio_material
+        use studio_scene, only: set_studio_material,get_studio_material,scene_patch_appearance,restore_patch_appearance
+        use studio_materials, only: material_slots
+        use studio_property_stream, only: appearance_fields
         use studio_selection, only: selection_target_t,selection_patch
         use forcad, only: coordinate_frame
         use fordebug, only: debug
@@ -43,6 +45,7 @@ contains
         integer(int64) :: stamp,revision
         integer,allocatable :: ids(:)
         integer :: width,height,face,solid,id,i,rgb(3),opacity,metallic,roughness
+        integer :: fields(appearance_fields)
         logical :: changed
 
         call set_document_project_directory(doc,output_dir)
@@ -159,15 +162,39 @@ contains
                 res=changed.and.maxval(after%points(1,:))-minval(after%points(1,:))==30,expected=.true.)
             ti=ti+1
             call set_studio_material(clip%scene,3,solid,[22,163,242],195,0,45)
+            allocate(doc%scene%library%items(1),clip%scene%library%items(2))
+            doc%scene%library%items(1)%name='Trim'
+            doc%scene%library%items(1)%value%rgb=[34,60,81]
+            clip%scene%library%items(1)%name='Trim'
+            clip%scene%library%items(1)%value%rgb=[232,115,91]
+            clip%scene%library%items(2)%name='Unused'
+            clip%scene%library%items(2)%value%rgb=[33,74,111]
+            fields=scene_patch_appearance(clip%scene,3,solid)
+            fields(9)=1
+            fields(14)=1
+            call restore_patch_appearance(clip%scene,3,solid,fields)
             changed=merge_studio_document(doc,clip,error)
             if(.not.changed)error stop error
             call undo_document_edit(doc,undo)
+            call ut%test(ti)%check(name='Merge Undo keeps the original material library',group=group, &
+                res=material_slots(doc%scene%library)==1.and.doc%scene%library%items(1)%name=='Trim'.and. &
+                    all(doc%scene%library%items(1)%value%rgb==[34,60,81]),expected=.true.)
+            ti=ti+1
             call ut%test(ti)%check(name='Merge Undo removes only the copied design branch',group=group, &
                 res=document_undo_stamp(doc)==stamp.and.c%linked_feature(3,solid+1)==0.and.c%linked_feature(3,solid)>0,expected=.true.)
             ti=ti+1
             changed=redo_document_edit(doc,error)
             if(.not.changed)error stop error
             call get_studio_material(doc%scene,3,solid+1,rgb,opacity,metallic,roughness)
+            fields=scene_patch_appearance(doc%scene,3,solid+1)
+            call ut%test(ti)%check(name='Two transferred faces share one new material after Redo',group=group, &
+                res=fields(9)==2.and.fields(14)==2.and.material_slots(doc%scene%library)==2,expected=.true.)
+            ti=ti+1
+            if(material_slots(doc%scene%library)/=2)error stop 'Expected only the referenced material to transfer'
+            call ut%test(ti)%check(name='Name conflicts are resolved without changing the imported finish',group=group, &
+                res=doc%scene%library%items(2)%name/='Trim'.and.all(doc%scene%library%items(2)%value%rgb==[232,115,91]), &
+                expected=.true.)
+            ti=ti+1
             call ut%test(ti)%check(name='Merge Redo restores the transferred finish',group=group, &
                 res=all(rgb==[22,163,242]).and.opacity==195.and.metallic==0.and.roughness==45,expected=.true.)
             ti=ti+1

@@ -15,6 +15,7 @@ module studio_document
     use studio_multipatch_stream, only: save_group_history,load_group_history
     use studio_coordinate_frames, only: frame_collection
     use studio_property_stream, only: studio_property_values,save_property_history,load_property_history,appearance_fields
+    use studio_materials, only: material_library,same_library,material_slots
     use studio_mesh, only: studio_mesh_t, move_studio_mesh
     use studio_project_mesh, only: write_session_mesh,read_session_mesh
     use studio_history_storage, only: empty_history_blob,history_blob,create_history_blob,open_history_blob,release_history_blob
@@ -38,7 +39,7 @@ module studio_document
 
     type :: studio_merge_edit
         integer(int64) :: stamp=0_int64, patch_stamp=0_int64
-        integer :: assemblies=0,meshes=0
+        integer :: assemblies=0,meshes=0,materials=0
         character(:),allocatable :: operation
     end type studio_merge_edit
 
@@ -52,7 +53,7 @@ module studio_document
         type(studio_merge_edit) :: edit
         type(studio_patch_replay) :: patches
         type(studio_mesh_edit) :: meshes
-        type(history_blob) :: groups=empty_history_blob
+        type(history_blob) :: groups=empty_history_blob,materials=empty_history_blob
     end type studio_merge_replay
 
     type :: studio_deletion_edit
@@ -76,6 +77,7 @@ module studio_document
 
     type :: saved_project_state
         type(frame_collection) :: frames
+        type(material_library) :: library
         type(saved_patch_state), allocatable :: patches(:)
         integer(int64), allocatable :: mesh_revisions(:)
         logical, allocatable :: mesh_visibility(:)
@@ -95,6 +97,7 @@ module studio_document
         type(studio_redo_entry_t), allocatable :: next
         integer(int64) :: undo_stamp=0
         integer :: source=0
+        logical :: parameter_only=.false.
     end type studio_redo_entry_t
 
     type, public :: studio_document_t
@@ -266,6 +269,7 @@ contains
         call release_patch_replay(entry%merge%patches)
         call release_document_mesh_edit(entry%merge%meshes)
         call release_history_blob(entry%merge%groups)
+        call release_history_blob(entry%merge%materials)
         call release_patch_replay(entry%deletion%patches)
         call release_deletion_edit(entry%deletion%edit)
         call release_history_blob(entry%properties%payload)
@@ -537,6 +541,7 @@ contains
         meshes=document_mesh_count(document)
         associate(saved=>document%saved_project)
             saved%frames=document%frames
+            saved%library=document%scene%library
             if(allocated(document%patches%design))saved%design_stamp=document%patches%design%state
             saved%units=[document%model_unit,document%display_unit]
             saved%multipatch_stamp=multipatch_undo_stamp(document%multipatches,document%patches)
@@ -568,6 +573,7 @@ contains
                 return
             end if
             if(.not.saved%frames%equivalent(document%frames))return
+            if(.not.same_library(saved%library,document%scene%library))return
             if(any(saved%units/=[document%model_unit,document%display_unit]))return
             if(saved%multipatch_stamp/=multipatch_undo_stamp(document%multipatches,document%patches))return
             if(saved%deletion_stamp/=document_deletion_undo_stamp(document))return
@@ -626,6 +632,7 @@ contains
         edit%patch_stamp=single_patch_undo_stamp(document%patches)
         edit%assemblies=assemblies
         edit%meshes=meshes
+        edit%materials=material_slots(document%scene%library)
         edit%operation=operation
         call append_merge_edit(document,edit)
         call clear_document_redo(document)
@@ -676,7 +683,8 @@ contains
         type(studio_merge_replay), intent(out) :: replay
         type(studio_mesh_restore) :: staged
         type(studio_merge_edit) :: edit
-        integer :: n,rank,group_count,mesh_count,i
+        type(studio_property_values) :: imported
+        integer :: n,rank,group_count,mesh_count,i,slots
         logical :: saved
 
         message=''
@@ -686,7 +694,17 @@ contains
         if(single_patch_undo_stamp(document%patches)/=edit%patch_stamp)return
         group_count=count_multipatches(document%multipatches)
         mesh_count=document_mesh_count(document)
-        if(group_count<edit%assemblies.or.mesh_count<edit%meshes)return
+        slots=material_slots(document%scene%library)
+        if(group_count<edit%assemblies.or.mesh_count<edit%meshes.or.slots<edit%materials)return
+        ! Only the definitions appended by this merge belong to its Redo entry.
+        if(slots>edit%materials)then
+            allocate(imported%library)
+            imported%library%items=document%scene%library%items(edit%materials+1:)
+            if(.not.save_property_history(imported,replay%materials,document%project_directory))then
+                message='Could not record the imported materials for Redo.'
+                return
+            end if
+        end if
         if(group_count>edit%assemblies)then
             if(.not.save_group_history(document%multipatches%groups(edit%assemblies+1:)%definition,replay%groups,document%project_directory))then
                 message='Could not record the imported assemblies for Redo.'
@@ -702,6 +720,7 @@ contains
         if(len(message)>0.or.rank==0)return
         call truncate_multipatches(document%multipatches,edit%assemblies)
         if(mesh_count>edit%meshes)call apply_document_mesh_edit(document,staged)
+        if(slots>edit%materials)document%scene%library%items=document%scene%library%items(:edit%materials)
         document%merge_history=document%merge_history(:n-1)
         replay%edit=edit
         message=edit%operation//' undone'
@@ -715,9 +734,15 @@ contains
         type(multipatch_draft), allocatable :: definitions(:)
         type(studio_mesh_restore) :: staged
         logical :: saved
+        type(studio_property_values) :: imported
 
         changed=.false.
         message='Could not read the project import history.'
+        if(material_slots(document%scene%library)/=replay%edit%materials)return
+        if(replay%materials%recorded())then
+            if(.not.load_property_history(replay%materials,imported))return
+            if(.not.allocated(imported%library))return
+        end if
         if(replay%groups%recorded())then
             if(.not.load_group_history(replay%groups,definitions))return
         end if
@@ -729,6 +754,13 @@ contains
         if(len(message)>0)return
         if(allocated(definitions))call append_multipatch_definitions(document%multipatches,definitions,document%patches,document%meshes)
         if(allocated(replay%meshes%prior_ids))call apply_document_mesh_edit(document,staged)
+        if(allocated(imported%library))then
+            if(replay%edit%materials==0)then
+                call move_alloc(imported%library%items,document%scene%library%items)
+            else
+                document%scene%library%items=[document%scene%library%items,imported%library%items]
+            end if
+        end if
         call append_merge_edit(document,replay%edit)
         message=replay%edit%operation//' redone'
         changed=.true.

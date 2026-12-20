@@ -74,6 +74,7 @@ contains
         call s%surface%resize(960,720)
         call set_viewport_orientation(s,6)
         call frame_workspace_scene(s)
+        call check_material_picking()
         call check('Original mesh picks its second cell',pick_cell(2)==2)
         before=document_undo_stamp(s%document)
         call resize_boxes('30')
@@ -164,6 +165,46 @@ contains
         call clear_document_history(s%document)
         call s%window%delete()
     contains
+        subroutine check_material_picking()
+            use studio_viewport_scene, only: pick_scene_patch, pick_face, opaque_patch_depth
+            use studio_materials, only: material_library
+            type(material_library) :: original
+            real(rk) :: xyz(3),x,y,front,rear,clear_depth
+            integer :: owner,kind,variant,side
+
+            ! The second box has its mesh hidden. Check top-face picking and occlusion independently.
+            associate(p=>s%document%meshes(2)%parts(1))
+                owner=p%variant
+                xyz=sum(p%points,dim=1)/size(p%points,1)
+            end associate
+            call live_viewport_point(s,xyz,x,y)
+            front=opaque_patch_depth(s,x,y)
+            associate(scene=>s%document%scene,entry=>s%document%scene%catalog(3)%entries(owner))
+                call move_alloc(scene%library%items,original%items)
+                allocate(scene%library%items(2))
+                scene%library%items(1)%name='Body'
+                scene%library%items(2)%name='Top'
+                scene%library%items(1)%value%opacity=128
+                entry%material_id=1
+                clear_depth=opaque_patch_depth(s,x,y)
+                call check('A translucent linked material clears the opaque depth',clear_depth<front)
+                entry%face_ids(6)=2
+                call check('An opaque face overrides its translucent volume',abs(opaque_patch_depth(s,x,y)-front)<1.0e-8_rk)
+                scene%library%items(1)%value%opacity=255
+                scene%library%items(2)%value%opacity=128
+                rear=opaque_patch_depth(s,x,y)
+                call pick_scene_patch(s,x,y,kind,variant,number=side,filter=pick_face)
+                call check('A translucent face stays pickable without occluding its opposite', &
+                    kind==3.and.variant==owner.and.side==6.and.rear<front.and.rear>clear_depth)
+                scene%library%items(2)%value%opacity=0
+                call pick_scene_patch(s,x,y,kind,variant,number=side,filter=pick_face)
+                call check('A zero-opacity face remains selectable for editing',kind==3.and.variant==owner.and.side==6)
+                entry%material_id=0
+                entry%face_ids(6)=0
+                call move_alloc(original%items,scene%library%items)
+            end associate
+        end subroutine check_material_picking
+
         integer function pick_cell(index) result(cell)
             integer,intent(in) :: index
             integer :: mesh,part,face

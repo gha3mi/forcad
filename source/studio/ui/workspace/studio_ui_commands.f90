@@ -142,7 +142,8 @@ contains
                 continue
             case default
                 if(s%tool%command/=0)call cancel_canvas_construction(s)
-                call s%strip%dismiss_editor()
+                ! The material bar edits immediately and tracks the selected target through history.
+                if(.not.(s%material%active.and.any(command==[undo_patch_command,redo_patch_command])))call s%strip%dismiss_editor()
             end select
         end if
         if(any(studio_samples%command==command))then

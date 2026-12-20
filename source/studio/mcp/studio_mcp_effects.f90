@@ -4,7 +4,8 @@ module studio_mcp_effects
     use studio_state, only: studio_t,studio_mesh_count
     use studio_document, only: document_display_name
     use studio_multipatch_collection, only: count_multipatches
-    use studio_scene, only: project_geometry_targets,project_patch_exists,get_studio_material
+    use studio_materials, only: material_id,material_channels,material_parameter
+    use studio_scene, only: project_geometry_targets,project_patch_exists,get_studio_material,material_targets
     use studio_single_patch, only: single_patch_name
     use studio_selection, only: selection_target_t,selection_patch,selection_assembly,selection_mesh
     use studio_workspace_selection, only: primary_workspace_target
@@ -148,7 +149,20 @@ contains
         type(QJsonObject),intent(in) :: args
         type(studio_tool_effect),intent(inout) :: effect
         type(selection_target_t) :: target
+        integer :: id
 
+        if(name=='set_material')then
+            select case(args%stringValue('action'))
+            case('edit','bind')
+                id=material_id(s%document%scene%library,args%stringValue('name'))
+                if(id>0)effect%targets=material_targets(s%document%scene,id,s%document%patches)
+                return
+            case('remove')
+                return
+            case default
+                ! Assignment and local edits use the selected geometry.
+            end select
+        end if
         if(args%contains('target'))then
             call object_target(s,args,'target',effect)
         else if(args%contains('targets'))then
@@ -419,16 +433,72 @@ contains
         type(studio_tool_effect),intent(in) :: effect
         character(*),intent(in) :: target
         logical,intent(in) :: review
-        character(:),allocatable :: text,prior
-        integer :: rgb(3),opacity,metallic,roughness
+        character(:),allocatable :: text,prior,action,label,scope
+        integer :: rgb(3),opacity,metallic,roughness,id,i
+        logical :: show_previous
 
+        action=args%stringValue('action')
+        label=args%stringValue('name')
+        scope=target//field(args,'face')
         if(args%boolValue('reset'))then
-            text='Reset appearance'//sep//target//sep//'Clear color, opacity and surface finish'
+            text='Reset appearance'//sep//scope//sep//'Clear all material links and local overrides'
+            if(args%contains('face'))text='Remove face override'//sep//scope
             return
         end if
-        text='Appearance'//sep//target
-        if(review.and.effect%id>0)then
-            call get_studio_material(s%document%scene,effect%rank,effect%id,rgb,opacity,metallic,roughness)
+        show_previous=.false.
+        select case(action)
+        case('create')
+            text='Create and assign '//label//sep//scope
+        case('assign')
+            text='Assign '//label//sep//scope
+            return
+        case('detach')
+            text='Detach material'//sep//target//sep//'Keep local appearance'
+            return
+        case('remove')
+            text='Remove unused material'//sep//label
+            return
+        case('bind')
+            id=args%intValue('parameter')
+            if(id==0)then
+                text='Unbind '//args%stringValue('channel')//' and keep its value'
+            else
+                text='Bind '//args%stringValue('channel')//' to parameter #'//integer_text(id)
+                if(allocated(s%document%patches%design))then
+                    associate(design=>s%document%patches%design)
+                        i=design%local_handle(id)
+                        if(material_parameter(design,i))text=text//' '//design%model%name(i)
+                    end associate
+                end if
+                text=text//' (%)'
+            end if
+            text=text//sep//'Shared material '//label//sep//target
+            return
+        case('edit')
+            text='Edit shared material '//label//sep//target
+            id=0
+            if(review)id=material_id(s%document%scene%library,label)
+            if(id>0)then
+                associate(definition=>s%document%scene%library%items(id))
+                    rgb=definition%value%rgb
+                    opacity=definition%value%opacity
+                    metallic=definition%value%metallic
+                    roughness=definition%value%roughness
+                    do i=1,size(material_channels)
+                        if(definition%bindings(i)==0)cycle
+                        if(args%contains(trim(material_channels(i))))text=text//line//'Unbind '//trim(material_channels(i))
+                    end do
+                end associate
+                show_previous=.true.
+            end if
+        case default
+            text='Appearance'//sep//target
+            if(review.and.effect%id>0)then
+                call get_studio_material(s%document%scene,effect%rank,effect%id,rgb,opacity,metallic,roughness)
+                show_previous=.true.
+            end if
+        end select
+        if(show_previous)then
             if(args%contains('rgb'))then
                 prior=integer_text(rgb(1))//', '//integer_text(rgb(2))//', '//integer_text(rgb(3))
                 text=text//line//'RGB '//prior//arrow//value_text(args,'rgb')

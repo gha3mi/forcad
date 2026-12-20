@@ -9,7 +9,8 @@ module studio_mcp_inspection
     use studio_multipatch_controls, only: multipatch_controls_t, read_document_multipatch_controls
     use studio_geometry_operations, only: read_geometry_target
     use studio_measurements, only: closest_in_frame, probe_in_frame, vertex_pair, measure_vertices, measure_document_selection, measurement_t, measurement_label, measurement_unit, measurement_warning, measurement_issue
-    use studio_scene, only: project_patch_exists, project_geometry_targets, studio_scene_is_visible, get_studio_material
+    use studio_materials, only: material_slots, material_channels
+    use studio_scene, only: scene_has_entry, project_patch_exists, project_geometry_targets, studio_scene_is_visible, get_studio_material
     use studio_selection, only: selection_target_t, selection_patch, selection_assembly, selection_control, selection_mesh
     use studio_single_patch, only: patch_inspection, single_patch_name, single_patch_revision, &
         read_patch_inspection, patch_projection
@@ -22,7 +23,7 @@ module studio_mcp_inspection
 
     public :: inspect_scene, inspect_patch, inspect_assembly, measure_geometry, describe_selection, describe_probe, query_closest_point
     public :: append_selection_target,insert_numbers,unit_name,describe_diagnostic
-    public :: design_revision,patch_identity, assembly_identity, mesh_identity, active_rank, patch_kind, revision_text
+    public :: design_revision,material_identity,patch_identity, assembly_identity, mesh_identity, active_rank, patch_kind, revision_text
 
     integer, parameter, public :: default_scene_page=64, max_scene_page=128
     integer, parameter :: inline_member_count=16
@@ -72,7 +73,7 @@ contains
         integer,intent(in) :: offset,limit
         character(*),intent(in) :: scope
         type(QJsonObject) :: item
-        type(QJsonArray) :: objects,assemblies,meshes,frames
+        type(QJsonArray) :: objects,assemblies,meshes,frames,materials
         integer,allocatable :: targets(:,:)
         integer :: i,kind,id,total,count,last
 
@@ -98,6 +99,24 @@ contains
         end if
         call result%insert('document_revision',revision_text(s%document%document_revision))
         call result%insert('design_revision',design_revision(s))
+        if(scope=='all'.or.scope=='materials')then
+            materials=QJsonArray()
+            count=0
+            if(.not.s%home_active)then
+                do id=1,material_slots(s%document%scene%library)
+                    if(len_trim(s%document%scene%library%items(id)%name)==0)cycle
+                    count=count+1
+                    if(count<=offset.or.count-offset>limit)cycle
+                    item=material_identity(s,id)
+                    call materials%append(item)
+                    call item%delete()
+                end do
+            end if
+            call result%insert('materials',materials)
+            call materials%delete()
+            call result%insert('material_count',count)
+            total=max(total,count)
+        end if
         if(scope=='all'.or.scope=='objects')then
             objects=QJsonArray()
             count=0
@@ -273,11 +292,51 @@ contains
         call item%delete()
     end subroutine append_selection_target
 
+    subroutine describe_finish(item,rgb,opacity,metallic,roughness)
+        type(QJsonObject),intent(inout) :: item
+        integer,intent(in) :: rgb(3),opacity,metallic,roughness
+        type(QJsonArray) :: color
+
+        if(all(rgb>=0))then
+            color=QJsonArray()
+            call color%appendInts(rgb)
+            call item%insert('rgb',color)
+            call color%delete()
+        end if
+        call item%insert('opacity',opacity)
+        if(metallic>=0)call item%insert('metallic',metallic)
+        if(roughness>=0)call item%insert('roughness',roughness)
+    end subroutine describe_finish
+
+    function material_identity(s,id) result(item)
+        type(studio_t),intent(in) :: s
+        integer,intent(in) :: id
+        type(QJsonObject) :: item,bindings
+        integer :: i
+
+        item=QJsonObject()
+        call item%insert('id',id)
+        associate(definition=>s%document%scene%library%items(id))
+            call item%insert('name',trim(definition%name))
+            associate(value=>definition%value)
+                call describe_finish(item,value%rgb,value%opacity,value%metallic,value%roughness)
+            end associate
+            if(any(definition%bindings>0))then
+                bindings=QJsonObject()
+                do i=1,size(material_channels)
+                    if(definition%bindings(i)>0)call bindings%insert(trim(material_channels(i)),definition%bindings(i))
+                end do
+                call item%insert('bindings',bindings)
+                call bindings%delete()
+            end if
+        end associate
+    end function material_identity
+
     function patch_identity(s,kind,id) result(item)
         type(studio_t),intent(in) :: s
         integer,intent(in) :: kind,id
         type(QJsonObject) :: item
-        type(QJsonArray) :: color
+        type(QJsonArray) :: faces
         integer :: rgb(3),opacity,metallic,roughness
 
         item=QJsonObject()
@@ -286,13 +345,18 @@ contains
         call item%insert('name',single_patch_name(kind,id,catalog=s%document%patches))
         call item%insert('visible',studio_scene_is_visible(s%document%scene,kind,id,catalog=s%document%patches))
         call get_studio_material(s%document%scene,kind,id,rgb,opacity,metallic,roughness)
-        color=QJsonArray()
-        call color%appendInts(rgb)
-        call item%insert('rgb',color)
-        call item%insert('opacity',opacity)
-        if(metallic>=0)call item%insert('metallic',metallic)
-        if(roughness>=0)call item%insert('roughness',roughness)
-        call color%delete()
+        call describe_finish(item,rgb,opacity,metallic,roughness)
+        if(scene_has_entry(s%document%scene,kind,id))then
+            associate(entry=>s%document%scene%catalog(kind)%entries(id))
+                if(entry%material_id>0)call item%insert('material_id',entry%material_id)
+                if(kind==3.and.any(entry%face_ids>0))then
+                    faces=QJsonArray()
+                    call faces%appendInts(entry%face_ids)
+                    call item%insert('face_material_ids',faces)
+                    call faces%delete()
+                end if
+            end associate
+        end if
         call item%insert('revision',revision_text(single_patch_revision(kind,id,catalog=s%document%patches)))
     end function patch_identity
 

@@ -25,8 +25,10 @@ module studio_mcp_schema
     character(*), parameter :: tool_inspect = &
         '{"name":"inspect","description":"Read the live ForCAD Studio design, object IDs, selection, mesh summaries and '// &
         'diagnostics. Each collection is paged using the same zero-based offset. Use next_offset while has_more is true. '// &
-        'Use assemblies to find an assembly ID. Use probe to read the current probe in an optional frame and unit without moving it.",'// &
-        '"inputSchema":{"type":"object","properties":{'//coordinate_fields//',"scope":{"type":"string","enum":["all","objects","assemblies","meshes","frames","probe"]},'// &
+        'Use assemblies to find an assembly ID. The materials scope lists definitions by id. Match object material_id to that id. '// &
+        'face_material_ids maps faces 1 to 6, with zero inheriting the base material. '// &
+        'Use probe to read the current probe in an optional frame and unit without moving it.",'// &
+        '"inputSchema":{"type":"object","properties":{'//coordinate_fields//',"scope":{"type":"string","enum":["all","objects","assemblies","meshes","frames","materials","probe"]},'// &
         '"offset":{"type":"integer","minimum":0,"maximum":2147483647},'// &
         '"limit":{"type":"integer","minimum":1,"maximum":128}},"required":[],"additionalProperties":false},'// &
         '"annotations":{"openWorldHint":false,"readOnlyHint":true}}'
@@ -690,17 +692,39 @@ module studio_mcp_schema
         '{"required":["targets"]},{"required":["selection"]}],"additionalProperties":false},'// &
         '"annotations":{"openWorldHint":false}}'
 
+    character(*), parameter :: material_fields='"rgb","opacity","metallic","roughness"'
     character(*), parameter :: tool_set_material = &
-        '{"name":"set_material","description":"Edit the appearance of one selected patch or multipatch in one Undo step. '// &
-        'Set any combination of RGB and opacity (integers 0–255, 255 is opaque), metallic and roughness (whole percentages '// &
-        '0–100 on surfaces and volumes). Omitted fields keep their values. Send reset=true alone to clear all overrides.",'// &
-        '"inputSchema":{"type":"object","minProperties":1,"properties":{"rgb":{"type":"array",'// &
-        '"items":{"type":"integer","minimum":0,"maximum":255},"minItems":3,"maxItems":3},'// &
+        '{"name":"set_material","description":"Edit one selected patch or multipatch in one Undo step. '// &
+        'Without action, edit unlinked appearance only. RGB and opacity are bytes (255 opaque). Metallic and roughness '// &
+        'are whole percentages for surfaces and volumes. Omitted values are preserved. For surfaces and volumes, use create '// &
+        'to copy the selection into a named project material and assign it, assign to link an existing name, or detach to keep local values. '// &
+        'Use face (1–6) on a single volume to create, assign or reset an override. Using reset=true alone also clears face links. '// &
+        'Use inspect scope materials to find case-sensitive names. Edit and bind affect every use. Setting a literal clears its binding. '// &
+        'Bind a channel to a project Number parameter (0–100 percent) by inspect_design ID. Use parameter 0 to unlink. Remove unused names only.",'// &
+        '"inputSchema":{"type":"object","minProperties":1,"properties":{'// &
+        '"action":{"type":"string","enum":["create","assign","edit","detach","remove","bind"]},'// &
+        '"name":{"type":"string","minLength":1,"maxLength":64},"face":{"type":"integer","minimum":1,"maximum":6},'// &
+        '"channel":{"type":"string","enum":["opacity","metallic","roughness"]},'// &
+        '"parameter":{"type":"integer","minimum":0,"maximum":2147483647},'// &
+        '"rgb":{"type":"array","items":{"type":"integer","minimum":0,"maximum":255},"minItems":3,"maxItems":3},'// &
         '"opacity":{"type":"integer","minimum":0,"maximum":255},'// &
         '"metallic":{"type":"integer","minimum":0,"maximum":100},"roughness":{"type":"integer","minimum":0,"maximum":100},'// &
-        '"reset":{"type":"boolean","const":true}},"additionalProperties":false,'// &
-        '"allOf":[{"if":{"required":["reset"]},"then":{"maxProperties":1,"description":"Supply reset=true alone."}}]},'// &
-        '"annotations":{"openWorldHint":false}}'
+        '"reset":{"type":"boolean","const":true}},"additionalProperties":false,"allOf":['// &
+        '{"if":{"required":["reset"]},"then":{"propertyNames":{"enum":["reset","face"]},"description":"Use reset=true with an optional face."}},'// &
+        '{"if":{"not":{"required":["action"]}},"then":{"propertyNames":{"enum":['//material_fields//',"face","reset"]},'// &
+        '"dependentRequired":{"face":["reset"]},"description":"Choose an action to work with named materials."}},'// &
+        '{"if":{"required":["action"],"properties":{"action":{"enum":["create"]}}},"then":{"required":["name"],'// &
+        '"propertyNames":{"enum":["action","name","face",'//material_fields//']}}},'// &
+        '{"if":{"required":["action"],"properties":{"action":{"enum":["assign"]}}},"then":{"required":["name"],'// &
+        '"propertyNames":{"enum":["action","name","face"]}}},'// &
+        '{"if":{"required":["action"],"properties":{"action":{"enum":["edit"]}}},"then":{"required":["name"],'// &
+        '"propertyNames":{"enum":["action","name",'//material_fields//']},'// &
+        '"anyOf":[{"required":["rgb"]},{"required":["opacity"]},{"required":["metallic"]},{"required":["roughness"]}]}},'// &
+        '{"if":{"required":["action"],"properties":{"action":{"enum":["bind"]}}},"then":{"required":["name","channel","parameter"],'// &
+        '"propertyNames":{"enum":["action","name","channel","parameter"]}}},'// &
+        '{"if":{"required":["action"],"properties":{"action":{"enum":["detach"]}}},"then":{"maxProperties":1,"description":"Supply detach alone."}},'// &
+        '{"if":{"required":["action"],"properties":{"action":{"enum":["remove"]}}},"then":{"required":["name"],'// &
+        '"propertyNames":{"enum":["action","name"]}}}]},"annotations":{"openWorldHint":false}}'
 
     character(*), parameter :: tool_set_visibility = &
         '{"name":"set_visibility","description":"Show or hide a patch, all members of an assembly, or a current '// &
@@ -1395,7 +1419,8 @@ contains
                     if(index(problem,field_path(key)//': unrecognized field.')/=1)problem=problem//' Remove the unsupported field '//field_path(key)//'.'
                     exit
                 end do
-                problem=problem//' Allowed fields for '//object%stringValue('op','handle edit')//': '//schema_strings(names,'enum')//'. '//rule%stringValue('description')
+                problem=problem//' Allowed fields for '//object%stringValue('op',object%stringValue('action','this operation'))// &
+                    ': '//schema_strings(names,'enum')//'. '//rule%stringValue('description')
             end if
             call names%delete()
         end if

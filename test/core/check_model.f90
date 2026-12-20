@@ -61,7 +61,7 @@ contains
         integer,allocatable :: changed(:)
         integer(int64) :: rev
         real(rk) :: values(2),x
-        logical :: driving
+        logical :: driving,found
 
         call design%set_parameter('Width','20 mm')
         rev=design%revision()
@@ -79,6 +79,14 @@ contains
         call design%set_parameter('Height','2*Width')
         call design%get_parameter('Height',x,editable=driving)
         call design%rectangle('Face','Width','Height')
+        call design%read_parameter(design%id('Height'),values(1),found,dims(:,1))
+        call ut%test(ti)%check(name='Read an evaluated scalar directly by handle',group=group, &
+            res=found.and.values(1)==x.and.all(dims(:,1)==[1,0]),expected=.true.)
+        ti=ti+1
+        call design%read_parameter(design%id('Face'),values(2),found)
+        call ut%test(ti)%check(name='A feature cannot be read as a scalar',group=group, &
+            res=.not.found.and.design%err%ok,expected=.true.)
+        ti=ti+1
         rev=design%revision()
         call design%extrude('Plate','Face',5,direction=[0,0,0])
         call ut%test(ti)%check(name='Rejected extrusion keeps its cause and revision',group=group, &

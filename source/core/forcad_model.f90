@@ -256,7 +256,7 @@ module forcad_model
         procedure :: set_length_unit
         procedure :: set_parameter
         procedure :: set_parameters
-        procedure :: get_parameter
+        procedure :: get_parameter, read_parameter
         procedure :: set_value
         procedure, private :: sweep_single, sweep_table, sensitivity_single, sensitivity_table
         generic :: design_sweep => sweep_single, sweep_table
@@ -1050,6 +1050,26 @@ contains
         end if
     end function
 
+    !> Read an evaluated scalar by local definition handle without changing model state.
+    !! A retired handle, feature or unknown handle returns found = .false.
+    pure subroutine read_parameter(self,id,value,found,powers)
+        class(parametric_model), intent(in) :: self
+        integer, intent(in) :: id
+        real(rk), intent(out) :: value
+        logical, intent(out) :: found
+        integer, optional, intent(out) :: powers(2)
+
+        value=0
+        found=.false.
+        if (present(powers)) powers=0
+        if (id<1.or.id>self%count) return
+        if (.not.self%names%active(id)) return
+        if (self%nodes(id)%rule%op/=scalar) return
+        value=self%numbers(id)%value
+        if (present(powers)) powers=self%numbers(id)%powers
+        found=.true.
+    end subroutine
+
     !> Retrieve a value in model units and optionally its expression and
     !! dimensional exponents (length, angle). Angles use radians.
     subroutine get_parameter(self,name,value,formula,powers,editable)
@@ -1060,20 +1080,17 @@ contains
         integer, optional, intent(out) :: powers(2)
         logical, optional, intent(out) :: editable
         integer :: id
-        if (present(editable)) editable=.false.
+        logical :: found
+
         id=self%names%find(name)
-        if (id>0) then
-            if (self%nodes(id)%rule%op==scalar) then
-                value=self%numbers(id)%value
-                if (present(editable)) editable=self%nodes(id)%rule%args(1)%editable
-                if (present(formula)) formula=parameter_formula(self,id)
-                if (present(powers)) powers=self%numbers(id)%powers
-                return
-            end if
+        call self%read_parameter(id,value,found,powers)
+        if (found) then
+            if (present(editable)) editable=self%nodes(id)%rule%args(1)%editable
+            if (present(formula)) formula=parameter_formula(self,id)
+            return
         end if
-        value=0
+        if (present(editable)) editable=.false.
         if (present(formula)) formula=''
-        if (present(powers)) powers=0
         call fail(self,'Unknown parameter '//trim(name),1608,'parametric_model', &
             'Define the parameter first or correct the reference.')
     end subroutine

@@ -242,7 +242,7 @@ contains
             error='ForCAD Studio could not copy the patch.'
             return
         end if
-        call on_assistant_model_created(s,0,kind,created,0)
+        call on_assistant_model_created(s,0,kind,created,0,source_patch=id)
         item=patch_identity(s,kind,created)
         call result%insert('created',item)
         call item%delete()

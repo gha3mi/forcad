@@ -119,9 +119,12 @@ module studio_state
     end type viewport_transform_t
 
     type :: material_controls
-        type(QWidget) :: bar
-        type(QPushButton) :: swatch,reset
-        type(QLineEdit) :: field(4)
+        type(QWidget) :: bar,pages(3)
+        type(QPushButton) :: swatch,reset,create,attach,detach,remove,link
+        type(QComboBox) :: mode,face,choice,channel,parameter
+        type(QLineEdit) :: field(4),name
+        integer :: linked=0
+        integer,allocatable :: parameter_ids(:)
         character(7) :: displayed(4)=''
         integer :: target(3)=0
         integer(int64) :: document=-1

@@ -4,6 +4,10 @@ submodule(studio_ui) studio_ui_model_tools
     use studio_viewport_deformation, only: close_deformation_controls
     use studio_mesh_section, only: section_grid,section_fixed
     use studio_document, only: document_mesh_valid
+    use studio_scene, only: scene_patch_appearance
+    use studio_property_stream, only: appearance_fields
+    use studio_materials, only: material_channels,material_slots,material_parameter
+    use studio_boundary_operations, only: boundary_side_label
     use studio_edit_history, only: mesh_update_stamp
     use studio_viewport_camera, only: viewport_zoom_active
     use qt, only: Qt_NoButton
@@ -752,6 +756,7 @@ contains
             call show_scene_multipatch(s,group)
         else
             call rebuild_project_tree(s)
+            if(present(source_patch))call copy_studio_material(s%document%scene,kind,source_patch,variant)
             call select_entity(s,kind,variant)
         end if
         call fit_around_panels(s)
@@ -1238,22 +1243,22 @@ contains
     module procedure set_workspace_material
         integer :: kind
         integer,allocatable :: variants(:)
-        character(:),allocatable :: name
+        character(:),allocatable :: label
         logical :: saved
 
         changed=.false.
         error='Select one patch or multipatch to set its appearance.'
         if(s%home_active)return
         if(allocated(s%selection%items).and.s%selection%count()/=1)return
-        call selected_geometry(s,kind,variants,name)
+        call selected_geometry(s,kind,variants,label)
         if(size(variants)==0)return
         if(kind==1.and.(present(metallic).or.present(roughness)))then
             error='Select a surface or volume to edit metallic or roughness.'
             return
         end if
-        changed=commit_studio_material(s%document%scene,kind,variants,rgb,opacity,s%document%patches,saved,metallic,roughness,reset)
+        changed=commit_studio_material(s%document%scene,kind,variants,rgb,opacity,s%document%patches,saved, &
+            metallic,roughness,reset,action,name,face,channel,parameter,error)
         if(.not.saved)then
-            error='Could not record the appearance edit in the history.'
             call s%status%showMessage(error,5000,warning=.true.)
             return
         end if
@@ -1261,7 +1266,7 @@ contains
             call refresh_edit_actions(s)
             call sync_project_title(s)
             call s%surface%update()
-            call s%status%showMessage('Updated appearance · '//name,3500)
+            call s%status%showMessage('Updated appearance · '//label,3500)
         end if
         error=''
     end procedure set_workspace_material
@@ -1302,7 +1307,7 @@ contains
 
     module procedure build_material_strip
         use studio_tool_style, only: tool_row,tool_field,tool_shortcuts,exit_material
-        type(QHBoxLayout) :: row
+        type(QHBoxLayout) :: row,outer
         type(QPushButton) :: dismiss
         character(*),parameter :: names(*)=[character(9)::'Color','Opacity','Metallic','Roughness']
         character(*),parameter :: hints(*)=[character(84)::'Base color · Enter #RRGGBB or choose a color.', &
@@ -1315,8 +1320,20 @@ contains
             m%bar=QWidget(parent)
             call m%bar%setObjectName('studioMaterialBar')
             call m%bar%setProperty('liveTool',.true.)
-            row=QHBoxLayout(m%bar)
-            call tool_row(row)
+            outer=QHBoxLayout(m%bar)
+            call tool_row(outer)
+            m%mode=QComboBox()
+            call m%mode%setAccessibleName('Material editor page')
+            call m%mode%setFixedWidth(126)
+            call m%mode%addItems([character(10)::'Values','Library','Links'])
+            call m%mode%currentIndexChanged%connect(material_page_changed,s)
+            call outer%addWidget(m%mode)
+            do i=1,size(m%pages)
+                m%pages(i)=QWidget(m%bar)
+                call outer%addWidget(m%pages(i))
+                call m%pages(i)%setVisible(i==1)
+            end do
+            row=material_row(m%pages(1))
             m%swatch=QPushButton('',m%bar)
             call m%swatch%setAccessibleName('Choose base color')
             call m%swatch%setFixedSize(26,26)
@@ -1325,16 +1342,15 @@ contains
             call row%addWidget(m%swatch)
             do i=1,size(m%field)
                 associate(field=>m%field(i))
-                    call row%addWidget(QLabel(trim(names(i))))
+                    if(i>1)call row%addWidget(QLabel(trim(names(i))//' %'))
                     field=QLineEdit(parent=m%bar)
                     call field%setObjectName('studioMaterial'//trim(names(i)))
                     call field%setAccessibleName(trim(names(i)))
                     call set_status_hint(field,trim(hints(i)))
                     call tool_field(field)
-                    call field%setFixedWidth(merge(92,56,i==1))
+                    call field%setFixedWidth(merge(90,54,i==1))
                     call field%editingFinished%connect(finish_material_field,s)
                     call row%addWidget(field)
-                    if(i>1)call row%addWidget(QLabel('%'))
                 end associate
             end do
             m%reset=QPushButton('Reset',m%bar)
@@ -1342,7 +1358,57 @@ contains
             call set_status_hint(m%reset,'Clear color, opacity and surface finish overrides.')
             call m%reset%clicked%connect(reset_material,s)
             call row%addWidget(m%reset)
-            call row%addStretch()
+            row=material_row(m%pages(2))
+            m%face=QComboBox()
+            call m%face%setAccessibleName('Material target')
+            call m%face%setFixedWidth(86)
+            call m%face%addItem('Whole')
+            call m%face%addItems(boundary_side_label)
+            call m%face%currentIndexChanged%connect(material_page_changed,s)
+            call row%addWidget(m%face)
+            m%choice=QComboBox()
+            call m%choice%setAccessibleName('Project material')
+            call m%choice%setFixedWidth(124)
+            call row%addWidget(m%choice)
+            m%attach=QPushButton('Assign')
+            call set_status_hint(m%attach,'Use the selected project material. Future edits affect every user of this material.')
+            call m%attach%clicked%connect(assign_material,s)
+            call row%addWidget(m%attach)
+            m%detach=QPushButton('Detach')
+            call m%detach%clicked%connect(detach_material,s)
+            call row%addWidget(m%detach)
+            m%remove=QPushButton('Remove')
+            call set_status_hint(m%remove,'Remove the selected material if no patch or face uses it.')
+            call m%remove%clicked%connect(remove_material,s)
+            call row%addWidget(m%remove)
+            m%name=QLineEdit()
+            call m%name%setAccessibleName('New material name')
+            call m%name%setPlaceholderText('New name')
+            call tool_field(m%name)
+            call m%name%setFixedWidth(115)
+            call row%addWidget(m%name)
+            m%create=QPushButton('New')
+            call set_status_hint(m%create,'Create and assign an independent copy of the current values.')
+            call m%create%clicked%connect(create_material,s)
+            call row%addWidget(m%create)
+
+            row=material_row(m%pages(3))
+            call row%addWidget(QLabel('Property'))
+            m%channel=QComboBox()
+            call m%channel%setAccessibleName('Material property')
+            call m%channel%addItems([character(9)::'Opacity','Metallic','Roughness'])
+            call m%channel%currentIndexChanged%connect(material_page_changed,s)
+            call row%addWidget(m%channel)
+            call row%addWidget(QLabel('Number (%)'))
+            m%parameter=QComboBox()
+            call m%parameter%setAccessibleName('Project Number parameter')
+            call m%parameter%setFixedWidth(180)
+            call row%addWidget(m%parameter)
+            m%link=QPushButton('Set link')
+            call set_status_hint(m%link,'Use a project Number from 0 to 100. Choose Literal to keep the value and unlink.')
+            call m%link%clicked%connect(link_material,s)
+            call row%addWidget(m%link)
+            call outer%addStretch()
             dismiss=QPushButton('')
             call dismiss%setAccessibleName('Close material editor')
             call set_status_hint(dismiss,'Close material editor · Esc')
@@ -1353,6 +1419,23 @@ contains
         end associate
     end procedure build_material_strip
 
+    function material_row(page) result(row)
+        type(QWidget),intent(in) :: page
+        type(QHBoxLayout) :: row
+        row=QHBoxLayout(page)
+        call row%setContentsMargins(0,0,0,0)
+        call row%setSpacing(5)
+    end function
+
+    subroutine material_page_changed(index,data)
+        integer,intent(in) :: index
+        class(*),intent(inout),optional :: data
+        select type(s=>data)
+        type is(studio_t)
+            if(index>=0.and..not.s%material%syncing)call sync_material_strip(s)
+        end select
+    end subroutine
+
     logical function material_target_current(s) result(current)
         type(studio_t),intent(in) :: s
         current=.false.
@@ -1362,11 +1445,89 @@ contains
         current=all(s%material%target==[s%entity_kind,selected_patch_id(s),s%selected_multipatch])
     end function
 
+    subroutine sync_material_pages(s,kind,side)
+        type(studio_t),intent(inout) :: s
+        integer,intent(in) :: kind,side
+        character(:),allocatable :: title
+        integer :: i,page,id
+
+        associate(m=>s%material,library=>s%document%scene%library)
+            id=m%linked
+            page=m%mode%currentIndex()
+            title='Local values'
+            if(id<0)title='Mixed links'
+            if(side>0)title=trim(boundary_side_label(side))//' · Inherit'
+            if(id>0)then
+                title='Shared · '//trim(library%items(id)%name)
+                if(side>0)title=trim(boundary_side_label(side))//' · '//title
+            end if
+            if(m%mode%itemText(0)/=title)then
+                call m%mode%removeItem(0)
+                call m%mode%insertItem(0,title)
+                call set_status_hint(m%mode,title//' · Shared edits affect every assigned patch and face.')
+            end if
+            if(id>0.and.m%mode%count()==2)call m%mode%addItem('Links')
+            if(id<=0.and.m%mode%count()==3)call m%mode%removeItem(2)
+            if(kind==1.or.page>=m%mode%count())page=0
+            call m%mode%setVisible(kind>1)
+            call m%mode%setCurrentIndex(page)
+            do i=1,size(m%pages)
+                call m%pages(i)%setVisible(i==page+1)
+            end do
+            if(page==1)then
+                call m%face%setVisible(kind==3.and.s%selected_multipatch==0)
+                call m%choice%clear()
+                do i=1,material_slots(library)
+                    if(library%items(i)%name/='')call m%choice%addItem(trim(library%items(i)%name))
+                end do
+                if(id>0)call m%choice%setCurrentText(trim(library%items(id)%name))
+                call set_status_hint(m%choice,'Choose a project material, then click Assign to use it on the target.')
+                call m%attach%setEnabled(m%choice%count()>0)
+                call m%remove%setEnabled(m%choice%count()>0)
+                call m%detach%setEnabled(id/=0)
+                call m%create%setEnabled(id>=0)
+                if(side>0)then
+                    call m%detach%setText('Clear')
+                    call set_status_hint(m%detach,'Clear the face override to inherit the volume appearance.')
+                else
+                    call m%detach%setText('Detach')
+                    call set_status_hint(m%detach,'Keep the current values as independent local properties.')
+                end if
+            else if(page==2)then
+                call sync_material_parameters(s,library%items(id)%bindings(m%channel%currentIndex()+1))
+            end if
+        end associate
+    end subroutine
+
+    subroutine sync_material_parameters(s,binding)
+        type(studio_t),intent(inout) :: s
+        integer,intent(in) :: binding
+        integer :: i,n,j
+        associate(m=>s%material,c=>s%document%patches)
+            n=0
+            if(allocated(c%design))n=c%design%model%definition_count()
+            if(allocated(m%parameter_ids))deallocate(m%parameter_ids)
+            allocate(m%parameter_ids(0:n),source=0)
+            call m%parameter%clear()
+            call m%parameter%addItem('Literal')
+            j=0
+            do i=1,n
+                if(.not.material_parameter(c%design,i))cycle
+                j=j+1
+                m%parameter_ids(j)=c%design%persistent_id(i)
+                call m%parameter%addItem(c%design%model%name(i))
+                if(m%parameter_ids(j)==binding)call m%parameter%setCurrentIndex(j)
+            end do
+            call m%link%setEnabled(j>0)
+            if(j==0)call s%status%showMessage('Create a Number in Model → Parameters to link a property.',4500)
+        end associate
+    end subroutine
+
     module procedure sync_material_strip
         integer,allocatable :: variants(:)
         character(:),allocatable :: name
-        integer :: kind,first(6),item(6),i
-        logical :: mixed(4)
+        integer :: kind,first(6),item(6),i,side,fields(appearance_fields)
+        logical :: mixed(4),editable(4)
         character(7) :: display(4)
 
         associate(m=>s%material)
@@ -1382,12 +1543,18 @@ contains
             end if
             ! Leave mixed and inherited properties blank. Only the edited field is committed.
             mixed=.false.
+            side=m%face%currentIndex()
             do i=1,size(variants)
-                call get_studio_material(s%document%scene,kind,variants(i),item(:3),item(4),item(5),item(6))
-                if(i==1)first=item
+                call get_studio_material(s%document%scene,kind,variants(i),item(:3),item(4),item(5),item(6),side)
+                fields=scene_patch_appearance(s%document%scene,kind,variants(i))
+                if(i==1)then
+                    first=item
+                    m%linked=fields(8+side)
+                end if
+                if(m%linked/=fields(8+side))m%linked=-1
                 mixed(1)=mixed(1).or.any(item(:3)/=first(:3))
                 mixed(2:)=mixed(2:).or.item(4:)/=first(4:)
-                if(all(mixed))exit
+                if(all(mixed).and.m%linked<0)exit
             end do
             display=''
             if(.not.mixed(1))write(display(1),'("#",3z2.2)')first(:3)
@@ -1398,6 +1565,10 @@ contains
 
             ! A refresh from another command must not erase a field being typed.
             m%syncing=.true.
+            call sync_material_pages(s,kind,side)
+            editable=m%linked>=0.and.(side==0.or.m%linked>0)
+            if(m%linked>0)editable(2:)=s%document%scene%library%items(m%linked)%bindings==0
+            call m%swatch%setEnabled(editable(1))
             if(display(1)/=m%displayed(1))then
                 if(mixed(1))then
                     call m%swatch%setStyleSheet('')
@@ -1407,7 +1578,7 @@ contains
             end if
             do i=1,size(m%field)
                 call m%field(i)%setPlaceholderText(merge('Mixed','Auto ',mixed(i)))
-                call m%field(i)%setEnabled(i<=2.or.kind>1)
+                call m%field(i)%setEnabled(editable(i).and.(i<=2.or.kind>1))
                 if(display(i)/=m%displayed(i))call m%field(i)%setText(trim(display(i)))
             end do
             m%displayed=display
@@ -1422,6 +1593,11 @@ contains
         logical :: changed
 
         if(edit)then
+            s%material%syncing=.true.
+            call s%material%mode%setCurrentIndex(0)
+            call s%material%face%setCurrentIndex(0)
+            call s%material%name%clear()
+            s%material%syncing=.false.
             s%material%displayed='?'
             s%material%document=s%document%document_revision
             s%material%target=[s%entity_kind,selected_patch_id(s),s%selected_multipatch]
@@ -1433,6 +1609,7 @@ contains
             if(size(variants)==0)return
             call get_studio_material(s%document%scene,kind,variants(1),rgb,opacity)
             call set_workspace_material(s,changed,error,opacity=merge(255,112,opacity<255))
+            if(len(error)>0)call refresh_edit_actions(s)
         end if
     end procedure change_material
 
@@ -1446,16 +1623,92 @@ contains
         call s%surface%setFocus()
     end subroutine
 
-    subroutine reset_material(data)
+    subroutine create_material(data)
         class(*),intent(inout),optional :: data
+        call change_library(data,'create')
+    end subroutine
+
+    subroutine assign_material(data)
+        class(*),intent(inout),optional :: data
+        call change_library(data,'assign')
+    end subroutine
+
+    subroutine remove_material(data)
+        class(*),intent(inout),optional :: data
+        call change_library(data,'remove')
+    end subroutine
+
+    subroutine detach_material(data)
+        class(*),intent(inout),optional :: data
+        call change_library(data,'detach')
+    end subroutine
+
+    subroutine link_material(data)
+        class(*),intent(inout),optional :: data
+        call change_library(data,'bind')
+    end subroutine
+
+    subroutine change_library(data,operation)
+        class(*),intent(inout),optional :: data
+        character(*),intent(in) :: operation
         type(studio_t),pointer :: s
+        integer,allocatable :: face,parameter
+        integer :: side,index
         logical :: changed
-        character(:),allocatable :: error
+        character(:),allocatable :: error,name,action,channel
 
         s=>callback_workspace(data)
         if(.not.associated(s))return
         if(.not.material_target_current(s))return
-        call set_workspace_material(s,changed,error,reset=.true.)
+        associate(m=>s%material)
+            side=m%face%currentIndex()
+            action=operation
+            select case(operation)
+            case('create')
+                name=trim(adjustl(m%name%text()))
+                if(side>0)face=side
+            case('assign','remove')
+                name=m%choice%currentText()
+                if(side>0.and.operation=='assign')face=side
+            case('detach','reset')
+                if(side>0)then
+                    action='reset'
+                    face=side
+                end if
+            case('bind')
+                if(m%linked<=0.or..not.allocated(m%parameter_ids))return
+                index=m%parameter%currentIndex()
+                if(index<0.or.index>ubound(m%parameter_ids,1))return
+                name=trim(s%document%scene%library%items(m%linked)%name)
+                parameter=m%parameter_ids(index)
+                channel=trim(material_channels(m%channel%currentIndex()+1))
+            case default
+                return
+            end select
+            call set_workspace_material(s,changed,error,action=action,name=name,face=face,channel=channel,parameter=parameter)
+            if(.not.changed)return
+            if(operation=='create')call m%name%clear()
+            if(operation/='remove')call m%mode%setCurrentIndex(0)
+        end associate
+    end subroutine
+
+    subroutine edit_material_value(s,changed,error,rgb,opacity,metallic,roughness)
+        type(studio_t),target,intent(inout) :: s
+        logical,intent(out) :: changed
+        character(:),allocatable,intent(out) :: error
+        integer,intent(in),optional :: rgb(3),opacity,metallic,roughness
+        character(:),allocatable :: name,action
+
+        if(s%material%linked>0)then
+            action='edit'
+            name=trim(s%document%scene%library%items(s%material%linked)%name)
+        end if
+        call set_workspace_material(s,changed,error,rgb,opacity,metallic,roughness,action=action,name=name)
+    end subroutine
+
+    subroutine reset_material(data)
+        class(*),intent(inout),optional :: data
+        call change_library(data,'reset')
     end subroutine
 
     subroutine choose_material_color(data)
@@ -1470,7 +1723,7 @@ contains
         if(.not.material_target_current(s))return
         color=QColorDialog_getColor(QColor(trim(s%material%displayed(1))),title='Base color',parent=s%window)
         if(.not.color%isValid().or..not.material_target_current(s))return
-        call set_workspace_material(s,changed,error,rgb=[color%r,color%g,color%b])
+        call edit_material_value(s,changed,error,rgb=[color%r,color%g,color%b])
     end subroutine
 
     subroutine finish_material_field(data)
@@ -1495,7 +1748,7 @@ contains
                 color=QColor(text)
                 error='Enter a color as #RRGGBB.'
                 if(len(text)==7.and.index(text,'#')==1.and.color%isValid())then
-                    call set_workspace_material(s,changed,error,rgb=[color%r,color%g,color%b])
+                    call edit_material_value(s,changed,error,rgb=[color%r,color%g,color%b])
                 end if
             else
                 error='Enter a whole percentage from 0 to 100.'
@@ -1504,11 +1757,11 @@ contains
                     if(status==0.and.value<=100)then
                         select case(i)
                         case(2)
-                            call set_workspace_material(s,changed,error,opacity=nint(value*255.0_dp/100))
+                            call edit_material_value(s,changed,error,opacity=nint(value*255.0_dp/100))
                         case(3)
-                            call set_workspace_material(s,changed,error,metallic=value)
+                            call edit_material_value(s,changed,error,metallic=value)
                         case default
-                            call set_workspace_material(s,changed,error,roughness=value)
+                            call edit_material_value(s,changed,error,roughness=value)
                         end select
                     end if
                 end if

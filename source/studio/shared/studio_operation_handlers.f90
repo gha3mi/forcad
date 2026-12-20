@@ -185,10 +185,10 @@ contains
                 error='Supply a nonnegative offset and a page limit from 1 to 128.'
             else
                 select case(scope)
-                case('all','objects','assemblies','meshes','frames')
+                case('all','objects','assemblies','meshes','frames','materials')
                     call inspect_scene(s,result,offset,limit,scope)
                 case default
-                    error='Choose all, objects, assemblies, meshes, frames or probe for scope.'
+                    error='Choose all, objects, assemblies, meshes, frames, materials or probe for scope.'
                 end select
             end if
         case('inspect_design')

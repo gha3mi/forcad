@@ -1,6 +1,7 @@
 module studio_viewport_geometry
     use forcad_utils, only: quad_grid_offsets
     use studio_scene, only: default_material_rgb
+    use studio_materials, only: studio_material
     use forcad_raster, only: render_grid,grid_lighting,shade_grid_colors,bounds_occluded,raster_order,prepare_raster_order
     use, intrinsic :: iso_fortran_env, only: int8,int64
     use qt, only: QColor,QPainter,QPen,Qt_NoPen
@@ -11,7 +12,7 @@ module studio_viewport_geometry
         viewport_navigation_active,viewport_thread_count
     use studio_viewport_primitives, only: screen_quad,draw_dot
     use studio_viewport_scene, only: projected_patch,corner_sample,edge_total,projected_edge_range,projected_face_axes, &
-        pick_face,pick_edge,pick_vertex
+        pick_face,pick_edge,pick_vertex,face_opacity
     use studio_viewport_mesh, only: projected_mesh_part,mesh_covered_patches,add_mesh_faces,mesh_face_color,mesh_section_color
     use studio_viewport_depth, only: viewport_depth_t,quad_may_cover_sample,viewport_image_t
     implicit none(type,external)
@@ -32,11 +33,12 @@ module studio_viewport_geometry
     type :: face_batch
         integer :: first,last
         real(dp) :: ymin,ymax
-        integer :: object=0,face=0,width=0
+        integer :: object=0,face=0,width=0,opacity=255
     end type face_batch
 
     type :: face_colors
         real(dp),allocatable :: rgb(:,:)
+        integer :: opacity=255
     end type face_colors
 
     type :: mesh_cell_selection
@@ -79,6 +81,7 @@ contains
         integer,allocatable :: mesh_first(:),face_order(:)
         integer(int64) :: grid_face_count
         integer :: batch_count,mesh_group,mesh_count,group
+        integer :: axes(2),face_counts(2),opacity
         integer :: capacity,used,transparent_count,object,part,side,primitive,counts(3),lower(2),upper(2),pixel_step
         integer :: threads,bands,band,band_height,extent(2)
         integer :: samples
@@ -130,13 +133,13 @@ contains
             associate(patch=>objects(object))
                 if(.not.cad_fill(object).or.patch%kind==1)cycle
                 if(patch%selected.and..not.s%layers(1))cycle
-                if(patch%opacity==255)cycle
-                if(patch%kind==2)then
-                    capacity=capacity+product(patch%counts(:2)-1)
-                else
-                    counts=patch%boundary_counts-1
-                    capacity=capacity+2*(counts(1)*counts(2)+(counts(1)+counts(2))*counts(3))
-                end if
+                if(patch%opaque)cycle
+                do side=1,merge(6,1,patch%kind==3)
+                    opacity=face_opacity(patch,side)
+                    if(opacity==255.or.opacity==0)cycle
+                    call projected_face_axes(patch,side,axes,face_counts)
+                    capacity=capacity+product(face_counts-1)
+                end do
             end associate
         end do
         if(s%mesh_shaded)then
@@ -221,7 +224,7 @@ contains
         has_sections=any([(allocated(parts(part)%section_faces),part=1,size(parts))])
         extent=1+(upper-lower-1)/pixel_step
         bias=0.85_dp/camera%scale
-        translucent_faces=any(objects%opacity<255).or.(size(parts)>0.and.s%mesh_view==mesh_lattice)
+        translucent_faces=allocated(shading).or.(size(parts)>0.and.s%mesh_view==mesh_lattice)
         transparent_count=0
         if(translucent_faces)then
             allocate(transparent(used))
@@ -336,7 +339,7 @@ contains
                 end if
                 if(batches(group)%object/=0)then
                     associate(batch=>batches(group),patch=>objects(batches(group)%object))
-                        if(patch%opacity/=255)cycle
+                        if(batch%opacity/=255)cycle
                         associate(b=>patch_bounds(batch%face,batch%object))
                             if(bounds_occluded(buffer,[b%lower,b%far],[b%upper,b%near],rows))cycle
                             lighting=face_lighting(s,patch,batch%face,camera%scale)
@@ -475,15 +478,18 @@ contains
             real(dp),intent(in) :: points(:,:)
             type(projected_patch),intent(in) :: patch
             integer,intent(in) :: face,object_index
-            integer :: axes(2),face_counts(2),before
+            integer :: axes(2),face_counts(2),before,alpha
 
+            alpha=255
+            if(.not.patch%opaque)alpha=face_opacity(patch,face)
+            if(alpha==0)return
             call projected_face_axes(patch,face,axes,face_counts)
             if(any(face_counts<2))return
             associate(bounds=>patch_bounds(face,object_index))
                 if(any(bounds%upper<0.0_dp).or.any(bounds%lower>[width,height]))return
             end associate
             before=used
-            if(patch%opacity==255)then
+            if(alpha==255)then
                 grid_face_count=grid_face_count+product(int(face_counts-1,int64))
             else
                 call append_face(quads,used,points,face_counts,[width,height],face,object_index,patch%selected)
@@ -496,6 +502,7 @@ contains
             batches(batch_count)%object=object_index
             batches(batch_count)%face=face
             batches(batch_count)%width=face_counts(1)
+            batches(batch_count)%opacity=alpha
         end subroutine stage_face
 
         subroutine shade_batch(index)
@@ -505,9 +512,10 @@ contains
             type(grid_lighting) :: lighting
 
             patch_id=batches(index)%object
-            if(objects(patch_id)%opacity==255)return
+            if(batches(index)%opacity==255)return
             face=batches(index)%face
             associate(patch=>objects(patch_id),colors=>shading(face,patch_id))
+                colors%opacity=batches(index)%opacity
                 lighting=face_lighting(s,patch,face,camera%scale)
                 call projected_face_axes(patch,face,axes,face_counts)
                 if(patch%kind==3)then
@@ -525,7 +533,7 @@ contains
             logical :: picked
 
             if(quad%mesh_part==0)then
-                opacity=objects(quad%object)%opacity
+                opacity=shading(quad%face,quad%object)%opacity
             else
                 associate(piece=>parts(quad%mesh_part))
                     picked=cell_selected(quad%mesh_part,quad%mesh_cell)
@@ -843,9 +851,13 @@ contains
         integer,intent(in) :: side
         real(dp),intent(in) :: scale
         type(grid_lighting) :: lighting
+        type(studio_material) :: finish
         real(dp) :: base(3),tint(3),amount
+
+        finish=patch%material
+        if(allocated(patch%faces))finish=patch%faces(side)
         base=real(default_material_rgb(:,patch%kind),dp)
-        if(all(patch%rgb>=0))base=real(patch%rgb,dp)
+        if(all(finish%rgb>=0))base=real(finish%rgb,dp)
         tint=0
         amount=0
         if(feature_selected(patch,pick_face,side))then
@@ -855,7 +867,7 @@ contains
             tint=hover_ink
             amount=0.12_dp
         end if
-        lighting=grid_lighting(scale,base,tint,amount,patch%metallic,patch%roughness)
+        lighting=grid_lighting(scale,base,tint,amount,0.01_dp*finish%metallic,0.01_dp*finish%roughness)
     end function face_lighting
 
     subroutine draw_patch_lines(s,patch,bias,scale,suppressed_edges,buffer,rows,painter)
@@ -881,14 +893,14 @@ contains
         edges=s%geometry_edges.or.wireframe
         if(patch%kind==1)then
             ink=real(default_material_rgb(:,1),dp)
-            if(all(patch%rgb>=0))ink=real(patch%rgb,dp)
+            if(all(patch%material%rgb>=0))ink=real(patch%material%rgb,dp)
             if(hover(1)>0)ink=hover_ink
             if(selected)ink=selection_ink
             width=merge(3.0_dp,2.1_dp,selected)
             if(patch%is_point)then
-                call draw_path(patch%points(:,:1),ink,patch%opacity,merge(8.0_dp,5.0_dp,selected))
+                call draw_path(patch%points(:,:1),ink,patch%material%opacity,merge(8.0_dp,5.0_dp,selected))
             else
-                call draw_path(patch%points,ink,patch%opacity,width)
+                call draw_path(patch%points,ink,patch%material%opacity,width)
             end if
             return
         end if
@@ -928,7 +940,7 @@ contains
             width=0.95_dp
             if(wireframe)then
                 ink=[165.0_dp,203.0_dp,222.0_dp]
-                if(patch%group_member.and.s%join_view%colors.and.s%join_view%group>0)ink=real(patch%rgb,dp)
+                if(patch%group_member.and.s%join_view%colors.and.s%join_view%group>0)ink=real(patch%material%rgb,dp)
             end if
             if(prehighlight)then
                 ink=hover_ink; alpha=235; width=1.55_dp

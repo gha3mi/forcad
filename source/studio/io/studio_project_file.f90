@@ -11,6 +11,8 @@ module studio_project_file
     use studio_scene, only: studio_scene_t,frame_studio_scene,clear_material_history,move_studio_scene, &
         scene_patch_appearance,restore_patch_appearance
     use studio_property_stream, only: appearance_fields,valid_appearance
+    use studio_materials, only: material_definition,material_count,material_slots,write_materials,read_materials, &
+        resolve_materials,resolve_definition,valid_links
     use studio_multipatch, only: multipatch_draft
     use studio_multipatch_stream, only: write_group,read_group
     use studio_multipatch_collection, only: multipatch_collection,count_multipatches,restore_multipatch_definitions,clear_multipatch_history
@@ -50,8 +52,8 @@ module studio_project_file
     end type patch_record
 
     character(*), parameter :: signature='ForCAD Studio project'
-    integer, parameter :: version=3,endian_marker=int(z'01020304')
-    integer, parameter :: fields_by_version(version)=[5,5,appearance_fields]
+    integer, parameter :: version=4,endian_marker=int(z'01020304')
+    integer, parameter :: fields_by_version(version)=[5,5,7,appearance_fields]
 
 contains
     subroutine reset_project_document(document,include_templates)
@@ -148,12 +150,23 @@ contains
         type(frame_collection), optional,intent(in) :: frames
         type(studio_mesh_t), allocatable, intent(in), optional :: meshes(:)
         character(:),allocatable :: staging,temporary,parent
-        integer :: unit,status,closed,templates,separator
+        integer :: unit,status,closed,templates,separator,i
+        type(material_definition) :: item
         integer(c_int) :: file
         logical :: removed
 
-        error='Could not create a temporary file next to the project.'
+        error='Select a valid project file path.'
         if(len_trim(path)==0.or.index(path,c_null_char)/=0)return
+        ! A dangling project parameter must never replace a valid file.
+        do i=1,material_slots(scene%library)
+            if(all(scene%library%items(i)%bindings==0))cycle
+            error='A material references a missing project parameter.'
+            if(.not.present(catalog))return
+            item=scene%library%items(i)
+            call resolve_definition(item,catalog%design,error)
+            if(len(error)>0)return
+        end do
+        error='Could not create a temporary file next to the project.'
         templates=0
         if(present(include_templates))templates=merge(1,0,include_templates)
         separator=last_path_separator(path)
@@ -185,14 +198,16 @@ contains
         removed=QDir_removeRecursively(staging)
     end subroutine save_studio_project
 
-    ! Use the v2 layout until the first assigned finish. An empty or deleted
-    ! slot must not upgrade a document when it is saved again.
+    ! Use the oldest layout that represents the live project. Unassigned
+    ! definitions are reusable, while deleted slots carry no material data.
     integer function document_version(scene,counts,catalog) result(number)
         type(studio_scene_t),intent(in) :: scene
         integer,intent(in) :: counts(3)
         type(studio_patch_catalog),intent(in),optional :: catalog
         integer :: kind,id
 
+        number=4
+        if(material_count(scene%library)>0)return
         number=2
         do kind=1,3
             if(.not.allocated(scene%catalog(kind)%entries))cycle
@@ -230,6 +245,10 @@ contains
         if(status/=0)return
         call write_project_design(unit,catalog,bindings,status)
         if(status/=0)return
+        if(file_version>=4)then
+            call write_materials(unit,scene%library,status)
+            if(status/=0)return
+        end if
         do kind=1,3
             do variant=1,counts(kind)
                 present_flag=merge(1,0,single_patch_available(kind,variant,catalog=catalog))
@@ -245,7 +264,7 @@ contains
                 material=scene_patch_appearance(scene,kind,variant)
                 call write_text(unit,name,status)
                 if(status/=0)return
-                if(.not.valid_appearance(kind,material))then
+                if(.not.valid_appearance(kind,material).or..not.valid_links(scene%library,material))then
                     status=1
                     return
                 end if
@@ -398,8 +417,15 @@ contains
             error='Invalid or incomplete project design.'
             call read_project_design(unit,staged,counts,status)
             if(status/=0)return
-            error='Invalid geometry or design reference in the project.'
         end if
+        if(file_version>=4)then
+            error='Invalid or incomplete material library.'
+            call read_materials(unit,scene%library,status)
+            if(status/=0)return
+            call resolve_materials(scene%library,staged%design,error)
+            if(len(error)>0)return
+        end if
+        error='Invalid geometry, design or material reference in the project.'
         done=0
         total=sum(int(counts,int64))
         do kind=1,3
@@ -481,11 +507,15 @@ contains
         end if
         call read_text(unit,record%name,status)
         if(status/=0)return
-        material=-1
+        material(6:7)=-1
+        material(8:)=0
         read(unit,iostat=status)material(:fields),record%resolution
         if(status/=0)return
         status=1
         if(.not.valid_appearance(kind,material))return
+        if(fields>=8)then
+            if(.not.valid_links(scene%library,material))return
+        end if
         if(any(record%resolution<0))return
         if(.not.indexable_shape(max(17,record%resolution(:kind))))return
         if(id>0)then

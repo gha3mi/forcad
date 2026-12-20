@@ -8,7 +8,11 @@ module forcad_test_studio_project_file
     use studio_project_file, only: save_project_document, open_project_document, reset_project_document
     use studio_single_patch, only: single_patch_name, single_patch_available
     use studio_units, only: unit_cm, unit_mm
-    use studio_scene, only: refresh_studio_scene, get_studio_material, set_studio_material
+    use studio_scene, only: refresh_studio_scene, get_studio_material, set_studio_material, &
+        scene_patch_appearance, restore_patch_appearance
+    use studio_materials, only: material_library, read_materials, write_materials, material_slots
+    use studio_parametric, only: manage_parameter
+    use studio_property_stream, only: appearance_fields
     use studio_project_stream, only: integer_units, read_text
     use studio_fortran_export, only: export_project_fortran
     implicit none
@@ -23,6 +27,9 @@ contains
         character(*), intent(in) :: output_dir
 
         type(studio_document_t) :: doc, loaded
+        type(material_library) :: definitions
+        integer :: fields(appearance_fields), binding
+        logical :: changed
         type(QTemporaryDir) :: export_folder
         character(:), allocatable :: error, project, source
         character(256) :: line
@@ -144,6 +151,75 @@ contains
         call ut%test(ti)%check(name="Out-of-range finish rejects the file without replacing the open project",group="studio_project_file", &
             res=len(error)>0.and.metallic==-1.and.roughness==0.and.all(rgb==[45,67,89]),expected=.true.)
         ti=ti+1
+
+        allocate(doc%scene%library%items(3))
+        doc%scene%library%items(1)%name='Panel'
+        doc%scene%library%items(1)%value%rgb=[41,65,112]
+        doc%scene%library%items(1)%value%roughness=44
+        doc%scene%library%items(3)%name='Trim'
+        doc%scene%library%items(3)%value%rgb=[200,55,61]
+        fields=scene_patch_appearance(doc%scene,3,id)
+        fields(8)=1
+        fields(9)=3
+        fields(14)=1
+        call restore_patch_appearance(doc%scene,3,id,fields)
+        call save_project_document(doc,project,error,remember_path=.true.)
+        if(len(error)>0)error stop error
+        doc%scene%library%items(1)%name='Renamed'
+        call ut%test(ti)%check(name="Renaming a definition alone marks the document dirty",group="studio_project_file", &
+            res=document_has_changes(doc),expected=.true.)
+        ti=ti+1
+        doc%scene%library%items(1)%name='Panel'
+        call ut%test(ti)%check(name="Restoring the original definition clears the change",group="studio_project_file", &
+            res=document_has_changes(doc),expected=.false.)
+        ti=ti+1
+        call open_project_document(loaded,project,error)
+        if(len(error)>0)error stop error
+        call ut%test(ti)%check(name="Shared patch and face assignments survive reopening",group="studio_project_file", &
+            res=scene_patch_appearance(loaded%scene,3,id),expected=fields)
+        ti=ti+1
+        if(material_slots(loaded%scene%library)/=3)error stop 'Expected stable material slots'
+        associate(items=>loaded%scene%library%items)
+            call ut%test(ti)%check(name="Named finishes keep stable IDs across a deleted slot",group="studio_project_file", &
+                res=items(1)%name=='Panel'.and.items(1)%value%roughness==44.and.items(2)%name==''.and. &
+                    items(3)%name=='Trim'.and.all(items(3)%value%rgb==[200,55,61]),expected=.true.)
+            ti=ti+1
+        end associate
+        open(newunit=unit,file=project,status='old',access='stream',form='unformatted',action='readwrite')
+        read(unit) signature,file_version,metadata,design_unit
+        inquire(unit,pos=position)
+        call read_materials(unit,definitions,status)
+        if(file_version/=4.or.status/=0)error stop 'Unexpected library record header'
+        definitions%items(3)%name=''
+        write(unit,pos=position)
+        call write_materials(unit,definitions,status)
+        if(status/=0)error stop 'Unable to stage a missing material'
+        close(unit)
+        call open_project_document(loaded,project,error)
+        call ut%test(ti)%check(name="A reference to a deleted material rejects the file atomically",group="studio_project_file", &
+            res=len(error)>0.and.all(scene_patch_appearance(loaded%scene,3,id)==fields),expected=.true.)
+        ti=ti+1
+
+        binding=0
+        call manage_parameter(doc,'create',binding,'Roughness','35','number',unit_mm,changed,error)
+        if(.not.changed)error stop error
+        binding=doc%patches%design%persistent_id(binding)
+        doc%scene%library%items(1)%bindings(3)=binding
+        doc%scene%library%items(1)%value%roughness=35
+        call save_project_document(doc,project,error)
+        if(len(error)>0)error stop error
+        doc%scene%library%items(1)%bindings(3)=huge(binding)
+        call save_project_document(doc,project,error)
+        call ut%test(ti)%check(name="An unresolved material parameter prevents saving",group="studio_project_file", &
+            res=len(error)>0,expected=.true.)
+        ti=ti+1
+        call open_project_document(loaded,project,error)
+        if(len(error)>0)error stop error
+        associate(item=>loaded%scene%library%items(1))
+            call ut%test(ti)%check(name="A named finish retains its project parameter on reopen",group="studio_project_file", &
+                res=item%bindings(3)==binding.and.item%value%roughness==35,expected=.true.)
+            ti=ti+1
+        end associate
     end subroutine run_studio_project_file_tests
 
 end module forcad_test_studio_project_file
