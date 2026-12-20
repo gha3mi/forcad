@@ -8,7 +8,7 @@ Ask the Assistant to build a new assembly to create its patches and joins togeth
 
 For a [shared material](../reference/studio.html), check the name and affected patches before approving a change. To keep other objects unchanged, ask for a new material on the selected object or a single volume face. For example, “Copy the current finish to a new material called Panel on the W max face. Set roughness to 35%.”
 
-Import a local image in [View → Material → Texture](../reference/studio.html#map-a-texture) first. Then try “Use Panel’s image on Trim. Project onto World XY and repeat every 20 by 10 model units.” For a pipe, try “Wrap the image around the Pipe frame’s Z axis. Repeat four times around and every 20 model units along the axis.” To move a pattern with a patch, try “Use box projection on Trim with Patch local.” Each patch gets its own origin and axes. For a continuous pattern across joins, use a shared frame.
+Import a local image in [View → Material → Texture](../reference/studio.html#map-a-texture) first. Then try “Use Panel’s image on Trim. Project onto World XY and repeat every 20 by 10 model units.” For a pipe, try “Wrap the image around the Pipe frame’s Z axis. Repeat four times around and every 20 model units along the axis.” To move a pattern with a patch, try “Use box projection on Trim with Patch local.” Each patch gets its own origin and axes. For a pattern that moves with an assembly, try “Project Panel across this multipatch with a shared planar frame. Use the first member as the anchor and check for seams.” The placement affects all objects using Panel.
 
 The Assistant can inspect image IDs, dimensions and placement. Material inspection omits the original file path and pixels. A viewport screenshot can show the image.
 

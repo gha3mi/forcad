@@ -5,7 +5,7 @@ module forcad_test_studio_textures
     use studio_textures, only: texture_store, load_texture, intern_texture, copy_texture, texture_exists, &
         texture_count, truncate_textures, write_textures, read_textures, texture_dimensions, move_textures, &
         prepare_textures, release_textures, texture_import, texture_storage, stage_texture_match, verify_texture_match, &
-        backup_pending, compress_import
+        backup_pending, compress_import,stage_import_backup,uses_pending_texture
     implicit none
     private
     public :: run_studio_texture_tests
@@ -147,8 +147,65 @@ contains
             res=ok .and. texture_count(store)==0 .and. texture_exists(other,1), expected=.true.)
         ti = ti + 1
         call check_texture_cache(ut,ti)
+        call check_save_backups(ut,ti,png)
         call check_large_import(ut,ti,png)
     end subroutine run_studio_texture_tests
+
+    subroutine check_save_backups(ut,ti,path)
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        character(*),intent(in) :: path
+        type(texture_import) :: pending
+        type(texture_store) :: store,loaded
+        type(QImage) :: image
+        character(:),allocatable :: error
+        integer :: i,id,unit,status,raster,backup,previous
+        logical :: ok
+
+        ! Three linked images, with only the final compression awaiting collection.
+        do i=1,3
+            image=QImage(769,513)
+            call image%fill(QColor(i*60,83,152))
+            if(.not.image%save(path))error stop 'Cannot create PNG fixture'
+            call image%delete()
+            call load_texture(path,pending,error)
+            if(len(error)/=0)error stop error
+            call intern_texture(store,pending,id,error)
+            if(len(error)/=0)error stop error
+            if(id/=i)error stop 'Expected distinct image'
+            call compress_import(pending)
+            if(i<3)call release_textures(store,[1,i],pending)
+        end do
+        call texture_storage(store,raster,previous)
+        call stage_import_backup(store,pending)
+        call texture_storage(store,raster,backup)
+        ok=backup>previous.and.previous>0.and.uses_pending_texture(store,[3]).and..not.uses_pending_texture(store,[1,2])
+        open(newunit=unit,status='scratch',access='stream',form='unformatted')
+        call write_textures(unit,store,[.true.,.true.,.true.],status)
+        rewind(unit)
+        if(status==0)call read_textures(unit,loaded,status)
+        close(unit)
+        ok=ok.and.status==0.and.texture_count(loaded)==3
+        if(ok)then
+            do i=1,3
+                ok=ok.and.all(loaded%items(i)%pixels==store%items(i)%pixels)
+            end do
+        end if
+        call ut%test(ti)%check(name='Save borrows one pending PNG alongside two earlier backups and reopens every pixel', &
+            group='studio_textures',res=ok,expected=.true.)
+        ti=ti+1
+
+        call release_textures(store,[1,2,3],pending)
+        call texture_storage(store,raster,previous)
+        ok=previous==backup.and..not.backup_pending(pending).and..not.uses_pending_texture(store,[1,2,3])
+        call release_textures(store,[1,2])
+        call prepare_textures(store,[1,2,3],error)
+        ok=ok.and.len(error)==0.and.allocated(store%items(3)%pixels)
+        if(ok)ok=all(loaded%items(3)%pixels==store%items(3)%pixels)
+        call ut%test(ti)%check(name='Post-save collection unpins the image and keeps the backup available to Undo and Redo', &
+            group='studio_textures',res=ok,expected=.true.)
+        ti=ti+1
+    end subroutine check_save_backups
 
     subroutine check_large_import(ut,ti,path)
         type(unit_tests),intent(inout) :: ut

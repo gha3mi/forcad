@@ -291,6 +291,10 @@ contains
                 '{"action":"texture","name":"A","projection":"uvw","patch_local":false}', &
                 '{"action":"texture","name":"A","projection":"box","patch_local":true,"frame":"World"}', &
                 '{"action":"texture","name":"A","projection":"box","patch_local":true,"working_frame":true}', &
+                '{"action":"texture","name":"A","projection":"box","anchor_patch":3}', &
+                '{"action":"texture","name":"A","projection":"uv","multipatch_id":1}', &
+                '{"action":"texture","name":"A","projection":"box","multipatch_id":1,"patch_local":true}', &
+                '{"action":"texture","name":"A","projection":"box","multipatch_id":1,"frame":"World"}', &
                 '{"action":"bind","name":"Panel","channel":"roughness"}', &
                 '{"action":"bind","name":"Panel","channel":"rgb","parameter":1}']
             type(QJsonObject) :: selection

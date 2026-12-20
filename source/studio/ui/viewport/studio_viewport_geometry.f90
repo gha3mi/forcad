@@ -1,9 +1,10 @@
 module studio_viewport_geometry
     use forcad_utils, only: quad_grid_offsets,coordinate_frame
-    use studio_scene, only: default_material_rgb,effective_material_id
+    use studio_scene, only: default_material_rgb,effective_material_id,texture_anchor_frame
+    use studio_viewport_transform, only: transform_drag_matches
     use studio_textures, only: texture_exists
     use studio_materials, only: studio_material
-    use forcad_raster, only: texture_binding,bind_texture,raster_light,patch_texture_frame
+    use forcad_raster, only: texture_binding,bind_texture,raster_light
     use forcad_raster, only: render_grid,grid_lighting,shade_grid_colors,bounds_occluded,raster_order,prepare_raster_order
     use, intrinsic :: iso_fortran_env, only: int8,int64
     use qt, only: QColor,QPainter,QPen,Qt_NoPen
@@ -27,6 +28,11 @@ module studio_viewport_geometry
     integer,parameter :: shared_mesh_opacity(*)=[180,233,249,253]
     integer,parameter :: dense_preview_patches=1024
     integer,parameter :: parallel_face_count=256,parallel_raster_work=150000,rows_per_band=32
+
+    type :: shared_placement
+        type(coordinate_frame) :: frame
+        logical :: ready=.false.,valid=.false.
+    end type
 
     type :: screen_bounds
         real(dp) :: lower(2),upper(2),near,far
@@ -263,7 +269,7 @@ contains
             call frame%create(extent)
             if(associated(frame%pixels))then
                 if(transparent_count>0)call index_transparent_faces()
-                if(present(stages))allocate(band_ticks(4,bands))
+                if(present(stages))allocate(band_ticks(size(stages%bands),bands))
                 !$omp parallel do default(none) schedule(dynamic,1) num_threads(threads) shared(bands,band_height,extent) reduction(.or.:failed)
                 do band=1,bands
                     call paint_band(failed,band,[(band-1)*band_height+1,min(band*band_height,extent(2))])
@@ -280,7 +286,7 @@ contains
             end if
             if(allocated(band_ticks))deallocate(band_ticks)
         end if
-        if(present(stages))allocate(band_ticks(4,1),source=0_int64)
+        if(present(stages))allocate(band_ticks(size(stages%bands),1))
         call paint_band(failed,1)
         if(present(stages))call finish_raster()
     contains
@@ -311,8 +317,12 @@ contains
                 ymin=lower(2)+(rows(1)-1)*real(pixel_step,dp)
                 ymax=lower(2)+rows(2)*real(pixel_step,dp)
             end if
-            if(present(stages))call system_clock(ticks(2))
-            call paint_opaque_faces(buffer,rows)
+            if(present(stages))then
+                call system_clock(ticks(2))
+                call paint_opaque_faces(buffer,rows,band_ticks(5:6,index))
+            else
+                call paint_opaque_faces(buffer,rows)
+            end if
             if(s%mesh_shaded.and.has_sections)call draw_sections(.false.,buffer,rows)
             do i=1,last_curve
                 if(.not.cad_fill(i).or.objects(i)%kind/=1)cycle
@@ -342,8 +352,8 @@ contains
             end if
             if(present(stages))then
                 call system_clock(ticks(5))
-                ! Each parallel iteration owns one column. No atomics or per-quad clocks.
-                band_ticks(:,index)=ticks(2:)-ticks(:4)
+                ! Each worker owns a column. Grid coverage and shading are subsets of face time.
+                band_ticks(:4,index)=ticks(2:)-ticks(:4)
             end if
         end subroutine paint_band
 
@@ -361,13 +371,15 @@ contains
             call sort_depth_indices(depths,face_order,1,batch_count)
         end subroutine order_grid_faces
 
-        subroutine paint_opaque_faces(buffer,rows)
+        subroutine paint_opaque_faces(buffer,rows,grid_ticks)
+            integer(int64),optional,intent(out) :: grid_ticks(2)
             type(viewport_depth_t),intent(inout) :: buffer
             integer,optional,intent(in) :: rows(2)
             type(raster_order),allocatable :: order
             integer :: group,index,i
             type(grid_lighting) :: lighting
 
+            if(present(grid_ticks))grid_ticks=0
             if(allocated(face_order))call prepare_raster_order(buffer,order,rows)
             do i=1,batch_count
                 group=i
@@ -386,10 +398,10 @@ contains
                             lighting=face_lighting(s,patch,batch%face,camera%scale,key,associated(batch%texture))
                             if(patch%kind==2)then
                                 call render_grid(buffer,patch%points,batch%width,rows,order,lighting, &
-                                    texture=batch%texture,images=s%document%scene%textures%items)
+                                    texture=batch%texture,images=s%document%scene%textures%items,ticks=grid_ticks)
                             else
                                 call render_grid(buffer,patch%boundary(batch%face)%points,batch%width,rows,order,lighting, &
-                                    texture=batch%texture,images=s%document%scene%textures%items)
+                                    texture=batch%texture,images=s%document%scene%textures%items,ticks=grid_ticks)
                             end if
                         end associate
                     end associate
@@ -558,37 +570,48 @@ contains
 
         ! Storage scales with visible textured faces. Bands share read-only mappings and pixels.
         subroutine bind_visible_textures()
+            type(shared_placement),allocatable :: shared(:)
             integer :: i,next,axes(2),face_counts(2),status,anchor
             type(grid_lighting) :: lighting
-            type(coordinate_frame) :: placement
-            logical :: valid
+            type(coordinate_frame) :: placement,local
+            logical :: valid,moving,drag
 
             allocate(textures(mapped_faces),stat=status)
             if(status/=0)return
             next=0
             anchor=0
             valid=.false.
+            drag=.false.
             do i=1,batch_count
                 associate(batch=>batches(i))
                     if(batch%material==0)cycle
                     associate(patch=>objects(batch%object),finish=>s%document%scene%library%items(batch%material))
-                        ! Batches are grouped by patch. Compute its frame once for all visible faces,
-                        ! independent of the display sampling grid and which faces have overrides.
-                        if(finish%mapping%patch_local)then
+                        if(finish%anchor(1)>0)then
+                            ! Resolve each shared placement just once, even when its
+                            ! anchor is hidden, off camera or belongs to several groups.
+                            if(.not.allocated(shared))then
+                                allocate(shared(size(s%document%scene%library%items)),stat=status)
+                                if(status/=0)cycle
+                                drag=transform_drag_matches(s)
+                            end if
+                            associate(entry=>shared(batch%material),a=>finish%anchor)
+                                if(.not.entry%ready)then
+                                    entry%ready=.true.
+                                    moving=.false.
+                                    if(drag.and.s%transform_drag%kind==a(1))moving=any(s%transform_drag%variants==a(2))
+                                    call resolve_placement(a,moving,entry%frame,entry%valid)
+                                end if
+                                if(.not.entry%valid)cycle
+                                placement=entry%frame
+                            end associate
+                        else if(finish%mapping%patch_local)then
+                            ! Adjacent batches share a patch, but a face can override its material.
                             if(anchor/=batch%object)then
                                 anchor=batch%object
-                                valid=.false.
-                                associate(net=>s%document%scene%catalog(patch%kind)%entries(patch%variant)%patch)
-                                    if(.not.allocated(net%controls))cycle
-                                    if(patch%moving)then
-                                        call patch_texture_frame(net%controls,net%control_counts,placement,valid,s%transform_drag%linear)
-                                        if(valid)placement%origin=preview_transform(s%transform_drag,placement%origin)
-                                    else
-                                        call patch_texture_frame(net%controls,net%control_counts,placement,valid)
-                                    end if
-                                end associate
+                                call resolve_placement([patch%kind,patch%variant],patch%moving,local,valid)
                             end if
                             if(.not.valid)cycle
+                            placement=local
                         end if
                         next=next+1
                         call projected_face_axes(patch,batch%face,axes,face_counts)
@@ -602,6 +625,19 @@ contains
                 end associate
             end do
         end subroutine bind_visible_textures
+
+        subroutine resolve_placement(anchor,moving,placement,valid)
+            integer,intent(in) :: anchor(2)
+            logical,intent(in) :: moving
+            type(coordinate_frame),intent(out) :: placement
+            logical,intent(out) :: valid
+            if(moving)then
+                call texture_anchor_frame(s%document%scene,s%document%patches,anchor,placement,valid,s%transform_drag%linear)
+                if(valid)placement%origin=preview_transform(s%transform_drag,placement%origin)
+            else
+                call texture_anchor_frame(s%document%scene,s%document%patches,anchor,placement,valid)
+            end if
+        end subroutine
 
         subroutine shade_batch(index)
             integer,intent(in) :: index

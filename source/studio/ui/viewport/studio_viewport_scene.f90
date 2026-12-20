@@ -187,7 +187,7 @@ contains
                 object%variant=0
                 object%kind=s%tool%kind
                 object%counts=grid%counts
-                object%points=project_points(s,camera,grid%points)
+                call project_points(s,camera,object%points,grid%points)
                 point_count=size(object%points,2,kind=int64)
                 object%selected=.false.
                 object%selection_marked=.false.
@@ -251,13 +251,13 @@ contains
                 end if
                 if(refined.and.kind<3)then
                     object%counts=display%entries(variant)%counts
-                    object%points=project_points(s,camera,display%entries(variant)%grids(1)%points,moving)
+                    call project_points(s,camera,object%points,display%entries(variant)%grids(1)%points,moving)
                 else if(rendering.and..not.moving.and..not.refined.and.kind>1)then
                     object%source_counts=entry%patch%sample_counts
                     object%counts=display_grid_counts(entry%patch%points,object%counts,screen_spans(i),spacing)
-                    object%points=project_display_grid(s,camera,entry%patch%points,entry%patch%sample_counts,object%counts)
+                    call project_display_grid(s,camera,object%points,entry%patch%points,entry%patch%sample_counts,object%counts)
                 else
-                    object%points=project_points(s,camera,entry%patch%points,moving)
+                    call project_points(s,camera,object%points,entry%patch%points,moving)
                 end if
                 point_count=point_count+size(object%points,2,kind=int64)
                 if(kind/=3)cycle
@@ -265,7 +265,7 @@ contains
                 if(refined)object%boundary_counts=display%entries(variant)%counts
                 do side=1,6
                     if(refined)then
-                        object%boundary(side)%points=project_points(s,camera,display%entries(variant)%grids(side)%points,moving)
+                        call project_points(s,camera,object%boundary(side)%points,display%entries(variant)%grids(side)%points,moving)
                         point_count=point_count+size(object%boundary(side)%points,2,kind=int64)
                     else
                         call copy_coarse_volume_face(object%points,object%counts,side,object%boundary(side)%points)
@@ -286,16 +286,16 @@ contains
 
         if(slot<0)then
             object%counts=s%knot_drag_grid%counts
-            object%points=project_points(s,camera,s%knot_drag_grid%points)
+            call project_points(s,camera,object%points,s%knot_drag_grid%points)
         else if(allocated(s%deformation%draft))then
             associate(d=>s%deformation%draft)
                 object%counts=d%resolution
-                object%points=project_points(s,camera,transpose(d%members(slot)%wire))
+                call project_points(s,camera,object%points,transpose(d%members(slot)%wire))
             end associate
         else
             associate(grid=>s%control_dependency_source%grids(slot))
                 object%counts=grid%counts
-                object%points=project_points(s,camera,grid%points)
+                call project_points(s,camera,object%points,grid%points)
             end associate
         end if
         if(object%kind==3)then
@@ -503,10 +503,10 @@ contains
                 controls%counts=patch%control_counts
                 controls%focused=focused
                 if(focused.and.has_controls(s))then
-                    controls%points=project_points(s,camera,s%live_scene%controls,moving)
+                    call project_points(s,camera,controls%points,s%live_scene%controls,moving)
                     controls%counts=s%live_scene%control_counts
                 else
-                    controls%points=project_points(s,camera,patch%controls,moving)
+                    call project_points(s,camera,controls%points,patch%controls,moving)
                 end if
                 if(shared.and.selection(id,kind)%member)then
                     member=findloc(s%shared_controls%members,id,dim=1)
@@ -571,7 +571,7 @@ contains
             return
         end if
         call visible_shared_controls(s,patches,visible)
-        points=project_points(s,camera,s%shared_controls%points,preview)
+        call project_points(s,camera,points,s%shared_controls%points,preview)
         if(.not.present(preview))return
         call shared_control_preview(s,moved,displacement)
         if(allocated(moved))then
@@ -653,7 +653,7 @@ contains
         end if
         associate(dependent=>s%control_dependency_preview,base=>s%control_dependency_source%member_controls)
             allocate(visible(size(dependent%ids)),source=.false.)
-            points=project_points(s,camera,dependent%points)
+            call project_points(s,camera,points,dependent%points)
             if(.not.base%valid)then
                 if(size(shared_visible)>0)visible=shared_visible(dependent%ids)
                 return
@@ -732,17 +732,17 @@ contains
         end do
     end function display_grid_counts
 
-    function project_display_grid(s,camera,points,counts,samples) result(projected)
+    subroutine project_display_grid(s,camera,projected,points,counts,samples)
         type(studio_t),intent(in) :: s
         type(viewport_camera),intent(in) :: camera
         real(dp),intent(in) :: points(:,:)
         integer,intent(in) :: counts(3),samples(3)
-        real(dp),allocatable :: projected(:,:)
+        real(dp),allocatable,intent(out) :: projected(:,:)
         integer :: i,j,k,index,node
         real(dp) :: step(3)
 
         if(all(counts==samples))then
-            projected=project_points(s,camera,points)
+            call project_points(s,camera,projected,points)
             return
         end if
         allocate(projected(3,product(samples)))
@@ -757,7 +757,7 @@ contains
                 end do
             end do
         end do
-    end function project_display_grid
+    end subroutine project_display_grid
 
     ! Resolve links once, before parallel raster bands. Most patches need no face storage.
     pure subroutine resolve_material(scene,kind,variant,object)
@@ -1827,9 +1827,9 @@ contains
         if (dimension==3) then
             if (.not.has_slice(s,counts)) return
             if (.not.show_volume_slice(s)) return
-            projected=project_points(s,camera,s%live_slice)
+            call project_points(s,camera,projected,s%live_slice)
         else
-            projected=project_points(s,camera,s%live_scene%points)
+            call project_points(s,camera,projected,s%live_scene%points)
         end if
 
         if (dimension==1) then

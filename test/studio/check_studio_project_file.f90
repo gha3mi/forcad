@@ -395,6 +395,7 @@ contains
             ti=ti+1
         end associate
         call check_field_inputs(ut,ti,loaded,project)
+        call check_spatial_fields(ut,ti)
     end subroutine check_generated_field
 
     subroutine check_field_inputs(ut,ti,doc,project)
@@ -529,6 +530,53 @@ contains
         end associate
         call check_volume_field(ut,ti,loaded,project)
     end subroutine check_field_inputs
+
+    subroutine check_spatial_fields(ut,ti)
+        use forcad_raster, only: raster_mapping,projection_planar,projection_box
+        use studio_materials, only: material_definition,append_material
+        use studio_scene, only: commit_studio_texture
+        use studio_textures, only: texture_count
+        use studio_edit_history, only: undo_document_edit,document_undo_result_t
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(studio_document_t) :: doc
+        type(document_undo_result_t) :: undo
+        type(raster_mapping) :: mapping
+        character(:),allocatable :: error
+        type(material_definition) :: item
+        character(8),parameter :: names(3)=[character(8)::'Left','Right','Separate']
+        integer :: i,number,images(3)
+        logical :: changed,ok
+
+        call reset_project_document(doc,.false.)
+        number=0
+        call manage_parameter(doc,'create',number,'Blend','0','number',unit_mm,changed,error)
+        if(.not.changed)error stop error
+        item%value%rgb=[180,180,180]
+        do i=1,3
+            item%name=names(i)
+            call append_material(doc%scene%library,item)
+            mapping%projection=merge(projection_planar,projection_box,i==1)
+            mapping%scale=[real(i,rk),2.0_rk]
+            changed=commit_studio_texture(doc%scene,doc%patches,names(i),error,mapping=mapping, &
+                field=merge('mix(u,v,Blend)  ','mix(u,1-v,Blend)',i<3))
+            if(.not.changed)error stop error
+        end do
+        ok=texture_count(doc%scene%textures)==1
+        call manage_parameter(doc,'set',number,'','0.5','number',unit_mm,changed,error)
+        if(.not.changed)error stop error
+        images=doc%scene%library%items%texture
+        call ut%test(ti)%check(name='Matching fields share the edited tile across spatial placements', &
+            group='studio_project_file',res=ok.and.images(1)==images(2).and.images(1)/=1,expected=.true.)
+        ti=ti+1
+        call ut%test(ti)%check(name='Different formulas with equal initial pixels separate when their parameter changes', &
+            group='studio_project_file',res=images(1)/=images(3).and.texture_count(doc%scene%textures)==3,expected=.true.)
+        ti=ti+1
+        call undo_document_edit(doc,undo)
+        call ut%test(ti)%check(name='One Undo recovers the original tile across all projections', &
+            group='studio_project_file',res=undo%changed.and.all(doc%scene%library%items%texture==1),expected=.true.)
+        ti=ti+1
+    end subroutine check_spatial_fields
 
     subroutine check_volume_field(ut,ti,doc,project)
         use, intrinsic :: iso_fortran_env, only: int64
@@ -852,6 +900,77 @@ contains
         call ut%test(ti)%check(name='A downgraded header cannot silently discard patch attachment', &
             group='studio_project_file',res=len(error)>0.and.loaded%scene%library%items(1)%mapping%patch_local,expected=.true.)
         ti=ti+1
+        call check_texture_anchor(ut,ti,loaded,target,project)
     end subroutine check_project_textures
+
+    subroutine check_texture_anchor(ut,ti,source,target,project)
+        use forcad, only: coordinate_frame
+        use studio_document, only: texture_placement_warning
+        use studio_scene, only: commit_studio_texture,texture_anchor_frame,studio_scene_set_visible
+        use studio_project_merge, only: merge_studio_document
+        use studio_selection, only: selection_target_t,selection_patch
+        use studio_single_patch, only: remove_single_patches,undo_single_patch
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(studio_document_t),intent(inout) :: source,target
+        character(*),intent(in) :: project
+        type(coordinate_frame) :: placement
+        character(:),allocatable :: error,warning
+        character(len('ForCAD Studio project')) :: signature
+        integer :: kind,id,anchor,unit,version
+        logical :: changed,valid
+
+        id=source%patches%patch_count(3)
+        call construct_studio_primitive(box_shape,'Frame',[1,2,3]*1.0_rk,[2,3,4]*1.0_rk,kind,anchor,error,source%patches)
+        if(len(error)>0)error stop error
+        call refresh_studio_scene(source%scene,source%patches)
+        changed=commit_studio_texture(source%scene,source%patches,'Panel',error,anchor=[kind,anchor])
+        if(.not.changed)error stop error
+        call studio_scene_set_visible(source%scene,kind,anchor,.false.,catalog=source%patches)
+        call save_project_document(source,project,error)
+        if(len(error)>0)error stop error
+        call open_project_document(source,project,error)
+        if(len(error)>0)error stop error
+        open(newunit=unit,file=project,status='old',access='stream',form='unformatted',action='read')
+        read(unit) signature,version
+        close(unit)
+        call texture_anchor_frame(source%scene,source%patches,source%scene%library%items(1)%anchor,placement,valid)
+        call ut%test(ti)%check(name='Format 12 resolves hidden anchors without making them visible',group='studio_project_file', &
+            res=version==12.and.valid.and.all(abs(placement%origin-[1,2,3])<1.0e-10_rk).and. &
+            .not.source%scene%catalog(kind)%entries(anchor)%visible.and. &
+            allocated(source%scene%catalog(kind)%entries(anchor)%patch%controls).and. &
+            .not.allocated(source%scene%catalog(kind)%entries(anchor)%patch%points),expected=.true.)
+        ti=ti+1
+        call reset_project_document(target,.false.)
+        target%model_unit=unit_mm
+        changed=merge_studio_document(target,source,error,[selection_target_t(selection_patch,id,kind)])
+        if(.not.changed)error stop error
+        associate(item=>target%scene%library%items(1))
+            call ut%test(ti)%check(name='Partial transfer captures the omitted anchor in destination units',group='studio_project_file', &
+                res=all(item%anchor==0).and..not.item%mapping%patch_local.and. &
+                all(abs(item%mapping%origin-[10,20,30])<1.0e-10_rk),expected=.true.)
+            ti=ti+1
+        end associate
+        changed=merge_studio_document(target,source,error)
+        if(.not.changed)error stop error
+        associate(item=>target%scene%library%items(3))
+            call ut%test(ti)%check(name='Full transfer remaps anchor IDs and physical tile lengths',group='studio_project_file', &
+                res=all(item%anchor==[kind,anchor+1]).and.item%mapping%patch_local.and. &
+                all(abs(item%mapping%scale-10*source%scene%library%items(1)%mapping%scale)<1.0e-10_rk),expected=.true.)
+            ti=ti+1
+        end associate
+        call remove_single_patches(reshape([kind,anchor],[2,1]),error,source%patches)
+        if(len(error)>0)error stop error
+        warning=texture_placement_warning(source,1,valid)
+        call ut%test(ti)%check(name='Deleted anchors do not rebind to another visible member',group='studio_project_file', &
+            res=.not.valid.and.index(warning,'anchor')>0,expected=.true.)
+        ti=ti+1
+        call undo_single_patch(kind,error,catalog=source%patches)
+        if(len(error)>0)error stop error
+        warning=texture_placement_warning(source,1,valid)
+        call ut%test(ti)%check(name='Restoring the anchor recovers its shared placement',group='studio_project_file', &
+            res=valid.and.len(warning)==0.and.all(source%scene%library%items(1)%anchor==[kind,anchor]),expected=.true.)
+        ti=ti+1
+    end subroutine check_texture_anchor
 
 end module forcad_test_studio_project_file

@@ -126,6 +126,7 @@ module studio_document
     public :: reset_document_session, mark_document_saved, document_has_changes, document_display_name, move_studio_document
     public :: set_document_project_directory
 
+    public :: texture_placement_warning
     public :: document_has_patch, document_patch_in_assembly, document_mesh_count, document_mesh_source_group
     public :: append_document_mesh, record_document_mesh_edit, remove_document_mesh, document_mesh_valid
     public :: document_mesh_undo_stamp,undo_document_mesh_edit,redo_document_mesh_edit,remove_construction_mesh
@@ -141,6 +142,62 @@ module studio_document
     public :: commit_document_deletion,document_deletion_undo_stamp,undo_document_deletion,redo_document_deletion
 
 contains
+
+    ! Inspect stored Core join diagnostics only at edit/inspection time. No
+    ! assumptions about member order, edge direction or matching UV axes.
+    function texture_placement_warning(document,slot,anchor_valid) result(warning)
+        use forcad, only: coordinate_frame
+        use forcad_raster, only: projection_uv,projection_uvw,projection_box,projection_triplanar
+        use studio_scene, only: texture_anchor_frame,effective_material_id
+        type(studio_document_t),intent(in) :: document
+        integer,intent(in) :: slot
+        logical,optional,intent(out) :: anchor_valid
+        character(:),allocatable :: warning
+        type(coordinate_frame) :: placement
+        logical :: valid,independent,normal_based
+        integer :: i,j
+
+        warning=''
+        if(present(anchor_valid))anchor_valid=.false.
+        if(slot<1.or.slot>material_slots(document%scene%library))return
+        associate(item=>document%scene%library%items(slot))
+            if(item%texture<=0)return
+            if(item%anchor(1)>0)then
+                call texture_anchor_frame(document%scene,document%patches,item%anchor,placement,valid)
+                if(present(anchor_valid))anchor_valid=valid
+                if(.not.valid)then
+                    warning='Texture anchor missing or degenerate. Showing the base finish. Choose a new texture frame.'
+                    return
+                end if
+            end if
+            independent=(item%mapping%patch_local.and.item%anchor(1)==0).or. &
+                any(item%mapping%projection==[projection_uv,projection_uvw])
+            normal_based=any(item%mapping%projection==[projection_box,projection_triplanar])
+        end associate
+        do i=1,count_multipatches(document%multipatches)
+            associate(group=>document%multipatches%groups(i))
+                if(.not.allocated(group%definition%joins))cycle
+                if(group%validation%valid.and..not.(independent.or.normal_based))cycle
+                do j=1,size(group%definition%joins)
+                    associate(join=>group%definition%joins(j),kind=>group%definition%kind)
+                        if(effective_material_id(document%scene,kind,join%patch_a)/=slot)cycle
+                        if(effective_material_id(document%scene,kind,join%patch_b)/=slot)cycle
+                        if(.not.group%validation%valid)then
+                            warning='Unverified texture seam. Check the multipatch interfaces.'
+                            return
+                        end if
+                        if(independent)then
+                            warning='Separate patch coordinates can leave seams. Choose a shared spatial frame.'
+                            return
+                        end if
+                        if(normal_based.and.join%continuity==0)then
+                            warning='Box or triplanar textures can change at a crease. Use planar mapping for a common projection.'
+                        end if
+                    end associate
+                end do
+            end associate
+        end do
+    end function
 
     logical function document_has_patch(document,kind,variant) result(available)
         type(studio_document_t),intent(in)::document

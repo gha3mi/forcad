@@ -310,9 +310,12 @@ contains
     end subroutine describe_finish
 
     function material_identity(s,id) result(item)
+        use studio_document, only: texture_placement_warning
         type(studio_t),intent(in) :: s
         integer,intent(in) :: id
         type(QJsonObject) :: item,bindings,texture
+        character(:),allocatable :: warning
+        logical :: valid
         integer :: i
 
         item=QJsonObject()
@@ -325,6 +328,8 @@ contains
             if(definition%texture>0)then
                 texture=QJsonObject()
                 call texture%insert('id',definition%texture)
+                warning=texture_placement_warning(s%document,id,valid)
+                if(len(warning)>0)call texture%insert('seam_warning',warning)
                 if(definition%field/='')call texture%insert('field',trim(definition%field))
                 if(allocated(definition%inputs))then
                     bindings=QJsonObject()
@@ -346,7 +351,13 @@ contains
                         call insert_numbers(texture,'offset',m%offset)
                         call texture%insert('rotation',m%rotation)
                         if(m%projection/=projection_uv)then
-                            call texture%insert('patch_local',m%patch_local)
+                            if(definition%anchor(1)>0)then
+                                call texture%insert('anchor_kind',trim(rank_names(definition%anchor(1))))
+                                call texture%insert('anchor_patch',definition%anchor(2))
+                                call texture%insert('anchor_valid',valid)
+                            else
+                                call texture%insert('patch_local',m%patch_local)
+                            end if
                             if(.not.m%patch_local)then
                                 call insert_numbers(texture,'origin',m%origin)
                                 call insert_numbers(texture,'x_direction',m%x)

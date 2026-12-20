@@ -625,7 +625,10 @@ contains
         call render_grid(self,points,width,rows,order,colors=colors)
     end subroutine shaded_grid
 
-    subroutine render_grid(self,points,width,rows,order,lighting,colors,texture,images)
+    subroutine render_grid(self,points,width,rows,order,lighting,colors,texture,images,ticks)
+        ! Optional worker-local clock ticks for coverage/fill and vertex shading respectively.
+        integer(int64),optional,intent(inout) :: ticks(2)
+        integer(int64) :: started,finished,lit_start,lit_end,shading
         type(texture_binding),optional,intent(in) :: texture
         type(raster_texture),optional,intent(in) :: images(:)
         class(face_raster),intent(inout) :: self
@@ -660,6 +663,10 @@ contains
             if(size(order%owner,1)/=self%samples.or.size(order%owner,2)/=self%extent(1))return
             if(lbound(order%owner,3)>active(1).or.ubound(order%owner,3)<active(2))return
         end if
+        if(present(ticks))then
+            shading=0
+            call system_clock(started)
+        end if
         offsets=quad_grid_offsets(width)
         ! Compute columns once per grid instead of dividing at each vertex cache miss.
         column_offsets=offsets-merge(width,0,offsets>=width)
@@ -682,6 +689,7 @@ contains
                 if(.not.bounds_may_cover_sample(self,lower,upper))cycle
                 if(.not.visible_quad(self,quad,rows,pos,lower,upper,first,last))cycle
                 if(present(lighting))then
+                    if(present(ticks))call system_clock(lit_start)
                     do k=1,4
                         slot=1+mod(vertices(k)-1,slots)
                         if(keys(slot)/=vertices(k))then
@@ -690,6 +698,10 @@ contains
                         end if
                         rgb(:,k)=cache(:,slot)
                     end do
+                    if(present(ticks))then
+                        call system_clock(lit_end)
+                        shading=shading+(lit_end-lit_start)
+                    end if
                 else
                     rgb=colors(:,vertices)
                 end if
@@ -701,6 +713,10 @@ contains
                 end if
             end do
         end do
+        if(present(ticks))then
+            call system_clock(finished)
+            ticks=ticks+[finished-started-shading,shading]
+        end if
     end subroutine render_grid
 
     pure real(dp) function depth_ceiling(lo,hi) result(ceiling)

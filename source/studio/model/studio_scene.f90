@@ -2,7 +2,8 @@
 module studio_scene
     use, intrinsic :: iso_c_binding, only: c_double
     use, intrinsic :: iso_fortran_env, only: int64
-    use forcad_raster, only: raster_light,raster_mapping,raster_texture,projection_uvw
+    use forcad, only: coordinate_frame
+    use forcad_raster, only: raster_light,raster_mapping,raster_texture,projection_uvw,patch_texture_frame
     use studio_textures, only: texture_import,texture_store,texture_count,texture_exists,intern_texture,truncate_textures, &
         prepare_textures,release_textures,move_textures
     use studio_single_patch, only: single_patch_scene, single_patch_count, single_patch_revision, read_single_patch_scene, &
@@ -53,7 +54,7 @@ module studio_scene
     end type studio_scene_t
 
     public :: effective_material,material_targets,effective_material_id,commit_studio_texture
-    public :: geometry_center,view_basis
+    public :: geometry_center,view_basis,texture_anchor_frame,prepare_texture_anchors
     public :: refresh_studio_scene, studio_scene_is_visible, studio_scene_set_visible, frame_studio_scene
     public :: studio_scene_count, studio_scene_control_position
     public :: studio_scene_set_visibility, project_patch_exists, project_geometry_targets
@@ -376,6 +377,7 @@ contains
                     associate(source=>scene%library%items(k))
                         item%texture=source%texture
                         item%mapping=source%mapping
+                        item%anchor=source%anchor
                         item%field=source%field
                         if(allocated(source%inputs))item%inputs=source%inputs
                     end associate
@@ -509,7 +511,62 @@ contains
         call push_material_edit(scene,edit)
     end function record_appearance
 
-    logical function commit_studio_texture(scene,catalog,name,error,texture,mapping,image,field) result(changed)
+    ! On load or revision change, cache only the controls of hidden anchors.
+    ! The display grid remains invalid until the user actually shows the patch.
+    subroutine prepare_texture_anchors(scene,catalog)
+        type(studio_scene_t),intent(inout) :: scene
+        type(studio_patch_catalog),optional,intent(in) :: catalog
+        type(single_patch_controls) :: controls
+        integer(int64) :: revision
+        integer :: i,kind,id
+
+        do i=1,material_slots(scene%library)
+            kind=scene%library%items(i)%anchor(1)
+            if(kind==0)cycle
+            id=scene%library%items(i)%anchor(2)
+            if(.not.scene_has_entry(scene,kind,id))cycle
+            associate(entry=>scene%catalog(kind)%entries(id))
+                if(entry%visible.or..not.single_patch_available(kind,id,catalog))cycle
+                revision=single_patch_revision(kind,id,catalog)
+                if(entry%revision==revision.and.allocated(entry%patch%controls))cycle
+                call read_single_patch_controls(kind,controls,id,catalog)
+                if(.not.controls%valid)cycle
+                entry%patch=single_patch_scene(control_counts=controls%counts)
+                call move_alloc(controls%points,entry%patch%controls)
+                entry%revision=revision
+            end associate
+        end do
+    end subroutine
+
+    ! Use current native controls even if a hidden anchor is absent from the display cache.
+    subroutine texture_anchor_frame(scene,catalog,anchor,placement,valid,linear)
+        type(studio_scene_t),intent(in) :: scene
+        type(studio_patch_catalog),intent(in) :: catalog
+        integer,intent(in) :: anchor(2)
+        type(coordinate_frame),intent(out) :: placement
+        logical,intent(out) :: valid
+        real(dp),optional,intent(in) :: linear(3,3)
+        type(single_patch_controls) :: controls
+        integer :: kind,id
+
+        valid=.false.
+        kind=anchor(1)
+        id=anchor(2)
+        if(kind<2.or.kind>3)return
+        if(.not.catalog%patch_available(kind,id))return
+        if(scene_has_entry(scene,kind,id))then
+            associate(entry=>scene%catalog(kind)%entries(id))
+                if(entry%revision==catalog%patch_revision(kind,id).and.allocated(entry%patch%controls))then
+                    call patch_texture_frame(entry%patch%controls,entry%patch%control_counts,placement,valid,linear)
+                    return
+                end if
+            end associate
+        end if
+        call read_single_patch_controls(kind,controls,id,catalog)
+        if(controls%valid)call patch_texture_frame(controls%points,controls%counts,placement,valid,linear)
+    end subroutine
+
+    logical function commit_studio_texture(scene,catalog,name,error,texture,mapping,image,field,anchor) result(changed)
         type(studio_scene_t),intent(inout) :: scene
         type(studio_patch_catalog),intent(in) :: catalog
         character(*),intent(in) :: name
@@ -518,6 +575,9 @@ contains
         type(raster_mapping),optional,intent(in) :: mapping
         class(raster_texture),optional,intent(inout) :: image
         character(*),optional,intent(in) :: field
+        integer,optional,intent(in) :: anchor(2)
+        type(coordinate_frame) :: placement
+        logical :: valid
         type(studio_property_values) :: before
         type(material_definition) :: item
         integer :: slot,n,previous
@@ -550,6 +610,16 @@ contains
             if(.not.mapping%valid())return
             item%mapping=mapping
         end if
+        if(.not.item%mapping%patch_local)item%anchor=0
+        if(present(anchor))then
+            if(any(anchor/=0))then
+                error='Select a spatial projection and a valid surface or volume anchor.'
+                if(.not.item%mapping%patch_local)return
+                call texture_anchor_frame(scene,catalog,anchor,placement,valid)
+                if(.not.valid)return
+            end if
+            item%anchor=anchor
+        end if
         volume=item%mapping%projection==projection_uvw
         ! Only an explicit formula change can add or rebind Number inputs.
         new_expression=.false.
@@ -574,7 +644,9 @@ contains
         end if
         if(len(error)>0)return
         if(previous==item%texture)then
-            if(item%field==scene%library%items(slot)%field.and.same_mapping(scene%library%items(slot)%mapping,item%mapping))return
+            associate(old=>scene%library%items(slot))
+                if(item%field==old%field.and.all(item%anchor==old%anchor).and.same_mapping(old%mapping,item%mapping))return
+            end associate
         else if(item%texture>0.and.present(texture))then
             call prepare_textures(scene%textures,[item%texture],error)
             if(len(error)>0)return
@@ -588,6 +660,7 @@ contains
             return
         end if
         scene%library%items(slot)=item
+        if(item%anchor(1)>0)call prepare_texture_anchors(scene,catalog)
         if(previous/=0.and.previous/=item%texture)call release_unused_textures(scene)
     end function commit_studio_texture
 
@@ -704,6 +777,7 @@ contains
         associate(target=>staged%target)
             if(allocated(target%library))then
                 call move_alloc(target%library%items,scene%library%items)
+                call prepare_texture_anchors(scene,catalog)
                 call release_unused_textures(scene)
             end if
             if(allocated(target%light))scene%light=target%light
@@ -824,12 +898,13 @@ contains
                     end if
                     if(.not.group%entries(variant)%visible)cycle
                     revision=single_patch_revision(kind,variant,catalog)
-                    if(group%entries(variant)%revision==revision)cycle
+                    if(group%entries(variant)%revision==revision.and.group%entries(variant)%patch%valid)cycle
                     call read_single_patch_scene(kind,group%entries(variant)%patch,variant,catalog)
                     group%entries(variant)%revision=revision
                 end do
             end associate
         end do
+        call prepare_texture_anchors(scene,catalog)
         if(studio_scene_count(scene)==0)scene%framed=.false.
         if(.not.scene%framed)call frame_studio_scene(scene)
     end subroutine refresh_studio_scene

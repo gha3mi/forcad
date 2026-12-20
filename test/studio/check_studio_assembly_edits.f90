@@ -24,6 +24,7 @@ module test_assembly
         selection_add
     use studio_document_deletion, only: delete_document_selection
     use studio_mesh_operations, only: mesh_source_t, mesh_publication_t, read_document_mesh_source, generate_document_mesh
+    use studio_scene, only: texture_anchor_frame
     use studio_multipatch, only: multipatch_draft, multipatch_join
     use studio_multipatch_collection, only: save_multipatch, count_multipatches, extend_assembly_face
     use forcad, only: coordinate_frame, make_coordinate_frame, nurbs_volume, nurbs_control_lattice, nurbs_curve, nurbs_surface
@@ -437,12 +438,28 @@ contains
             end associate
         end subroutine check_face_inheritance
 
+        subroutine attach_shared_texture(project,a,b)
+            use forcad_raster, only: raster_mapping,projection_planar
+            use studio_scene, only: refresh_studio_scene,commit_studio_material,commit_studio_texture
+            type(studio_document_t),intent(inout) :: project
+            integer,intent(in) :: a,b
+            logical :: changed
+
+            call refresh_studio_scene(project%scene,project%patches)
+            changed=commit_studio_material(project%scene,3,[a,b],catalog=project%patches,action='create',name='Grid',error=error)
+            if(.not.changed)error stop error
+            changed=commit_studio_texture(project%scene,project%patches,'Grid',error,field='u',anchor=[3,b], &
+                mapping=raster_mapping(projection=projection_planar,patch_local=.true.,scale=[0.125_rk,0.5_rk]))
+            if(.not.changed)error stop error
+        end subroutine
+
         subroutine check_mesh_split()
             type(studio_document_t),target :: project
             type(multipatch_draft) :: group
             type(mesh_source_t) :: source_
             type(mesh_publication_t) :: mesh
-            logical :: redone
+            logical :: redone,valid
+            type(coordinate_frame) :: placement
             integer(int64) :: before
             integer :: geometry_kind,a,b,group_id,child,mesh_id
             integer,allocatable :: split_members(:,:),updated(:)
@@ -462,6 +479,7 @@ contains
             group%joins=[multipatch_join(patch_a=a,side_a=2,patch_b=b,side_b=1)]
             call save_multipatch(project%multipatches,group_id,group,error,catalog=project%patches)
             call check_error()
+            call attach_shared_texture(project,a,b)
             source_=read_document_mesh_source(project,3,0,group_id,0)
             call generate_document_mesh(project,source_,[2,2,2],.true.,0,.false.,mesh,error)
             call check_error()
@@ -474,6 +492,10 @@ contains
             call check('A split across the join must report both patches', .not.any(shape(split_members)/=[2,2]))
             call check('Split reports the new member IDs', &
                 .not.any(split_members(1,:)/=[a,b]) .and. .not.any(split_members(2,:)/=[child,child+1]))
+            associate(entries=>project%scene%catalog(3)%entries,item=>project%scene%library%items(1))
+                call check('All split children inherit one anchor on the lower member', &
+                    all(entries([a,b,child,child+1])%material_id==1).and.all(item%anchor==[3,b]))
+            end associate
             call check('Split invalidates the previous mesh', .not.document_mesh_valid(project,mesh_id))
             call check('The requested upper child must be selected', &
                 child==b+1 .and. active_patch_id(3,project%patches)==child)
@@ -490,6 +512,11 @@ contains
                 mesh%id==mesh_id .and. document_mesh_count(project)==1 .and. mesh%cells==32 .and. &
                 document_mesh_valid(project,mesh_id))
             call check('Split remesh preserves conforming connectivity', allocated(project%meshes(mesh_id)%connected_cells))
+            associate(item=>project%scene%library%items(1))
+                call texture_anchor_frame(project%scene,project%patches,item%anchor,placement,valid)
+                call check('Remeshing keeps the common origin and physical tile lengths',valid.and. &
+                    all(abs(placement%origin-[1,0,0])<1.0e-12_rk).and.all(item%mapping%scale==[0.125_rk,0.5_rk]))
+            end associate
             call undo_document_edit(project,undone)
             call undo_document_edit(project,undone)
             call commit_patch_range(project,3,a,2,0.5_rk,0.5_rk,.true.,child,error,split_members)
@@ -509,6 +536,16 @@ contains
             redone=redo_document_edit(project)
             call check('One Redo restores the four-volume conforming mesh',redone.and.document_mesh_valid(project,mesh_id).and. &
                 project%meshes(mesh_id)%elements==32.and.document_undo_stamp(project)==edited)
+            group_id=0
+            group%name='Lower pair'
+            group%members=[b,a]
+            call save_multipatch(project%multipatches,group_id,group,error,catalog=project%patches)
+            call check_error()
+            associate(item=>project%scene%library%items(1))
+                call texture_anchor_frame(project%scene,project%patches,item%anchor,placement,valid)
+                call check('Overlapping groups with reversed member order keep the same anchor', &
+                    group_id==2.and.valid.and.all(item%anchor==[3,b]).and.all(abs(placement%origin-[1,0,0])<1.0e-12_rk))
+            end associate
         end subroutine check_mesh_split
 
         subroutine check_wrapped_volume()
@@ -2445,7 +2482,8 @@ contains
             real(rk),allocatable :: handles(:,:)
             real(rk),allocatable :: before(:,:)
             integer :: rank,p,id,other,g,axis
-            logical :: changed
+            type(coordinate_frame) :: placement
+            logical :: changed,valid
 
             call reset_project_document(model,.false.)
             call set_document_project_directory(model,output_dir)
@@ -2494,6 +2532,7 @@ contains
                 g=0
                 call save_multipatch(model%multipatches,g,group,error,catalog=model%patches)
                 call check_error()
+                if(p==3)call attach_shared_texture(model,id,other)
                 call begin_deformation_edit(model,p,group%members,g,edit,error)
                 call check_error()
                 handles=edit%lattice%volume%get_Xc()
@@ -2519,6 +2558,12 @@ contains
                 call apply_deformation_edit(model,edit,changed,error)
                 call check_error()
                 call check('The deformed multipatch stays valid', changed .and. model%multipatches%groups(g)%validation%valid)
+                if(p==3)then
+                    call texture_anchor_frame(model%scene,model%patches,model%scene%library%items(1)%anchor,placement,valid)
+                    call read_single_patch_controls(p,controls,other,model%patches)
+                    call check('The shared texture follows the deformed anchor before a redraw',valid.and.placement%origin(3)>0.and. &
+                        all(abs(placement%origin-controls%points(:,1))<1.0e-12_rk))
+                end if
                 call undo_document_edit(model,undone)
                 call check('Undo the multipatch deformation', undone%changed)
                 group%joins(1)%continuity=1

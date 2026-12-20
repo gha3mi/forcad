@@ -184,7 +184,7 @@ contains
         type(raster_mapping) :: mapping
         real(dp),allocatable :: pair(:)
         integer :: slot
-        integer,allocatable :: id
+        integer,allocatable :: id,group_id,anchor
 
         changed=.false.
         error='Choose a named material from inspect scope materials.'
@@ -228,12 +228,18 @@ contains
         end if
         ! Spatial projections share the current placement. Only an explicit change
         ! or switching to or from parametric UV resets it.
-        if(args%contains('frame').or.args%contains('working_frame').or.args%contains('patch_local').or. &
+        if(args%contains('multipatch_id'))then
+            group_id=args%intValue('multipatch_id')
+            if(args%contains('anchor_patch'))anchor=args%intValue('anchor_patch')
+        else if(args%contains('patch_local'))then
+            group_id=0
+        end if
+        if(args%contains('frame').or.args%contains('working_frame').or.allocated(group_id).or. &
             (args%contains('projection').and.(mapping%projection==projection_uv.or. &
             s%document%scene%library%items(slot)%mapping%projection==projection_uv)))then
             call read_coordinates(args,s%document%frames,s%document%model_unit,coordinates,error)
             if(len(error)>0)return
-            mapping%patch_local=args%boolValue('patch_local',.false.)
+            mapping%patch_local=args%boolValue('patch_local',.false.).or.args%contains('multipatch_id')
             mapping%origin=coordinates%frame%origin
             mapping%x=coordinates%frame%axes(:,1)
             mapping%y=coordinates%frame%axes(:,2)
@@ -251,9 +257,11 @@ contains
         if(args%contains('rotation'))mapping%rotation=args%doubleValue('rotation')
         if(args%contains('repeat'))mapping%repeat=args%boolValue('repeat')
         if(args%contains('field'))then
-            call set_workspace_texture(s,changed,error,label,mapping=mapping,field=args%stringValue('field'))
+            call set_workspace_texture(s,changed,error,label,mapping=mapping,field=args%stringValue('field'), &
+                multipatch_id=group_id,anchor_patch=anchor)
         else
-            call set_workspace_texture(s,changed,error,label,texture=id,mapping=mapping)
+            call set_workspace_texture(s,changed,error,label,texture=id,mapping=mapping, &
+                multipatch_id=group_id,anchor_patch=anchor)
         end if
     end subroutine set_texture_mapping
 

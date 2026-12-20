@@ -68,7 +68,7 @@ module studio_state
     ! Optional benchmark counters in system clock ticks. Concurrent bands
     ! contribute worker time, separate from the elapsed raster time.
     type,public :: viewport_stages_t
-        integer(int64) :: mesh=0,patches=0,geometry=0,raster=0,overlay=0,bands(4)=0
+        integer(int64) :: mesh=0,patches=0,geometry=0,raster=0,overlay=0,bands(6)=0
     end type viewport_stages_t
 
     type :: canvas_gesture_t

@@ -535,6 +535,7 @@ contains
             document_undo_stamp(s%document)==before)
         call check_panel_switches()
         call assembly_finish()
+        call shared_texture()
         call construct_studio_primitive(box_shape,'Overlapping neighbor',[2,0,0]*1.0_rk,[2,3,2]*1.0_rk,kind,id,error,s%document%patches)
         if(len(error)>0)error stop error
         group%members=[group%members,id]
@@ -615,6 +616,55 @@ contains
                 call check('One Undo restores both volume finishes',document_undo_stamp(s%document)==stamp.and. &
                     all(entries([a,b])%roughness==-1).and.entries(a)%metallic==80)
             end associate
+        end subroutine
+
+        subroutine shared_texture()
+            use studio_ui, only: set_workspace_texture
+            use studio_document, only: texture_placement_warning
+            use forcad_raster, only: raster_mapping,projection_planar
+            type(QJsonObject) :: request,reply,item,texture
+            character(:),allocatable :: problem
+            integer(int64) :: stamp
+            logical :: changed
+
+            call select_multipatch_group(s,g,reveal=.false.)
+            call set_workspace_material(s,changed,problem,action='create',name='Joined')
+            if(.not.changed)error stop problem
+            call set_workspace_texture(s,changed,problem,'Joined',field='u', &
+                mapping=raster_mapping(projection=projection_planar,patch_local=.true.))
+            if(.not.changed)error stop problem
+            call check('Independent patch coordinates flag a possible seam',index(texture_placement_warning(s%document,1),'seam')>0)
+            if(.not.s%material%active)call invoke_command(s,color_command)
+            call s%material%mode%setCurrentText('Texture')
+            stamp=document_undo_stamp(s%document)
+            call s%material%texture_frame%setCurrentText('Shared #'//integer_text(neighbor_id))
+            call QApplication_processEvents()
+            call check('A shared texture follows the chosen member of a volume pair', &
+                all(s%document%scene%library%items(1)%anchor==[kind,neighbor_id]).and.len(texture_placement_warning(s%document,1))==0)
+            call invoke_command(s,undo_patch_command)
+            call check('One Undo restores per-patch mapping',document_undo_stamp(s%document)==stamp.and. &
+                all(s%document%scene%library%items(1)%anchor==0))
+            request=QJsonObject()
+            call request%insert('action','texture')
+            call request%insert('name','Joined')
+            call request%insert('projection','planar')
+            call request%insert('multipatch_id',g)
+            call request%insert('anchor_patch',neighbor_id+100)
+            call execute_operation(s,'set_material',request,reply)
+            call check('A patch outside the multipatch cannot become its anchor', &
+                .not.reply%boolValue('ok').and.document_undo_stamp(s%document)==stamp)
+            call reply%delete()
+            call request%insert('anchor_patch',neighbor_id)
+            call execute_operation(s,'set_material',request,reply)
+            item=reply%objectValue('material')
+            texture=item%objectValue('texture')
+            call check('Assistant returns the shared anchor without fixed frame axes',reply%boolValue('ok').and. &
+                texture%intValue('anchor_patch')==neighbor_id.and.texture%stringValue('anchor_kind')=='volume'.and. &
+                texture%boolValue('anchor_valid').and..not.texture%contains('origin'))
+            call texture%delete()
+            call item%delete()
+            call reply%delete()
+            call request%delete()
         end subroutine
 
         subroutine check_scene_search()
@@ -1707,6 +1757,10 @@ contains
                 call check('Changing the face and back invalidates pending image import',texture_count(scene%textures)==0.and. &
                     document_undo_stamp(w%document)==before)
                 call m%mode%setCurrentText('Texture')
+                image=QImage(2,2)
+                call image%fill(QColor(192,96,60))
+                if(.not.image%save(directory//'pending.png'))error stop 'Cannot prepare pending image'
+                call image%delete()
                 call import_workspace_texture(w,path)
                 call save_pending_texture(slot)
                 call check('A decoded image reaches the shared face material',texture_count(scene%textures)==1.and. &
@@ -1715,10 +1769,6 @@ contains
                 call texture_storage(scene%textures,raster,backup)
                 call check('Large imports finish the background backup without disabling future imports', &
                     m%import_image%isEnabled().and.raster>0.and.backup>0)
-                image=QImage(2,2)
-                call image%fill(QColor(192,96,60))
-                if(.not.image%save(directory//'pending.png'))error stop 'Cannot prepare pending image'
-                call image%delete()
                 call import_workspace_texture(w,directory//'pending.png')
                 call invoke_command(w,undo_patch_command)
                 ok=document_undo_stamp(w%document)==before.and.scene%library%items(slot)%texture==0.and.m%texture%currentIndex()==0
@@ -1944,7 +1994,7 @@ contains
         end subroutine
 
         subroutine save_pending_texture(slot)
-            use studio_ui, only: save_workspace_project
+            use studio_ui, only: save_workspace_project,import_workspace_texture
             use studio_project_file, only: open_project_document
             use studio_textures, only: texture_count, texture_dimensions
             integer,intent(in) :: slot
@@ -1972,6 +2022,16 @@ contains
             if(ok)ok=saved%scene%library%items(slot)%texture==1.and.all(texture_dimensions(saved%scene%textures,1)==[768,512])
             if(ok)ok=all(saved%scene%textures%items(1)%pixels==w%document%scene%textures%items(1)%pixels)
             call check('The saved project restores the published texture and its material link exactly',ok)
+
+            call import_workspace_texture(w,directory//'pending.png')
+            if(.not.associated(w%material%job))error stop 'Expected a cancellable import'
+            call w%material%import_image%click()
+            call save_workspace_project(w,path,error)
+            call settle_texture()
+            if(len(error)==0)call open_project_document(saved,path,error)
+            ok=len(error)==0.and.texture_count(saved%scene%textures)==1.and.texture_count(w%document%scene%textures)==1
+            if(ok)ok=saved%scene%library%items(slot)%texture==1.and.document_undo_stamp(w%document)==before
+            call check('Cancelling a replacement before immediate save keeps the earlier link without creating history',ok)
         end subroutine
 
         subroutine settle_texture(stop_at_backup)

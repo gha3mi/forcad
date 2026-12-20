@@ -710,6 +710,8 @@ module studio_mcp_schema
         'Cylindrical and spherical U use turns from X toward Y. V uses local Z length or south-to-north fraction respectively. '// &
         'With a spatial projection, use frame or working_frame for one fixed placement across patches, '// &
         'or patch_local=true to follow each patch independently. Use patch_local=false for World. '// &
+        'For a shared moving frame specify multipatch_id and optionally anchor_patch (a member patch ID from inspect_assembly, '// &
+        'first member if omitted). All users of that named material follow the anchor. Omit frame, working_frame and patch_local. '// &
         'Offset in tiles, rotation in degrees CCW. Set repeat=false to clamp. '// &
         'For appearance select one patch or multipatch. '// &
         'Without action, edit unlinked appearance only. RGB and opacity are bytes (255 opaque). Metallic and roughness '// &
@@ -731,6 +733,8 @@ module studio_mcp_schema
         '"texture_id":{"type":"integer","minimum":0,"maximum":2147483647},'// &
         '"projection":{"type":"string","enum":["uv","uvw",'//spatial_maps//']},'// &
         coordinate_fields//',"patch_local":{"type":"boolean"},"repeat":{"type":"boolean"},"rotation":{"type":"number"},'// &
+        '"multipatch_id":{"type":"integer","minimum":1,"maximum":2147483647},'// &
+        '"anchor_patch":{"type":"integer","minimum":1,"maximum":2147483647},'// &
         '"scale":{"type":"array","items":{"type":"number","exclusiveMinimum":0},"minItems":2,"maxItems":2},'// &
         '"offset":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":2},'// &
         '"face":{"type":"integer","minimum":1,"maximum":6},'// &
@@ -747,12 +751,15 @@ module studio_mcp_schema
         '"required":["name"],"anyOf":[{"required":["field"]},{"required":["texture_id"]},{"required":["projection"]},{"required":["scale"]},'// &
         '{"required":["offset"]},{"required":["rotation"]},{"required":["repeat"]}],'// &
         '"propertyNames":{"enum":["action","name","field","texture_id","projection",'// &
-        '"scale","offset","rotation","repeat","frame","working_frame","patch_local"]},'//exclusive_frame//','// &
+        '"scale","offset","rotation","repeat","frame","working_frame","patch_local","multipatch_id","anchor_patch"]},'//exclusive_frame//','// &
+        '"dependentRequired":{"anchor_patch":["multipatch_id"]},'// &
         '"allOf":[{"not":{"required":["field","texture_id"]}},'// &
         '{"not":{"required":["frame","patch_local"]}},{"not":{"required":["working_frame","patch_local"]}},'// &
+        '{"not":{"required":["frame","multipatch_id"]}},{"not":{"required":["working_frame","multipatch_id"]}},'// &
+        '{"not":{"required":["patch_local","multipatch_id"]}},'// &
         '{"if":{"required":["projection"],"properties":{"projection":{"type":"string","enum":["uvw"]}}},'// &
         '"then":{"propertyNames":{"enum":["action","name","projection","field"]}}},'// &
-        '{"if":{"anyOf":[{"required":["frame"]},{"required":["working_frame"]},{"required":["patch_local"]}]},'// &
+        '{"if":{"anyOf":[{"required":["frame"]},{"required":["working_frame"]},{"required":["patch_local"]},{"required":["multipatch_id"]}]},'// &
         '"then":{"required":["projection"],'// &
         '"properties":{"projection":{"type":"string","enum":['//spatial_maps//']}}}},'// &
         '{"if":{"required":["texture_id"],"properties":{"texture_id":{"type":"integer","maximum":0}}},'// &

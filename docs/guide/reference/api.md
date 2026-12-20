@@ -145,7 +145,7 @@ call bind_texture(binding, 1, raster_mapping(projection=projection_planar, &
     patch_local=.true., scale=[6.0_real64, 6.0_real64]), [2,2], attachment=placement)
 ```
 
-Here the four corners are also the control net. For higher degrees, pass the Cartesian controls in a `(3,n)` array with U varying fastest. The counts are `[nu,nv,1]` for a surface or `[nu,nv,nw]` for a volume. Recompute the frame when the controls change and share it across all faces.
+Here the four corners are also the control net. For higher degrees, pass the Cartesian controls in a `(3,n)` array with U varying fastest. The counts are `[nu,nv,1]` for a surface or `[nu,nv,nw]` for a volume. For a moving assembly, compute the frame from one anchor patch and pass the same `attachment=placement` to each member’s `bind_texture` call. Supply each face’s own grid counts. Recompute the frame when the anchor controls change. Reuse the sampled image across frames.
 
 ## Generate a texture
 

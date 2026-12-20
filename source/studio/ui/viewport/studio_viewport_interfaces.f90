@@ -284,7 +284,7 @@ contains
                         id=merge(join%patch_a,join%patch_b,i==1)
                         if(.not.scene_patch_drawn(s,kind,id))cycle
                         associate(patch=>s%document%scene%catalog(kind)%entries(id)%patch)
-                            points=project_points(s,camera,patch%points)
+                            call project_points(s,camera,points,patch%points)
                             call paint_tensor_lines(painter,points,patch%sample_counts,[.true.,.true.,.true.],1,.true.)
                         end associate
                     end do

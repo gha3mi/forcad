@@ -270,7 +270,8 @@ contains
             open(newunit=stage_unit,file=stages,status='new',action='write',iostat=io)
             if(io/=0)call fail('Cannot create a new stage timing file')
             write(stage_unit,'(a)')'view,action,rep,frame,elapsed_ms,render_ms,mesh_projection_ms,cad_projection_ms,'// &
-                'geometry_setup_ms,raster_ms,overlay_ms,other_render_ms,band_init_ms,band_faces_ms,band_lines_ms,band_resolve_ms'
+                'geometry_setup_ms,raster_ms,overlay_ms,other_render_ms,band_init_ms,band_faces_ms,band_lines_ms,band_resolve_ms,'// &
+                'grid_coverage_ms,grid_shading_ms'
             allocate(scene%frame_stages)
         end if
         if(len(csv)==0)return
@@ -471,7 +472,7 @@ contains
         render=scene%canvas_gesture%frame_time_ms
         associate(t=>scene%frame_stages)
             wall=real([t%mesh,t%patches,t%geometry,t%raster,t%overlay],dp)*(1000.0_dp/rate)
-            write(stage_unit,'(a,",",a,2(",",i0),12(",",f0.6))')view,action,rep,i,ms,render,wall,render-sum(wall), &
+            write(stage_unit,'(a,",",a,2(",",i0),14(",",f0.6))')view,action,rep,i,ms,render,wall,render-sum(wall), &
                 real(t%bands,dp)*(1000.0_dp/rate)
         end associate
     end subroutine record_stages

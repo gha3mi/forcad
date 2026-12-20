@@ -22,6 +22,12 @@ submodule(studio_ui) studio_ui_project
         reveal_project_row, project_target_row
     use studio_workspace_selection, only: selection_mesh_records
     implicit none(type, external)
+
+    type :: project_write_t
+        type(studio_document_t),pointer :: document=>null()
+        character(:),allocatable :: path,error
+    end type project_write_t
+
 contains
     module procedure show_home
         type(QPushButton)::new_button
@@ -279,29 +285,61 @@ contains
     end procedure save_workspace_project
 
     subroutine save_tab_file(s,index,path,remember_path,error)
-        use studio_textures,only: uses_pending_texture
+        use qt,only: QThread,QThread_create
+        use studio_textures,only: uses_pending_texture,stage_import_backup
+        use studio_project_file,only: record_project_save
         type(studio_t),intent(inout),target :: s
         integer,intent(in) :: index
         character(*),intent(in) :: path
         logical,intent(in) :: remember_path
         character(:),allocatable,intent(out) :: error
-        type(studio_document_t),pointer :: document
+        type(project_write_t),target :: project
+        type(QThread) :: worker
+        logical :: linked,collect
 
         error='A project file operation is already in progress.'
         if(s%project_io_busy)return
-        document=>tab_document(s,index)
-        if(associated(s%material%job))then
-            associate(scene=>document%scene)
-                if(s%material%job%compressing.and.allocated(scene%library%items))then
-                    if(uses_pending_texture(scene%textures,scene%library%items%texture))then
-                        call wait_project_worker(s,s%material%worker)
-                        call finish_texture_import(s,shutdown=.false.)
-                    end if
-                end if
-            end associate
+        project%document=>tab_document(s,index)
+        associate(scene=>project%document%scene)
+            linked=allocated(scene%library%items)
+            if(linked)linked=any(scene%library%items%texture>0)
+            if(.not.linked)then
+                call save_project_document(project%document,path,error,remember_path)
+                return
+            end if
+            collect=.false.
+            if(associated(s%material%job))then
+                if(s%material%job%compressing)collect=uses_pending_texture(scene%textures,scene%library%items%texture)
+            end if
+            if(collect)then
+                call wait_project_worker(s,s%material%worker)
+                call stage_import_backup(scene%textures,s%material%job%image)
+            end if
+        end associate
+        ! Other linked images may lack backups under memory pressure.
+        ! Encode one at a time in the existing atomic writer, off the UI thread.
+        project%path=path
+        worker=QThread_create(write_project_worker,project)
+        if(worker%isNull())then
+            call write_project_worker(project)
+        else
+            call wait_project_worker(s,worker,start_write=.true.)
+            call worker%delete()
         end if
-        call save_project_document(document,path,error,remember_path)
+        if(collect)call finish_texture_import(s,shutdown=.false.)
+        call move_alloc(project%error,error)
+        if(len(error)==0.and.remember_path)call record_project_save(project%document,path)
     end subroutine save_tab_file
+
+    subroutine write_project_worker(data)
+        use studio_project_file,only: write_project_data
+        class(*),intent(inout),optional :: data
+
+        select type(project=>data)
+        type is(project_write_t)
+            call write_project_data(project%document,project%path,project%error)
+        end select
+    end subroutine write_project_worker
 
     function choose_project_save_path(window,document,suggestion,save_as) result(path)
         type(QMainWindow),intent(in) :: window
@@ -338,24 +376,33 @@ contains
 
     ! Keep repaints and status updates flowing without admitting another
     ! project operation, tab switch, mesh publication or import callback.
-    subroutine wait_project_worker(s,worker,reading)
+    subroutine wait_project_worker(s,worker,reading,start_write)
         use qt,only: QThread,QApplication_processEvents
         use studio_project_file,only: reading_meshes,framing_geometry
         type(studio_t),intent(inout) :: s
         type(QThread),intent(in) :: worker
         integer,optional,intent(in) :: reading
+        logical,optional,intent(in) :: start_write
         integer :: progress,previous
-        logical :: enabled,changing
+        logical :: enabled,changing,writing
 
         s%project_io_busy=.true.
-        call worker%wait(merge(150,30,present(reading)))
-        if(.not.worker%isFinished())then
+        writing=.false.
+        if(present(start_write))writing=start_write
+        if(.not.writing)call worker%wait(merge(150,30,present(reading)))
+        if(writing.or..not.worker%isFinished())then
             enabled=s%window%isEnabled()
             changing=s%project_tabs%changing
             s%project_tabs%changing=.true.
             call s%window%setEnabled(.false.)
+            ! Disabling a focused editor may finish its edit synchronously.
+            ! Start borrowing the live document only after those signals return.
+            if(writing)then
+                call worker%start()
+                call worker%wait(30)
+            end if
             previous=-huge(1)
-            if(.not.present(reading))call s%status%setProgress('Saving project · Texture')
+            if(.not.present(reading))call s%status%setProgress('Saving project · Textures')
             do while(.not.worker%isFinished())
                 if(present(reading))then
                     !$omp atomic read

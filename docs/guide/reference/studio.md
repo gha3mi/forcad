@@ -113,8 +113,11 @@ Offsets are fractions of a tile. **Turn °** rotates counterclockwise. For spati
 
 - **World** or a **named frame** keeps one projection across patches. Studio captures the frame when selected. Select it again to pick up later frame edits.
 - **Patch local** moves and rotates with each patch while keeping physical tile lengths. The first control anchors the image. U sets the X axis and V sets the XY plane. At a collapsed corner, Studio uses the next independent directions. A patch with no usable plane keeps its base finish.
+- **Shared #N** follows member patch N of a selected multipatch. Every use of the material shares that origin and orientation, even if the anchor is hidden or belongs to another group.
 
-Use a shared frame for patterns that span joins. **Patch local** restarts on every patch, so splitting or reversing a patch can change the pattern. Switching to **Surface UV** resets the frame.
+For a pattern that moves across joins, select the multipatch, choose **Planar** and pick **Shared #N** in the frame list. Choose a member whose first controls define stable directions. Reversing, splitting or reshaping that member can change the frame. If the anchor disappears or its controls no longer define a plane, the base finish remains. Restore the member or select another frame.
+
+A shared projection prevents the pattern from restarting at each patch. **Box** and **Triplanar** can still change across a crease. Check the placement hint for possible seams. Switching to **Surface UV** resets the frame.
 
 Use images you have permission to share. Studio accepts opaque PNG and JPEG files up to 64 MiB, 8,192 pixels per axis and 16,777,216 pixels total. The project reserves space for up to 1,024 image IDs and 256 MiB including filtering levels. Clearing the last link lets Studio compress the image in memory. Its ID and storage reservation stay available for Undo until the project closes. [Saving](../how-to/save-project.html) embeds only images still linked to materials.
 
@@ -132,7 +135,7 @@ Renaming the parameter updates the formula. Only independent project **Number** 
 - `frac(x)` repeats a ramp, `mix(a,b,t)` blends from a to b as t goes from 0 to 1, and `noise(x,y)` gives smooth, repeatable variation.
 - Use up to 256 characters and return a unitless intensity from 0 (black) to 1 (the material color). For a mottled gradient try `mix(u,v,noise(4*u,4*v))`.
 
-With **Tile UV**, Studio generates one 256 × 256 image. [Map it](#map-a-texture) like an imported image. Invalid edits keep the previous texture. Clear the formula to remove the field.
+With **Tile UV**, Studio samples a 256 × 256 image when the formula or its inputs change. Moving its spatial frame reuses the image. [Map it](#map-a-texture) like an imported image. Invalid edits keep the previous texture. Clear the formula to remove the field.
 
 #### Follow a volume across its faces
 

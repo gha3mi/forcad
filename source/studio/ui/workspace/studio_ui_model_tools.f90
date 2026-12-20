@@ -6,10 +6,10 @@ submodule(studio_ui) studio_ui_model_tools
     use studio_construction, only: profile_dimension,selected_coordinate_frame
     use studio_viewport_deformation, only: close_deformation_controls
     use studio_mesh_section, only: section_grid,section_fixed
-    use studio_document, only: document_mesh_valid
+    use studio_document, only: document_mesh_valid,texture_placement_warning
     use studio_scene, only: scene_patch_appearance,commit_studio_light,commit_studio_texture,release_unused_textures
     use studio_property_stream, only: appearance_fields
-    use studio_materials, only: material_channels,material_slots,material_parameter
+    use studio_materials, only: material_channels,material_slots,material_parameter,material_id
     use studio_boundary_operations, only: boundary_side_label
     use studio_edit_history, only: mesh_update_stamp
     use studio_viewport_camera, only: viewport_zoom_active
@@ -31,7 +31,7 @@ submodule(studio_ui) studio_ui_model_tools
     use studio_workspace_widgets, only: set_menu_heading
     implicit none(type, external)
     real(dp),parameter :: light_radians=acos(-1.0_dp)/180.0_dp
-    character(*),parameter :: volume_label='Volume UVW',patch_label='Patch local'
+    character(*),parameter :: volume_label='Volume UVW',patch_label='Patch local',shared_label='Shared #'
     character(80),parameter :: projection_hints(projection_uv:projection_uvw)=[character(80):: &
         'Surface UV starts a new tile on each face.', &
         'Planar uses the XY plane of the selected frame.', &
@@ -1335,15 +1335,38 @@ contains
     end procedure set_workspace_material
 
     module procedure set_workspace_texture
+        character(:),allocatable :: warning
+        integer,allocatable :: anchor(:)
+        integer :: slot
         changed=.false.
         error='Open a project to edit a texture.'
         if(s%home_active)return
-        changed=commit_studio_texture(s%document%scene,s%document%patches,name,error,texture,mapping,image,field)
+        if(present(multipatch_id))then
+            allocate(anchor(2),source=0)
+            if(multipatch_id/=0)then
+                error='Choose an existing, validated surface or volume multipatch.'
+                if(multipatch_id<1.or.multipatch_id>count_multipatches(s%document%multipatches))return
+                associate(group=>s%document%multipatches%groups(multipatch_id))
+                    if(group%definition%kind<2.or..not.group%validation%valid)return
+                    anchor=[group%definition%kind,group%definition%members(1)]
+                    if(present(anchor_patch))anchor(2)=anchor_patch
+                    error='Choose an anchor_patch ID from the selected multipatch members.'
+                    if(.not.any(group%definition%members==anchor(2)))return
+                end associate
+            end if
+        end if
+        changed=commit_studio_texture(s%document%scene,s%document%patches,name,error,texture,mapping,image,field,anchor)
         if(.not.changed)return
         call refresh_edit_actions(s)
         call sync_project_title(s)
         call s%surface%update()
-        call s%status%showMessage('Updated texture · '//trim(name),3500)
+        slot=material_id(s%document%scene%library,name)
+        warning=texture_placement_warning(s%document,slot)
+        if(len(warning)>0)then
+            call s%status%showMessage(warning,5000,warning=.true.)
+        else
+            call s%status%showMessage('Updated texture · '//trim(name),3500)
+        end if
     end procedure set_workspace_texture
 
     module procedure select_workspace_mesh_cell
@@ -1637,7 +1660,8 @@ contains
         type(coordinate_frame) :: frame
         real(dp) :: values(5)
         character(:),allocatable :: text
-        integer :: i,frame_id,dimensions(2)
+        integer :: i,frame_id,dimensions(2),group_id,member
+        logical :: valid
 
         associate(m=>s%material,images=>s%document%scene%textures,frames=>s%document%frames)
             associate(item=>s%document%scene%library%items(m%linked))
@@ -1678,10 +1702,14 @@ contains
                 call m%texture_frame%clear()
                 frame_id=merge(0,-1,item%mapping%projection==projection_uv)
                 if(item%mapping%patch_local)frame_id=frames%count()+1
+                text=texture_placement_warning(s%document,m%linked,valid)
+                if(text=='')text='Shared follows one anchor patch across all uses. Patch local follows each patch separately.'
+                call set_status_hint(m%texture_frame,text)
                 do i=0,frames%count()
-                    ! Preserve frame indices. Disambiguate names that coincide with the two special choices.
+                    ! Preserve frame indices and disambiguate names that coincide with placement choices.
                     text=frames%name_at(i)
-                    if(text==patch_label.or.text=='Stored'.or.index(text,'Frame · ')==1)text='Frame · '//text
+                    if(text==patch_label.or.text=='Stored'.or.index(text,'Frame · ')==1.or. &
+                        index(text,shared_label)==1.or.index(text,'Lost #')==1)text='Frame · '//text
                     call m%texture_frame%addItem(text)
                     if(frame_id>=0)cycle
                     frame=frames%placement_at(i)
@@ -1689,6 +1717,24 @@ contains
                         all(item%mapping%y==frame%axes(:,2)))frame_id=i
                 end do
                 call m%texture_frame%addItem(patch_label)
+                group_id=s%selected_multipatch
+                if(group_id>0.and.group_id<=count_multipatches(s%document%multipatches))then
+                    associate(group=>s%document%multipatches%groups(group_id))
+                        if(group%validation%valid.and.item%mapping%projection/=projection_uv)then
+                            do i=1,size(group%definition%members)
+                                member=group%definition%members(i)
+                                if(all(item%anchor==[group%definition%kind,member]))frame_id=m%texture_frame%count()
+                                call m%texture_frame%addItem(shared_label//integer_text(member))
+                            end do
+                        end if
+                    end associate
+                end if
+                if(item%anchor(1)>0.and.frame_id==frames%count()+1)then
+                    frame_id=m%texture_frame%count()
+                    text=shared_label//integer_text(item%anchor(2))
+                    if(.not.valid)text='Lost #'//integer_text(item%anchor(2))
+                    call m%texture_frame%addItem(text)
+                end if
                 ! A captured frame remains usable after the named frame is edited or removed.
                 if(frame_id<0)then
                     frame_id=m%texture_frame%count()
@@ -1709,7 +1755,8 @@ contains
         type(coordinate_frame) :: frame
         character(:),allocatable :: error,name
         logical :: changed
-        integer :: frame_id,texture
+        integer :: frame_id,texture,member
+        integer,allocatable :: group_id,anchor
 
         select type(s=>data)
         type is(studio_t)
@@ -1734,14 +1781,25 @@ contains
                     else
                         frame_id=m%texture_frame%currentIndex()
                     end if
-                    if(frame_id>=0.and.frame_id<=s%document%frames%count()+1)then
-                        mapping%patch_local=frame_id>s%document%frames%count()
+                    if(frame_id>=0)then
+                        member=frame_id-s%document%frames%count()-1
+                        if(member>0)then
+                            group_id=s%selected_multipatch
+                            if(group_id<1.or.group_id>count_multipatches(s%document%multipatches))return
+                            associate(members=>s%document%multipatches%groups(group_id)%definition%members)
+                                if(member>size(members))return
+                                anchor=members(member)
+                            end associate
+                        else
+                            group_id=0
+                        end if
+                        mapping%patch_local=member>=0
                         frame=s%document%frames%placement_at(merge(0,frame_id,mapping%patch_local))
                         mapping%origin=frame%origin
                         mapping%x=frame%axes(:,1)
                         mapping%y=frame%axes(:,2)
                     end if
-                    call set_workspace_texture(s,changed,error,name,mapping=mapping)
+                    call set_workspace_texture(s,changed,error,name,mapping=mapping,multipatch_id=group_id,anchor_patch=anchor)
                 end if
                 if(len(error)>0)then
                     call sync_material_strip(s)

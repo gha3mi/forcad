@@ -9,10 +9,11 @@ Reopen the file with **Project → Open**. Double-click a linked feature under *
 
 The project keeps the geometry, assemblies, meshes, [working frames](working-frame.html), units and formulas. Undo history stays in the current session. [Chats, attachments and viewport captures](../assistant/project-data.html) are stored separately.
 
-Studio saves the oldest format that preserves the project. Each referenced image is stored once without its original path or metadata. Generated textures keep their editable formula. If a linked image is still compressing, Save waits for that image and shows progress. An import that has not yet appeared on the material is excluded.
+Studio saves the oldest format that preserves the project. Each referenced image is stored once without its original path or metadata. Generated textures keep their editable formula. Saving a textured project runs in the background while editing is paused. Save includes an assigned image even if compression is still running. Cancelling an import before assignment leaves the previous image in place.
 
 | Project data | Minimum format |
 | --- | ---: |
+| [Spatial textures anchored to a multipatch member](../reference/studio.html#map-a-texture) | 12 |
 | [Patch-local spatial textures](../reference/studio.html#map-a-texture) | 11 |
 | [Volume UVW fields](../reference/studio.html#follow-a-volume-across-its-faces) | 10 |
 | [Texture formulas](../reference/studio.html#generate-a-texture-from-a-formula) linked to project parameters | 9 |
@@ -24,7 +25,7 @@ Studio saves the oldest format that preserves the project. Each referenced image
 | Local metallic or roughness values | 3 |
 | Basic project | 2 |
 
-Copying geometry between projects transfers the materials with their current values and referenced images. Frame origins and physical tile lengths convert to the destination model units. Turns, normalized spans and offsets stay unchanged. Copies use the destination project’s lighting.
+Copying geometry between projects transfers the materials with their current values and referenced images. Frame origins and physical tile lengths convert to the destination model units. Turns, normalized spans and offsets stay unchanged. Copies use the destination project’s lighting. Include the anchor patch to keep a moving texture frame. Copying only the other members captures the current placement as a fixed frame.
 
 Pasting a linked texture keeps its pixels and replaces parameter names with their current values. If the result exceeds 256 characters, Studio keeps only the image. Edits in the source project leave the copy unchanged.
 

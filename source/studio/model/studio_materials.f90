@@ -5,7 +5,7 @@ module studio_materials
     use forcad_raster, only: raster_light,raster_mapping,raster_texture,projection_uv,projection_uvw,projection_lengths
     use forcad, only: rk
     use forcad_parameters, only: field_input,valid_field_name,sample_field,field_references,rewrite_field
-    use studio_textures, only: texture_store,intern_texture
+    use studio_textures, only: texture_store,texture_count,intern_texture
     use studio_dimensions, only: studio_design_t
     use studio_project_stream, only: remaining_file_units,integer_units
     use studio_presentation_text, only: integer_text,number_text
@@ -31,6 +31,8 @@ module studio_materials
         integer :: bindings(3)=0
         integer :: texture=0
         type(raster_mapping) :: mapping
+        ! A shared frame follows a catalog patch, never a group index or display order.
+        integer :: anchor(2)=0  ! [kind, patch ID], zero for per-patch or fixed placement
         character(256) :: field=''
         type(material_input),allocatable :: inputs(:)
     end type
@@ -184,7 +186,7 @@ contains
         do i=1,min(material_slots(a),material_slots(b))
             associate(x=>a%items(i),y=>b%items(i))
                 if(x%name/=y%name.or.any(x%bindings/=y%bindings))return
-                if(x%texture/=y%texture.or.x%field/=y%field)return
+                if(x%texture/=y%texture.or.x%field/=y%field.or.any(x%anchor/=y%anchor))return
                 if(x%texture>0)then
                     if(.not.same_mapping(x%mapping,y%mapping))return
                 end if
@@ -369,13 +371,13 @@ contains
         if(len(error)==0)item%field=text
     end subroutine
 
-    ! Without a store this is a file integrity check. Check the expression and
-    ! links against the design without evaluating any pixels on load or save.
-    subroutine resolve_field(item,design,error,textures,changed)
+    ! A project read/write validates the expression and links only. During an
+    ! edit, return whether the caller needs to regenerate the shared tile.
+    subroutine resolve_field(item,design,error,resample,changed)
         type(material_definition),intent(inout) :: item
         class(studio_design_t),optional,intent(in) :: design
         character(:),allocatable,intent(out) :: error
-        type(texture_store),optional,intent(inout) :: textures
+        logical,optional,intent(out) :: resample
         logical,optional,intent(inout) :: changed
         type(field_input),allocatable :: inputs(:)
         character(256),allocatable :: names(:)
@@ -383,17 +385,18 @@ contains
         integer,allocatable :: used(:)
         integer :: i,handle
         real(rk) :: value
-        logical :: found,resample,volume
+        logical :: found,volume,edited
 
         error=''
+        if(present(resample))resample=.false.
         volume=item%mapping%projection==projection_uvw
         if(.not.allocated(item%inputs))then
-            if(.not.present(textures).and.item%field/='')then
+            if(.not.present(resample).and.item%field/='')then
                 call field_references(item%field,[field_input::],used,error,volume=volume)
             end if
             return
         end if
-        resample=.false.
+        edited=.false.
         do i=1,size(item%inputs)
             associate(link=>item%inputs(i))
                 error='Material “'//trim(item%name)//'” needs a project Number for '//trim(link%name)//'.'
@@ -404,7 +407,7 @@ contains
                 if(.not.found)return
                 name=design%model%name(handle)
                 if(name/=link%name)then
-                    if(.not.present(textures))return
+                    if(.not.present(resample))return
                     if(.not.valid_field_name(name,volume).or.len(name)>len(link%name))then
                         error='Choose a field parameter name other than u, v or pi, up to 256 characters.'
                         if(volume)error='Choose a field parameter name other than u, v, w or pi, up to 256 characters.'
@@ -414,37 +417,44 @@ contains
                     names(i)=name
                 end if
                 if(value/=link%value)then
-                    if(.not.present(textures))return
+                    if(.not.present(resample))return
                     link%value=value
-                    resample=.true.
+                    edited=.true.
                 end if
             end associate
         end do
         error=''
-        if(present(textures).and..not.resample.and..not.allocated(names))return
-        call field_arguments(item,inputs)
-        if(.not.present(textures))then
+        if(.not.present(resample))then
+            call field_arguments(item,inputs)
             call field_references(item%field,inputs,used,error,volume=volume)
             if(len(error)>0)return
             if(size(used)/=size(inputs))error='Invalid parameter links in a material field.'
             return
         end if
+        if(.not.edited.and..not.allocated(names))return
         if(allocated(names))then
+            call field_arguments(item,inputs)
             call rewrite_field(item%field,inputs,names,text,error,volume=volume)
             if(len(error)>0)return
             item%field=text
             item%inputs%name=names
-            do i=1,size(inputs)
-                inputs(i)%name=trim(names(i))
-            end do
         end if
-        if(resample)then
-            text=item%field
-            call bake_field(item,text,inputs,textures,error)
-            if(len(error)>0)return
-        end if
+        resample=edited
         if(present(changed))changed=.true.
     end subroutine
+
+    ! A different placement, color or anchor can use the same normalized
+    ! field. Equal old pixels alone do not imply equal new pixels.
+    pure logical function same_field(a,b) result(same)
+        type(material_definition),intent(in) :: a,b
+
+        same=.false.
+        if(a%field/=b%field)return
+        if((a%mapping%projection==projection_uvw).neqv.(b%mapping%projection==projection_uvw))return
+        if(size(a%inputs)/=size(b%inputs))return
+        same=all(a%inputs%parameter==b%inputs%parameter).and.all(a%inputs%name==b%inputs%name).and. &
+            all(a%inputs%value==b%inputs%value)
+    end function
 
     subroutine resolve_definition(item,design,error)
         type(material_definition),intent(inout) :: item
@@ -486,8 +496,9 @@ contains
         type(material_library),intent(inout) :: library
         class(studio_design_t),optional,intent(in) :: design
         character(:),allocatable,intent(out) :: error
-        integer :: i
-        logical :: check_fields
+        integer,allocatable :: sampled(:)
+        integer :: i,source,prior
+        logical :: check_fields,resample
         error=''
         ! A paired history entry already holds the exact field and image.
         check_fields=present(textures)
@@ -495,8 +506,32 @@ contains
         if(present(changed))changed=.false.
         do i=1,material_slots(library)
             if(check_fields.and.library%items(i)%field/='')then
-                call resolve_field(library%items(i),design,error,textures,changed)
+                resample=.false.
+                if(present(textures))then
+                    call resolve_field(library%items(i),design,error,resample,changed)
+                else
+                    call resolve_field(library%items(i),design,error)
+                end if
                 if(len(error)>0)return
+                if(resample)then
+                    ! Index only the tiles regenerated in this edit. No persistent cache.
+                    if(.not.allocated(sampled))allocate(sampled(texture_count(textures)),source=0)
+                    source=library%items(i)%texture
+                    prior=0
+                    if(source>0.and.source<=size(sampled))then
+                        prior=sampled(source)
+                        sampled(source)=i
+                    end if
+                    if(prior>0)then
+                        if(.not.same_field(library%items(i),library%items(prior)))prior=0
+                    end if
+                    if(prior>0)then
+                        library%items(i)%texture=library%items(prior)%texture
+                    else
+                        call remap_field(library%items(i),textures,error)
+                        if(len(error)>0)return
+                    end if
+                end if
             end if
             if(all(library%items(i)%bindings==0))cycle
             call resolve_definition(library%items(i),design,error)
@@ -540,12 +575,18 @@ contains
             if(status/=0)return
             if(id==0)cycle
             associate(m=>library%items(i)%mapping)
+                if(any(library%items(i)%anchor/=0))then
+                    status=1
+                    if(version<12.or..not.m%patch_local)return
+                    if(.not.valid_anchor(library%items(i)%anchor))return
+                end if
                 if(version<11.and.m%patch_local)then
                     status=1
                     return
                 end if
                 write(unit,iostat=status)m%projection,merge(1,0,m%repeat),m%scale,m%offset,m%rotation,m%origin,m%x,m%y
                 if(status==0.and.version>=11)write(unit,iostat=status)merge(1,0,m%patch_local)
+                if(status==0.and.version>=12.and.m%patch_local)write(unit,iostat=status)library%items(i)%anchor
             end associate
             if(status/=0)return
             if(version<8)cycle
@@ -561,6 +602,11 @@ contains
             if(status/=0)return
         end do
     end subroutine write_material_maps
+
+    pure logical function valid_anchor(anchor) result(ok)
+        integer,intent(in) :: anchor(2)
+        ok=all(anchor==0).or.(anchor(1)>=2.and.anchor(1)<=3.and.anchor(2)>0)
+    end function
 
     subroutine read_material_maps(unit,library,status,version)
         integer,intent(in) :: unit
@@ -590,6 +636,12 @@ contains
                 end if
                 m%patch_local=attachment==1
                 if(.not.m%valid())return
+                if(version>=12.and.m%patch_local)then
+                    read(unit,iostat=status)library%items(i)%anchor
+                    if(status/=0)return
+                    status=1
+                    if(.not.valid_anchor(library%items(i)%anchor))return
+                end if
                 if(m%projection==projection_uvw.and.version<10)return
             end associate
             library%items(i)%texture=id

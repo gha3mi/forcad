@@ -22,12 +22,12 @@ module studio_viewport_primitives
 
 contains
 
-    function project_points(s,camera,xyz,preview) result(projected)
+    subroutine project_points(s,camera,projected,xyz,preview)
         type(studio_t),intent(in) :: s
         type(viewport_camera), intent(in) :: camera
         real(dp), intent(in) :: xyz(:,:)
         logical,intent(in),optional :: preview
-        real(dp), allocatable :: projected(:,:)
+        real(dp), allocatable, intent(out) :: projected(:,:)
         integer :: point
         logical :: moving
         real(dp) :: position(3)
@@ -43,7 +43,7 @@ contains
         else
             call project_vertices(camera,xyz,projected)
         end if
-    end function project_points
+    end subroutine project_points
 
     pure function preview_transform(drag,position) result(moved)
         type(viewport_transform_t),intent(in) :: drag

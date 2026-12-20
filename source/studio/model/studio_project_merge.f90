@@ -8,6 +8,8 @@ module studio_project_merge
     use studio_multipatch_collection, only: multipatch_collection, count_multipatches, restore_multipatch_definitions
     use studio_scene, only: release_unused_textures,refresh_studio_scene, frame_studio_scene, scene_patch_appearance, restore_patch_appearance
     use forcad_raster, only: raster_mapping
+    use forcad, only: coordinate_frame
+    use studio_scene, only: texture_anchor_frame
     use studio_textures, only: texture_exists,texture_count,copy_texture,truncate_textures
     use studio_materials, only: material_slots,import_materials,valid_links,scaled_mapping
     use studio_property_stream, only: appearance_fields
@@ -38,6 +40,7 @@ contains
         type(studio_mesh_t),allocatable :: meshes(:)
         integer,allocatable :: patch_ids(:,:),assembly_ids(:),texture_ids(:)
         logical,allocatable :: used(:)
+        type(coordinate_frame),allocatable :: fixed(:)
         integer :: prior_assemblies,prior_meshes,i,rank
         real(c_double) :: scale
         logical :: was_framed
@@ -47,7 +50,7 @@ contains
         if(present(added))allocate(added(0))
         call collect_merge_targets(source,selection,targets,message)
         if(len(message)>0)return
-        call collect_material_targets(source,targets%patches,used,message)
+        call collect_material_targets(source,targets%patches,used,fixed,message)
         if(len(message)>0)return
         scale=display_length(1.0_c_double,source%model_unit,destination%model_unit)
         operation='Project import'
@@ -86,7 +89,7 @@ contains
         call record_document_merge(destination,prior_assemblies,prior_meshes,operation)
         was_framed=destination%scene%framed
         call refresh_studio_scene(destination%scene,catalog=destination%patches)
-        call restore_transferred_appearance(destination,source,patch_ids,used,texture_ids,scale)
+        call restore_transferred_appearance(destination,source,patch_ids,used,texture_ids,scale,fixed)
         if(.not.was_framed)call frame_studio_scene(destination%scene)
         if(present(added))call list_added_objects(targets,patch_ids,assembly_ids,prior_assemblies,prior_meshes,added)
         merged=.true.
@@ -345,12 +348,14 @@ contains
         end do
     end function unique_mesh_name
 
-    subroutine collect_material_targets(source,selected,used,message)
+    subroutine collect_material_targets(source,selected,used,fixed,message)
         type(studio_document_t),intent(in) :: source
         logical,intent(in) :: selected(:,:)
         logical,allocatable,intent(out) :: used(:)
+        type(coordinate_frame),allocatable,intent(out) :: fixed(:)
         character(:),allocatable,intent(out) :: message
         integer :: kind,id,i,fields(appearance_fields)
+        logical :: valid
 
         message=''
         allocate(used(material_slots(source%scene%library)),source=.false.)
@@ -367,6 +372,20 @@ contains
                     if(fields(i)>0)used(fields(i))=.true.
                 end do
             end do
+        end do
+        ! A partial copy cannot keep a reference to a foreign patch. Capture
+        ! its current placement before touching the destination.
+        do i=1,size(used)
+            if(.not.used(i))cycle
+            associate(a=>source%scene%library%items(i)%anchor)
+                if(a(1)==0)cycle
+                if(selected(a(2),a(1)))cycle
+                if(.not.allocated(fixed))allocate(fixed(size(used)))
+                call texture_anchor_frame(source%scene,source%patches,a,fixed(i),valid)
+                if(valid)cycle
+                message='Choose a valid texture anchor before copying this material.'
+                return
+            end associate
         end do
     end subroutine collect_material_targets
 
@@ -402,18 +421,35 @@ contains
         end if
     end subroutine stage_images
 
-    subroutine restore_transferred_appearance(destination,source,patch_ids,used,texture_ids,scale)
+    subroutine restore_transferred_appearance(destination,source,patch_ids,used,texture_ids,scale,fixed)
         type(studio_document_t),intent(inout) :: destination
         type(studio_document_t),intent(in) :: source
         integer,intent(in) :: patch_ids(:,:)
         logical,intent(in) :: used(:)
         integer,intent(in) :: texture_ids(:)
+        type(coordinate_frame),allocatable,intent(in) :: fixed(:)
         real(c_double),intent(in) :: scale
         integer,allocatable :: ids(:)
         integer :: rank,id,variant,fields(appearance_fields),i
 
         ! Remap each material once, including definitions shared by several faces.
         if(any(used))call import_materials(destination%scene%library,source%scene%library,used,ids,texture_ids,scale)
+        do i=1,size(used)
+            if(.not.used(i))cycle
+            associate(item=>destination%scene%library%items(ids(i)))
+                if(item%anchor(1)==0)cycle
+                variant=patch_ids(item%anchor(2),item%anchor(1))
+                if(variant>0)then
+                    item%anchor(2)=variant
+                else
+                    item%anchor=0
+                    item%mapping%patch_local=.false.
+                    item%mapping%origin=scale*fixed(i)%origin
+                    item%mapping%x=fixed(i)%axes(:,1)
+                    item%mapping%y=fixed(i)%axes(:,2)
+                end if
+            end associate
+        end do
 
         do rank=1,3
             if(.not.allocated(source%scene%catalog(rank)%entries))cycle

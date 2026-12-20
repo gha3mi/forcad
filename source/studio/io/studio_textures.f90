@@ -6,7 +6,8 @@ module studio_textures
     implicit none(type,external)
     private
     public :: texture_store,texture_count,texture_exists,load_texture,intern_texture,copy_texture,truncate_textures
-    public :: texture_storage,uses_pending_texture,stage_texture_match,verify_texture_match,backup_pending,compress_import
+    public :: texture_storage,uses_pending_texture,stage_texture_match,verify_texture_match
+    public :: stage_import_backup,backup_pending,compress_import
     public :: write_textures,read_textures,move_textures,texture_dimensions,prepare_textures,release_textures
 
     integer,parameter :: max_file=64*1024**2,max_axis=8192,max_pixels=4096**2,max_assets=1024
@@ -190,33 +191,37 @@ contains
         type(texture_import),intent(inout) :: image
 
         if(.not.allocated(image%snapshot))return
-        call cache_png(image%snapshot,image%backup,max_file)
-        deallocate(image%snapshot)
+        call cache_png(image%snapshot,image%backup,max_file,consume_snapshot=.true.)
     end subroutine
 
-    ! The slot belongs to the original document, independent of subsequent
-    ! selection, visibility, Undo, and tab changes. Never change history here.
-    subroutine finish_import_backup(store,image,used)
-        logical,intent(in) :: used(:)
+    ! A save may borrow the completed worker's PNG before final collection.
+    ! Under cache pressure collecting first would evict it and encode it twice.
+    ! The worker has stopped and ownership moves without copying the bytes.
+    subroutine stage_import_backup(store,image,used)
         type(texture_store),intent(inout) :: store
         type(texture_import),intent(inout) :: image
+        logical,optional,intent(in) :: used(:)
         integer :: id
 
         id=image%destination
         if(id<=0.or.id>texture_count(store))return
+        if(present(used))then
+            if(id>size(used))return
+        end if
         associate(entry=>store%cache(id))
             if(.not.entry%pending.or.entry%fingerprint/=image%backup%fingerprint)return
+            if(allocated(image%backup%png))then
+                if(size(image%backup%png)<=entry%bytes+texture_space(store))call move_alloc(image%backup%png,entry%png)
+            end if
+            ! Keep the pending slot pinned until the save succeeds or fails.
+            if(.not.present(used))return
             image%destination=0
             entry%pending=.false.
-            if(.not.allocated(image%backup%png))return
-            ! After an early Undo the backup replaces the raster, so the two
-            ! representations need not both fit in the remaining cache space.
-            if(size(image%backup%png)>entry%bytes+texture_space(store))return
-            call move_alloc(image%backup%png,entry%png)
+            if(.not.allocated(entry%png))return
             if(.not.used(id))store%items(id)=raster_texture()
         end associate
         call trim_backups(store)
-    end subroutine
+    end subroutine stage_import_backup
 
     ! Borrow the validated opaque ARGB32 buffer. On success the caller owns
     ! the Qt handle and must release it after consuming the pixels.
@@ -358,8 +363,9 @@ contains
     end subroutine texture_storage
 
     ! Compression is optional. On any failure keep the intact raster.
-    subroutine cache_png(pixels,entry,limit)
-        integer(c_int32_t),contiguous,intent(in) :: pixels(:,:)
+    subroutine cache_png(pixels,entry,limit,consume_snapshot)
+        integer(c_int32_t),allocatable,intent(inout) :: pixels(:,:)
+        logical,optional,intent(in) :: consume_snapshot
         type(texture_record),intent(inout) :: entry
         integer,intent(in) :: limit
         integer :: length,status
@@ -367,13 +373,18 @@ contains
         type(c_ptr) :: handle,data
 
         status=studio_texture_encode(pixels,size(pixels,1),size(pixels,2),handle,data,length)
+        ! The import already fingerprinted this snapshot. Release up to 64 MiB
+        ! before copying the encoded bytes from Qt into their permanent owner.
+        if(present(consume_snapshot))then
+            if(consume_snapshot)deallocate(pixels)
+        end if
         if(status/=0)return
         if(length>0.and.length<=min(max_file,limit))then
             allocate(entry%png(length),stat=status)
             if(status==0)then
                 call c_f_pointer(data,bytes,[length])
                 entry%png=bytes
-                entry%fingerprint=fingerprint(pixels)
+                if(allocated(pixels))entry%fingerprint=fingerprint(pixels)
             end if
         end if
         call studio_texture_free(handle)
@@ -395,7 +406,7 @@ contains
             used(ids(i))=.true.
         end do
         if(present(completed))then
-            call finish_import_backup(store,completed,used(:n))
+            call stage_import_backup(store,completed,used(:n))
             return
         end if
         available=texture_space(store)

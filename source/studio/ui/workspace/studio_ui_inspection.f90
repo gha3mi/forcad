@@ -217,7 +217,7 @@ contains
             call refresh_studio_scene(s%document%scene,catalog=s%document%patches)
             previous_counts=s%live_scene%control_counts
             associate(entry=>s%document%scene%catalog(s%entity_kind)%entries(patch_id))
-                if(entry%revision==single_patch_revision(s%entity_kind,patch_id,catalog=s%document%patches))then
+                if(entry%patch%valid.and.entry%revision==single_patch_revision(s%entity_kind,patch_id,catalog=s%document%patches))then
                     s%live_scene=entry%patch
                 else
                     call read_single_patch_scene(s%entity_kind,s%live_scene,patch_id,catalog=s%document%patches)

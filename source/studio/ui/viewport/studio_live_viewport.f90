@@ -206,7 +206,7 @@ contains
         call painter%restore()
 
         if (active_visible.and.dimension==3.and.has_slice(s,counts).and.show_volume_slice(s)) then
-            slice=project_points(s,camera,s%live_slice,preview)
+            call project_points(s,camera,slice,s%live_slice,preview)
             call paint_slice(painter,s,slice,[counts(1),counts(2),1])
         end if
         if(any(s%layers(3:4)).and..not.s%mesh_only)then
@@ -431,7 +431,7 @@ contains
         do i=1,s%extraction%handles
             associate(g=>s%extraction%guides(i))
                 if(.not.allocated(g%points))cycle
-                p=project_points(s,camera,g%points)
+                call project_points(s,camera,p,g%points)
                 if(size(p,2)==1)then
                     call draw_dot(painter,p(:2,1),6.0_dp)
                 else
@@ -456,7 +456,7 @@ contains
         character(:),allocatable :: label
         do i=1,size(draft%outlines)
             associate(o=>draft%outlines(i))
-                p=project_points(s,camera,o%points)
+                call project_points(s,camera,p,o%points)
                 rank=count(o%counts>1)
                 stride=[1,o%counts(1),product(o%counts(:2))]
                 call painter%setPen(QPen(QColor('#60d4e5'),1.2_dp))
@@ -465,7 +465,7 @@ contains
                 if(allocated(o%trim_points))then
                     call painter%setPen(QPen(QColor('#ffcc77'),1.8_dp))
                     do j=1,size(o%trim_points,3)
-                        markers=project_points(s,camera,o%trim_points(:,:,j))
+                        call project_points(s,camera,markers,o%trim_points(:,:,j))
                         call draw_dot(painter,markers(:2,1),3.0_dp)
                         call draw_dot(painter,markers(:2,2),3.0_dp)
                     end do
@@ -536,7 +536,7 @@ contains
         counts(rank)=1
         call painter%setPen(QPen(QColor('#ffcc77'),1.8_dp))
         do i=1,size(outline%sections,3)
-            points=project_points(s,camera,outline%sections(:,:,i))
+            call project_points(s,camera,points,outline%sections(:,:,i))
             call paint_tensor_lines(painter,points,counts,counts>1,1,.true.)
             if(outline%sweep)then
                 label=trim(sweep_labels(i))
@@ -968,7 +968,7 @@ contains
                 if(.not.(object%selection_marked.or.object%group_member).or.object%is_point)cycle
                 call read_physical_knot_grid(object%kind,object%variant,grid,catalog=s%document%patches,cached_only=navigating)
                 if(.not.associated(grid))cycle
-                points=project_points(s,camera,real(grid%points,dp), &
+                call project_points(s,camera,points,real(grid%points,dp), &
                     moving.and.(object%selected.or.(s%selected_multipatch>0.and.object%group_member)))
                 if(object%kind==1)then
                     if(pen_kind/=1)call painter%setPen(marker_pen)

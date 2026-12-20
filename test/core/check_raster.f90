@@ -252,6 +252,7 @@ contains
         call check_texture(ut,ti)
         call check_projections(ut,ti)
         call check_patch_attachment(ut,ti)
+        call check_shared_placement(ut,ti)
         call check_volume_projection(ut,ti)
         call band%initialize(12,7,rows=[8,9])
         call ut%test(ti)%check(name='A band entirely outside the viewport has no pixel storage', &
@@ -290,7 +291,9 @@ contains
 
     logical function matching_grid_shades(lighting) result(ok)
         use forcad_raster, only: face_raster,raster_sample_counts,grid_lighting,render_grid,shade_grid_colors
+        use, intrinsic :: iso_fortran_env, only: int64
         type(grid_lighting),intent(in) :: lighting
+        integer(int64) :: ticks(2)
         type(face_raster) :: reference,band
         integer,parameter :: width=257,height=13
         real(real64) :: grid(3,width*height)
@@ -313,7 +316,13 @@ contains
                 call reference%shaded_grid(grid,colors,width)
                 call band%initialize(12*step,7*step,5,9,pixel_step=step,rows=[2,5],sample_count=raster_sample_counts(lane))
                 call band%cover_full_frame()
-                call render_grid(band,grid,width,rows=[2,5],lighting=lighting)
+                if(step==1)then
+                    call render_grid(band,grid,width,rows=[2,5],lighting=lighting)
+                else
+                    ticks=[3_int64,7_int64]
+                    call render_grid(band,grid,width,rows=[2,5],lighting=lighting,ticks=ticks)
+                    ok=ok.and.all(ticks>=[3_int64,7_int64])
+                end if
                 do y=2,5
                     call reference%resolve_row(y,expected)
                     call band%resolve_row(y-1,pixels)
@@ -896,6 +905,58 @@ contains
             res=ok.or.valid,expected=.false.)
         ti=ti+1
     end subroutine check_patch_attachment
+
+    subroutine check_shared_placement(ut,ti)
+        use forcad_utils, only: coordinate_frame
+        use forcad_raster, only: raster_texture,raster_mapping,bind_texture,texture_binding,patch_texture_frame,projection_planar
+        use forcad_texture, only: texture_quad,map_texture_quad,texture_color
+        use forcad_parameters, only: sample_field
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(raster_texture) :: image(1)
+        type(texture_binding) :: binding
+        type(texture_quad) :: left,right
+        type(coordinate_frame) :: anchor
+        type(raster_mapping) :: mapping
+        real(real64) :: net(3,6),values(3,5),reference(3,5),t,other(3)
+        real(real64),parameter :: light(3)=[255,255,255]
+        integer :: i,pass,level
+        logical :: ok,valid
+        character(:),allocatable :: error
+
+        allocate(image(1)%pixels(16,16))
+        call sample_field('(u+v)/2',image(1)%pixels,error)
+        if(len(error)>0)error stop error
+        call image(1)%prepare()
+        mapping=raster_mapping(projection=projection_planar,scale=[8.0_real64,5.0_real64],patch_local=.true.)
+        net=reshape([0,0,0, 4,0,0, 0,4,0, 4,4,0, 8,4,0, 8,0,0],[3,6])
+        ok=.true.
+        do pass=1,2
+            if(pass==2)then
+                net=matmul(reshape([0,3,4, -5,0,0, 0,-4,3],[3,3])/5.0_real64,net)+spread([13,-7,11],2,6)
+                ! Move only the far edge. The common edge and the shared anchor stay fixed.
+                net(3,5:6)=net(3,5:6)+2
+            end if
+            call patch_texture_frame(net(:,:4),[2,2,1],anchor,valid)
+            call bind_texture(binding,1,mapping,[2,2],attachment=anchor)
+            if(.not.valid.or.binding%image/=1)error stop 'Invalid shared projection'
+            call map_texture_quad(binding,image,net(:,[1,2,4,3]),1,1,left,level)
+            call map_texture_quad(binding,image,net(:,[4,2,6,5]),1,1,right,level)
+            do i=1,5
+                t=(i-1)/4.0_real64
+                values(:,i)=texture_color(left,image(1)%pixels,[1.0_real64,t],light)
+                other=texture_color(right,image(1)%pixels,[1-t,0.0_real64],light)
+                ok=ok.and.all(values(:,i)==other)
+            end do
+            if(pass==1)reference=values
+        end do
+        call ut%test(ti)%check(name='Projected field agrees on swapped and reversed patch edges',group='forcad_raster', &
+            res=ok.and.values(1,1)<values(1,5),expected=.true.)
+        ti=ti+1
+        call ut%test(ti)%check(name='Shared tile stays in place during rigid motion and remote deformation', &
+            group='forcad_raster',res=all(reference==values),expected=.true.)
+        ti=ti+1
+    end subroutine check_shared_placement
 
     subroutine check_volume_projection(ut,ti)
         use forcad_raster, only: raster_texture,raster_mapping,texture_binding,bind_texture,projection_uvw,valid_uvw_extent

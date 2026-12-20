@@ -270,7 +270,7 @@ contains
                 end if
                 if(section_axis>0.and.mesh%kind==3)then
                     world=mesh_world_points(s,piece,transform)
-                    projected%points=project_points(s,camera,world)
+                    call project_points(s,camera,projected%points,world)
                     call build_mesh_section(world,projected%points,piece%cells,counts,lower,upper, &
                         frame,section_coordinate,s%section%positive,section_front,projected%section_faces)
                 else

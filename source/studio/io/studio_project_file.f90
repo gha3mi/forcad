@@ -10,7 +10,7 @@ module studio_project_file
     use studio_single_patch, only: studio_patch_catalog,allocate_studio_patch_catalog,stage_studio_patch, &
         install_studio_patch_catalog,studio_patch_is_staged,studio_patch_resolution,single_patch_count, &
         single_patch_available,active_patch_id,single_patch_name,copy_single_patch_geometry,single_patch_revision
-    use studio_scene, only: studio_scene_t,frame_studio_scene,clear_material_history,move_studio_scene, &
+    use studio_scene, only: studio_scene_t,frame_studio_scene,clear_material_history,move_studio_scene,prepare_texture_anchors, &
         scene_patch_appearance,restore_patch_appearance
     use studio_property_stream, only: appearance_fields,valid_appearance
     use studio_materials, only: material_definition,material_count,material_slots,write_materials,read_materials, &
@@ -35,7 +35,7 @@ module studio_project_file
     public :: save_studio_project,open_studio_project,reset_studio_project
     public :: save_project_document,open_project_document,reset_project_document
     public :: write_patch,read_patch
-    public :: read_project_data,install_project_document
+    public :: read_project_data,install_project_document,write_project_data,record_project_save
 
     integer,parameter,public :: reading_meshes=-1,framing_geometry=-2
     type,public :: project_read_t
@@ -56,9 +56,9 @@ module studio_project_file
     end type patch_record
 
     character(*), parameter :: signature='ForCAD Studio project'
-    integer, parameter :: version=11,endian_marker=int(z'01020304')
-    integer, parameter :: fields_by_version(version)=[5,5,7,appearance_fields,appearance_fields,appearance_fields, &
-        appearance_fields,appearance_fields,appearance_fields,appearance_fields,appearance_fields]
+    integer, parameter :: version=12,endian_marker=int(z'01020304')
+    ! Versions 4 onward use the same per-patch appearance record.
+    integer, parameter :: fields_by_version(version)=[5,5,7,spread(appearance_fields,1,version-3)]
 
 contains
     subroutine reset_project_document(document,include_templates)
@@ -103,10 +103,26 @@ contains
         character(:), allocatable, intent(out) :: error
         logical, intent(in), optional :: remember_path
 
+        call write_project_data(document,path,error)
+        if(len(error)/=0.or..not.present(remember_path))return
+        if(remember_path)call record_project_save(document,path)
+    end subroutine save_project_document
+
+    ! The writer only borrows a stable document. History and paths are
+    ! updated by the caller after a successful atomic replacement.
+    subroutine write_project_data(document,path,error)
+        type(studio_document_t),intent(in) :: document
+        character(*),intent(in) :: path
+        character(:),allocatable,intent(out) :: error
+
         call save_studio_project(path,document%scene,document%multipatches,document%model_unit,document%display_unit, &
             error,document%show_templates,catalog=document%patches,meshes=document%meshes,frames=document%frames)
-        if(len(error)/=0.or..not.present(remember_path))return
-        if(.not.remember_path)return
+    end subroutine write_project_data
+
+    subroutine record_project_save(document,path)
+        type(studio_document_t),intent(inout) :: document
+        character(*),intent(in) :: path
+
         if(allocated(document%project_path).and.allocated(document%project_directory))then
             if(document%project_path==path)then
                 call mark_document_saved(document)
@@ -114,7 +130,7 @@ contains
             end if
         end if
         call remember_project_path(document,path)
-    end subroutine save_project_document
+    end subroutine record_project_save
 
     subroutine remember_project_path(document,path)
         type(studio_document_t), intent(inout) :: document
@@ -262,6 +278,22 @@ contains
         if(.not.all(used).or.(file_version<8.and.size(used)==0))status=1
     end subroutine read_project_images
 
+    logical function anchor_ids_in_range(scene,counts) result(ok)
+        type(studio_scene_t),intent(in) :: scene
+        integer,intent(in) :: counts(3)
+        integer :: i
+        ! A removed patch keeps its slot. Larger IDs could alias future patches.
+        ok=.false.
+        do i=1,material_slots(scene%library)
+            associate(a=>scene%library%items(i)%anchor)
+                if(all(a==0))cycle
+                if(a(1)<2.or.a(1)>3)return
+                if(a(2)<1.or.a(2)>counts(a(1)))return
+            end associate
+        end do
+        ok=.true.
+    end function
+
     integer function image_version(scene) result(number)
         type(studio_scene_t),intent(in) :: scene
         integer :: i
@@ -270,11 +302,12 @@ contains
         do i=1,material_slots(scene%library)
             associate(item=>scene%library%items(i))
                 if(item%texture==0)cycle
-                if(item%mapping%patch_local)then
-                    number=11
+                if(item%anchor(1)>0)then
+                    number=12
                     return
                 end if
-                if(item%mapping%projection==projection_uvw)number=10
+                if(item%mapping%patch_local)number=max(number,11)
+                if(item%mapping%projection==projection_uvw)number=max(number,10)
                 if(allocated(item%inputs))then
                     number=max(number,9)
                 else if(item%field/='')then
@@ -329,6 +362,7 @@ contains
         counts=[(single_patch_count(kind,catalog=catalog),kind=1,3)]
         selection=[(active_patch_id(kind,catalog=catalog),kind=1,3)]
         file_version=document_version(scene,counts,catalog)
+        if(.not.anchor_ids_in_range(scene,counts))return
         fields=fields_by_version(file_version)
         write(unit,iostat=status)signature,file_version,endian_marker,storage_size(0),storage_size(0.0_rk), &
             storage_size(0.0_c_double),units_id,display_unit,templates,counts,selection,count_multipatches(collection)
@@ -472,6 +506,7 @@ contains
         end do
         call clear_material_history(scene)
         call move_studio_scene(project%scene,scene)
+        call prepare_texture_anchors(scene,catalog)
         units_id=project%units
         display_unit=project%display
         if(present(include_templates))include_templates=project%templates==1
@@ -530,6 +565,7 @@ contains
             error='Invalid or incomplete project texture or mapping.'
             call read_project_images(unit,scene,file_version,status)
             if(status/=0)return
+            if(.not.anchor_ids_in_range(scene,counts))return
         end if
         call resolve_materials(scene%library,staged%design,error,validate=.true.)
         if(len(error)>0)return

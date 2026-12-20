@@ -471,6 +471,7 @@ contains
                 text=text//field(args,'texture_id','Project image')
             end if
             text=text//field(args,'projection')//field(args,'patch_local')//field(args,'frame')//field(args,'working_frame')// &
+                field(args,'multipatch_id','Multipatch')//field(args,'anchor_patch','Anchor patch')// &
                 field(args,'scale','Tile size')//field(args,'offset','Offset in tiles')//field(args,'rotation','Degrees')//field(args,'repeat')
             return
         case('detach')
