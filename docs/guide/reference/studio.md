@@ -86,7 +86,7 @@ Press **Enter** or leave a field to update the view. Camera changes stay in the 
 
 Select a patch or multipatch in **Scene** and choose **View → Material**. Click the color swatch or enter `#RRGGBB`. **Opacity** ranges from 0% (transparent) to 100% (opaque).
 
-For shaded surfaces and volumes, set **Metallic** from 0% (nonmetal) to 100% (metal). Lower **Roughness** for sharper highlights or raise it for softer reflections. With both fields set to **Auto**, CAD shading is active until a [project light](#adjust-project-lighting) or [environment](#light-the-model-with-a-sky) contributes or [HDR output](#adjust-hdr-output) is enabled. Setting one uses 0% metallic or 50% roughness for the other until you edit it.
+For shaded surfaces and volumes, set **Metallic** from 0% (nonmetal) to 100% (metal). Lower **Roughness** for sharper highlights or raise it for softer reflections. With both fields set to **Auto**, Studio uses CAD shading until you enable [surface detail](#adjust-surface-detail) or [HDR output](#adjust-hdr-output), or a [project light](#adjust-project-lighting) or [environment](#light-the-model-with-a-sky) contributes. Setting one uses 0% metallic or 50% roughness for the other until you edit it.
 
 Press **Enter** or leave a field to finish an edit. **Mixed** means that members have different values. Changing one field leaves the others alone. Each edit takes one **Undo**.
 
@@ -97,7 +97,7 @@ Select a surface, volume or multipatch. Choose **View → Material**, then **Lib
 - **New** copies the current values into a named material and assigns it. Enter a unique name first.
 - **Assign** uses an existing material. Editing **Shared** values updates every patch and face using it. For members with different links, assign a common material or detach them before editing.
 - To rename a material, select it, enter a new name and click the pencil. Assignments and parameter links stay intact.
-- **Detach** keeps the current color and finish locally and removes the texture. **Remove** deletes an unused library entry.
+- **Detach** keeps the current base color, opacity, metallic and roughness locally. The texture, maps and optical settings stay with the named material. **Remove** deletes an unused library entry.
 - For a single volume, select **Whole** or one of its six faces in **Library**. A face override takes precedence over the whole volume. **Clear** restores inheritance on that face. **Reset** on the whole object also clears its face overrides.
 
 When a volume splits, its exterior keeps the original face materials. Each new cut face inherits its volume’s material, including on connected patches. Reversing U, V or W keeps the finish on the same physical face. An extracted boundary surface takes the face finish, while an interior section takes the volume finish.
@@ -155,6 +155,30 @@ In **View → Material → Field**, select **Volume UVW** and enter `mix(u,v,w)`
 - Studio samples all six faces when the formula or a referenced Number changes. The field follows the patch without a projection frame, wrapping or tile controls.
 - Coordinates restart on each volume. For one pattern across a multipatch, use **Tile UV** with a shared planar or other spatial projection.
 - To return to **Tile UV**, remove any reference to the W coordinate first. If a tile uses a Number called `W`, rename it before switching to **Volume UVW**.
+
+### Adjust surface detail
+
+Select a shaded surface or volume with a [named material](#share-a-material) and choose **View → Material → Detail**. Changes apply to every patch and face sharing that material.
+
+Use **Amount %** for optical properties. These work without an image.
+
+- **Specular** adjusts the reflection of a nonmetal seen straight on. The range from 0% to 100% corresponds to 0% to 4% reflectance.
+- **Anisotropy** stretches direct highlights along the texture tangent as you increase it from zero.
+- **Clearcoat** adds a glossy outer layer. At zero the base finish is uncovered.
+
+To vary roughness across a face without importing an image, enter `0.2+0.6*u` in [Field](#generate-a-texture-from-a-formula). In **Detail**, turn off **Texture color**, select **Roughness map** and choose **Luminance**. At **Scale** 1, roughness runs from 20% to 80% across the tile. The base color stays unchanged. Select **Off** to return to the shared roughness value.
+
+All maps use the same [image or field and placement](#map-a-texture). For a packed image, you can assign **Green** to roughness and **Blue** to metallic. The numeric channels use byte values divided by 255. Fields supply linear intensities. **Luminance** combines red, green and blue with weights 0.2126, 0.7152 and 0.0722. Keep **Texture color** on only if the image should also tint the base color.
+
+| Map | Effect of **Scale** (0 to 100, default 1) |
+| --- | --- |
+| **Roughness**, **Metallic** | Replace the shared value with the selected channel times the scale, capped at 1. |
+| **Opacity** | Multiply the shared opacity by the scaled channel, capped at 1. This controls transparency without refraction. |
+| **Emission** | Add linear radiance from a single channel or **RGB**. Values can exceed 1. Use [HDR output](#adjust-hdr-output) to control highlights. Emission does not light nearby objects. |
+| **Height** | Scale the apparent relief from changes in the selected channel. |
+| **Normal** | Scale the slope from a tangent-space **RGB** image. A pixel of (128, 128, 255) is flat. |
+
+Material maps affect shaded surface and volume faces only. They leave geometry, mesh, picking and shadow caster shapes unchanged. Height and normal maps change shading without moving the silhouette. Clearing a texture disables the maps and turns **Texture color** back on. Map scales, their [links](#drive-a-finish-with-a-parameter) and optical properties are retained.
 
 ### Adjust project lighting
 
@@ -229,7 +253,7 @@ Switch back to **CAD** to disable HDR and retain the output settings. HDR uses e
 
 ### Drive a finish with a parameter
 
-Create a **Number** under [Model → Parameters](../how-to/project-parameters.html). Use a value or expression between 0 and 100. In the assigned material's **Links** page, choose **Opacity**, **Metallic** or **Roughness**, select the Number and click **Set link**. Change the parameter to update every use. To edit the value directly again, choose **Literal** and click **Set link**.
+Create a **Number** under [Model → Parameters](../how-to/project-parameters.html). Use a value or expression between 0 and 100. In the assigned material's **Links** page, choose a property, select the Number and click **Set link**. **Opacity**, **Metallic**, **Roughness**, **Specular**, **Anisotropy** and **Clearcoat** use percentages. Each map scale uses the Number as a multiplier, so 0.5 halves the effect. A roughness or metallic map takes precedence over that property’s linked base value. Change the parameter to update every use. To edit the value directly again, choose **Literal** and click **Set link**.
 
 ### Customize viewport quality
 

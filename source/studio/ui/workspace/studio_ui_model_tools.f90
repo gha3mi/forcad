@@ -9,7 +9,8 @@ submodule(studio_ui) studio_ui_model_tools
     use studio_document, only: document_mesh_valid,texture_placement_warning
     use studio_scene, only: scene_patch_appearance,commit_studio_texture,release_unused_textures
     use studio_property_stream, only: appearance_fields
-    use studio_materials, only: material_channels,material_slots,material_parameter,material_id
+    use studio_materials, only: material_channels,material_slots,material_parameter,material_id, &
+        material_detail_edit,detail_values,set_detail_value,has_detail_edit
     use studio_boundary_operations, only: boundary_side_label
     use studio_edit_history, only: mesh_update_stamp
     use studio_viewport_camera, only: viewport_zoom_active
@@ -31,6 +32,10 @@ submodule(studio_ui) studio_ui_model_tools
     use studio_workspace_widgets, only: set_menu_heading
     implicit none(type, external)
     character(*),parameter :: volume_label='Volume UVW',patch_label='Patch local',shared_label='Shared #'
+    character(15),parameter :: property_labels(size(material_channels))=[character(15):: &
+        'Opacity','Metallic','Roughness','Specular','Anisotropy','Clearcoat','Roughness scale','Metallic scale', &
+        'Opacity scale','Emission scale','Height scale','Normal scale']
+    character(9),parameter :: channel_labels(0:5)=[character(9)::'Off','Red','Green','Blue','Luminance','RGB']
     character(80),parameter :: projection_hints(projection_uv:projection_uvw)=[character(80):: &
         'Surface UV starts a new tile on each face.', &
         'Planar uses the XY plane of the selected frame.', &
@@ -1269,7 +1274,7 @@ contains
             return
         end if
         changed=commit_studio_material(s%document%scene,kind,variants,rgb,opacity,s%document%patches,saved, &
-            metallic,roughness,reset,action,name,face,channel,parameter,error,new_name)
+            metallic,roughness,reset,action,name,face,channel,parameter,error,new_name,detail)
         if(.not.saved)then
             call s%status%showMessage(error,5000,warning=.true.)
             return
@@ -1456,19 +1461,20 @@ contains
             call row%addWidget(QLabel('Property'))
             m%channel=QComboBox()
             call m%channel%setAccessibleName('Material property')
-            call m%channel%addItems([character(9)::'Opacity','Metallic','Roughness'])
+            call m%channel%addItems(property_labels)
             call m%channel%currentIndexChanged%connect(material_page_changed,s)
             call row%addWidget(m%channel)
-            call row%addWidget(QLabel('Number (%)'))
+            call row%addWidget(QLabel('Number'))
             m%parameter=QComboBox()
             call m%parameter%setAccessibleName('Project Number parameter')
             call m%parameter%setFixedWidth(180)
             call row%addWidget(m%parameter)
             m%link=QPushButton('Set link')
-            call set_status_hint(m%link,'Use a project Number from 0 to 100. Choose Literal to keep the value and unlink.')
+            call set_status_hint(m%link,'Use a Number from 0 to 100. Scales are multipliers. Other properties use percent. Literal unlinks.')
             call m%link%clicked%connect(link_material,s)
             call row%addWidget(m%link)
             call build_texture_controls(s)
+            call build_detail_controls(s)
             row=material_row(m%pages(6))
             m%field_space=QComboBox()
             call m%field_space%setAccessibleName('Field coordinates')
@@ -1502,6 +1508,143 @@ contains
         call row%setContentsMargins(0,0,0,0)
         call row%setSpacing(5)
     end procedure material_row
+
+    subroutine build_detail_controls(s)
+        use studio_tool_style, only: tool_field
+        type(studio_t),intent(inout),target :: s
+        type(QHBoxLayout) :: row
+
+        associate(m=>s%material)
+            row=material_row(m%pages(11))
+            m%detail_property=QComboBox()
+            call m%detail_property%setAccessibleName('Surface detail')
+            call m%detail_property%addItems(property_labels(4:6))
+            call m%detail_property%addItems([character(13)::'Roughness map','Metallic map','Opacity map', &
+                'Emission map','Height map','Normal map'])
+            call m%detail_property%setFixedWidth(148)
+            call m%detail_property%currentIndexChanged%connect(material_page_changed,s)
+            call row%addWidget(m%detail_property)
+            m%detail_channel=QComboBox()
+            call m%detail_channel%setAccessibleName('Map channel')
+            call m%detail_channel%setFixedWidth(118)
+            call set_status_hint(m%detail_channel,'Use numeric channels from the shared image or field. Off disables this map.')
+            call m%detail_channel%currentIndexChanged%connect(detail_channel_changed,s)
+            call row%addWidget(m%detail_channel)
+            m%detail_label=QLabel('')
+            call row%addWidget(m%detail_label)
+            m%detail_value=QLineEdit(parent=m%pages(11))
+            call tool_field(m%detail_value)
+            call m%detail_value%setFixedWidth(76)
+            call m%detail_value%editingFinished%connect(finish_material_detail,s)
+            call row%addWidget(m%detail_value)
+            m%albedo=QCheckBox('Texture color',m%pages(11))
+            call set_status_hint(m%albedo,'Turn off to keep the shared base color and use only numeric texture channels.')
+            call m%albedo%clicked%connect(finish_material_detail,s)
+            call row%addWidget(m%albedo)
+        end associate
+    end subroutine
+
+    subroutine sync_detail_controls(s)
+        type(studio_t),intent(inout) :: s
+        character(*),parameter :: hints(*)=[character(88):: &
+            'Specular · 0 to 100% controls dielectric highlights.', &
+            'Anisotropy · Increase from 0 to elongate highlights along the texture tangent.', &
+            'Clearcoat · Increase from 0 for a glossy outer layer.', &
+            'Roughness map · Channel times scale replaces roughness.', &
+            'Metallic map · Channel times scale replaces metallic.', &
+            'Opacity map · Multiply opacity by the scaled channel, capped at 1.', &
+            'Emission map · Add linear radiance. Use RGB for colored emission.', &
+            'Height map · Scale the bump effect without displacing geometry.', &
+            'Normal map · Scale the tangent-space RGB normal effect without displacing geometry.']
+        real(dp) :: values(size(material_channels)-3)
+        integer :: i,map
+        character(:),allocatable :: text
+        logical :: linked
+
+        associate(m=>s%material,item=>s%document%scene%library%items(s%material%linked))
+            i=m%detail_property%currentIndex()+1
+            map=i-3
+            linked=item%bindings(i+3)>0
+            call m%albedo%setChecked(item%detail%albedo)
+            call m%albedo%setEnabled(item%texture>0)
+            call m%detail_channel%setVisible(map>0)
+            call m%detail_channel%setEnabled(item%texture>0)
+            if(i/=m%detail_index)then
+                call m%detail_value%setAccessibleName(trim(property_labels(i+3)))
+                call set_status_hint(m%detail_property,trim(hints(i)))
+                call m%detail_channel%clear()
+                if(map>0)then
+                    call m%detail_label%setText('Scale')
+                    call m%detail_channel%addItem('Off')
+                    if(map/=6)call m%detail_channel%addItems(channel_labels(1:4))
+                    if(map==4.or.map==6)call m%detail_channel%addItem('RGB')
+                else
+                    call m%detail_label%setText('Amount %')
+                end if
+            end if
+            if(map>0)call m%detail_channel%setCurrentText(trim(channel_labels(item%detail%channel(map))))
+            if(linked)then
+                call set_status_hint(m%detail_value,'Linked to a project Number. Choose Literal in Links to edit it here.')
+            else
+                call set_status_hint(m%detail_value,trim(hints(i))//' Enter 0 to 100.')
+            end if
+            call m%detail_value%setEnabled(.not.linked)
+            values=detail_values(item%detail)
+            text=number_text(values(i))
+            if(i/=m%detail_index.or.text/=m%detail_text)call show_material_value(m%detail_value,text)
+            m%detail_text=text
+            m%detail_index=i
+        end associate
+    end subroutine
+
+    subroutine detail_channel_changed(index,data)
+        integer,intent(in) :: index
+        class(*),intent(inout),optional :: data
+        if(index>=0)call finish_material_detail(data)
+    end subroutine
+
+    subroutine finish_material_detail(data)
+        class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
+        type(material_detail_edit) :: edit
+        character(:),allocatable :: text,error
+        real(dp) :: value
+        integer :: i,map,channel
+        logical :: changed
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        associate(m=>s%material)
+            if(m%syncing.or..not.material_target_current(s).or.m%linked<=0)return
+            if(m%mode%currentText()/='Detail')return
+            i=m%detail_index
+            if(i<=0.or.i/=m%detail_property%currentIndex()+1)return
+            map=i-3
+            associate(detail=>s%document%scene%library%items(m%linked)%detail)
+                if(m%albedo%isChecked().neqv.detail%albedo)edit%albedo=merge(1,0,m%albedo%isChecked())
+                if(map>0)then
+                    text=m%detail_channel%currentText()
+                    channel=findloc(channel_labels,text,dim=1)-1
+                    if(channel/=detail%channel(map))edit%channel(map)=channel
+                end if
+            end associate
+            text=trim(adjustl(m%detail_value%text()))
+            if(.not.has_detail_edit(edit))then
+                if(.not.m%detail_value%isEnabled().or.text==m%detail_text)return
+                if(.not.parse_parameter_number(s%widgets%interval_validator,text,value))then
+                    call s%status%showMessage('Enter a number from 0 to 100.',4000,warning=.true.)
+                    call show_material_value(m%detail_value,trim(m%detail_text))
+                    return
+                end if
+                call set_detail_value(edit,i,value)
+            end if
+            call edit_material_value(s,changed,error,detail=edit)
+            if(.not.changed)then
+                m%detail_index=0
+                call sync_material_strip(s)
+            end if
+        end associate
+    end subroutine
 
     subroutine build_texture_controls(s)
         use studio_tool_style, only: tool_field
@@ -2027,6 +2170,14 @@ contains
                 end select
                 return
             end if
+            if(s%material%mode%currentText()=='Detail')then
+                if(s%document%scene%library%items(s%material%linked)%texture==0)then
+                    call s%status%showMessage('Choose an image in Texture or enter a Field to enable map channels.',5000)
+                else
+                    call s%status%showMessage('All maps share one texture. Scale multiplies the channel. Use Links for parameters.',5000)
+                end if
+                return
+            end if
             if(s%material%mode%currentText()=='Field')then
                 call s%status%showMessage('Enter grayscale from 0 to 1 in UV or UVW. A field replaces the current image.',5000)
                 return
@@ -2066,9 +2217,10 @@ contains
         associate(m=>s%material,library=>s%document%scene%library)
             id=m%linked
             page=m%mode%currentIndex()
-            ! Mapping is available only with an image. Keep the Field page active
-            ! when the first expression is entered or the last one is cleared.
+            ! Mapping appears only for a tile. Preserve the logical pages
+            ! that follow it when an image or field is added or cleared.
             if(m%mode%currentText()=='Field')page=5
+            if(m%mode%currentText()=='Detail')page=10
             title='Local values'
             if(id<0)title='Mixed links'
             if(side>0)title=trim(boundary_side_label(side))//' · Inherit'
@@ -2083,11 +2235,11 @@ contains
             end if
             if(id>0)then
                 if(m%mode%count()==2)then
-                    call m%mode%addItems([character(7)::'Links','Texture','Field'])
+                    call m%mode%addItems([character(7)::'Links','Texture','Field','Detail'])
                 end if
                 if(library%items(id)%texture>0.and.library%items(id)%mapping%projection/=projection_uvw)then
-                    if(m%mode%count()==5)call m%mode%insertItem(4,'Mapping')
-                else if(m%mode%count()==6)then
+                    if(m%mode%itemText(4)/='Mapping')call m%mode%insertItem(4,'Mapping')
+                else if(m%mode%itemText(4)=='Mapping')then
                     call m%mode%removeItem(4)
                     if(page==4)page=3
                 end if
@@ -2098,9 +2250,12 @@ contains
             end if
             if(kind==1.or.(id<=0.and.page>=2))page=0
             if(page/=4)m%mapping_text=''
+            if(page/=10)m%detail_index=0
             call m%mode%setFixedWidth(merge(106,126,page>=3))
             call m%mode%setVisible(kind>1)
-            if(page==5)then
+            if(page==10)then
+                call m%mode%setCurrentText('Detail')
+            else if(page==5)then
                 call m%mode%setCurrentText('Field')
             else
                 call m%mode%setCurrentIndex(page)
@@ -2114,6 +2269,8 @@ contains
                     m%formula_text=library%items(id)%field
                     call show_material_value(m%formula,trim(m%formula_text))
                 end if
+            else if(page==10)then
+                call sync_detail_controls(s)
             else if(page>=3)then
                 call sync_texture_controls(s,page)
             end if
@@ -2138,7 +2295,7 @@ contains
                     call set_status_hint(m%detach,'Clear the face override to inherit the volume appearance.')
                 else
                     call m%detach%setText('Detach')
-                    call set_status_hint(m%detach,'Keep the color and finish locally. Detaching removes the texture.')
+                    call set_status_hint(m%detach,'Keep local color and finish. Detaching removes texture, maps and optics.')
                 end if
             else if(page==2)then
                 call sync_material_parameters(s,library%items(id)%bindings(m%channel%currentIndex()+1))
@@ -2229,7 +2386,7 @@ contains
             m%syncing=.true.
             call sync_material_pages(s,kind,side)
             editable=m%linked>=0.and.(side==0.or.m%linked>0)
-            if(m%linked>0)editable(2:)=s%document%scene%library%items(m%linked)%bindings==0
+            if(m%linked>0)editable(2:)=s%document%scene%library%items(m%linked)%bindings(:3)==0
             call m%swatch%setEnabled(editable(1))
             if(display(1)/=m%displayed(1))then
                 if(mixed(1))then
@@ -2383,18 +2540,19 @@ contains
         end associate
     end subroutine
 
-    subroutine edit_material_value(s,changed,error,rgb,opacity,metallic,roughness)
+    subroutine edit_material_value(s,changed,error,rgb,opacity,metallic,roughness,detail)
         type(studio_t),target,intent(inout) :: s
         logical,intent(out) :: changed
         character(:),allocatable,intent(out) :: error
         integer,intent(in),optional :: rgb(3),opacity,metallic,roughness
+        type(material_detail_edit),intent(in),optional :: detail
         character(:),allocatable :: name,action
 
         if(s%material%linked>0)then
             action='edit'
             name=trim(s%document%scene%library%items(s%material%linked)%name)
         end if
-        call set_workspace_material(s,changed,error,rgb,opacity,metallic,roughness,action=action,name=name)
+        call set_workspace_material(s,changed,error,rgb,opacity,metallic,roughness,action=action,name=name,detail=detail)
     end subroutine
 
     subroutine reset_material(data)

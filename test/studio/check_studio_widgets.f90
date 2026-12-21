@@ -2098,12 +2098,69 @@ contains
                     m%mapping(5)%text()=='0'.and.m%mapping(1)%text()=='2.5'.and.scene%catalog(3)%entries(box)%revision==revision)
                 call m%mode%setCurrentText('Texture')
                 call edit_projections(slot)
+                call edit_surface_detail(slot)
                 call m%texture%setCurrentIndex(0)
+                call check('Removing an image disables its maps while retaining optics and strengths', &
+                    all(scene%library%items(slot)%detail%channel==0).and.scene%library%items(slot)%detail%albedo.and. &
+                    scene%library%items(slot)%detail%clearcoat==0.25_rk.and.scene%library%items(slot)%detail%strength(1)==0.5_rk)
                 call m%texture%setCurrentIndex(1)
                 call check('Cleared images remain reusable with default UV projection',scene%library%items(slot)%texture==1.and. &
                     m%projection%currentIndex()==0.and.m%wrap%currentText()=='Repeat'.and.texture_count(scene%textures)==1)
                 call m%texture%setCurrentIndex(0)
                 call m%mode%setCurrentIndex(1)
+            end associate
+        end subroutine
+
+        subroutine edit_surface_detail(slot)
+            integer,intent(in) :: slot
+            integer(int64) :: before
+            integer :: top
+            logical :: restored
+
+            top=w%columns%y()
+            associate(m=>w%material,scene=>w%document%scene)
+                call m%mode%setCurrentText('Detail')
+                call m%detail_property%setCurrentText('Clearcoat')
+                call m%detail_value%setText('25')
+                call key(m%detail_value,Qt_Key_Return)
+                call check('Optical properties use percent without a channel selector',m%detail_label%text()=='Amount %'.and. &
+                    .not.m%detail_channel%isVisible().and.scene%library%items(slot)%detail%clearcoat==0.25_rk)
+                call m%detail_property%setCurrentText('Roughness map')
+                call QApplication_processEvents()
+                call check('The map controls fit one compact row',m%pages(11)%isVisible().and.m%bar%width()<=800.and. &
+                    w%window%width()==800.and.w%columns%y()==top.and.m%detail_channel%count()==5.and. &
+                    m%albedo%x()+m%albedo%width()<=m%pages(11)%width())
+                call m%detail_channel%setCurrentText('Green')
+                call m%albedo%click()
+                before=document_undo_stamp(w%document)
+                call m%detail_value%setText('-1')
+                call key(m%detail_value,Qt_Key_Return)
+                call check('An invalid scale restores the displayed value without history', &
+                    m%detail_value%text()=='1'.and.document_undo_stamp(w%document)==before)
+                call m%detail_value%setText('0.5')
+                call key(m%detail_value,Qt_Key_Return)
+                call invoke_command(w,undo_patch_command)
+                restored=m%detail_value%text()=='1'.and.document_undo_stamp(w%document)==before
+                call invoke_command(w,redo_patch_command)
+                call check('Undo and Redo preserve the selected channel and texture color switch',restored.and. &
+                    m%detail_value%text()=='0.5'.and.m%detail_channel%currentText()=='Green'.and..not.m%albedo%isChecked().and. &
+                    scene%library%items(slot)%detail%channel(1)==2.and..not.scene%library%items(slot)%detail%albedo)
+                call m%detail_property%setCurrentText('Normal map')
+                call m%detail_channel%setCurrentText('RGB')
+                call check('Normal accepts only Off and RGB',m%detail_channel%count()==2.and. &
+                    scene%library%items(slot)%detail%channel(6)==5)
+                call m%mode%setCurrentText('Links')
+                call m%channel%setCurrentText('Normal scale')
+                call m%parameter%setCurrentText('SurfaceFinish')
+                call m%link%click()
+                call m%mode%setCurrentText('Detail')
+                call check('Linked map scale displays its evaluated value and locks only the number', &
+                    .not.m%detail_value%isEnabled().and.m%detail_value%text()=='35'.and.m%detail_channel%isEnabled().and. &
+                    scene%library%items(slot)%detail%strength(6)==35)
+                call m%mode%setCurrentText('Links')
+                call m%parameter%setCurrentIndex(0)
+                call m%link%click()
+                call m%mode%setCurrentText('Texture')
             end associate
         end subroutine
 
@@ -2163,7 +2220,7 @@ contains
                     m%formula%text()=='(u+v+w)/3'.and.m%bar%width()<=800.and.w%window%width()==800.and. &
                     m%formula%x()+m%formula%width()<=m%pages(6)%width())
                 call m%mode%setCurrentText('Texture')
-                call check('UVW has no tile placement, wrapping or frame controls',m%mode%count()==5.and. &
+                call check('UVW has no tile placement, wrapping or frame controls',m%mode%count()==6.and. &
                     m%projection%currentText()=='Volume UVW'.and..not.m%projection%isEnabled().and. &
                     .not.m%texture_frame%isVisible().and..not.m%wrap%isVisible())
                 call m%mode%setCurrentText('Field')
@@ -2181,7 +2238,7 @@ contains
                 call m%field_space%setCurrentIndex(0)
                 call m%mode%setCurrentText('Texture')
                 call check('Returning to a tile restores the existing projection editor without resampling geometry', &
-                    m%mode%count()==6.and.m%projection%currentText()=='Surface UV'.and.m%projection%isEnabled().and. &
+                    m%mode%count()==7.and.m%projection%currentText()=='Surface UV'.and.m%projection%isEnabled().and. &
                     m%wrap%isVisible().and.scene%catalog(3)%entries(box)%revision==revision)
                 call m%texture%setCurrentIndex(0)
                 call m%mode%setCurrentIndex(1)
@@ -4177,7 +4234,77 @@ contains
             res=all(edge_alpha==[0,64]), expected=.true.)
         ti = ti + 1
         call check_sample_bounds(ut,ti)
+        call check_mapped_opacity(ut,ti)
     end subroutine check_viewport_pixels
+
+    subroutine check_mapped_opacity(ut,ti)
+        use studio_viewport_geometry, only: paint_viewport_geometry
+        use studio_viewport_scene, only: projected_patch
+        use studio_viewport_mesh, only: projected_mesh_part
+        use studio_textures, only: intern_texture
+        use forcad_texture, only: raster_texture
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(studio_t) :: s
+        type(projected_patch) :: face(1)
+        type(projected_mesh_part) :: parts(0)
+        type(viewport_camera) :: camera
+        type(raster_texture) :: tile
+        type(QPainter) :: painter
+        type(QImage) :: image
+        type(QColor) :: pixel
+        character(:),allocatable :: error
+        integer :: i,alpha(2)
+        integer(int64) :: quads
+
+        call initialize_state(s)
+        s%viewport_style=viewport_shaded
+        s%geometry_edges=.false.
+        associate(scene=>s%document%scene,p=>face(1))
+            if(allocated(scene%catalog(2)%entries))deallocate(scene%catalog(2)%entries)
+            allocate(scene%catalog(2)%entries(1),scene%library%items(1))
+            scene%catalog(2)%entries(1)%material_id=1
+            associate(finish=>scene%library%items(1))
+                finish%name='Layer'
+                finish%value%rgb=255
+                allocate(tile%pixels(1,1),source=int(z'800000'))
+                call intern_texture(scene%textures,tile,finish%texture,error)
+                if(len(error)>0)error stop error
+                finish%detail%channel(3)=1
+                finish%detail%albedo=.false.
+                p%material=finish%value
+            end associate
+            ! A fully opaque base must still route mapped alpha through the sorted pass.
+            p%kind=2
+            p%variant=1
+            p%counts=[2,2,1]
+            p%source_counts=p%counts
+            p%selected=.false.
+            p%selection_marked=.false.
+            p%group_member=.false.
+            p%feature=0
+            p%feature_number=0
+            p%is_point=.false.
+            allocate(p%points(3,4))
+            p%points(1,:)=[2,14,2,14]
+            p%points(2,:)=[2,2,14,14]
+            p%points(3,:)=1
+            image=QImage(16,16)
+            do i=1,2
+                scene%light%hdr=i==2
+                call image%fill(QColor(0,0,0,0))
+                painter=QPainter(image)
+                call paint_viewport_geometry(painter,s,camera,face,parts,16,16,display_quads=quads)
+                call painter%end()
+                pixel=image%pixelColor(8,8)
+                alpha(i)=pixel%a
+            end do
+            call image%delete()
+        end associate
+        call ut%test(ti)%check(name='A red data channel modulates a fully opaque face once in CAD and HDR', &
+            group='studio_widgets',res=all(alpha==128).and.quads==1,expected=.true.)
+        ti=ti+1
+    end subroutine check_mapped_opacity
 
     subroutine check_sample_bounds(ut,ti)
         type(unit_tests),intent(inout) :: ut

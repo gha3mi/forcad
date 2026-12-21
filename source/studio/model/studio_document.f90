@@ -20,7 +20,7 @@ module studio_document
     use studio_lights, only: light_definition,light_set,light_slots,same_lights,driven_lights,resolve_lights, &
         environment_definition,environment_image,move_lights,stamp_panorama,move_panorama
     use forcad_rgbe, only: read_rgbe
-    use studio_materials, only: material_library,same_library,material_slots,same_light
+    use studio_materials, only: material_library,same_library,material_slots,same_light,refresh_data_maps
     use studio_mesh, only: studio_mesh_t, move_studio_mesh
     use studio_project_mesh, only: write_session_mesh,read_session_mesh
     use studio_history_storage, only: empty_history_blob,history_blob,create_history_blob,open_history_blob,release_history_blob
@@ -1012,6 +1012,7 @@ contains
             else
                 document%scene%library%items=[document%scene%library%items,imported%library%items]
             end if
+            call refresh_data_maps(document%scene%library,document%scene%textures)
         end if
         if(allocated(imported%lights))then
             if(replay%edit%environment)then

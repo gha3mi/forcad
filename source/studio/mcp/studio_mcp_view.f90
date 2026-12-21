@@ -17,7 +17,7 @@ module studio_mcp_view
     use studio_inspector, only: update_inspector_section
     use studio_canvas_input, only: min_domain_zoom,max_domain_zoom,domain_pitch_limit
     use studio_domain_projection, only: cube_yaw,cube_pitch
-    use studio_materials, only: material_id
+    use studio_materials, only: material_id,material_channels,material_detail_edit,set_detail_value,has_detail_edit
     use studio_lights,only: environment_definition,environment_fields,environment_values,set_environment_values
     use studio_lights,only: light_definition,light_fields,shadow_masks,light_id,light_count,light_slots,light_values,set_light_values
     use studio_scene, only: project_patch_exists
@@ -130,6 +130,7 @@ contains
         character(:),allocatable,intent(out) :: error
         type(QJsonArray) :: channels
         type(QJsonObject) :: material
+        type(material_detail_edit),allocatable :: detail
         integer,allocatable :: rgb(:),opacity,metallic,roughness,face,parameter
         character(:),allocatable :: action,label,channel,new_name
         integer :: id
@@ -160,8 +161,11 @@ contains
             if(args%contains('new_name'))new_name=args%stringValue('new_name')
             if(args%contains('channel'))channel=args%stringValue('channel')
             if(args%contains('parameter'))parameter=args%intValue('parameter')
+            if(allocated(action))then
+                if(action=='edit'.or.action=='create')call read_material_detail(args,detail)
+            end if
             call set_workspace_material(s,changed,error,rgb,opacity,metallic,roughness, &
-                action=action,name=label,face=face,channel=channel,parameter=parameter,new_name=new_name)
+                action=action,name=label,face=face,channel=channel,parameter=parameter,new_name=new_name,detail=detail)
         end if
         if(len(error)>0)return
         call result%insert('changed',changed)
@@ -176,6 +180,28 @@ contains
         end if
         call describe_selection(s,result)
     end subroutine set_material
+
+    subroutine read_material_detail(args,detail)
+        use forcad_texture, only: detail_fields,channel_names
+        type(QJsonObject),intent(in) :: args
+        type(material_detail_edit),allocatable,intent(out) :: detail
+        type(material_detail_edit) :: edit
+        character(:),allocatable :: key,channel
+        integer :: i
+
+        if(args%contains('albedo'))edit%albedo=merge(1,0,args%boolValue('albedo'))
+        do i=1,size(detail_fields)
+            key=trim(detail_fields(i))//'_channel'
+            if(.not.args%contains(key))cycle
+            channel=args%stringValue(key)
+            edit%channel(i)=findloc(channel_names,channel,dim=1)-1
+        end do
+        do i=4,size(material_channels)
+            key=trim(material_channels(i))
+            if(args%contains(key))call set_detail_value(edit,i-3,args%doubleValue(key))
+        end do
+        if(has_detail_edit(edit))detail=edit
+    end subroutine
 
     subroutine set_texture_mapping(s,args,label,changed,error)
         use studio_ui, only: set_workspace_texture

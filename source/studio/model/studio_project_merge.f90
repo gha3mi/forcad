@@ -13,7 +13,7 @@ module studio_project_merge
     use studio_textures, only: texture_exists,texture_count,copy_texture,truncate_textures
     use studio_lights, only: light_set,light_count,import_lights,move_lights,uses_environment,environment_image, &
         move_panorama,stamp_panorama
-    use studio_materials, only: material_slots,import_materials,valid_links,scaled_mapping
+    use studio_materials, only: material_slots,import_materials,valid_links,scaled_mapping,refresh_data_maps
     use studio_property_stream, only: appearance_fields
     use studio_selection, only: selection_target_t, selection_patch, selection_control, selection_assembly, selection_mesh
     use studio_single_patch, only: studio_patch_catalog, undo_single_patch, studio_native_patch, single_patch_count, single_patch_available, &
@@ -474,7 +474,10 @@ contains
         integer :: rank,id,variant,fields(appearance_fields),i
 
         ! Remap each material once, including definitions shared by several faces.
-        if(any(used))call import_materials(destination%scene%library,source%scene%library,used,ids,texture_ids,scale)
+        if(any(used))then
+            call import_materials(destination%scene%library,source%scene%library,used,ids,texture_ids,scale)
+            call refresh_data_maps(destination%scene%library,destination%scene%textures)
+        end if
         do i=1,size(used)
             if(.not.used(i))cycle
             associate(item=>destination%scene%library%items(ids(i)))

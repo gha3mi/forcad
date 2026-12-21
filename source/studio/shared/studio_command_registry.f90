@@ -276,7 +276,7 @@ module studio_command_registry
         command_entry(viewport_layer_base+parameter_lines_layer-1, 'display.parameter-lines', 'Parameter lines', view_action, 'display guides isocurves sample selection', glyph=24, switch=.true.), &
         command_entry(world_grid_command, 'display.ground-grid', 'Working grid', view_action, 'display viewport work plane', glyph=12, switch=.true.), &
         command_entry(color_command, 'display.color', 'Material', 'set_material', &
-            'object appearance metallic roughness opacity rgb texture mapping', glyph=37), &
+            'object appearance metallic roughness opacity rgb texture mapping detail emission height normal specular anisotropy clearcoat', glyph=37), &
         command_entry(lighting_command, 'display.lighting', 'Lighting', 'set_light_source', &
             'directional point spot rectangle disk exposure key hdr output color temperature white balance compression '// &
             'sky sun environment panorama reflection shadows', glyph=icon_light), &

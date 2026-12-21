@@ -458,6 +458,12 @@ contains
                 '{"metallic":2.5}','{"reset":false}','{"reset":true,"roughness":20}','{"reset":true,"face":7}', &
                 '{"action":"create"}','{"action":"edit","name":"Panel"}','{"action":"detach","opacity":0}', &
                 '{"action":"assign","name":"Panel","roughness":15}','{"face":1,"opacity":255}', &
+                '{"specular":80}','{"action":"assign","name":"Panel","albedo":false}', &
+                '{"action":"edit","name":"Panel","anisotropy":-1}','{"action":"create","name":"Panel","clearcoat":101}', &
+                '{"action":"edit","name":"Panel","height_scale":-1}','{"action":"edit","name":"Panel","opacity_scale":100.1}', &
+                '{"action":"edit","name":"Panel","normal_channel":"red"}','{"action":"edit","name":"P","roughness_channel":"rgb"}', &
+                '{"action":"edit","name":"Panel","emission_channel":"alpha"}','{"action":"edit","name":"P","albedo":1}', &
+                '{"action":"bind","name":"Panel","channel":"normal_channel","parameter":1}', &
                 '{"action":"rename","name":"Panel"}','{"action":"rename","name":"Panel","new_name":""}', &
                 '{"action":"rename","name":"Panel","new_name":"Body","face":4}','{"action":"create","name":"A","new_name":"B"}', &
                 '{"action":"texture","name":"Panel","field":"u","texture_id":1}', &
@@ -1006,6 +1012,10 @@ contains
             call set_workspace_texture(w,updated,problem,'Base',image=image)
             if(.not.updated)error stop problem
             stamp=document_undo_stamp(w%document)
+            call issue(start//'"action":"edit","name":"Cap","height_channel":"red","specular":40}}')
+            call check('A missing texture rejects the entire detail edit',.not.result%boolValue('ok').and. &
+                w%document%scene%library%items(cap)%detail%specular==1.and.document_undo_stamp(w%document)==stamp)
+            call result%delete()
             call issue(start//'"action":"texture","name":"Cap","path":"arbitrary.png"}}')
             call check('Texture edits cannot open paths',.not.result%boolValue('ok').and.document_undo_stamp(w%document)==stamp)
             call result%delete()
@@ -1028,6 +1038,7 @@ contains
             call links%delete()
             call item%delete()
             call result%delete()
+            call detail_operations(start,cap,driver)
             call activate_command(w,undo_patch_command)
             call check('One Undo restores the prior shared texture assignment',document_undo_stamp(w%document)==stamp.and. &
                 w%document%scene%library%items(cap)%texture==0)
@@ -1225,6 +1236,63 @@ contains
             call item%delete()
             call result%delete()
         end subroutine named_material_operations
+
+        subroutine detail_operations(start,cap,driver)
+            use studio_presentation_text, only: integer_text
+            character(*),intent(in) :: start
+            integer,intent(in) :: cap,driver
+            type(QJsonObject) :: item,links
+            integer(int64) :: stamp
+            character(*),parameter :: edit='"action":"edit","name":"Cap",'
+
+            stamp=document_undo_stamp(w%document)
+            call submit(start//edit//'"specular":62.5,"anisotropy":25,"clearcoat":50,"albedo":false,'// &
+                '"roughness_channel":"green","metallic_channel":"blue","opacity_channel":"red","height_channel":"luminance",'// &
+                '"normal_channel":"rgb","emission_channel":"rgb","emission_scale":1.5}}')
+            call wait_for_review()
+            call check('Map approval shows channels, multipliers and percentages before the shared edit', &
+                index(review,'Roughness channel')>0.and.index(review,'green')>0.and.index(review,'62.5%')>0.and. &
+                index(review,'Emission scale')>0.and.index(review,'1.5')>0.and.document_undo_stamp(w%document)==stamp)
+            call decide_studio_mcp_approval(.true.)
+            call receive()
+            item=result%objectValue('material')
+            links=item%objectValue('bindings')
+            call check('Inspection returns all packed channels and preserves the base property driver',result%boolValue('ok').and. &
+                all(w%document%scene%library%items(cap)%detail%channel==[2,3,1,5,4,5]).and.links%intValue('roughness')==driver.and. &
+                item%stringValue('normal_channel')=='rgb'.and.item%stringValue('height_channel')=='luminance'.and. &
+                item%doubleValue('specular')==62.5_rk.and.item%doubleValue('anisotropy')==25.and.item%doubleValue('clearcoat')==50.and. &
+                item%doubleValue('emission_scale')==1.5_rk.and..not.item%boolValue('albedo',.true.))
+            call links%delete()
+            call item%delete()
+            call result%delete()
+            call issue(start//'"action":"bind","name":"Cap","channel":"emission_scale","parameter":'//integer_text(driver)//'}}')
+            item=result%objectValue('material')
+            links=item%objectValue('bindings')
+            call check('Scale links use a Number directly as a multiplier',result%boolValue('ok').and. &
+                links%intValue('emission_scale')==driver.and.item%doubleValue('emission_scale')==75)
+            call links%delete()
+            call item%delete()
+            call result%delete()
+            call submit(start//edit//'"emission_scale":0.5}}')
+            call wait_for_review()
+            call check('Review warns when a map literal will remove its link',index(review,'Unbind emission_scale')>0)
+            call decide_studio_mcp_approval(.true.)
+            call receive()
+            item=result%objectValue('material')
+            links=item%objectValue('bindings')
+            call check('A literal removes only the requested scale link',result%boolValue('ok').and. &
+                .not.links%contains('emission_scale').and.links%intValue('roughness')==driver.and. &
+                item%doubleValue('emission_scale')==0.5_rk.and.item%stringValue('emission_channel')=='rgb')
+            call links%delete()
+            call item%delete()
+            call result%delete()
+            call activate_command(w,undo_patch_command)
+            call activate_command(w,undo_patch_command)
+            call activate_command(w,undo_patch_command)
+            call check('Each Assistant material edit adds one Undo and leaves the shared image assigned', &
+                document_undo_stamp(w%document)==stamp.and..not.w%document%scene%library%items(cap)%detail%active().and. &
+                w%document%scene%library%items(cap)%texture==1)
+        end subroutine detail_operations
 
         real(rk) function solid_volume(corner) result(value)
             use studio_single_patch,only: copy_single_patch_geometry

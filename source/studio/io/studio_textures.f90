@@ -6,7 +6,7 @@ module studio_textures
     implicit none(type,external)
     private
     public :: texture_store,texture_count,texture_exists,load_texture,intern_texture,copy_texture,truncate_textures
-    public :: texture_storage,uses_pending_texture,stage_texture_match,verify_texture_match
+    public :: filter_data_maps,texture_storage,uses_pending_texture,stage_texture_match,verify_texture_match
     public :: stage_import_backup,backup_pending,compress_import
     public :: write_textures,read_textures,move_textures,texture_dimensions,prepare_textures,release_textures
 
@@ -327,9 +327,26 @@ contains
 
     ! A previously detached image can reuse its PNG on Redo and Save. Only
     ! spare capacity may hold both representations, and never evict a sole copy.
-    subroutine trim_backups(store)
+    ! Numeric mip levels are a disposable cache. Share them between all users
+    ! of one ID and never reduce the space available for authored images or Undo.
+    subroutine filter_data_maps(store,ids)
         type(texture_store),intent(inout) :: store
-        integer :: i,available,extra
+        integer,intent(in) :: ids(:)
+        logical :: needed(max_assets)
+        integer :: i
+
+        needed=.false.
+        do i=1,size(ids)
+            if(ids(i)>0.and.ids(i)<=max_assets)needed(ids(i))=.true.
+        end do
+        call trim_backups(store,needed)
+    end subroutine filter_data_maps
+
+    subroutine trim_backups(store,needed)
+        logical,optional,intent(in) :: needed(:)
+        type(texture_store),intent(inout) :: store
+        integer :: i,available,extra,j,status
+        logical :: keep
 
         available=texture_space(store)
         do i=texture_count(store),1,-1
@@ -341,6 +358,26 @@ contains
                     deallocate(entry%png)
                 else
                     available=available-extra
+                end if
+            end associate
+        end do
+        do i=1,texture_count(store)
+            associate(image=>store%items(i))
+                if(.not.allocated(image%mips))cycle
+                if(size(image%mips)==0)cycle
+                extra=store%cache(i)%bytes-4*size(image%pixels)
+                keep=allocated(image%mips(1)%data)
+                if(present(needed))keep=needed(i)
+                if(keep.and.extra<=available)then
+                    if(.not.allocated(image%mips(1)%data))then
+                        call image%prepare_data(status)
+                        if(status/=0)cycle
+                    end if
+                    available=available-extra
+                else
+                    do j=1,size(image%mips)
+                        if(allocated(image%mips(j)%data))deallocate(image%mips(j)%data)
+                    end do
                 end if
             end associate
         end do
@@ -358,6 +395,11 @@ contains
             associate(entry=>store%cache(i))
                 if(allocated(store%items(i)%pixels))raster_bytes=raster_bytes+entry%bytes
                 if(allocated(entry%png))png_bytes=png_bytes+size(entry%png)
+                associate(image=>store%items(i))
+                    if(.not.allocated(image%mips))cycle
+                    if(size(image%mips)==0)cycle
+                    if(allocated(image%mips(1)%data))raster_bytes=raster_bytes+entry%bytes-4*size(image%pixels)
+                end associate
             end associate
         end do
     end subroutine texture_storage

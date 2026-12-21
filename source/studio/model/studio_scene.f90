@@ -3,6 +3,7 @@ module studio_scene
     use, intrinsic :: iso_c_binding, only: c_double
     use, intrinsic :: iso_fortran_env, only: int64
     use forcad, only: coordinate_frame
+    use forcad_texture, only: surface_detail
     use forcad_raster, only: raster_light,raster_mapping,raster_texture,projection_uvw,patch_texture_frame
     use studio_textures, only: texture_import,texture_store,texture_count,texture_exists,intern_texture,truncate_textures, &
         prepare_textures,release_textures,move_textures
@@ -12,7 +13,7 @@ module studio_scene
     use studio_lights, only: light_set,environment_definition,environment_image,move_lights,move_panorama
     use studio_materials, only: studio_material,material_library,material_definition,material_id,material_slots, &
         append_material,resolve_definition,valid_material_name,material_channels,same_library,same_light,same_mapping, &
-        generate_field,remap_field,clear_field
+        generate_field,remap_field,clear_field,material_detail_edit,apply_detail,refresh_data_maps
     use studio_history_storage, only: empty_history_blob,history_blob,release_history_blob
     use studio_property_stream, only: studio_property_values,save_property_history,load_property_history,appearance_fields,patch_fields
     implicit none(type, external)
@@ -314,7 +315,7 @@ contains
     end function
 
     logical function commit_studio_material(scene,kind,variants,rgb,opacity,catalog,saved,metallic,roughness,reset, &
-            action,name,face,channel,parameter,error,new_name) result(changed)
+            action,name,face,channel,parameter,error,new_name,detail) result(changed)
         type(studio_scene_t),intent(inout) :: scene
         integer,intent(in) :: kind,variants(:)
         integer,intent(in),optional :: rgb(3),opacity,metallic,roughness,face,parameter
@@ -322,6 +323,7 @@ contains
         logical,intent(out),optional :: saved
         logical,intent(in),optional :: reset
         character(*),intent(in),optional :: action,name,channel,new_name
+        type(material_detail_edit),intent(in),optional :: detail
         character(:),allocatable,intent(out),optional :: error
         type(studio_property_values) :: before
         type(material_library) :: next
@@ -353,6 +355,8 @@ contains
         if(present(error))error='Choose a valid material operation and channel values.'
         if(.not.valid_material_edit(kind,rgb,opacity,metallic,roughness))return
         if(has_values.and.op/='local'.and.op/='edit'.and.op/='create')return
+        if(present(detail).and.op/='edit'.and.op/='create')return
+        if(op=='edit'.and..not.has_values.and..not.present(detail))return
         if(op/='rename'.and.present(new_name))return
         if(op/='bind'.and.(present(channel).or.present(parameter)))return
         if(present(face))then
@@ -377,17 +381,12 @@ contains
             if(op=='create')then
                 if(present(error))error='This material name is already in use.'
                 if(id>0)return
-                item%name=name
                 k=effective_material_id(scene,kind,variants(1),side)
                 if(k>0)then
-                    associate(source=>scene%library%items(k))
-                        item%texture=source%texture
-                        item%mapping=source%mapping
-                        item%anchor=source%anchor
-                        item%field=source%field
-                        if(allocated(source%inputs))item%inputs=source%inputs
-                    end associate
+                    item=scene%library%items(k)
+                    item%bindings=0
                 end if
+                item%name=name
                 item%value=effective_material(scene,kind,variants(1),side)
                 if(any(item%value%rgb<0))item%value%rgb=default_material_rgb(:,kind)
                 id=material_slots(scene%library)+1
@@ -404,6 +403,13 @@ contains
                 if(present(opacity))item%bindings(1)=0
                 if(present(metallic))item%bindings(2)=0
                 if(present(roughness))item%bindings(3)=0
+                if(present(detail))then
+                    call apply_detail(item,detail,problem)
+                    if(len(problem)>0)then
+                        if(present(error))error=problem
+                        return
+                    end if
+                end if
             case('bind')
                 if(present(error))error='Choose a channel and a project Number parameter, or zero to unlink.'
                 if(.not.present(channel).or..not.present(parameter).or..not.present(catalog))return
@@ -432,7 +438,7 @@ contains
                 if(present(error))error='Detach this material from all patches and faces before removing it.'
                 if(size(targets,2)>0)return
                 deallocate(targets)
-                item=material_definition(value=studio_material(),mapping=raster_mapping())
+                item=material_definition(value=studio_material(),mapping=raster_mapping(),detail=surface_detail())
             case default
                 ! Assignment leaves the definition unchanged.
             end select
@@ -499,6 +505,7 @@ contains
         if(define)then
             call move_alloc(next%items,scene%library%items)
             if(op=='remove')call release_unused_textures(scene)
+            if(present(detail))call refresh_data_maps(scene%library,scene%textures)
         end if
         do i=1,size(targets,2)
             call restore_patch_appearance(scene,kind,variants(i),patches(3:,i))
@@ -614,7 +621,11 @@ contains
                 if(was_volume)item%mapping=raster_mapping()
             end if
             item%texture=texture
-            if(texture==0)item%mapping=raster_mapping()
+            if(texture==0)then
+                item%mapping=raster_mapping()
+                item%detail%channel=0
+                item%detail%albedo=.true.
+            end if
         end if
         if(present(image).and.was_volume)item%mapping=raster_mapping()
         if(present(mapping))then
@@ -659,7 +670,8 @@ contains
         if(len(error)>0)return
         if(previous==item%texture)then
             associate(old=>scene%library%items(slot))
-                if(item%field==old%field.and.all(item%anchor==old%anchor).and.same_mapping(old%mapping,item%mapping))return
+                if(item%field==old%field.and.(item%encoded_field.eqv.old%encoded_field).and. &
+                    all(item%anchor==old%anchor).and.same_mapping(old%mapping,item%mapping))return
             end associate
         else if(item%texture>0.and.present(texture))then
             call prepare_textures(scene%textures,[item%texture],error)
@@ -675,7 +687,11 @@ contains
         end if
         scene%library%items(slot)=item
         if(item%anchor(1)>0)call prepare_texture_anchors(scene,catalog)
-        if(previous/=0.and.previous/=item%texture)call release_unused_textures(scene)
+        if(previous/=0.and.previous/=item%texture)then
+            call release_unused_textures(scene)
+        else
+            call refresh_data_maps(scene%library,scene%textures)
+        end if
     end function commit_studio_texture
 
     ! Library links pin the rendered pixels. History keeps the same IDs even
@@ -690,6 +706,7 @@ contains
         else
             call release_textures(scene%textures,[integer::],completed)
         end if
+        call refresh_data_maps(scene%library,scene%textures)
     end subroutine release_unused_textures
 
     logical function commit_studio_light(scene,catalog,light,error) result(changed)

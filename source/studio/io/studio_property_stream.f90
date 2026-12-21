@@ -7,7 +7,7 @@ module studio_property_stream
     use studio_units, only: valid_unit_id
     use studio_lights, only: light_set,read_lights,write_lights,environment_image,read_environment,write_environment
     use studio_materials, only: material_library,read_materials,write_materials,read_light,write_light,display_version, &
-        read_material_maps,write_material_maps
+        read_material_maps,write_material_maps,detail_version
     implicit none(type, external)
     private
     public :: studio_property_values,save_property_history,load_property_history,valid_appearance
@@ -46,7 +46,7 @@ contains
         if(status==0.and.nm>0)write(unit,iostat=status)values%meshes
         if(status==0.and.allocated(values%library))then
             call write_materials(unit,values%library,status)
-            if(status==0)call write_material_maps(unit,values%library,status,version=12)
+            if(status==0)call write_material_maps(unit,values%library,status,version=detail_version)
         end if
         if(status==0.and.allocated(values%light))call write_light(unit,values%light,status,display_version)
         if(status==0.and.allocated(values%lights))then
@@ -84,7 +84,7 @@ contains
             if(has_library)then
                 allocate(values%library)
                 call read_materials(unit,values%library,status)
-                if(status==0)call read_material_maps(unit,values%library,status,version=12)
+                if(status==0)call read_material_maps(unit,values%library,status,version=detail_version)
             end if
         end if
         if(status==0)then

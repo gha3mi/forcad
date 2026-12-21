@@ -16,8 +16,30 @@ module forcad_texture
     ! Local YZ, XZ and XY. Opposite normals and reversed face parameterizations agree.
     integer,parameter :: planes(2,3)=reshape([2,3,1,3,1,2],[2,3])
 
+    character(9),parameter,public :: detail_fields(6)=[character(9) :: &
+        'roughness','metallic','opacity','emission','height','normal']
+    character(9),parameter,public :: channel_names(0:5)=[character(9) :: 'off','red','green','blue','luminance','rgb']
+
+    !> A single image or sampled field can supply several material properties.
+    !! Channel indices follow channel_names in detail_fields order. Strengths
+    !! are multipliers in [0,100]. The three optical controls are unitless [0,1].
+    type,public :: surface_detail
+        integer :: channel(6)=0
+        real(dp) :: strength(6)=1
+        logical :: albedo=.true.
+        real(dp) :: specular=1,anisotropy=0,clearcoat=0
+    contains
+        procedure :: valid => valid_detail
+        procedure :: active => active_detail
+    end type
+
+    type,public :: detail_frame
+        private
+        real(dp) :: u(3),v(3),uv(3)
+    end type
+
     type :: mip_level
-        integer(int32),allocatable :: pixels(:,:)
+        integer(int32),allocatable :: pixels(:,:),data(:,:)
     end type
 
     type,public :: raster_texture
@@ -25,6 +47,7 @@ module forcad_texture
         type(mip_level),allocatable :: mips(:)
     contains
         procedure :: prepare => prepare_texture
+        procedure :: prepare_data
     end type
 
     type,public :: raster_mapping
@@ -42,15 +65,15 @@ module forcad_texture
         private
         integer,public :: image=0
         type(viewport_camera) :: camera=default_camera
-        logical :: wrap
+        logical :: wrap,field=.false.
         integer :: width,projection,face=0
         real(dp) :: frame(3,3),origin(3),tile(2,2),offset(2),step(2),intervals(2),highlight(3)
     end type
 
     type,public :: texture_quad
         private
-        logical :: wrap
-        integer :: projection
+        logical :: wrap,field
+        integer :: projection,face
         ! Bilinear coefficients in texture space for UV and planar, local XYZ otherwise.
         real(dp) :: origin(3),u(3),v(3),uv(3),highlight(3),tile(2,2),offset(2),normal(3,3)
     end type
@@ -67,8 +90,35 @@ module forcad_texture
     public :: grayscale,move_texture,bind_texture,map_texture_quad,texture_color,patch_texture_frame
     public :: projection_name,projection_code,projection_lengths,valid_uvw_extent
     public :: srgb_to_linear,linear_to_srgb
+    public :: same_detail,prepare_detail,sample_detail
 
 contains
+
+    pure logical function valid_detail(self) result(valid)
+        class(surface_detail),intent(in) :: self
+        real(dp) :: optics(3)
+
+        valid=.false.
+        if(any(self%channel<0).or.any(self%channel>5))return
+        if(any(self%channel(:3)==5).or.self%channel(5)==5)return
+        if(self%channel(6)/=0.and.self%channel(6)/=5)return
+        optics=[self%specular,self%anisotropy,self%clearcoat]
+        if(.not.all(ieee_is_finite([self%strength,optics])))return
+        valid=all(self%strength>=0.and.self%strength<=100).and.all(optics>=0.and.optics<=1)
+    end function
+
+    pure logical function active_detail(self) result(active)
+        class(surface_detail),intent(in) :: self
+
+        active=any(self%channel/=0).or..not.self%albedo.or.self%specular/=1.or.self%anisotropy/=0.or.self%clearcoat/=0
+    end function
+
+    pure logical function same_detail(a,b) result(same)
+        type(surface_detail),intent(in) :: a,b
+
+        same=all(a%channel==b%channel).and.all(a%strength==b%strength).and.(a%albedo.eqv.b%albedo).and. &
+            a%specular==b%specular.and.a%anisotropy==b%anisotropy.and.a%clearcoat==b%clearcoat
+    end function
 
     pure elemental real(dp) function srgb_to_linear(channel) result(value)
         !! Decode a continuous sRGB channel (0 to 255) to linear intensity.
@@ -253,13 +303,50 @@ contains
                 return
             end if
             if(i==1)then
-                call downsample(self%pixels,self%mips(i)%pixels)
+                call downsample(self%pixels,self%mips(i)%pixels,.false.)
             else
-                call downsample(self%mips(i-1)%pixels,self%mips(i)%pixels)
+                call downsample(self%mips(i-1)%pixels,self%mips(i)%pixels,.false.)
             end if
         end do
         if(present(status))status=0
     end subroutine
+
+    !> Build arithmetic channel averages for an image already prepared for color.
+    !! Only packed data maps require this extra cache. Baked scalar fields reuse
+    !! the linear-light color levels. On failure keep the original image intact.
+    subroutine prepare_data(self,status)
+        class(raster_texture),intent(inout) :: self
+        integer,intent(out),optional :: status
+        integer :: i,j,stat
+
+        if(present(status))status=1
+        if(.not.allocated(self%mips).or..not.allocated(self%pixels))return
+        do i=1,size(self%mips)
+            associate(level=>self%mips(i))
+                if(allocated(level%data))cycle
+                allocate(level%data(size(level%pixels,1),size(level%pixels,2)),stat=stat)
+                if(stat/=0)then
+                    do j=1,i-1
+                        deallocate(self%mips(j)%data)
+                    end do
+                    return
+                end if
+                if(i==1)then
+                    call downsample(self%pixels,level%data,.true.)
+                else
+                    call downsample(self%mips(i-1)%data,level%data,.true.)
+                end if
+            end associate
+        end do
+        if(present(status))status=0
+    end subroutine
+
+    pure function raw_rgb(pixel) result(rgb)
+        integer(int32),intent(in) :: pixel
+        integer :: rgb(3)
+
+        rgb=[ibits(pixel,16,8),ibits(pixel,8,8),ibits(pixel,0,8)]
+    end function
 
     pure function linear_rgb(pixel) result(rgb)
         integer(int32),intent(in) :: pixel
@@ -268,7 +355,8 @@ contains
         rgb=[linear(ibits(pixel,16,8)),linear(ibits(pixel,8,8)),linear(ibits(pixel,0,8))]
     end function
 
-    pure subroutine downsample(source,target)
+    pure subroutine downsample(source,target,numeric)
+        logical,intent(in) :: numeric
         integer(int32),intent(in) :: source(:,:)
         integer(int32),intent(out) :: target(:,:)
         integer :: x,y,i,j,rgb(3)
@@ -281,10 +369,14 @@ contains
                 j=2*y-1
                 do x=1,size(target,1)
                     i=2*x-1
-                    average=linear_rgb(source(i,j))+linear_rgb(source(i+1,j))
-                    average=average+linear_rgb(source(i,j+1))
-                    average=average+linear_rgb(source(i+1,j+1))
-                    rgb=srgb(nint(average*(levels/4.0_dp)))
+                    if(numeric)then
+                        rgb=(raw_rgb(source(i,j))+raw_rgb(source(i+1,j))+raw_rgb(source(i,j+1))+raw_rgb(source(i+1,j+1))+2)/4
+                    else
+                        average=linear_rgb(source(i,j))+linear_rgb(source(i+1,j))
+                        average=average+linear_rgb(source(i,j+1))
+                        average=average+linear_rgb(source(i+1,j+1))
+                        rgb=srgb(nint(average*(levels/4.0_dp)))
+                    end if
                     target(x,y)=ior(shiftl(rgb(1),16),ior(shiftl(rgb(2),8),rgb(3)))
                 end do
             end do
@@ -301,10 +393,18 @@ contains
                 do j=1+int(lo(2)),ceiling(hi(2))
                     do i=1+int(lo(1)),ceiling(hi(1))
                         weight=product(min(hi,real([i,j],dp))-max(lo,real([i-1,j-1],dp)))
-                        average=average+linear_rgb(source(i,j))*weight
+                        if(numeric)then
+                            average=average+raw_rgb(source(i,j))*weight
+                        else
+                            average=average+linear_rgb(source(i,j))*weight
+                        end if
                     end do
                 end do
-                rgb=srgb(nint(average*(levels/product(step))))
+                if(numeric)then
+                    rgb=nint(average/product(step))
+                else
+                    rgb=srgb(nint(average*(levels/product(step))))
+                end if
                 target(x,y)=ior(shiftl(rgb(1),16),ior(shiftl(rgb(2),8),rgb(3)))
             end do
         end do
@@ -317,12 +417,14 @@ contains
         c=[a(2)*b(3)-a(3)*b(2),a(3)*b(1)-a(1)*b(3),a(1)*b(2)-a(2)*b(1)]
     end function
 
-    subroutine bind_texture(binding,image,mapping,counts,source_counts,center,basis,screen,scale,highlight,face,attachment,camera)
+    subroutine bind_texture(binding,image,mapping,counts,source_counts,center,basis,screen,scale,highlight,face, &
+        attachment,camera,field)
         !! Use the index of the prepared image in the texture array supplied at draw time.
         !! An omitted camera uses world XYZ directly. The default mapping uses normalized
         !! NURBS parameters in the supplied face grid order (UV, VW or WU).
         !! For UVW, face 1 to 6 selects U min/max, V min/max or W min/max. A surface uses W min.
         !! Supply the frame from patch_texture_frame for a patch-local mapping.
+        !! Set field for a scalar tile baked as linear intensity by sample_field.
         type(texture_binding),intent(out) :: binding
         integer,intent(in) :: image
         type(raster_mapping),intent(in) :: mapping
@@ -331,6 +433,7 @@ contains
         real(dp),intent(in),optional :: center(3),basis(3,3),screen(2),scale,highlight(3)
         type(coordinate_frame),intent(in),optional :: attachment
         type(viewport_camera),intent(in),optional :: camera
+        logical,intent(in),optional :: field
         real(dp) :: c,s,angle,origin(3),x(3),y(3)
 
         if(image<1.or.any(counts<2))return
@@ -339,6 +442,7 @@ contains
             if(camera%scale<=0)return
             binding%camera=camera
         end if
+        if(present(field))binding%field=field
         binding%highlight=0
         if(present(highlight))binding%highlight=highlight
         binding%width=counts(1)
@@ -633,6 +737,8 @@ contains
         end if
         quad%highlight=binding%highlight
         quad%wrap=binding%wrap
+        quad%field=binding%field
+        quad%face=binding%face
     end subroutine
 
     pure function texture_color(quad,pixels,uv,light,linear_light) result(rgb)
@@ -675,16 +781,16 @@ contains
         rgb=srgb(nint(levels*color*rgb))+quad%highlight
     end function
 
-    pure function sample_rgb(pixels,coords,wrap) result(color)
-        integer(int32),contiguous,intent(in) :: pixels(:,:)
+    pure subroutine filter_range(coords,wrap,extent,lo,hi,f)
         real(dp),intent(in) :: coords(2)
         logical,intent(in) :: wrap
-        real(dp) :: color(3),st(2),f(2),a(3),b(3)
-        integer :: lo(2),hi(2),extent(2)
+        integer,intent(in) :: extent(2)
+        integer,intent(out) :: lo(2),hi(2)
+        real(dp),intent(out) :: f(2)
+        real(dp) :: st(2)
 
         ! Positive V points up, while decoded image rows run down from the top.
         st=[coords(1),1-coords(2)]
-        extent=shape(pixels)
         if(wrap)then
             st=st-aint(st)
             where(st<0)st=st+1
@@ -703,8 +809,302 @@ contains
         end if
         lo=lo+1
         hi=hi+1
+    end subroutine
+
+    pure function sample_rgb(pixels,coords,wrap) result(color)
+        integer(int32),contiguous,intent(in) :: pixels(:,:)
+        real(dp),intent(in) :: coords(2)
+        logical,intent(in) :: wrap
+        real(dp) :: color(3),f(2),a(3),b(3)
+        integer :: lo(2),hi(2)
+
+        call filter_range(coords,wrap,shape(pixels),lo,hi,f)
         a=(1-f(1))*linear_rgb(pixels(lo(1),lo(2)))+f(1)*linear_rgb(pixels(hi(1),lo(2)))
         b=(1-f(1))*linear_rgb(pixels(lo(1),hi(2)))+f(1)*linear_rgb(pixels(hi(1),hi(2)))
         color=(1-f(2))*a+f(2)*b
     end function
+
+    pure real(dp) function component(rgb,index) result(value)
+        real(dp),intent(in) :: rgb(3)
+        integer,intent(in) :: index
+
+        if(index==4)then
+            value=dot_product(rgb,[0.2126_dp,0.7152_dp,0.0722_dp])
+        else
+            value=rgb(index)
+        end if
+    end function
+
+    ! The height gradient is the exact derivative of the same bilinear filter,
+    ! in tiles rather than texels. Positive V runs opposite to image rows.
+    pure subroutine sample_data(pixels,pattern,st,height,rgb,gradient)
+        integer(int32),contiguous,intent(in) :: pixels(:,:)
+        type(texture_quad),intent(in) :: pattern
+        real(dp),intent(in) :: st(2)
+        integer,intent(in) :: height
+        real(dp),intent(out) :: rgb(3),gradient(2)
+        real(dp) :: f(2),a(3),b(3),c(3),d(3),top(3),bottom(3)
+        integer :: lo(2),hi(2),extent(2),side,first(2),last(2)
+
+        extent=shape(pixels)
+        call filter_range(st,pattern%wrap,extent,lo,hi,f)
+        if(pattern%face>0)then
+            ! Use one-sided derivatives at UVW endpoints. A zero-weight
+            ! neighbor across the atlas boundary would corrupt the slope.
+            side=extent(2)
+            first=[1+(pattern%face-1)*side,1]
+            last=first+(side-1)
+            if(side==1)then
+                lo=first
+                hi=first
+            else
+                where(hi<=first)
+                    lo=first
+                    hi=first+1
+                    f=0
+                else where(lo>=last)
+                    lo=last-1
+                    hi=last
+                    f=1
+                end where
+            end if
+            extent=side-1
+        end if
+        if(pattern%field)then
+            a=linear_rgb(pixels(lo(1),lo(2)))
+            b=linear_rgb(pixels(hi(1),lo(2)))
+            c=linear_rgb(pixels(lo(1),hi(2)))
+            d=linear_rgb(pixels(hi(1),hi(2)))
+        else
+            a=raw_rgb(pixels(lo(1),lo(2)))/255.0_dp
+            b=raw_rgb(pixels(hi(1),lo(2)))/255.0_dp
+            c=raw_rgb(pixels(lo(1),hi(2)))/255.0_dp
+            d=raw_rgb(pixels(hi(1),hi(2)))/255.0_dp
+        end if
+        top=a+f(1)*(b-a)
+        bottom=c+f(1)*(d-c)
+        rgb=top+f(2)*(bottom-top)
+        gradient=0
+        if(height==0)return
+        gradient(1)=extent(1)*component((1-f(2))*(b-a)+f(2)*(d-c),height)
+        gradient(2)=extent(2)*component(top-bottom,height)
+    end subroutine
+
+    !> Recover the native bilinear position derivatives in camera coordinates.
+    !! Input points are the original projected corners in 00, 10, 11, 01 order.
+    pure subroutine prepare_detail(frame,points,camera,scale)
+        type(detail_frame),intent(out) :: frame
+        real(dp),intent(in) :: points(3,4)
+        type(viewport_camera),intent(in) :: camera
+        real(dp),intent(in),optional :: scale
+        real(dp) :: p(3,4),factor
+        integer :: i
+
+        if(camera%distance>0)then
+            do i=1,4
+                p(:,i)=view_position(camera,points(:,i))
+            end do
+        else
+            factor=camera%scale
+            if(present(scale))factor=scale
+            p=points-spread(points(:,1),2,4)
+            p(:2,:)=p(:2,:)/factor
+        end if
+        frame%u=p(:,2)-p(:,1)
+        frame%v=p(:,4)-p(:,1)
+        frame%uv=p(:,3)-p(:,4)-frame%u
+        ! Only directions matter. Normalize all coefficients together so the
+        ! degeneracy test is relative to the cell, independent of model units.
+        factor=max(tiny(1.0_dp),maxval(abs([frame%u,frame%v,frame%uv])))
+        frame%u=frame%u/factor
+        frame%v=frame%v/factor
+        frame%uv=frame%uv/factor
+    end subroutine
+
+    pure function angular_derivative(point,delta,sphere) result(derivative)
+        real(dp),intent(in) :: point(3),delta(3)
+        logical,intent(in) :: sphere
+        real(dp) :: derivative(2),radius,length,radial(2)
+
+        ! Differentiate longitude before wrapping so the cut at +X is smooth.
+        derivative=0
+        radius=hypot(point(1),point(2))
+        if(radius<=max(tiny(radius),32*epsilon(radius)*maxval(abs([point(3),delta]))))return
+        radial=point(:2)/radius
+        derivative(1)=(radial(1)*delta(2)-radial(2)*delta(1))/radius/(2*pi)
+        derivative(2)=delta(3)
+        if(sphere)then
+            length=hypot(radius,point(3))
+            derivative(2)=((radius/length)*delta(3)-(point(3)/length)*dot_product(radial,delta(:2)))/length/pi
+        end if
+    end function
+
+    ! Map one local projection, including the tile rotation and its handedness.
+    pure subroutine detail_projection(pattern,uv,plane,st,du,dv)
+        type(texture_quad),intent(in) :: pattern
+        real(dp),intent(in) :: uv(2)
+        integer,intent(in) :: plane
+        real(dp),intent(out) :: st(2),du(2),dv(2)
+        real(dp) :: point(3),a(3),b(3),tile(2,2)
+        logical :: sphere
+
+        associate(q=>pattern)
+            if(q%projection<=projection_planar)then
+                du=q%u(:2)+uv(2)*q%uv(:2)
+                dv=q%v(:2)+uv(1)*q%uv(:2)
+                st=q%origin(:2)+uv(1)*q%u(:2)+uv(2)*dv
+                return
+            end if
+            a=q%u+uv(2)*q%uv
+            b=q%v+uv(1)*q%uv
+            point=q%origin+uv(1)*q%u+uv(2)*b
+            if(q%projection==projection_box.or.q%projection==projection_triplanar)then
+                st=q%offset+matmul(q%tile,point(planes(:,plane)))
+                du=matmul(q%tile,a(planes(:,plane)))
+                dv=matmul(q%tile,b(planes(:,plane)))
+            else
+                sphere=q%projection==projection_spherical
+                st=q%offset+matmul(q%tile,angular_uv(point,sphere))
+                tile=q%tile/max(tiny(1.0_dp),maxval(abs(q%tile)))
+                du=matmul(tile,angular_derivative(point,a,sphere))
+                dv=matmul(tile,angular_derivative(point,b,sphere))
+            end if
+        end associate
+    end subroutine
+
+    ! Invert the texture Jacobian up to a common positive scale. The sign of
+    ! the second derivative relative to N x T preserves mirrored V coordinates,
+    ! even after the raster chooses a viewer-facing normal.
+    pure subroutine mapped_axes(a,b,du,dv,normal,tangent,bitangent,valid)
+        real(dp),intent(in) :: a(3),b(3),du(2),dv(2),normal(3)
+        real(dp),intent(out) :: tangent(3),bitangent(3)
+        logical,intent(out) :: valid
+        real(dp),parameter :: tol=64*epsilon(1.0_dp)
+        real(dp) :: scale(2),p(2),q(2),det,length,orientation
+
+        valid=.false.
+        scale=max(abs(du),abs(dv))
+        if(any(scale<=tiny(1.0_dp)))return
+        p=du/scale
+        q=dv/scale
+        det=p(1)*q(2)-p(2)*q(1)
+        if(abs(det)<=tol)return
+        tangent=sign(1.0_dp,det)*(a*q(2)-b*p(2))
+        tangent=tangent-dot_product(tangent,normal)*normal
+        length=norm2(tangent)
+        if(length<=tol)return
+        tangent=tangent/length
+        bitangent=cross(normal,tangent)
+        orientation=dot_product(bitangent,b*p(1)-a*q(1))*sign(1.0_dp,det)
+        if(abs(orientation)<=tol)return
+        bitangent=sign(1.0_dp,orientation)*bitangent
+        valid=.true.
+    end subroutine
+
+    pure function unit_tangent(normal,axis) result(tangent)
+        real(dp),intent(in) :: normal(3),axis(3)
+        real(dp) :: tangent(3),length
+
+        tangent=axis-dot_product(axis,normal)*normal
+        length=norm2(tangent)
+        if(length<=64*epsilon(length))then
+            ! A collapsed edge supplies no tangent. Project the least aligned
+            ! camera axis into the tangent plane for a finite anisotropy frame.
+            tangent=0
+            tangent(minloc(abs(normal),dim=1))=1
+            tangent=tangent-dot_product(tangent,normal)*normal
+            length=norm2(tangent)
+        end if
+        tangent=tangent/length
+    end function
+
+    !> Evaluate a validated material at a native quad hit. The unit normal
+    !! and returned tangent are in camera coordinates. Mapped roughness and
+    !! metallic replace the constants. Opacity and linear albedo multiply the
+    !! base values. Emission is additive linear radiance. At level zero texels
+    !! supply both color and data. For image mips pass the matching numeric
+    !! level from prepare_data. Fields reuse the color level at every scale.
+    pure subroutine sample_detail(detail,frame,uv,normal,tangent,roughness,metallic,opacity,emission,albedo, &
+        pattern,texels,numeric_texels)
+        type(surface_detail),intent(in) :: detail
+        type(detail_frame),intent(in) :: frame
+        real(dp),intent(in) :: uv(2)
+        real(dp),intent(inout) :: normal(3),roughness,metallic
+        real(dp),intent(out) :: tangent(3),opacity,emission(3),albedo(3)
+        type(texture_quad),intent(in),optional :: pattern
+        integer(int32),contiguous,optional,intent(in) :: texels(:,:),numeric_texels(:,:)
+        real(dp) :: a(3),b(3),axis(3),t(3),v(3),color(3),rgb(3),weight(3),perturb(3)
+        real(dp) :: st(2),du(2),dv(2),gradient(2),slope(2),direction(3),best
+        integer :: i
+        logical :: mapped,valid
+
+        opacity=1
+        emission=0
+        albedo=1
+        a=frame%u+uv(2)*frame%uv
+        b=frame%v+uv(1)*frame%uv
+        axis=a
+        if(.not.present(pattern).or..not.present(texels))then
+            tangent=unit_tangent(normal,axis)
+            return
+        end if
+        weight=[1,0,0]
+        if(pattern%projection==projection_box.or.pattern%projection==projection_triplanar)weight=plane_weights(pattern,uv)
+        best=0
+        perturb=0
+        color=0
+        if(detail%albedo)albedo=0
+        mapped=any(detail%channel/=0)
+        do i=1,3
+            if(weight(i)==0)cycle
+            call detail_projection(pattern,uv,i,st,du,dv)
+            if(mapped)then
+                if(present(numeric_texels).and..not.pattern%field)then
+                    call sample_data(numeric_texels,pattern,st,detail%channel(5),rgb,gradient)
+                else
+                    call sample_data(texels,pattern,st,detail%channel(5),rgb,gradient)
+                end if
+                color=color+weight(i)*rgb
+            end if
+            if(detail%albedo)then
+                if(pattern%field.and.mapped)then
+                    albedo=albedo+weight(i)*rgb
+                else
+                    albedo=albedo+weight(i)*sample_rgb(texels,st,pattern%wrap)
+                end if
+            end if
+            call mapped_axes(a,b,du,dv,normal,t,v,valid)
+            if(.not.valid)cycle
+            if(weight(i)>best)then
+                axis=t
+                best=weight(i)
+            end if
+            if(.not.mapped)cycle
+            slope=-detail%strength(5)*gradient
+            if(detail%channel(6)==5)then
+                ! (128,128,255) is exactly flat. Blend slopes in the upper
+                ! hemisphere so even an edge-on map has a finite response.
+                direction=max(-127.0_dp,255*(rgb-128.0_dp/255))
+                where(abs(direction)<256*epsilon(1.0_dp))direction=0
+                slope=slope+detail%strength(6)*direction(:2)/max(1.0_dp,direction(3))
+            end if
+            perturb=perturb+weight(i)*(slope(1)*t+slope(2)*v)
+        end do
+        if(any(perturb/=0))then
+            normal=normal+perturb
+            normal=normal/norm2(normal)
+        end if
+        tangent=unit_tangent(normal,axis)
+        associate(c=>detail%channel,k=>detail%strength)
+            if(c(1)>0)roughness=min(1.0_dp,k(1)*component(color,c(1)))
+            if(c(2)>0)metallic=min(1.0_dp,k(2)*component(color,c(2)))
+            if(c(3)>0)opacity=min(1.0_dp,k(3)*component(color,c(3)))
+            if(c(4)==5)then
+                emission=k(4)*color
+            else if(c(4)>0)then
+                emission=k(4)*component(color,c(4))
+            end if
+        end associate
+    end subroutine
+
 end module forcad_texture

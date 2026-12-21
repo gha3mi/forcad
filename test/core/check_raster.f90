@@ -260,6 +260,8 @@ contains
         call check_hdr_raster(ut,ti)
         call check_perspective(ut,ti)
         call check_texture(ut,ti)
+        call check_surface_detail(ut,ti)
+        call check_optics(ut,ti)
         call check_projections(ut,ti)
         call check_patch_attachment(ut,ti)
         call check_shared_placement(ut,ti)
@@ -269,6 +271,106 @@ contains
             group='forcad_raster',res=band%ready(),expected=.false.)
         ti=ti+1
     end subroutine run_raster_tests
+
+    subroutine check_optics(ut,ti)
+        use forcad_raster, only: face_raster,grid_lighting,render_grid,transfer_linear
+        use forcad_texture, only: raster_texture,texture_binding,bind_texture,raster_mapping,surface_detail
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(surface_detail),target :: detail
+        type(grid_lighting) :: lighting
+        type(face_raster) :: buffer
+        type(texture_binding) :: texture
+        type(raster_texture) :: image(1)
+        real(real64),parameter :: one=1.0_real64,zero=0.0_real64,white(3)=[255,255,255]*one
+        real(real64) :: grid(3,4),axis(3),energy(3),t,mu,r,phi,base,x,y,peak
+        integer(int32) :: pixel(1)
+        integer :: i,j,k
+        logical :: ok
+        integer,parameter :: rings=64,sectors=24
+
+        grid(1,:)=[0,1,0,1]
+        grid(2,:)=[0,0,1,1]
+        grid(3,:)=2
+        lighting=grid_lighting(one,white,white,zero,metallic=zero,roughness=0.5_real64,detail=detail)
+        lighting%light%hdr=.true.
+        lighting%light%compression=one
+        lighting%light%transfer=transfer_linear
+        axis=[zero,zero,one]
+        ! Integrate the key alone under unit white illumination. The raster
+        ! absorbs 1/pi. A quadratic elevation grid resolves the clearcoat peak.
+        do k=1,3
+            detail=surface_detail(albedo=.false.)
+            if(k==2)detail%anisotropy=0.9_real64
+            if(k==3)detail%clearcoat=one
+            lighting%metallic=merge(one,zero,k==2)
+            base=response(axis,zero)
+            energy(k)=0
+            do i=1,rings
+                t=(i-0.5_real64)/rings
+                mu=1-t*t
+                r=sqrt(1-mu**2)
+                do j=1,sectors
+                    phi=(j-0.5_real64)*2*acos(-one)/sectors
+                    energy(k)=energy(k)+4*t*(response([r*cos(phi),r*sin(phi),mu],one)-base)/(rings*sectors)
+                end do
+            end do
+        end do
+        call ut%test(ti)%check(name='White furnace bounds diffuse, anisotropic metal and coated reflected energy', &
+            group='forcad_raster',res=all(energy>0.6_real64.and.energy<1.02_real64),expected=.true.)
+        ti=ti+1
+        peak=response(axis,one)
+        detail%clearcoat=0
+        base=response(axis,one)
+        detail%specular=0
+        x=response(axis,one)
+        call ut%test(ti)%check(name='Coat adds a narrow peak and reducing specular lowers the dielectric highlight', &
+            group='forcad_raster',res=peak>base.and.base>x,expected=.true.)
+        ti=ti+1
+        lighting%metallic=one
+        detail%anisotropy=0.8_real64
+        x=response([0.6_real64,zero,0.8_real64],one)
+        y=response([zero,0.6_real64,0.8_real64],one)
+        call ut%test(ti)%check(name='Anisotropy stretches the highlight along the native tangent', &
+            group='forcad_raster',res=x>y,expected=.true.)
+        ti=ti+1
+
+        allocate(image(1)%pixels(1,1))
+        call image(1)%prepare()
+        call bind_texture(texture,1,raster_mapping(),[2,2])
+        detail=surface_detail(channel=[0,0,1,3,0,0],albedo=.false.)
+        lighting%base=0
+        image(1)%pixels=255
+        call buffer%initialize(1,1,sample_count=4,display=lighting%light)
+        call render_grid(buffer,grid,2,lighting=lighting,texture=texture,images=image)
+        call buffer%resolve_row(1,pixel)
+        ok=pixel(1)==0.and.buffer%depth_at(zero,zero)<zero
+        image(1)%pixels=int(z'8000ff')
+        call render_grid(buffer,grid,2,lighting=lighting,texture=texture,images=image)
+        call buffer%resolve_row(1,pixel)
+        call ut%test(ti)%check(name='Zero opacity leaves depth untouched and half opacity composites channel emission', &
+            group='forcad_raster',res=ok.and.ibits(pixel(1),24,8)==128.and.abs(ibits(pixel(1),0,8)-64)<=1,expected=.true.)
+        ti=ti+1
+        image(1)%pixels=int(z'ff0000')
+        call render_grid(buffer,grid,2,lighting=lighting,texture=texture,images=image)
+        call buffer%resolve_row(1,pixel)
+        call ut%test(ti)%check(name='Full opacity writes the exact original grid depth and occludes the previous sample', &
+            group='forcad_raster',res=pixel(1)==int(z'ff000000',int32).and.buffer%depth_at(zero,zero)==2,expected=.true.)
+        ti=ti+1
+    contains
+        real(real64) function response(direction,intensity)
+            real(real64),intent(in) :: direction(3),intensity
+            integer :: red
+
+            lighting%light%direction=direction
+            lighting%light%intensity=intensity
+            call buffer%initialize(1,1,sample_count=1,display=lighting%light)
+            call render_grid(buffer,grid,2,lighting=lighting)
+            call buffer%resolve_row(1,pixel)
+            red=ibits(pixel(1),16,8)
+            response=real(red,real64)/max(1,255-red)
+        end function response
+    end subroutine check_optics
 
     subroutine check_visibility(ut,ti)
         use forcad_visibility, only: visibility_index,visibility_quad,visibility_hit
@@ -1076,6 +1178,205 @@ contains
             group='forcad_raster',res=ok.and.all(lit(:,1)>lit(:,2)),expected=.true.)
         ti=ti+1
     end subroutine check_perspective
+
+    subroutine check_surface_detail(ut,ti)
+        use forcad_texture, only: surface_detail,detail_frame,prepare_detail,sample_detail,same_detail, &
+            raster_texture,raster_mapping,bind_texture,map_texture_quad,texture_quad,texture_binding, &
+            projection_planar,projection_box,projection_triplanar,projection_uvw,grayscale,srgb_to_linear
+        use forcad_camera, only: viewport_camera,project_vertices,default_camera
+        use, intrinsic :: ieee_arithmetic, only: ieee_value,ieee_quiet_nan
+        use, intrinsic :: iso_fortran_env, only: dp=>real64
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(surface_detail) :: detail,other
+        type(detail_frame) :: frame
+        type(raster_texture) :: image(1)
+        type(texture_binding) :: binding
+        type(texture_quad) :: pattern
+        type(raster_mapping) :: mapping
+        type(viewport_camera) :: camera
+        real(dp),parameter :: mid(2)=[0.5_dp,0.5_dp],tol=1.0e-12_dp
+        real(dp),parameter :: face(3,4)=reshape([0,0,0, 4,0,0, 4,4,0, 0,4,0],[3,4])
+        real(dp) :: base(3),normal(3),tangent(3),roughness,metallic,opacity,emission(3),albedo(3)
+        real(dp) :: world(3,6),points(3,6),expected(3),saved(3)
+        integer :: status,level,i
+        logical :: ok
+
+        ok=detail%valid().and..not.detail%active().and.same_detail(detail,other)
+        other%strength(1)=100
+        ok=ok.and.other%valid().and..not.other%active().and..not.same_detail(detail,other)
+        other%albedo=.false.
+        ok=ok.and.other%active()
+        other=surface_detail(specular=0.0_dp,anisotropy=1.0_dp,clearcoat=1.0_dp)
+        call ut%test(ti)%check(name='Inactive map strengths persist and optical limits activate shading', &
+            group='forcad_texture',res=ok.and.other%valid().and.other%active(),expected=.true.)
+        ti=ti+1
+
+        other=surface_detail(channel=[4,3,2,5,1,5])
+        ok=other%valid().and.other%active()
+        other%channel(6)=1
+        ok=ok.and..not.other%valid()
+        other%channel=[5,0,0,0,0,0]
+        ok=ok.and..not.other%valid()
+        other%channel=[0,0,0,6,0,0]
+        ok=ok.and..not.other%valid()
+        other=surface_detail(specular=-1.0_dp)
+        ok=ok.and..not.other%valid()
+        other=surface_detail(clearcoat=1.1_dp)
+        ok=ok.and..not.other%valid()
+        other=surface_detail()
+        other%strength(2)=101
+        ok=ok.and..not.other%valid()
+        other%strength(2)=ieee_value(0.0_dp,ieee_quiet_nan)
+        call ut%test(ti)%check(name='Detail validation rejects invalid channel types, scales and optical values', &
+            group='forcad_texture',res=ok.and..not.other%valid(),expected=.true.)
+        ti=ti+1
+
+        base=[0,0,1]
+        image(1)%pixels=reshape([int(z'4080C0',int32)],[1,1])
+        call image(1)%prepare()
+        detail=surface_detail(channel=[1,2,3,5,0,0],albedo=.false.)
+        detail%strength(:4)=[2,1,2,4]
+        call sample_at(face,mid)
+        ok=abs(roughness-128.0_dp/255)<tol.and.abs(metallic-roughness)<tol.and.opacity==1.and.all(albedo==1)
+        call ut%test(ti)%check(name='Raw RGB maps replace finish, multiply opacity and permit emission above one', &
+            group='forcad_texture',res=ok.and.maxval(abs(emission-[256,512,768]/255.0_dp))<tol,expected=.true.)
+        ti=ti+1
+
+        detail=surface_detail(channel=[0,0,0,4,0,0])
+        call sample_at(face,mid)
+        expected=dot_product([0.2126_dp,0.7152_dp,0.0722_dp],[64,128,192]/255.0_dp)
+        ok=maxval(abs(emission-expected))<tol.and.abs(albedo(2)-srgb_to_linear(128.0_dp))<tol
+        call ut%test(ti)%check(name='Luminance uses data bytes while albedo decodes sRGB from the same image', &
+            group='forcad_texture',res=ok.and.roughness==0.75_dp.and.metallic==0.25_dp,expected=.true.)
+        ti=ti+1
+
+        image(1)%pixels=reshape([0,16777215,16777215,0],[2,2])
+        call image(1)%prepare()
+        ok=.not.allocated(image(1)%mips(1)%data)
+        call image(1)%prepare_data(status)
+        if(status/=0)error stop 'Could not prepare numeric mips'
+        call image(1)%prepare_data(status)
+        ok=ok.and.status==0
+        detail=surface_detail(channel=[1,0,0,0,0,0])
+        call bind_texture(binding,1,mapping,[2,2])
+        call map_texture_quad(binding,image,face,1,4,pattern,level)
+        normal=base
+        call prepare_detail(frame,face,camera)
+        associate(mip=>image(1)%mips(1))
+            call sample_detail(detail,frame,mid,normal,tangent,roughness,metallic,opacity,emission,albedo, &
+                pattern,mip%pixels,mip%data)
+        end associate
+        ok=ok.and.level==1.and.abs(roughness-128.0_dp/255)<tol.and.abs(albedo(1)-srgb_to_linear(188.0_dp))<tol
+        image(1)%pixels=reshape([0,255,0],[3,1])
+        call image(1)%prepare()
+        call image(1)%prepare_data()
+        call ut%test(ti)%check(name='Lazy numeric mips average even and odd footprints independently of color', &
+            group='forcad_texture',res=ok.and.all(image(1)%mips(2)%data==85),expected=.true.)
+        ti=ti+1
+
+        image(1)%pixels=reshape([grayscale(0.5_dp)],[1,1])
+        call image(1)%prepare()
+        call sample_at(face,mid,field=.true.)
+        call ut%test(ti)%check(name='Baked scalar fields recover linear intensities for surface maps', &
+            group='forcad_texture',res=abs(roughness-0.5_dp)<0.005_dp.and.roughness==albedo(1),expected=.true.)
+        ti=ti+1
+
+        detail=surface_detail(channel=[0,0,0,0,1,5])
+        image(1)%pixels=int(z'8080FF',int32)
+        call sample_at(face,mid)
+        ok=all(normal==base).and.all(tangent==[1,0,0])
+        image(1)%pixels=int(z'FFFFFF',int32)
+        detail%strength(6)=0
+        call sample_at(face,mid)
+        call ut%test(ti)%check(name='Flat normal and constant height preserve the surface exactly at any strength', &
+            group='forcad_texture',res=ok.and.all(normal==base),expected=.true.)
+        ti=ti+1
+
+        detail%strength(6)=1
+        call sample_at(face(:,[2,1,4,3]),mid)
+        ok=maxval(abs(normal-[-1,1,1]/sqrt(3.0_dp)))<tol.and.abs(dot_product(normal,tangent))<tol
+        call sample_at(face(:,[4,3,2,1]),mid)
+        call ut%test(ti)%check(name='Mirroring either native UV axis flips only its normal component', &
+            group='forcad_texture',res=ok.and.maxval(abs(normal-[1,-1,1]/sqrt(3.0_dp)))<tol,expected=.true.)
+        ti=ti+1
+
+        call sample_at(face(:,[1,1,3,4]),0*mid)
+        ok=all(normal==base).and.abs(norm2(tangent)-1)<tol.and.abs(dot_product(normal,tangent))<tol
+        call sample_at(face(:,[1,1,1,1]),mid)
+        call ut%test(ti)%check(name='Collapsed edges and cells leave the normal intact with a finite unit tangent', &
+            group='forcad_texture',res=ok.and.all(normal==base).and.abs(norm2(tangent)-1)<tol,expected=.true.)
+        ti=ti+1
+
+        image(1)%pixels=reshape([255,255,0,0],[2,2])
+        call image(1)%prepare()
+        detail=surface_detail(channel=[0,0,0,0,3,0])
+        detail%strength(5)=0.5_dp
+        call sample_at(face,mid)
+        ok=maxval(abs(normal-[0,-1,1]/sqrt(2.0_dp)))<tol
+        mapping%rotation=90
+        call sample_at(face,mid)
+        call ut%test(ti)%check(name='Height slopes follow upward V and rotate with the texture axes', &
+            group='forcad_texture',res=ok.and.maxval(abs(normal-[1,0,1]/sqrt(2.0_dp)))<tol,expected=.true.)
+        ti=ti+1
+
+        ! Adjacent faces with swapped and reversed directions meet along X=4.
+        ! The rotated view gives their far corners different perspective weights.
+        image(1)%pixels=reshape([int(z'FF80FF',int32)],[1,1])
+        call image(1)%prepare()
+        detail=surface_detail(channel=[0,0,0,0,0,5])
+        world(:,:4)=face
+        world(:,5:6)=face(:,2:3)
+        world(1,5:6)=8
+        camera%basis=reshape([3,0,-4, 0,-5,0, 4,0,3],[3,3])/5.0_dp
+        camera%screen=[320,240]
+        camera%scale=50
+        camera%distance=10
+        camera%near=0.01_dp
+        call project_vertices(camera,world,points)
+        base=camera%basis(:,3)
+        expected=(base+camera%basis(:,1))/sqrt(2.0_dp)
+        ok=.true.
+        do i=projection_planar,projection_triplanar
+            if(i/=projection_planar.and.i/=projection_box.and.i/=projection_triplanar)cycle
+            mapping=raster_mapping(projection=i)
+            call sample_at(points(:,:4),[1.0_dp,0.25_dp])
+            saved=normal
+            call sample_at(points(:,[3,2,5,6]),[0.75_dp,0.0_dp])
+            ok=ok.and.maxval(abs(saved-normal))<tol.and.maxval(abs(normal-expected))<tol
+        end do
+        call ut%test(ti)%check(name='Projected normal maps agree across a swapped join in a rotated perspective view', &
+            group='forcad_texture',res=ok,expected=.true.)
+        ti=ti+1
+
+        camera=default_camera
+        base=[0,0,1]
+        mapping=raster_mapping(projection=projection_uvw,repeat=.false.)
+        image(1)%pixels=reshape([(255,i=1,24)],[12,2])
+        image(1)%pixels(9:10,:)=0
+        call image(1)%prepare()
+        detail=surface_detail(channel=[0,0,0,0,3,0])
+        call sample_at(face,[1.0_dp,0.5_dp],field=.true.)
+        call ut%test(ti)%check(name='UVW height gradients never cross into the adjacent atlas face', &
+            group='forcad_texture',res=all(normal==base),expected=.true.)
+        ti=ti+1
+
+    contains
+        subroutine sample_at(quad,uv,field)
+            real(dp),intent(in) :: quad(3,4),uv(2)
+            logical,intent(in),optional :: field
+
+            call bind_texture(binding,1,mapping,[2,2],camera=camera,field=field)
+            call map_texture_quad(binding,image,quad,1,1,pattern,level)
+            if(level/=0)error stop 'Expected base texture level'
+            call prepare_detail(frame,quad,camera)
+            normal=base
+            roughness=0.75_dp
+            metallic=0.25_dp
+            call sample_detail(detail,frame,uv,normal,tangent,roughness,metallic,opacity,emission,albedo, &
+                pattern,image(1)%pixels)
+        end subroutine
+    end subroutine check_surface_detail
 
     subroutine check_texture(ut,ti)
         use forcad_raster, only: raster_texture,raster_mapping,move_texture,texture_binding,bind_texture, &

@@ -4,6 +4,7 @@ module forcad_raster
     use forcad_lights, only: prepared_lights,light_directional,light_spot,light_rectangle,light_disk
     use forcad_texture, only: raster_texture,raster_mapping,move_texture,texture_binding,bind_texture, &
         texture_quad,map_texture_quad,texture_color,srgb_to_linear,linear_to_srgb, &
+        surface_detail,detail_frame,prepare_detail,sample_detail, &
         projection_name,projection_code,projection_lengths, &
         projection_uv,projection_planar,projection_cylindrical,projection_spherical,projection_box,projection_triplanar, &
         projection_uvw,valid_uvw_extent,patch_texture_frame
@@ -58,6 +59,7 @@ module forcad_raster
         type(visibility_index),pointer :: visibility=>null()
         integer :: receiver=2 !! Same kind as a visibility_quad.
         type(environment_cache),pointer :: environment=>null()
+        type(surface_detail),pointer :: detail=>null() !! Optional shared finish, immutable during rasterization.
     end type grid_lighting
 
     interface shade_grid_colors
@@ -65,13 +67,18 @@ module forcad_raster
     end interface shade_grid_colors
 
     ! Quantities shared by every vertex of a constant material.
-    type :: surface_response
-        logical :: active,point,shadows,sky_light
+    type :: surface_terms
+        logical :: active,point,shadows,sky_light,detailed
+        real(dp) :: base(3),metallic,anisotropy,coat,tangent(3)
         real(dp) :: roughness
         real(dp) :: direction(3),halfway(3),ambient(3),key_diffuse(3),fill_diffuse(3)
         real(dp) :: key_reflection(3),fill_reflection(3),alpha2,k,gain
         real(dp) :: source_diffuse(3),source_reflection(3)
         integer :: count
+    end type surface_terms
+
+    ! The light list belongs to the grid. A texel changes only the stack-resident terms.
+    type,extends(surface_terms) :: surface_response
         integer,allocatable :: indices(:)
     end type surface_response
 
@@ -400,7 +407,7 @@ contains
         do start=1,size(points,2),counts(1)
             do column=0,counts(1)-1
                 vertex=start+column
-                rgb(:,vertex)=lit_vertex(points,vertex,column,counts(1),lighting,surface,.false.)
+                rgb(:,vertex)=lit_vertex(points,vertex,column,counts(1),lighting,surface,surface%detailed)
             end do
         end do
     end subroutine shade_lit_grid
@@ -421,9 +428,12 @@ contains
         type(grid_lighting),intent(in) :: lighting
         type(surface_response),intent(out) :: surface
         type(raster_light) :: light
-        real(dp) :: metallic,roughness,base(3),f0(3),diffuse(3)
+        real(dp) :: metallic,roughness,base(3)
 
         surface%active=lighting%metallic>=0.0_dp.or.lighting%roughness>=0.0_dp.or.lighting%light%hdr
+        surface%detailed=.false.
+        if(associated(lighting%detail))surface%detailed=lighting%detail%active().and.lighting%detail%valid()
+        if(surface%detailed)surface%active=.true.
         surface%sky_light=.false.
         if(associated(lighting%environment))then
             associate(sky=>lighting%environment%settings)
@@ -454,16 +464,38 @@ contains
         roughness=merge(min(1.0_dp,lighting%roughness),0.5_dp,lighting%roughness>=0.0_dp)
         base=srgb_to_linear(lighting%base)
 
-        f0=0.04_dp*(1-metallic)+metallic*base
+        surface%base=base
+        surface%metallic=metallic
+        surface%roughness=roughness
+        surface%anisotropy=0
+        surface%coat=0
+        surface%direction=light%direction
+        if(surface%detailed)then
+            surface%anisotropy=lighting%detail%anisotropy
+            surface%coat=lighting%detail%clearcoat
+            return
+        end if
+        call set_reflectance(surface%surface_terms,light,lighting%camera%distance>0,1.0_dp)
+    end subroutine prepare_surface
+
+    pure subroutine set_reflectance(surface,light,perspective,specular)
+        type(surface_terms),intent(inout) :: surface
+        type(raster_light),intent(in) :: light
+        logical,intent(in) :: perspective
+        real(dp),intent(in) :: specular
+        real(dp) :: f0(3),diffuse(3),metallic,roughness,base(3)
+
+        metallic=surface%metallic
+        roughness=surface%roughness
+        base=surface%base
+        f0=0.04_dp*specular*(1-metallic)+metallic*base
         diffuse=(1-metallic)*base
         if(surface%count>0.or.surface%sky_light)then
-            surface%roughness=roughness
             surface%source_diffuse=(1-f0)*diffuse
             surface%source_reflection=f0
         end if
         surface%ambient=0.22_dp*((1-f0)*diffuse+f0)
-        surface%direction=light%direction
-        if(surface%point.or.lighting%camera%distance>0)then
+        if(surface%point.or.perspective)then
             ! Keep the normal-incidence terms. The Schlick factor varies by vertex.
             surface%key_reflection=f0
         else
@@ -474,16 +506,16 @@ contains
         surface%key_diffuse=light%intensity*((1-surface%key_reflection)*diffuse)
         surface%key_reflection=light%intensity*surface%key_reflection
         surface%fill_reflection=f0
-        if(lighting%camera%distance<=0)surface%fill_reflection=f0+(1-f0)*(1-fill_half(3))**5
+        if(.not.perspective)surface%fill_reflection=f0+(1-f0)*(1-fill_half(3))**5
         surface%fill_diffuse=(1-surface%fill_reflection)*diffuse
         ! Keep the GGX lobe finite even at zero roughness and normal incidence.
         surface%alpha2=max(roughness**4,1.0e-6_dp)
         surface%k=(roughness+1)**2/8
-    end subroutine prepare_surface
+    end subroutine set_reflectance
 
     pure function direct_light(surface,normal,direction,halfway,diffuse,reflection,nv) result(rgb)
         real(dp),intent(in) :: nv
-        type(surface_response),intent(in) :: surface
+        type(surface_terms),intent(in) :: surface
         real(dp),intent(in) :: normal(3),direction(3),halfway(3),diffuse(3),reflection(3)
         real(dp) :: rgb(3),nl,nh,visibility,distribution
 
@@ -505,19 +537,65 @@ contains
     end function
 
     pure function varying_light(surface,normal,direction,toward_eye,diffuse,reflection,power) result(rgb)
-        type(surface_response),intent(in) :: surface
+        type(surface_terms),intent(in) :: surface
         real(dp),intent(in) :: normal(3),direction(3),toward_eye(3),diffuse(3),reflection(3),power
         real(dp) :: rgb(3),h(3),fresnel
 
         h=view_half(direction,toward_eye)
         fresnel=(1-max(0.0_dp,min(1.0_dp,dot_product(toward_eye,h))))**5
+        if(surface%detailed)then
+            rgb=layered_light(surface,normal,direction,h,toward_eye,fresnel,diffuse,reflection,power)
+            return
+        end if
         rgb=direct_light(surface,normal,direction,h,(1-fresnel)*diffuse,reflection+(power-reflection)*fresnel, &
             max(0.0_dp,dot_product(toward_eye,normal)))
     end function
 
+    ! Anisotropic GGX with separable Smith masking. The two widths preserve
+    ! the projected area of the isotropic distribution before clamping.
+    pure function layered_light(surface,n,l,h,v,fresnel,diffuse,reflection,power) result(rgb)
+        type(surface_terms),intent(in) :: surface
+        real(dp),intent(in) :: n(3),l(3),h(3),v(3),fresnel,diffuse(3),reflection(3),power
+        real(dp) :: rgb(3),f(3),nv,nl,nh,aspect,ax,ay,gloss,coat,attenuation,energy
+        real(dp),parameter :: coat_width=0.04_dp
+
+        nv=min(1.0_dp,dot_product(n,v))
+        nl=min(1.0_dp,dot_product(n,l))
+        rgb=0
+        if(min(nv,nl)<=0)return
+        nh=max(0.0_dp,min(1.0_dp,dot_product(n,h)))
+        aspect=sqrt(1-0.9_dp*surface%anisotropy)
+        ax=min(1.0_dp,sqrt(surface%alpha2)/aspect)
+        ay=sqrt(surface%alpha2)*aspect
+        gloss=specular_lobe(ax,ay)
+        f=reflection+(power-reflection)*fresnel
+        ! Reserve grazing reflection from the diffuse lobe on both paths.
+        energy=(1-(1-nv)**5)*(1-(1-nl)**5)
+        rgb=nl*(energy*diffuse+gloss*f)
+        if(surface%coat<=0)return
+        ! A dielectric film transmits only the fraction it does not reflect.
+        coat=surface%coat*(0.04_dp+0.96_dp*fresnel)
+        attenuation=(1-surface%coat*(0.04_dp+0.96_dp*(1-nv)**5))*(1-surface%coat*(0.04_dp+0.96_dp*(1-nl)**5))
+        rgb=attenuation*rgb+nl*power*coat*specular_lobe(coat_width,coat_width)
+    contains
+        pure real(dp) function specular_lobe(x,y) result(value)
+            real(dp),intent(in) :: x,y
+            real(dp) :: slope,mask_l,mask_v,delta,ht,lt,vt
+
+            delta=x*x-y*y
+            ht=dot_product(h,surface%tangent)
+            lt=dot_product(l,surface%tangent)
+            vt=dot_product(v,surface%tangent)
+            slope=nh**2+ht**2/x**2+max(0.0_dp,1-nh**2-ht**2)/y**2
+            mask_l=nl+sqrt(nl**2+(1-nl**2)*y**2+delta*lt**2)
+            mask_v=nv+sqrt(nv**2+(1-nv**2)*y**2+delta*vt**2)
+            value=1/(x*y*slope**2*mask_l*mask_v)
+        end function specular_lobe
+    end function layered_light
+
     pure function point_key(surface,normal,vertex,lighting,toward_eye) result(rgb)
         real(dp),intent(in) :: toward_eye(3)
-        type(surface_response),intent(in) :: surface
+        type(surface_terms),intent(in) :: surface
         real(dp),intent(in) :: normal(3),vertex(3)
         type(grid_lighting),intent(in) :: lighting
         real(dp) :: rgb(3),ray(3),distance,ratio,attenuation
@@ -542,9 +620,10 @@ contains
         end associate
     end function point_key
 
-    pure function project_light(surface,normal,position,lighting,toward_eye) result(sum_rgb)
+    pure function project_light(surface,normal,position,lighting,toward_eye,indices) result(sum_rgb)
+        integer,allocatable,intent(in) :: indices(:)
         !! Irradiance-weighted GGX contribution, before exposure and tone mapping.
-        type(surface_response),intent(in) :: surface
+        type(surface_terms),intent(in) :: surface
         type(grid_lighting),intent(in) :: lighting
         real(dp),intent(in) :: normal(3),position(3),toward_eye(3)
         real(dp) :: sum_rgb(3),p(3),ray(3),distance2,cosine,attenuation,t,world(3),limit,weight,total
@@ -559,7 +638,7 @@ contains
         sum_rgb=0
         do i=1,surface%count
             j=i
-            if(allocated(surface%indices))j=surface%indices(i)
+            if(allocated(indices))j=indices(i)
             associate(light=>lighting%sources%items(j))
                 do k=1,light%samples
                     if(light%kind==light_directional)then
@@ -638,54 +717,62 @@ contains
             end if
         end do
         center=center/size(points,2)
-        color=linear_to_srgb(srgb_to_linear(rgb)*project_light(surface,view,center,lighting,view))
+        color=linear_to_srgb(srgb_to_linear(rgb)*project_light(surface%surface_terms,view,center,lighting,view,surface%indices))
     end function
 
     pure function environment_light(surface,normal,lighting,toward_eye) result(rgb)
-        type(surface_response),intent(in) :: surface
+        type(surface_terms),intent(in) :: surface
         real(dp),intent(in) :: normal(3),toward_eye(3)
         type(grid_lighting),intent(in) :: lighting
-        real(dp) :: rgb(3),world(3),reflectance(3),nv
+        real(dp) :: rgb(3),world(3),reflectance(3),nv,coat
 
         rgb=0
+        nv=max(0.0_dp,min(1.0_dp,dot_product(normal,toward_eye)))
+        coat=surface%coat*(0.04_dp+0.96_dp*(1-nv)**5)
         associate(sky=>lighting%environment,basis=>lighting%camera%basis)
             if(sky%settings%diffuse)then
                 world=matmul(transpose(basis),normal)
                 rgb=surface%source_diffuse*sky%irradiance(world)
             end if
             if(sky%settings%specular)then
-                nv=max(0.0_dp,min(1.0_dp,dot_product(normal,toward_eye)))
+                if(surface%detailed)rgb=rgb*(1-(1-nv)**5)
                 world=matmul(transpose(basis),2*nv*normal-toward_eye)
                 reflectance=surface%source_reflection
                 reflectance=reflectance+max(0.0_dp,1-surface%roughness-reflectance)*(1-nv)**5
                 rgb=rgb+reflectance*sky%reflection(world,surface%roughness)
+                if(coat>0)rgb=(1-coat)*rgb+coat*sky%reflection(world,0.2_dp)
+            else if(coat>0)then
+                rgb=(1-coat)*rgb
             end if
         end associate
     end function
 
-    pure function surface_color(surface,normal,vertex,lighting,toward_eye) result(rgb)
+    pure function surface_color(surface,normal,vertex,lighting,toward_eye,indices,emission) result(rgb)
+        integer,allocatable,intent(in) :: indices(:)
+        real(dp),optional,intent(in) :: emission(3)
         real(dp),intent(in) :: toward_eye(3)
-        type(surface_response),intent(in) :: surface
+        type(surface_terms),intent(in) :: surface
         real(dp),intent(in) :: normal(3),vertex(3)
         type(grid_lighting),intent(in) :: lighting
         real(dp) :: rgb(3),key(3),fill(3)
 
         if(surface%point)then
             key=point_key(surface,normal,vertex,lighting,toward_eye)
-        else if(lighting%camera%distance>0)then
+        else if(lighting%camera%distance>0.or.surface%detailed)then
             key=varying_light(surface,normal,surface%direction,toward_eye,surface%key_diffuse,surface%key_reflection, &
                 lighting%light%intensity)
         else
             key=direct_light(surface,normal,surface%direction,surface%halfway,surface%key_diffuse,surface%key_reflection,normal(3))
         end if
-        if(lighting%camera%distance>0)then
+        if(lighting%camera%distance>0.or.surface%detailed)then
             fill=varying_light(surface,normal,fill_dir,toward_eye,surface%fill_diffuse,surface%fill_reflection,1.0_dp)
         else
             fill=direct_light(surface,normal,fill_dir,fill_half,surface%fill_diffuse,surface%fill_reflection,normal(3))
         end if
         rgb=surface%ambient+key+0.325_dp*fill
-        if(surface%count>0)rgb=rgb+project_light(surface,normal,vertex,lighting,toward_eye)
+        if(surface%count>0)rgb=rgb+project_light(surface,normal,vertex,lighting,toward_eye,indices)
         if(surface%sky_light)rgb=rgb+environment_light(surface,normal,lighting,toward_eye)
+        if(present(emission))rgb=rgb+emission
         if(.not.lighting%light%hdr)rgb=encode_display(surface%gain*rgb,1.0_dp,transfer_srgb)
     end function surface_color
 
@@ -740,7 +827,7 @@ contains
             return
         end if
         if(surface%active)then
-            color=surface_color(surface,normal,position,lighting,toward_eye)
+            color=surface_color(surface%surface_terms,normal,position,lighting,toward_eye,surface%indices)
         else
             light=0.56_dp+0.40_dp*max(0.0_dp,dot_product(normal,main_light))+0.13_dp*max(0.0_dp,dot_product(normal,fill_light))
             gloss=24.0_dp*max(0.0_dp,dot_product(normal,h))**16
@@ -750,12 +837,18 @@ contains
         if(.not.lighting%light%hdr)rgb=(1.0_dp-lighting%amount)*color+lighting%amount*lighting%tint
     end function lit_vertex
 
-    pure function shade_fragment(shading,uv,projected,surface,lighting) result(rgb)
+    pure subroutine shade_fragment(shading,uv,projected,surface,lighting,frame,pattern,texels,data,rgb,opacity)
+        type(detail_frame),intent(in) :: frame
+        type(texture_quad),optional,intent(in) :: pattern
+        integer(int32),optional,contiguous,intent(in) :: texels(:,:),data(:,:)
+        real(dp),intent(out) :: rgb(3),opacity
+        type(surface_terms) :: sample
+        real(dp) :: albedo(3),emission(3)
         type(quad_shading),intent(in) :: shading
         real(dp),intent(in) :: uv(2),projected(3)
         type(surface_response),intent(in) :: surface
         type(grid_lighting),intent(in) :: lighting
-        real(dp) :: rgb(3),normal(3),position(3),toward_eye(3),length
+        real(dp) :: normal(3),position(3),toward_eye(3),length
 
         normal=interpolate_shading(shading,uv)
         length=norm2(normal)
@@ -771,9 +864,23 @@ contains
         else
             normal=toward_eye
         end if
-        rgb=surface_color(surface,normal,position,lighting,toward_eye)
+        opacity=1
+        if(surface%detailed)then
+            sample=surface%surface_terms
+            call sample_detail(lighting%detail,frame,uv,normal,sample%tangent,sample%roughness,sample%metallic, &
+                opacity,emission,albedo,pattern,texels,data)
+            if(opacity<=0)then
+                rgb=0
+                return
+            end if
+            sample%base=sample%base*albedo
+            call set_reflectance(sample,lighting%light,.true.,lighting%detail%specular)
+            rgb=surface_color(sample,normal,position,lighting,toward_eye,surface%indices,emission)
+        else
+            rgb=surface_color(surface%surface_terms,normal,position,lighting,toward_eye,surface%indices)
+        end if
         if(.not.lighting%light%hdr)rgb=(1-lighting%amount)*rgb+lighting%amount*lighting%tint
-    end function
+    end subroutine shade_fragment
 
     pure real(dp) function projected_face_light(points,vertices,scale,camera) result(light)
         type(viewport_camera),intent(in),optional :: camera
@@ -1009,6 +1116,7 @@ contains
         integer(int32) :: overlay
 
         surface%shadows=.false.
+        surface%detailed=.false.
         if(.not.self%ready())return
         if(width<2.or.size(points,1)/=3)return
         if(mod(size(points,2),width)/=0)return
@@ -1072,7 +1180,7 @@ contains
                         slot=1+mod(vertices(k)-1,slots)
                         if(keys(slot)/=vertices(k))then
                             cache(:,slot)=lit_vertex(points,vertices(k),base-start+column_offsets(k),width, &
-                                lighting,surface,surface%shadows)
+                                lighting,surface,surface%shadows.or.surface%detailed)
                             keys(slot)=vertices(k)
                         end if
                         rgb(:,k)=cache(:,slot)
@@ -1385,6 +1493,8 @@ contains
         integer :: first(2),last(2)
         integer(int32) :: overlay
 
+        type(surface_response) :: surface
+
         if(opacity<=0.or..not.self%ready())return
         if(.not.all(ieee_is_finite(rgb)))return
         overlay=0
@@ -1399,10 +1509,16 @@ contains
             upper=[maxval(points(1,:)),maxval(points(2,:))]
         end if
         if(.not.visible_quad(self,points,rows,pos,lower,upper,first,last))return
+        surface%shadows=.false.
+        surface%detailed=.false.
+        if(present(lighting).and.present(colors))then
+            if(associated(lighting%detail))call prepare_surface(lighting,surface,points)
+        end if
         if(present(texture).and.present(images).and.present(base).and.present(colors))then
-            call textured_fill(self,pos,lower,upper,first,last,min(opacity,255),colors,texture,images,points,base,overlay)
+            call textured_fill(self,pos,lower,upper,first,last,min(opacity,255),colors,texture,images,points,base,overlay, &
+                lighting=lighting,surface=surface)
         else
-            call fill_quad(self,pos,lower,upper,first,last,min(opacity,255),rgb,overlay,colors)
+            call fill_quad(self,pos,lower,upper,first,last,min(opacity,255),rgb,overlay,colors,lighting=lighting,surface=surface)
         end if
     end subroutine draw_quad
 
@@ -1418,7 +1534,7 @@ contains
         type(texture_binding),intent(in) :: texture
         type(raster_order),optional,intent(inout) :: order
         type(texture_quad) :: pattern
-        integer :: level
+        integer :: level,id
 
         call map_texture_quad(texture,images,points,base,self%pixel_step,pattern,level)
         select case(level)
@@ -1429,12 +1545,22 @@ contains
             call fill_quad(self,pos,lower,upper,first,last,alpha,colors(:,1),overlay,colors,order,pattern, &
                 images(texture%image)%pixels,lighting,surface)
         case default
-            call fill_quad(self,pos,lower,upper,first,last,alpha,colors(:,1),overlay,colors,order,pattern, &
-                images(texture%image)%mips(level)%pixels,lighting,surface)
+            ! Pass allocatable components directly. An associate name can trigger
+            ! a full texture copy per quad for contiguous dummy arguments.
+            id=texture%image
+            if(allocated(images(id)%mips(level)%data))then
+                call fill_quad(self,pos,lower,upper,first,last,alpha,colors(:,1),overlay,colors,order,pattern, &
+                    images(id)%mips(level)%pixels,lighting,surface,images(id)%mips(level)%data)
+            else
+                ! Fall back to the original numeric channels if the filter cache is full.
+                call fill_quad(self,pos,lower,upper,first,last,alpha,colors(:,1),overlay,colors,order,pattern, &
+                    images(id)%mips(level)%pixels,lighting,surface,images(id)%pixels)
+            end if
         end select
     end subroutine textured_fill
 
-    subroutine fill_quad(self,pos,lo_bounds,hi_bounds,first,last,alpha,rgb,overlay,colors,order,pattern,texels,lighting,surface)
+    subroutine fill_quad(self,pos,lo_bounds,hi_bounds,first,last,alpha,rgb,overlay,colors,order,pattern,texels,lighting,surface,data)
+        integer(int32),optional,contiguous,intent(in) :: data(:,:)
         type(grid_lighting),optional,intent(in) :: lighting
         type(surface_response),optional,intent(in) :: surface
         integer(int32),intent(in) :: overlay
@@ -1456,11 +1582,25 @@ contains
         integer :: edges(4),ix,jx,k,scan_rows,count
         integer :: x,y,s
         integer(int32) :: fragment
-        logical :: hit,smooth,shadows,lit
-        real(dp) :: illumination(3)
+        logical :: hit,smooth,per_pixel,lit,detailed
+        real(dp) :: illumination(3),opacity,points(3,4)
+        integer :: coverage
+        integer(int32) :: ink
+        type(detail_frame) :: frame
 
-        shadows=.false.
-        if(present(surface))shadows=surface%shadows
+        detailed=.false.
+        per_pixel=.false.
+        if(present(surface))then
+            detailed=surface%detailed
+            per_pixel=surface%shadows.or.detailed
+        end if
+        coverage=alpha
+        ink=overlay
+        if(detailed)then
+            points=pos
+            points(:2,:)=pos(:2,:)*self%pixel_step+spread(self%origin,2,4)
+            call prepare_detail(frame,points,lighting%camera,lighting%scale)
+        end if
 
         zmax=maxval(pos(3,:))
         lower=lo_bounds
@@ -1473,7 +1613,7 @@ contains
             shading%v=colors(:,4)-rgb
             shading%uv=colors(:,3)-colors(:,4)-shading%u
             smooth=any(shading%u/=0).or.any(shading%v/=0).or.any(shading%uv/=0)
-            if(shadows.or.present(pattern).or.allocated(self%radiance))then
+            if(per_pixel.or.present(pattern).or.allocated(self%radiance))then
                 smooth=.true.
             else if(smooth.and.maxval(upper-lower)>=1.5_dp)then
                 smooth=.not.uniform_display_color(colors)
@@ -1486,7 +1626,7 @@ contains
             crossing=.not.camera_visible(self%camera,zmax)
             call undo_divide(self%camera,pos,self%principal,linear)
             linear_map=quad_map(linear)
-        else if(.not.shadows.and.map%det/=0)then
+        else if(.not.per_pixel.and.map%det/=0)then
             slope=[map%u(3)*map%v(2)-map%v(3)*map%u(2),map%u(1)*map%v(3)-map%v(1)*map%u(3)]/map%det
             if(abs(map%uv(3)-dot_product(slope,map%uv(:2)))<=64*epsilon(1.0_dp)*maxval(abs(pos(3,:))))then
                 vdet=cross2(map%uv(:2),map%v(:2))
@@ -1556,28 +1696,36 @@ contains
                     end if
                     if(.not.hit.or.depth<self%depth(s,x,y))cycle
                     if(smooth)then
-                        if(shadows)then
-                            ! Illuminate the first covered sample once per pixel and quad.
-                            ! Texture, depth and coverage remain per antialiasing sample.
+                        if(per_pixel)then
+                            ! Evaluate the finish and visibility together once per pixel and quad.
+                            ! Coverage, depth and geometric picking keep the original samples.
                             if(.not.lit)then
-                                illumination=shade_fragment(shading,uv,[self%origin+xy*self%pixel_step,depth],surface,lighting)
+                                call shade_fragment(shading,uv,[self%origin+xy*self%pixel_step,depth],surface,lighting, &
+                                    frame,pattern,texels,data,illumination,opacity)
+                                if(detailed)then
+                                    coverage=nint(alpha*opacity)
+                                    if(overlay/=0)ink=selection_ink(lighting,coverage)
+                                end if
                                 lit=.true.
                             end if
+                            if(coverage==0)cycle
                             shade=illumination
                         else
                             shade=interpolate_shading(shading,uv)
                         end if
-                        if(present(pattern))shade=texture_color(pattern,texels,uv,shade,linear_light=allocated(self%radiance))
+                        if(present(pattern).and..not.detailed)then
+                            shade=texture_color(pattern,texels,uv,shade,linear_light=allocated(self%radiance))
+                        end if
                         if(allocated(self%radiance))then
-                            call store_radiance(self,s,x,y,depth,overlay,alpha,order,shade)
+                            call store_radiance(self,s,x,y,depth,ink,coverage,order,shade)
                             cycle
                         end if
-                        fragment=fragment_color(shade,alpha)
+                        fragment=fragment_color(shade,coverage)
                     else if(allocated(self%radiance))then
                         call store_radiance(self,s,x,y,depth,fragment,alpha,order)
                         cycle
                     end if
-                    call store_sample(self%depth(s,x,y),self%colors(s,x,y),s,x,y,depth,fragment,alpha,order)
+                    call store_sample(self%depth(s,x,y),self%colors(s,x,y),s,x,y,depth,fragment,coverage,order)
                 end do
             end do
         end do

@@ -252,7 +252,216 @@ contains
         end associate
         call check_light_sources(ut,ti,project)
         call check_environment(ut,ti,project)
+        call check_material_detail(ut,ti,project)
     end subroutine run_studio_project_file_tests
+
+    subroutine check_material_detail(ut,ti,project)
+        use, intrinsic :: iso_fortran_env, only: int64,dp=>real64
+        use forcad_texture, only: raster_texture,surface_detail,same_detail
+        use studio_materials, only: material_detail_edit,material_channels,detail_values,set_detail_value,same_library
+        use studio_scene, only: commit_studio_material,commit_studio_texture
+        use studio_project_merge, only: merge_studio_document
+        use studio_edit_history, only: document_undo_stamp,undo_document_edit,redo_document_edit,document_undo_result_t
+        use studio_textures, only: texture_count
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        character(*),intent(in) :: project
+        type(studio_document_t) :: doc,loaded,target
+        type(document_undo_result_t) :: undo
+        type(material_detail_edit) :: edit
+        type(surface_detail) :: finish
+        type(raster_texture) :: image
+        character(len('ForCAD Studio project')) :: signature
+        character(6*integer_units) :: channels
+        character(:),allocatable :: error,records
+        integer(int64) :: before,revision
+        integer :: kind,id,handle,driver,i,unit,version,bytes,pos
+        logical :: changed,ok
+
+        call reset_project_document(doc,.false.)
+        doc%model_unit=unit_mm
+        call construct_studio_primitive(box_shape,'Mapped solid',[0,0,0]*1.0_rk,[2,3,4]*1.0_rk,kind,id,error,doc%patches)
+        if(len(error)>0)error stop error
+        call refresh_studio_scene(doc%scene,doc%patches)
+        changed=commit_studio_material(doc%scene,kind,[id],catalog=doc%patches,action='create',name='Panel',error=error)
+        if(.not.changed)error stop error
+        before=document_undo_stamp(doc)
+        revision=doc%patches%patch_revision(kind,id)
+        edit%channel=[1,2,3,5,4,5]
+        edit%strength=[0.25_dp,0.5_dp,1.0_dp,3.0_dp,0.125_dp,0.75_dp]
+        edit%albedo=0
+        edit%specular=0.5_dp
+        edit%anisotropy=0.25_dp
+        edit%clearcoat=0.875_dp
+        changed=commit_studio_material(doc%scene,kind,[id],catalog=doc%patches,action='edit',name='Panel',error=error,detail=edit)
+        call ut%test(ti)%check(name='Map channels require a project image or field',group='studio_project_file', &
+            res=.not.changed.and.len(error)>0.and.document_undo_stamp(doc)==before,expected=.true.)
+        ti=ti+1
+
+        allocate(image%pixels(2,2))
+        image%pixels=reshape([0,255,65280,16711680],[2,2])
+        changed=commit_studio_texture(doc%scene,doc%patches,'Panel',error,image=image)
+        if(.not.changed)error stop error
+        call save_project_document(doc,project,error,remember_path=.true.)
+        if(len(error)>0)error stop error
+        before=document_undo_stamp(doc)
+        edit%channel(6)=2
+        changed=commit_studio_material(doc%scene,kind,[id],catalog=doc%patches,action='edit',name='Panel',error=error,detail=edit)
+        ok=.not.changed.and.len(error)>0
+        edit%channel(6)=5
+        call set_detail_value(edit,7,101.0_dp)
+        changed=commit_studio_material(doc%scene,kind,[id],catalog=doc%patches,action='edit',name='Panel',error=error,detail=edit)
+        call ut%test(ti)%check(name='Invalid normal channels and emission scales leave the saved finish intact', &
+            group='studio_project_file',res=ok.and..not.changed.and.len(error)>0.and.document_undo_stamp(doc)==before.and. &
+            .not.document_has_changes(doc),expected=.true.)
+        ti=ti+1
+        call set_detail_value(edit,7,3.0_dp)
+        changed=commit_studio_material(doc%scene,kind,[id],catalog=doc%patches,action='edit',name='Panel',error=error,detail=edit)
+        if(.not.changed)error stop error
+        finish=doc%scene%library%items(1)%detail
+        call ut%test(ti)%check(name='Six maps share one image and one numeric filter chain',group='studio_project_file', &
+            res=all(finish%channel==edit%channel).and.all(finish%strength==edit%strength).and..not.finish%albedo.and. &
+            finish%specular==0.5_dp.and.finish%anisotropy==0.25_dp.and.finish%clearcoat==0.875_dp.and. &
+            texture_count(doc%scene%textures)==1.and.allocated(doc%scene%textures%items(1)%mips(1)%data).and. &
+            document_has_changes(doc).and.doc%patches%patch_revision(kind,id)==revision,expected=.true.)
+        ti=ti+1
+        call undo_document_edit(doc,undo)
+        call ut%test(ti)%check(name='Undo releases only the unused numeric levels and restores a clean document', &
+            group='studio_project_file',res=undo%changed.and.document_undo_stamp(doc)==before.and..not.document_has_changes(doc).and. &
+            .not.allocated(doc%scene%textures%items(1)%mips(1)%data).and.allocated(doc%scene%textures%items(1)%mips(1)%pixels), &
+            expected=.true.)
+        ti=ti+1
+        changed=redo_document_edit(doc,error)
+        if(.not.changed)error stop error
+        before=document_undo_stamp(doc)
+        changed=commit_studio_material(doc%scene,kind,[id],catalog=doc%patches,action='edit',name='Panel',error=error,detail=edit)
+        call ut%test(ti)%check(name='Redo restores every channel and an identical edit leaves history alone', &
+            group='studio_project_file',res=.not.changed.and.len(error)==0.and.document_undo_stamp(doc)==before.and. &
+            same_detail(doc%scene%library%items(1)%detail,finish).and.allocated(doc%scene%textures%items(1)%mips(1)%data), &
+            expected=.true.)
+        ti=ti+1
+
+        handle=0
+        call manage_parameter(doc,'create',handle,'A','25','number',unit_mm,changed,error)
+        if(.not.changed)error stop error
+        driver=doc%patches%design%persistent_id(handle)
+        do i=4,size(material_channels)
+            changed=commit_studio_material(doc%scene,kind,[id],catalog=doc%patches,action='bind',name='Panel', &
+                channel=material_channels(i),parameter=driver,error=error)
+            if(.not.changed)error stop error
+        end do
+        before=document_undo_stamp(doc)
+        call manage_parameter(doc,'set',handle,'','12.5','number',unit_mm,changed,error)
+        finish=doc%scene%library%items(1)%detail
+        call ut%test(ti)%check(name='One Number drives optical percentages and all six map multipliers without resampling', &
+            group='studio_project_file',res=changed.and.all(detail_values(finish)==12.5_dp).and.finish%anisotropy==0.125_dp.and. &
+            texture_count(doc%scene%textures)==1.and.doc%patches%patch_revision(kind,id)==revision,expected=.true.)
+        ti=ti+1
+        call undo_document_edit(doc,undo)
+        ok=undo%changed.and.document_undo_stamp(doc)==before.and.all(detail_values(doc%scene%library%items(1)%detail)==25)
+        changed=redo_document_edit(doc,error)
+        call ut%test(ti)%check(name='Undo and Redo resolve the Number and all driven maps as one edit',group='studio_project_file', &
+            res=ok.and.changed.and.same_detail(doc%scene%library%items(1)%detail,finish),expected=.true.)
+        ti=ti+1
+        before=document_undo_stamp(doc)
+        call manage_parameter(doc,'set',handle,'','101','number',unit_mm,changed,error)
+        call ut%test(ti)%check(name='An invalid Number identifies the optical property and rolls back',group='studio_project_file', &
+            res=.not.changed.and.index(error,'specular')>0.and.document_undo_stamp(doc)==before.and. &
+            same_detail(doc%scene%library%items(1)%detail,finish),expected=.true.)
+        ti=ti+1
+        edit=material_detail_edit(clearcoat=0.25_dp)
+        edit%strength(6)=0.5_dp
+        changed=commit_studio_material(doc%scene,kind,[id],catalog=doc%patches,action='edit',name='Panel',error=error,detail=edit)
+        finish%clearcoat=0.25_dp
+        finish%strength(6)=0.5_dp
+        associate(item=>doc%scene%library%items(1))
+            call ut%test(ti)%check(name='Partial literals unlink only clearcoat and normal strength',group='studio_project_file', &
+                res=changed.and.same_detail(item%detail,finish).and.item%bindings(6)==0.and.item%bindings(12)==0.and. &
+                count(item%bindings==driver)==7,expected=.true.)
+            ti=ti+1
+        end associate
+        changed=commit_studio_material(doc%scene,kind,[id],catalog=doc%patches,action='create',name='Face',face=2,error=error)
+        if(.not.changed)error stop error
+        associate(item=>doc%scene%library%items(2))
+            call ut%test(ti)%check(name='Independent face copies keep evaluated maps and reuse the image',group='studio_project_file', &
+                res=same_detail(item%detail,finish).and.all(item%bindings==0).and.item%texture==1,expected=.true.)
+            ti=ti+1
+        end associate
+        call save_project_document(doc,project,error,remember_path=.true.)
+        if(len(error)>0)error stop error
+        call open_project_document(loaded,project,error)
+        if(len(error)>0)error stop error
+        open(newunit=unit,file=project,status='old',access='stream',form='unformatted',action='readwrite')
+        read(unit) signature,version
+        call ut%test(ti)%check(name='Format 17 restores both finishes, bindings and a single filtered image', &
+            group='studio_project_file',res=version==17.and.same_library(loaded%scene%library,doc%scene%library).and. &
+            texture_count(loaded%scene%textures)==1.and.allocated(loaded%scene%textures%items(1)%mips(1)%data).and. &
+            .not.document_has_changes(loaded),expected=.true.)
+        ti=ti+1
+        inquire(unit,size=bytes)
+        allocate(character(bytes)::records)
+        read(unit,pos=1)records
+        channels=transfer(finish%channel,channels)
+        pos=index(records,channels)
+        if(pos==0)error stop 'Expected packed material channels'
+        write(unit,pos=pos)5
+        close(unit)
+        call open_project_document(loaded,project,error)
+        call ut%test(ti)%check(name='A corrupt roughness selector cannot replace the open project',group='studio_project_file', &
+            res=len(error)>0.and.same_library(loaded%scene%library,doc%scene%library),expected=.true.)
+        ti=ti+1
+
+        call reset_project_document(target,.false.)
+        target%model_unit=unit_cm
+        changed=merge_studio_document(target,loaded,error)
+        if(.not.changed)error stop error
+        associate(item=>target%scene%library%items(1))
+            call ut%test(ti)%check(name='Transfer freezes map and optical links without changing their values', &
+                group='studio_project_file',res=same_detail(item%detail,finish).and.all(item%bindings==0).and. &
+                texture_count(target%scene%textures)==1.and.allocated(target%scene%textures%items(1)%mips(1)%data),expected=.true.)
+            ti=ti+1
+        end associate
+        call undo_document_edit(target,undo)
+        ok=undo%changed.and.material_slots(target%scene%library)==0
+        changed=redo_document_edit(target,error)
+        if(.not.changed)error stop error
+        call ut%test(ti)%check(name='Undo and Redo of the transfer restore the maps and their numeric filters', &
+            group='studio_project_file',res=ok.and.same_detail(target%scene%library%items(1)%detail,finish).and. &
+            allocated(target%scene%textures%items(1)%mips(1)%data),expected=.true.)
+        ti=ti+1
+        changed=commit_studio_texture(loaded%scene,loaded%patches,'Panel',error,texture=0)
+        if(.not.changed)error stop error
+        call save_project_document(loaded,project,error)
+        if(len(error)>0)error stop error
+        call open_project_document(target,project,error)
+        if(len(error)>0)error stop error
+        associate(item=>target%scene%library%items(1))
+            ok=item%texture==0.and.all(item%detail%channel==0).and.item%detail%albedo.and. &
+                all(detail_values(item%detail)==detail_values(finish)).and.count(item%bindings==driver)==7
+        end associate
+        call undo_document_edit(loaded,undo)
+        call ut%test(ti)%check(name='Clearing the image keeps optical properties and dormant scales, Undo restores the channels', &
+            group='studio_project_file',res=ok.and.undo%changed.and.same_library(loaded%scene%library,doc%scene%library),expected=.true.)
+        ti=ti+1
+
+        ! Literal expansion of A would exceed 256 characters after transfer.
+        changed=commit_studio_texture(loaded%scene,loaded%patches,'Panel',error,field='u*('//repeat('A+',45)//'A)/600')
+        if(.not.changed)error stop error
+        call reset_project_document(target,.false.)
+        target%model_unit=unit_mm
+        changed=merge_studio_document(target,loaded,error)
+        if(.not.changed)error stop error
+        call save_project_document(target,project,error)
+        if(len(error)>0)error stop error
+        call open_project_document(target,project,error)
+        if(len(error)>0)error stop error
+        associate(item=>target%scene%library%items(1))
+            call ut%test(ti)%check(name='A baked field retains its numeric encoding when its formula cannot travel', &
+                group='studio_project_file',res=item%encoded_field.and.item%field==''.and.same_detail(item%detail,finish).and. &
+                .not.allocated(target%scene%textures%items(item%texture)%mips(1)%data),expected=.true.)
+            ti=ti+1
+        end associate
+    end subroutine check_material_detail
 
     subroutine check_environment(ut,ti,project)
         use, intrinsic :: iso_fortran_env, only: int8,int64,real32

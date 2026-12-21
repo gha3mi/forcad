@@ -179,6 +179,26 @@ call bind_texture(binding, 1, raster_mapping(projection=projection_planar, &
 
 Here the four corners are also the control net. For higher degrees, pass the Cartesian controls in a `(3,n)` array with U varying fastest. The counts are `[nu,nv,1]` for a surface or `[nu,nv,nw]` for a volume. For a moving assembly, compute the frame from one anchor patch and pass the same `attachment=placement` to each member’s `bind_texture` call. Supply each face’s own grid counts. Recompute the frame when the anchor controls change. Reuse the sampled image across frames.
 
+### Use a texture as material data
+
+In the quad example above, import `surface_detail` from `forcad_texture` and `grid_lighting` from `forcad_raster`. Declare `type(surface_detail), target :: detail` and `type(grid_lighting) :: light`. Replace the `render_grid` call with the following code to use green for roughness and blue for metallic, keeping the base color separate.
+
+```fortran
+detail%albedo = .false.
+detail%channel = [2,3,0,0,0,0]
+detail%strength(1) = 0.8_real64
+detail%clearcoat = 0.25_real64
+if (.not. detail%valid()) error stop 'Invalid finish'
+call images(1)%prepare_data(status)
+if (status /= 0) error stop 'Could not filter material data'
+light = grid_lighting(1.0_real64, colors(:,1), colors(:,1), 0.0_real64, detail=detail)
+call render_grid(buffer, grid, 2, lighting=light, texture=binding, images=images)
+```
+
+`detail_fields` lists the six properties in order. Select a channel by its index in `channel_names(0:5)` — off, red, green, blue, luminance or RGB. RGB is available for emission and required for normal maps. The three optical controls take fractions from 0 to 1 in Core.
+
+Call `prepare_data` once per packed image after `prepare` to average numeric values without a color conversion. For a grayscale field encoded in sRGB, set `field=.true.` in `bind_texture` and reuse the ordinary filtered levels. Keep the detail target and image storage alive during rendering. See [surface detail](studio.html#adjust-surface-detail) for the map conventions.
+
 ## Generate a texture
 
 `sample_field` evaluates a [scalar field](studio.html#generate-a-texture-from-a-formula) at tile pixel centers. Each axis can have 1 to 1024 pixels. Linear intensity becomes a grayscale sRGB value in the same format as `raster_texture%pixels`.

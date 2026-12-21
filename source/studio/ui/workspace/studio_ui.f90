@@ -1274,7 +1274,8 @@ module studio_ui
         end subroutine set_workspace_lighting
 
         module subroutine set_workspace_material(s,changed,error,rgb,opacity,metallic,roughness,reset, &
-                action,name,face,channel,parameter,new_name)
+                action,name,face,channel,parameter,new_name,detail)
+            use studio_materials, only: material_detail_edit
             implicit none(type, external)
             type(studio_t), intent(inout), target :: s
             logical, intent(out) :: changed
@@ -1283,6 +1284,7 @@ module studio_ui
             logical, intent(in), optional :: reset
             character(*), intent(in), optional :: action,name,channel,new_name
             integer, intent(in), optional :: face,parameter
+            type(material_detail_edit),intent(in),optional :: detail
         end subroutine set_workspace_material
 
         module subroutine set_workspace_texture(s,changed,error,name,texture,mapping,image,field,multipatch_id,anchor_patch)

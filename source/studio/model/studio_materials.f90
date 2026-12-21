@@ -1,11 +1,12 @@
 ! Project-owned visual materials. A slot is stable for the life of its definition.
 ! Links use persistent project IDs. Resolved values stay out of the rendering loop.
 module studio_materials
-    use, intrinsic :: iso_fortran_env, only: int64,file_storage_size
+    use, intrinsic :: iso_fortran_env, only: int64,file_storage_size,dp=>real64
+    use forcad_texture, only: surface_detail,same_detail
     use forcad_raster, only: raster_light,raster_mapping,raster_texture,projection_uv,projection_uvw,projection_lengths
     use forcad, only: rk
     use forcad_parameters, only: field_input,valid_field_name,sample_field,field_references,rewrite_field
-    use studio_textures, only: texture_store,texture_count,intern_texture
+    use studio_textures, only: texture_store,texture_count,intern_texture,filter_data_maps
     use studio_dimensions, only: studio_design_t
     use studio_project_stream, only: remaining_file_units,integer_units
     use studio_presentation_text, only: integer_text,number_text
@@ -24,16 +25,30 @@ module studio_materials
         real(rk) :: value=0
     end type
 
+    ! The first three channels retain their original file representation. Optics use
+    ! percentages in the editor and Number links. Map strengths are multipliers.
+    character(*),parameter,public :: material_channels(*)=[character(15)::'opacity','metallic','roughness', &
+        'specular','anisotropy','clearcoat','roughness_scale','metallic_scale','opacity_scale','emission_scale', &
+        'height_scale','normal_scale']
+
+    ! A partial edit leaves unspecified channels and their Number links alone.
+    type,public :: material_detail_edit
+        integer :: channel(6)=-1,albedo=-1
+        real(dp) :: strength(6)=-1,specular=-1,anisotropy=-1,clearcoat=-1
+    end type
+
     type,public :: material_definition
         character(64) :: name=''
         type(studio_material) :: value
-        ! Persistent project Number IDs, in percent. Zero means a literal.
-        integer :: bindings(3)=0
+        type(surface_detail) :: detail
+        ! Persistent project Number IDs. Zero means a literal.
+        integer :: bindings(size(material_channels))=0
         integer :: texture=0
         type(raster_mapping) :: mapping
         ! A shared frame follows a catalog patch, never a group index or display order.
         integer :: anchor(2)=0  ! [kind, patch ID], zero for per-patch or fixed placement
         character(256) :: field=''
+        logical :: encoded_field=.false. ! Baked field whose frozen recipe exceeded the expression limit.
         type(material_input),allocatable :: inputs(:)
     end type
 
@@ -41,12 +56,12 @@ module studio_materials
         type(material_definition),allocatable :: items(:)
     end type
 
-    character(*),parameter,public :: material_channels(*)=[character(9)::'opacity','metallic','roughness']
+    public :: uses_detail,detail_values,set_detail_value,has_detail_edit,apply_detail,refresh_data_maps
     public :: generate_field,remap_field,clear_field,material_is_driven,resolve_field
     public :: material_slots,material_count,material_id,valid_material_name,same_library,valid_links
     public :: write_materials,read_materials,import_materials,resolve_materials,resolve_definition,append_material
     public :: same_mapping,read_material_maps,write_material_maps,scaled_mapping
-    integer,parameter,public :: display_version=13
+    integer,parameter,public :: display_version=13,detail_version=17
     public :: has_position,valid_material_fields,material_parameter,same_light,same_output,same_illumination,write_light,read_light
 
 contains
@@ -166,6 +181,101 @@ contains
             metallic>=-1.and.metallic<=100.and.roughness>=-1.and.roughness<=100
     end function
 
+    ! Imported channel data needs linear filtering. A field already stores
+    ! its samples with the color encoding and can share the original levels.
+    subroutine refresh_data_maps(library,store)
+        type(material_library),intent(in) :: library
+        type(texture_store),intent(inout) :: store
+        integer,allocatable :: ids(:)
+        integer :: i,n
+
+        if(texture_count(store)==0)return
+        allocate(ids(material_slots(library)))
+        n=0
+        do i=1,size(ids)
+            associate(item=>library%items(i))
+                if(item%texture<=0.or.item%field/=''.or.item%encoded_field.or.all(item%detail%channel==0))cycle
+                n=n+1
+                ids(n)=item%texture
+            end associate
+        end do
+        call filter_data_maps(store,ids(:n))
+    end subroutine
+
+    pure logical function uses_detail(item)
+        type(material_definition),intent(in) :: item
+
+        ! Disabled channels can still have authored strengths and Number links.
+        uses_detail=any(item%bindings(4:)/=0).or..not.same_detail(item%detail,surface_detail())
+    end function
+
+    pure function detail_values(detail) result(values)
+        type(surface_detail),intent(in) :: detail
+        real(dp) :: values(9)
+
+        values=[100*detail%specular,100*detail%anisotropy,100*detail%clearcoat,detail%strength]
+    end function
+
+    pure subroutine set_detail_value(edit,index,value)
+        type(material_detail_edit),intent(inout) :: edit
+        integer,intent(in) :: index
+        real(dp),intent(in) :: value
+        real(dp) :: amount
+
+        ! Keep invalid inputs distinct from the sentinel for omitted fields.
+        amount=merge(value,-2.0_dp,value>=0.and.value<=100)
+        select case(index)
+        case(1)
+            edit%specular=amount/100
+        case(2)
+            edit%anisotropy=amount/100
+        case(3)
+            edit%clearcoat=amount/100
+        case default
+            if(index>=4.and.index<=9)edit%strength(index-3)=amount
+        end select
+    end subroutine
+
+    pure function detail_literals(edit) result(literal)
+        type(material_detail_edit),intent(in) :: edit
+        logical :: literal(9)
+
+        literal=[edit%specular,edit%anisotropy,edit%clearcoat,edit%strength]/=-1
+    end function
+
+    pure logical function has_detail_edit(edit)
+        type(material_detail_edit),intent(in) :: edit
+
+        has_detail_edit=any(detail_literals(edit)).or.any(edit%channel/=-1).or.edit%albedo/=-1
+    end function
+
+    subroutine apply_detail(item,edit,error)
+        type(material_definition),intent(inout) :: item
+        type(material_detail_edit),intent(in) :: edit
+        character(:),allocatable,intent(out) :: error
+        type(surface_detail) :: next
+        logical :: literal(9)
+
+        error='Choose a map, a strength or an optical property.'
+        if(.not.has_detail_edit(edit))return
+        literal=detail_literals(edit)
+        error='Choose a valid map channel, strength from 0 to 100 and optical response from 0 to 100%.'
+        if(edit%albedo< -1.or.edit%albedo>1)return
+        next=item%detail
+        if(edit%albedo/=-1)next%albedo=edit%albedo==1
+        where(edit%channel/=-1)next%channel=edit%channel
+        if(literal(1))next%specular=edit%specular
+        if(literal(2))next%anisotropy=edit%anisotropy
+        if(literal(3))next%clearcoat=edit%clearcoat
+        where(literal(4:))next%strength=edit%strength
+        if(.not.next%valid())return
+        error='Assign a project image or field before configuring material maps.'
+        if(item%texture==0.and.(any(next%channel/=0).or..not.next%albedo))return
+        item%detail=next
+        where(literal)item%bindings(4:)=0
+        error=''
+    end subroutine
+
     pure logical function valid_links(library,fields) result(ok)
         type(material_library),intent(in) :: library
         integer,intent(in) :: fields(:)
@@ -209,6 +319,8 @@ contains
         do i=1,min(material_slots(a),material_slots(b))
             associate(x=>a%items(i),y=>b%items(i))
                 if(x%name/=y%name.or.any(x%bindings/=y%bindings))return
+                if(.not.same_detail(x%detail,y%detail))return
+                if(x%encoded_field.neqv.y%encoded_field)return
                 if(x%texture/=y%texture.or.x%field/=y%field.or.any(x%anchor/=y%anchor))return
                 if(x%texture>0)then
                     if(.not.same_mapping(x%mapping,y%mapping))return
@@ -279,6 +391,7 @@ contains
     subroutine clear_field(item)
         type(material_definition),intent(inout) :: item
         item%field=''
+        item%encoded_field=.false.
         if(allocated(item%inputs))deallocate(item%inputs)
     end subroutine
 
@@ -391,7 +504,8 @@ contains
         end do
         call rewrite_field(item%field,inputs,literals,text,error,volume=item%mapping%projection==projection_uvw)
         call clear_field(item)
-        if(len(error)==0)item%field=text
+        item%encoded_field=len(error)>0
+        if(.not.item%encoded_field)item%field=text
     end subroutine
 
     ! A project read/write validates the expression and links only. During an
@@ -497,7 +611,8 @@ contains
             call design%model%read_parameter(handle,value,found,powers)
             if(.not.found.or.any(powers/=0))return
             if(.not.(value>=0.and.value<=100))then
-                error='Material “'//trim(item%name)//'” requires '//trim(material_channels(i))//' between 0 and 100%.'
+                error='Material “'//trim(item%name)//'” requires '//trim(material_channels(i))//' between 0 and 100'// &
+                    trim(merge('%.','. ',i<=6))
                 return
             end if
             select case(i)
@@ -505,8 +620,16 @@ contains
                 item%value%opacity=nint(value*255/100)
             case(2)
                 item%value%metallic=nint(value)
-            case default
+            case(3)
                 item%value%roughness=nint(value)
+            case(4)
+                item%detail%specular=real(value,dp)/100
+            case(5)
+                item%detail%anisotropy=real(value,dp)/100
+            case(6)
+                item%detail%clearcoat=real(value,dp)/100
+            case default
+                item%detail%strength(i-6)=real(value,dp)
             end select
             error=''
         end do
@@ -566,10 +689,14 @@ contains
         type(material_definition),intent(in) :: item
         ok=.false.
         if(allocated(item%inputs).and.item%field=='')return
-        ok=all(item%bindings==0).and.item%texture==0.and.item%field==''
-        if(item%name=='')return
-        ok=.false.
-        if(item%texture<0.or.(item%texture==0.and.item%field/=''))return
+        if(item%encoded_field.and.(item%field/=''.or.item%texture==0))return
+        if(.not.item%detail%valid())return
+        if(item%name=='')then
+            ok=all(item%bindings==0).and.item%texture==0.and.item%field==''.and..not.uses_detail(item)
+            return
+        end if
+        if(item%texture<0)return
+        if(item%texture==0.and.(item%field/=''.or.any(item%detail%channel/=0).or..not.item%detail%albedo))return
         if(item%texture>0)then
             if(.not.item%mapping%valid())return
         end if
@@ -594,7 +721,24 @@ contains
                 id=ids(id)
                 if(id<=0)return
             end if
+            if(library%items(i)%encoded_field.and.version<detail_version)then
+                status=1
+                return
+            end if
             write(unit,iostat=status)id
+            if(status/=0)return
+            ! Format 17 extends the map record even for untextured finishes.
+            ! A negative marker omits the entire default detail payload.
+            if(uses_detail(library%items(i)))then
+                status=1
+                if(version<detail_version)return
+                associate(d=>library%items(i)%detail)
+                    write(unit,iostat=status)merge(1,0,d%albedo),d%channel,d%strength,d%specular,d%anisotropy, &
+                        d%clearcoat,library%items(i)%bindings(4:)
+                end associate
+            else if(version>=detail_version)then
+                write(unit,iostat=status)-1
+            end if
             if(status/=0)return
             if(id==0)cycle
             associate(m=>library%items(i)%mapping)
@@ -613,6 +757,12 @@ contains
             end associate
             if(status/=0)return
             if(version<8)cycle
+            ! -1 denotes a field tile frozen without its source expression.
+            if(library%items(i)%encoded_field)then
+                write(unit,iostat=status)-1
+                if(status/=0)return
+                cycle
+            end if
             n=len_trim(library%items(i)%field)
             write(unit,iostat=status)n,library%items(i)%field(:n)
             if(status/=0)return
@@ -636,14 +786,33 @@ contains
         type(material_library),intent(inout) :: library
         integer,intent(out) :: status
         integer,intent(in) :: version
-        integer :: i,id,wrap,n,j,attachment
+        integer :: i,id,wrap,n,j,attachment,albedo
         status=0
         do i=1,material_slots(library)
             read(unit,iostat=status)id
             if(status/=0)return
-            if(id==0)cycle
             status=1
-            if(id<0.or.library%items(i)%name=='')return
+            if(id<0.or.(id>0.and.library%items(i)%name==''))return
+            library%items(i)%texture=id
+            status=0
+            if(version>=detail_version)then
+                read(unit,iostat=status)albedo
+                if(status/=0)return
+                if(albedo/=-1)then
+                    status=1
+                    if(albedo<0.or.albedo>1.or.library%items(i)%name=='')return
+                    associate(d=>library%items(i)%detail)
+                        d%albedo=albedo==1
+                        read(unit,iostat=status)d%channel,d%strength,d%specular,d%anisotropy,d%clearcoat, &
+                            library%items(i)%bindings(4:)
+                    end associate
+                    if(status/=0)return
+                    status=1
+                    if(.not.valid_definition(library%items(i)))return
+                    status=0
+                end if
+            end if
+            if(id==0)cycle
             associate(m=>library%items(i)%mapping)
                 read(unit,iostat=status)m%projection,wrap,m%scale,m%offset,m%rotation,m%origin,m%x,m%y
                 if(status/=0)return
@@ -667,12 +836,15 @@ contains
                 end if
                 if(m%projection==projection_uvw.and.version<10)return
             end associate
-            library%items(i)%texture=id
             status=0
             if(version<8)cycle
             read(unit,iostat=status)n
             if(status/=0)return
             if(n==0)cycle
+            if(n==-1.and.version>=detail_version)then
+                library%items(i)%encoded_field=.true.
+                cycle
+            end if
             status=1
             associate(text=>library%items(i)%field)
                 if(n<1.or.n>len(text))return
@@ -713,7 +885,7 @@ contains
                     return
                 end if
                 write(unit,iostat=status)item%name,item%value%rgb,item%value%opacity,item%value%metallic, &
-                    item%value%roughness,item%bindings
+                    item%value%roughness,item%bindings(:3)
             end associate
             if(status/=0)return
         end do
@@ -734,7 +906,8 @@ contains
         allocate(library%items(n),stat=status)
         if(status/=0)return
         do i=1,n
-            read(unit,iostat=status)item%name,item%value%rgb,item%value%opacity,item%value%metallic,item%value%roughness,item%bindings
+            read(unit,iostat=status)item%name,item%value%rgb,item%value%opacity,item%value%metallic, &
+                item%value%roughness,item%bindings(:3)
             if(status/=0)return
             status=1
             if(.not.valid_definition(item))return

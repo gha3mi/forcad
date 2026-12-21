@@ -706,6 +706,13 @@ module studio_mcp_schema
         '"annotations":{"openWorldHint":false}}'
 
     character(*), parameter :: material_fields='"rgb","opacity","metallic","roughness"'
+    character(*), parameter :: optical_fields='"specular","anisotropy","clearcoat"'
+    character(*), parameter :: scale_fields='"roughness_scale","metallic_scale","opacity_scale","emission_scale","height_scale","normal_scale"'
+    character(*), parameter :: named_fields=material_fields//','//optical_fields//','//scale_fields//',"albedo",'// &
+        '"roughness_channel","metallic_channel","opacity_channel","emission_channel","height_channel","normal_channel"'
+    character(*), parameter :: detail_range='{"type":"number","minimum":0,"maximum":100}'
+    character(*), parameter :: map_channels='"off","red","green","blue","luminance"'
+    character(*), parameter :: scalar_map='{"type":"string","enum":['//map_channels//']}'
     character(*), parameter :: tool_set_material_prefix = &
         '{"name":"set_material","description":"Change a finish or project lighting in one Undo step. '// &
         'Use action lighting without a selection for exposure (stops), intensity (key multiplier) or direction '// &
@@ -735,14 +742,18 @@ module studio_mcp_schema
         'Use face (1–6) on a single volume to create, assign or reset an override. Using reset=true alone also clears face links. '// &
         'Use inspect scope materials to find case-sensitive names. Rename with name and new_name to preserve all links. '// &
         'Edit and bind affect every use. Setting a literal clears its binding. '// &
-        'Bind a channel to a project Number parameter (0–100 percent) by inspect_design ID. Use parameter 0 to unlink. Remove unused names only.",'// &
+        'On create or edit set specular, anisotropy and clearcoat in percent. Maps share the assigned image or field and placement. '// &
+        'Set albedo=false for data only. Choose a property channel (off disables it) and scale (multiplier, default 1). '// &
+        'Mapped roughness and metallic replace the base values, opacity multiplies it. Height and normal affect shading only. '// &
+        'Clearing the texture disables maps and restores albedo. Bind a channel to a Number (0–100, scales are multipliers, '// &
+        'other properties percentages) by inspect_design ID. Use parameter 0 to unlink. Remove unused names only.",'// &
         '"inputSchema":{"type":"object","minProperties":1,"properties":{'// &
         '"action":{"type":"string","enum":["create","assign","edit","detach","remove","bind","rename","lighting","texture"]},'// &
         '"name":{"type":"string","minLength":1,"maxLength":64},"new_name":{"type":"string","minLength":1,"maxLength":64},'// &
         '"direction":'//construct_xyz//','
 
     character(*), parameter :: spatial_maps='"planar","cylindrical","spherical","box","triplanar"'
-    character(*), parameter :: tool_set_material_suffix = &
+    character(*), parameter :: tool_set_material_properties = &
         '"hdr":{"type":"boolean"},"transfer":{"type":"string","enum":["srgb","linear"]},'// &
         '"white_balance":{"type":"array","items":{"type":"number","minimum":0,"maximum":8},"minItems":3,"maxItems":3},'// &
         '"compression":{"type":"number","minimum":0,"maximum":1},'// &
@@ -756,12 +767,19 @@ module studio_mcp_schema
         '"scale":{"type":"array","items":{"type":"number","exclusiveMinimum":0},"minItems":2,"maxItems":2},'// &
         '"offset":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":2},'// &
         '"face":{"type":"integer","minimum":1,"maximum":6},'// &
-        '"channel":{"type":"string","enum":["opacity","metallic","roughness"]},'// &
+        '"channel":{"type":"string","enum":["opacity","metallic","roughness",'//optical_fields//','//scale_fields//']},'// &
+        '"albedo":{"type":"boolean"},"specular":'//detail_range//',"anisotropy":'//detail_range//',"clearcoat":'//detail_range//','// &
+        '"roughness_channel":'//scalar_map//',"metallic_channel":'//scalar_map//',"opacity_channel":'//scalar_map//','// &
+        '"height_channel":'//scalar_map//',"emission_channel":{"type":"string","enum":['//map_channels//',"rgb"]},'// &
+        '"normal_channel":{"type":"string","enum":["off","rgb"]},'// &
+        '"roughness_scale":'//detail_range//',"metallic_scale":'//detail_range//',"opacity_scale":'//detail_range//','// &
+        '"emission_scale":'//detail_range//',"height_scale":'//detail_range//',"normal_scale":'//detail_range//','// &
         '"parameter":{"type":"integer","minimum":0,"maximum":2147483647},'// &
         '"rgb":{"type":"array","items":{"type":"integer","minimum":0,"maximum":255},"minItems":3,"maxItems":3},'// &
         '"opacity":{"type":"integer","minimum":0,"maximum":255},'// &
         '"metallic":{"type":"integer","minimum":0,"maximum":100},"roughness":{"type":"integer","minimum":0,"maximum":100},'// &
-        '"reset":{"type":"boolean","const":true}},"additionalProperties":false,"allOf":['// &
+        '"reset":{"type":"boolean","const":true}},"additionalProperties":false,"allOf":['
+    character(*), parameter :: tool_set_material_rules = &
         '{"if":{"required":["reset"]},"then":{"propertyNames":{"enum":["reset","face","action"]},'// &
         '"properties":{"action":{"enum":["lighting"]}},"not":{"required":["action","face"]},'// &
         '"description":"Reset appearance, a face override, or lighting separately."}},'// &
@@ -799,12 +817,11 @@ module studio_mcp_schema
         '{"if":{"not":{"required":["action"]}},"then":{"propertyNames":{"enum":['//material_fields//',"face","reset"]},'// &
         '"dependentRequired":{"face":["reset"]},"description":"Choose an action to work with named materials."}},'// &
         '{"if":{"required":["action"],"properties":{"action":{"enum":["create"]}}},"then":{"required":["name"],'// &
-        '"propertyNames":{"enum":["action","name","face",'//material_fields//']}}},'// &
+        '"propertyNames":{"enum":["action","name","face",'//named_fields//']}}},'// &
         '{"if":{"required":["action"],"properties":{"action":{"enum":["assign"]}}},"then":{"required":["name"],'// &
         '"propertyNames":{"enum":["action","name","face"]}}},'// &
         '{"if":{"required":["action"],"properties":{"action":{"enum":["edit"]}}},"then":{"required":["name"],'// &
-        '"propertyNames":{"enum":["action","name",'//material_fields//']},'// &
-        '"anyOf":[{"required":["rgb"]},{"required":["opacity"]},{"required":["metallic"]},{"required":["roughness"]}]}},'// &
+        '"propertyNames":{"enum":["action","name",'//named_fields//']},"minProperties":3}},'// &
         '{"if":{"required":["action"],"properties":{"action":{"enum":["bind"]}}},"then":{"required":["name","channel","parameter"],'// &
         '"propertyNames":{"enum":["action","name","channel","parameter"]}}},'// &
         '{"if":{"required":["action"],"properties":{"action":{"enum":["detach"]}}},"then":{"maxProperties":1,"description":"Supply detach alone."}},'// &
@@ -1025,9 +1042,10 @@ contains
         call add_tool(tool_transform_selection)
         call add_tool_with_rules(tool_construct_prefix,existing_construction_rules,tool_construct_suffix)
         call add_tool(tool_delete)
-        call add_tool(tool_set_material_prefix// &
+        call add_tool_with_rules(tool_set_material_prefix, &
             '"exposure":{"type":"number","minimum":'//number_text(-max_raster_exposure)//',"maximum":'//number_text(max_raster_exposure)//'},'// &
-            '"intensity":{"type":"number","minimum":0,"maximum":'//number_text(max_raster_intensity)//'},'//tool_set_material_suffix)
+            '"intensity":{"type":"number","minimum":0,"maximum":'//number_text(max_raster_intensity)//'},'// &
+            tool_set_material_properties,tool_set_material_rules)
         call add_tool(light_source_schema())
         call add_tool(tool_set_visibility)
         call add_tool(tool_copy_patch)
@@ -1535,10 +1553,6 @@ contains
             valid=.true.
             return
         end if
-        if(object%size()<schema%intValue('minProperties',0))then
-            problem=': supply at least '//integer_text(schema%intValue('minProperties'))//' fields.'
-            return
-        end if
         if(.not.valid_field_groups(object,schema,problem))return
         has_rules=schema%contains('allOf')
         restricted=.false.
@@ -1646,6 +1660,11 @@ contains
 
         valid=has_required_keys(object,schema,problem)
         if(.not.valid)return
+        if(object%size()<schema%intValue('minProperties',0))then
+            valid=.false.
+            problem=': supply at least '//integer_text(schema%intValue('minProperties'))//' fields.'
+            return
+        end if
         if(object%size()>schema%intValue('maxProperties',huge(0)))then
             valid=.false.
             problem=': '//schema%stringValue('description','Too many fields.')

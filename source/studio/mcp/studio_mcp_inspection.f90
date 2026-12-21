@@ -311,9 +311,12 @@ contains
 
     function material_identity(s,id) result(item)
         use studio_document, only: texture_placement_warning
+        use forcad_texture, only: detail_fields,channel_names
+        use studio_materials, only: detail_values
         type(studio_t),intent(in) :: s
         integer,intent(in) :: id
         type(QJsonObject) :: item,bindings,texture
+        real(dp) :: values(size(material_channels)-3)
         character(:),allocatable :: warning
         logical :: valid
         integer :: i
@@ -325,12 +328,21 @@ contains
             associate(value=>definition%value)
                 call describe_finish(item,value%rgb,value%opacity,value%metallic,value%roughness)
             end associate
+            values=detail_values(definition%detail)
+            do i=1,size(values)
+                call item%insert(trim(material_channels(i+3)),values(i))
+            end do
+            call item%insert('albedo',definition%detail%albedo)
+            do i=1,size(detail_fields)
+                call item%insert(trim(detail_fields(i))//'_channel',trim(channel_names(definition%detail%channel(i))))
+            end do
             if(definition%texture>0)then
                 texture=QJsonObject()
                 call texture%insert('id',definition%texture)
                 warning=texture_placement_warning(s%document,id,valid)
                 if(len(warning)>0)call texture%insert('seam_warning',warning)
                 if(definition%field/='')call texture%insert('field',trim(definition%field))
+                if(definition%encoded_field)call texture%insert('baked_field',.true.)
                 if(allocated(definition%inputs))then
                     bindings=QJsonObject()
                     do i=1,size(definition%inputs)

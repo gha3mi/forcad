@@ -465,12 +465,17 @@ contains
     end function
 
     function material_summary(s,args,effect,target,review) result(text)
+        use forcad_texture, only: detail_fields,channel_names,surface_detail
+        use studio_materials, only: detail_values
+        use studio_state, only: dp
         type(studio_t),intent(in) :: s
         type(QJsonObject),intent(in) :: args
         type(studio_tool_effect),intent(in) :: effect
         character(*),intent(in) :: target
         logical,intent(in) :: review
-        character(:),allocatable :: text,prior,action,label,scope
+        character(:),allocatable :: text,prior,action,label,scope,key
+        type(surface_detail) :: detail
+        real(dp) :: values(size(material_channels)-3)
         integer :: rgb(3),opacity,metallic,roughness,id,i
         logical :: show_previous
 
@@ -504,7 +509,7 @@ contains
             text='Texture on '//label//sep//target//field(args,'field','Field')
             if(args%contains('texture_id'))then
                 if(args%intValue('texture_id')==0)then
-                    text='Clear '//text
+                    text='Clear '//text//line//'Disable material maps and restore texture color'
                     return
                 end if
                 text=text//field(args,'texture_id','Project image')
@@ -514,7 +519,7 @@ contains
                 field(args,'scale','Tile size')//field(args,'offset','Offset in tiles')//field(args,'rotation','Degrees')//field(args,'repeat')
             return
         case('detach')
-            text='Detach material'//sep//target//sep//'Keep local finish and color without texture'
+            text='Detach material'//sep//target//sep//'Keep local color and finish without texture, maps or optics'
             return
         case('rename')
             text='Rename shared material'//sep//label//arrow//args%stringValue('new_name')//line//'Keep all assignments and bindings'
@@ -534,7 +539,11 @@ contains
                         if(material_parameter(design,i))text=text//' '//design%model%name(i)
                     end associate
                 end if
-                text=text//' (%)'
+                if(index(args%stringValue('channel'),'_scale')>0)then
+                    text=text//' (multiplier)'
+                else
+                    text=text//' (%)'
+                end if
             end if
             text=text//sep//'Shared material '//label//sep//target
             return
@@ -548,6 +557,7 @@ contains
                     opacity=definition%value%opacity
                     metallic=definition%value%metallic
                     roughness=definition%value%roughness
+                    detail=definition%detail
                     do i=1,size(material_channels)
                         if(definition%bindings(i)==0)cycle
                         if(args%contains(trim(material_channels(i))))text=text//line//'Unbind '//trim(material_channels(i))
@@ -573,7 +583,33 @@ contains
             text=text//field(args,'rgb','RGB')//field(args,'opacity')//percentage('metallic')//percentage('roughness')
         end if
 
+        if(action=='create'.or.action=='edit')then
+            call detail_change('albedo',trim(merge('Yes','No ',detail%albedo)),'')
+            do i=1,size(detail_fields)
+                call detail_change(trim(detail_fields(i))//'_channel',trim(channel_names(detail%channel(i))),'')
+            end do
+            values=detail_values(detail)
+            do i=1,size(values)
+                key=trim(material_channels(i+3))
+                if(.not.args%contains(key))cycle
+                if(i<=3)then
+                    call detail_change(key,number_text(values(i)),'%')
+                else
+                    call detail_change(key,number_text(values(i)),'×')
+                end if
+            end do
+        end if
+
     contains
+        subroutine detail_change(key,previous,unit)
+            character(*),intent(in) :: key,previous,unit
+
+            if(.not.args%contains(key))return
+            text=text//line//words(key)//' '
+            if(show_previous)text=text//previous//unit//arrow
+            text=text//value_text(args,key)//unit
+        end subroutine
+
         function percentage(key,previous) result(change)
             character(*),intent(in) :: key
             integer,optional,intent(in) :: previous

@@ -37,7 +37,7 @@ program studio_benchmark
     integer :: repeats,unit,width,height,status,patches(3),projection,stage_unit,source_count,area_samples
     integer(int64) :: rate,peak
     logical :: started,shadows,mesh_visible,field,patch_local,hdr,perspective
-    logical :: sky
+    logical :: sky,detail
     character(:),allocatable :: light,panorama
 
     started=.false.
@@ -110,6 +110,7 @@ contains
         repeats=3
         source_count=0
         sky=.false.
+        detail=.false.
         panorama=''
         shadows=.false.
         area_samples=0
@@ -123,13 +124,14 @@ contains
                 print '(a)', 'studio_benchmark [--project FILE] [--case all|fit|close] [--repeat N]', &
                     '                 [--csv NEW_FILE] [--stages NEW_FILE] [--capture NEW_DIRECTORY]', &
                     '                 [--texture uv|planar|cylindrical|spherical|box|triplanar|uvw]', &
-                    '                 [--field] [--patch-local] [--light camera|point] [--lights N] [--hdr] [--perspective]', &
+                    '                 [--detail] [--field] [--patch-local] [--light camera|point] [--lights N] [--hdr] [--perspective]', &
                     '                 [--shadows] [--area-samples 1..64] [--sky | --environment FILE.hdr]', &
                     'Defaults to Chess, both views, three measured passes after warm-up.', &
                     'Stage CSV reports wall times and separate band_* totals summed across concurrent workers.'
                 stop
             end if
-            if(key=='--shadows'.or.key=='--sky')then
+            if(key=='--shadows'.or.key=='--sky'.or.key=='--detail')then
+                if(key=='--detail')detail=.true.
                 if(key=='--sky')sky=.true.
                 if(key=='--shadows')shadows=.true.
                 i=i+1
@@ -191,7 +193,7 @@ contains
         if(shadows)source_count=max(source_count,1)
         if(projection==projection_uvw)field=.true.
         if(len(stages)>0.and.stages==csv)error stop 'Choose separate files for --stages and --csv'
-        if(field.and.projection<0)projection=projection_uv
+        if((field.or.detail).and.projection<0)projection=projection_uv
         if(patch_local.and.(projection<=projection_uv.or.projection==projection_uvw)) then
           error stop 'Use --patch-local with a spatial --texture projection'
         end if
@@ -225,7 +227,7 @@ contains
     subroutine apply_finish()
         use forcad_raster, only: raster_texture
         use studio_textures, only: intern_texture
-        use studio_materials, only: material_definition,append_material,material_slots,generate_field
+        use studio_materials, only: material_definition,append_material,material_slots,generate_field,refresh_data_maps
         type(raster_texture) :: tile
         type(material_definition) :: material
         integer :: i,j,kind,id
@@ -266,7 +268,14 @@ contains
                     model%light%range=2*model%radius
                 end if
             end if
+            if(detail)then
+                material%detail%channel=[1,3,0,0,4,0]
+                material%detail%strength(5)=0.025_dp
+                material%detail%anisotropy=0.55_dp
+                material%detail%clearcoat=0.25_dp
+            end if
             call append_material(model%library,material)
+            if(detail)call refresh_data_maps(model%library,model%textures)
             id=material_slots(model%library)
             do kind=2,3
                 if(.not.allocated(model%catalog(kind)%entries))cycle
@@ -362,6 +371,7 @@ contains
         else if(source_count>0)then
             project_name=project_name//' [+'//integer_text(source_count)//' point sources]'
         end if
+        if(detail)project_name=project_name//' [detail]'
         if(sky)project_name=project_name//' [sky]'
         if(len(panorama)>0)project_name=project_name//' [panorama]'
         if(shadows)project_name=project_name//' [shadows]'

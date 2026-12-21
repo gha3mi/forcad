@@ -14,6 +14,8 @@ The Assistant can inspect image IDs, dimensions and placement. Material inspecti
 
 To [generate a texture](../reference/studio.html#generate-a-texture-from-a-formula) with an existing **Number** parameter, try “Set Panel’s field to `frac(Bands*u)` and use planar mapping.” For a pattern that follows one volume, try “Set Panel’s field to `mix(u,v,w)` with Volume UVW.” Each volume has its own coordinates. Check the material and parameter names before approval. Ask “Which parameters drive Panel’s texture?” to verify the links.
 
+To adjust [surface detail](../reference/studio.html#adjust-surface-detail), try “Use Panel’s image for data only. Map green to roughness and blue to metallic, then set clearcoat to 25%.” Check the shared material, channels and texture color switch. Map scales are multipliers. A scale of 1 keeps the original channel values. A literal can replace a parameter link, so check any **Unbind** line before approval.
+
 To frame a screenshot, try “Switch to [perspective](../reference/studio.html#set-the-camera-lens) with a 36 mm sensor and a 60° horizontal field of view.” Camera changes leave the project and Undo history unchanged.
 
 [Lighting](../reference/studio.html#adjust-project-lighting) affects the entire project. Try “Add a rectangular light called Panel in the World frame, 500 mm above the origin, facing down the Z axis. Set its width to twice the length parameter Span, height to 400 mm and luminance to 30 cd/m².” Check the frame, units and expression before approval. Ask for the evaluated width after changing Span.

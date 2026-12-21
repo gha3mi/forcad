@@ -11,6 +11,7 @@ module studio_viewport_geometry
     use studio_units,only: display_length,unit_m
     use studio_scene, only: default_material_rgb,effective_material_id,texture_anchor_frame
     use studio_viewport_transform, only: transform_drag_matches
+    use forcad_texture, only: surface_detail
     use studio_textures, only: texture_exists
     use studio_materials, only: studio_material,same_illumination
     use forcad_raster, only: texture_binding,bind_texture,raster_light,display_row
@@ -55,6 +56,7 @@ module studio_viewport_geometry
         real(dp) :: ymin,ymax
         integer :: object=0,face=0,width=0,opacity=255,material=0
         type(texture_binding),pointer :: texture=>null()
+        type(surface_detail),pointer :: detail=>null()
     end type face_batch
 
     type :: face_colors
@@ -150,6 +152,7 @@ contains
         integer,allocatable :: smooth_edges(:),transparent(:)
         type(face_batch),allocatable :: batches(:)
         type(texture_binding),allocatable,target :: textures(:)
+        type(surface_detail),allocatable,target :: details(:)
         real(dp),allocatable :: transparent_y(:,:)
         type(screen_bounds),allocatable :: patch_bounds(:,:),mesh_bounds(:)
         integer,allocatable :: mesh_first(:),face_order(:)
@@ -160,7 +163,7 @@ contains
         integer :: capacity,used,transparent_count,object,part,side,primitive,counts(3),lower(2),upper(2),pixel_step
         integer :: threads,bands,band,band_height,extent(2)
         integer :: samples,last_curve
-        logical :: failed,has_sections,capture,parallel
+        logical :: failed,has_sections,capture,parallel,mapped_alpha
         real(dp) :: bias,mesh_spacing,patch_y(2,size(objects))
         logical :: cad_fill(size(objects)),wireframe,overview,light,motion,translucent_faces
         logical,allocatable :: selected_mesh(:)
@@ -234,15 +237,22 @@ contains
         mesh_spacing=merge(9.0_dp,4.0_dp,motion)
         if(any(objects%kind==2))call index_smooth_joins(s,smooth_edges)
         capacity=0
+        mapped_alpha=.false.
+        if(allocated(s%document%scene%library%items))then
+            mapped_alpha=any(s%document%scene%library%items%detail%channel(3)>0)
+        end if
 
         do object=1,size(objects)
             associate(patch=>objects(object))
                 if(.not.cad_fill(object).or.patch%kind==1)cycle
                 if(patch%selected.and..not.s%layers(1))cycle
-                if(patch%opaque)cycle
+                if(patch%opaque.and..not.mapped_alpha)cycle
                 do side=1,merge(6,1,patch%kind==3)
                     opacity=face_opacity(patch,side)
-                    if(opacity==255.or.opacity==0)cycle
+                    if(opacity==0)cycle
+                    if(opacity==255)then
+                        if(.not.maps_opacity(face_material(patch,side)))cycle
+                    end if
                     call projected_face_axes(patch,side,axes,face_counts)
                     capacity=capacity+product(face_counts-1)
                 end do
@@ -368,7 +378,10 @@ contains
             allocate(transparent(used))
             do group=1,batch_count
                 do primitive=batches(group)%first,batches(group)%last
-                    if(quad_opacity(quads(primitive))>=255)cycle
+                    ! All explicit CAD quads belong to the sorted pass, including mapped opacity.
+                    if(batches(group)%object==0)then
+                        if(quad_opacity(quads(primitive))>=255)cycle
+                    end if
                     transparent_count=transparent_count+1
                     transparent(transparent_count)=primitive
                 end do
@@ -572,10 +585,11 @@ contains
                 end if
                 if(batches(group)%object/=0)then
                     associate(batch=>batches(group),patch=>objects(batches(group)%object))
-                        if(batch%opacity/=255)cycle
+                        if(batch%last>=batch%first)cycle
                         associate(b=>patch_bounds(batch%face,batch%object))
                             if(bounds_occluded(buffer,[b%lower,b%far],[b%upper,b%near],rows))cycle
                             lighting=face_lighting(s,patch,batch%face,camera,key,sources,visibility,environment,associated(batch%texture))
+                            lighting%detail=>batch%detail
                             if(patch%kind==2)then
                                 call render_grid(buffer,patch%points,batch%width,rows,order,lighting, &
                                     texture=batch%texture,images=s%document%scene%textures%items,ticks=grid_ticks)
@@ -709,6 +723,22 @@ contains
             painted=.true.
         end function paint_shared_mesh_edges
 
+        integer function face_material(patch,face) result(id)
+            type(projected_patch),intent(in) :: patch
+            integer,intent(in) :: face
+
+            id=0
+            if(patch%diagnostic.or..not.allocated(s%document%scene%library%items))return
+            id=effective_material_id(s%document%scene,patch%kind,patch%variant,face)
+        end function face_material
+
+        logical function maps_opacity(id)
+            integer,intent(in) :: id
+
+            maps_opacity=.false.
+            if(id>0)maps_opacity=s%document%scene%library%items(id)%detail%channel(3)>0
+        end function maps_opacity
+
         subroutine stage_face(points,patch,face,object_index)
             real(dp),intent(in) :: points(:,:)
             type(projected_patch),intent(in) :: patch
@@ -723,8 +753,9 @@ contains
             associate(bounds=>patch_bounds(face,object_index))
                 if(any(bounds%upper<0.0_dp).or.any(bounds%lower>[width,height]))return
             end associate
+            id=face_material(patch,face)
             before=used
-            if(alpha==255)then
+            if(alpha==255.and..not.maps_opacity(id))then
                 grid_face_count=grid_face_count+product(int(face_counts-1,int64))
             else
                 call append_face(camera,quads,used,points,face_counts,[width,height],face,object_index,patch%selected)
@@ -739,10 +770,18 @@ contains
             batches(batch_count)%width=face_counts(1)
             batches(batch_count)%opacity=alpha
 
-            if(patch%diagnostic.or..not.allocated(s%document%scene%textures%items))return
-            id=effective_material_id(s%document%scene,patch%kind,patch%variant,face)
             if(id==0)return
-            image=s%document%scene%library%items(id)%texture
+            associate(finish=>s%document%scene%library%items(id))
+                if(finish%detail%active())then
+                    ! Raster workers share a frame-local snapshot, allocated only for visible detail.
+                    if(.not.allocated(details))then
+                        allocate(details(size(s%document%scene%library%items)))
+                        details(:)=s%document%scene%library%items%detail
+                    end if
+                    batches(batch_count)%detail=>details(id)
+                end if
+                image=finish%texture
+            end associate
             if(.not.texture_exists(s%document%scene%textures,image))return
             batches(batch_count)%material=id
             mapped_faces=mapped_faces+1
@@ -799,7 +838,7 @@ contains
                         call bind_texture(textures(next),finish%texture, &
                             finish%mapping,face_counts,patch%source_counts(axes),camera%center,camera%basis, &
                             camera%screen,camera%scale,lighting%amount*lighting%tint,face=merge(batch%face,5,patch%kind==3), &
-                            attachment=placement,camera=camera)
+                            attachment=placement,camera=camera,field=finish%field/=''.or.finish%encoded_field)
                         if(textures(next)%image>0)batch%texture=>textures(next)
                     end associate
                 end associate
@@ -826,13 +865,14 @@ contains
             type(grid_lighting) :: lighting
 
             patch_id=batches(index)%object
-            if(batches(index)%opacity==255)return
+            if(batches(index)%last<batches(index)%first)return
             face=batches(index)%face
             associate(patch=>objects(patch_id),colors=>shading(face,patch_id))
                 colors%opacity=batches(index)%opacity
                 colors%batch=index
                 lighting=face_lighting(s,patch,face,camera,key,sources,visibility,environment,associated(batches(index)%texture))
-                if(key%hdr.and.lighting%amount>0)colors%overlay=lighting
+                lighting%detail=>batches(index)%detail
+                if((key%hdr.and.lighting%amount>0).or.associated(lighting%detail))colors%overlay=lighting
                 call projected_face_axes(patch,face,axes,face_counts)
                 if(patch%kind==3)then
                     call shade_grid_colors(patch%boundary(face)%points,face_counts,lighting,colors%rgb)

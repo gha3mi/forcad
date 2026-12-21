@@ -148,7 +148,13 @@ module studio_state
     end type
 
     type :: material_controls
-        type(QWidget) :: bar,pages(10)
+        type(QWidget) :: bar,pages(11)
+        type(QComboBox) :: detail_property,detail_channel
+        type(QCheckBox) :: albedo
+        type(QLineEdit) :: detail_value
+        type(QLabel) :: detail_label
+        integer :: detail_index=0
+        character(40) :: detail_text=''
         type(QComboBox) :: sky_group,sky_map
         type(QPushButton) :: sky_import,sky_remove
         type(QCheckBox) :: sky_flags(6)

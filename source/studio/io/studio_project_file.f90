@@ -17,7 +17,7 @@ module studio_project_file
         uses_environment,read_environment,write_environment
     use studio_materials, only: material_definition,material_count,material_slots,write_materials,read_materials, &
         resolve_materials,resolve_definition,resolve_field,material_is_driven,valid_links,read_light,write_light,same_light,has_position, &
-        same_output,display_version, &
+        same_output,display_version,uses_detail,detail_version,refresh_data_maps, &
         write_material_maps,read_material_maps
     use studio_textures, only: read_textures,write_textures,texture_count,texture_exists,texture_dimensions
     use studio_multipatch, only: multipatch_draft
@@ -60,7 +60,7 @@ module studio_project_file
 
     character(*), parameter :: signature='ForCAD Studio project'
     integer, parameter :: lights_version=14,shadows_version=15,environment_version=16
-    integer, parameter :: version=environment_version,endian_marker=int(z'01020304')
+    integer, parameter :: version=detail_version,endian_marker=int(z'01020304')
     ! Versions 4 onward use the same per-patch appearance record.
     integer, parameter :: fields_by_version(version)=[5,5,7,spread(appearance_fields,1,version-3)]
 
@@ -291,6 +291,7 @@ contains
         if(status/=0)return
         call referenced_images(scene,used,status)
         if(.not.all(used).or.(file_version<8.and.size(used)==0))status=1
+        if(status==0)call refresh_data_maps(scene%library,scene%textures)
     end subroutine read_project_images
 
     logical function anchor_ids_in_range(scene,counts) result(ok)
@@ -316,11 +317,12 @@ contains
         number=merge(8,0,has_position(scene%light))
         do i=1,material_slots(scene%library)
             associate(item=>scene%library%items(i))
-                if(item%texture==0)cycle
-                if(item%anchor(1)>0)then
-                    number=12
+                if(uses_detail(item).or.item%encoded_field)then
+                    number=detail_version
                     return
                 end if
+                if(item%texture==0)cycle
+                if(item%anchor(1)>0)number=max(number,12)
                 if(item%mapping%patch_local)number=max(number,11)
                 if(item%mapping%projection==projection_uvw)number=max(number,10)
                 if(allocated(item%inputs))then
@@ -340,6 +342,8 @@ contains
         type(studio_patch_catalog),intent(in),optional :: catalog
         integer :: kind,id
 
+        number=image_version(scene)
+        if(number>=detail_version)return
         if(uses_environment(scene%lights))then
             number=environment_version
             return
@@ -348,9 +352,7 @@ contains
             number=merge(shadows_version,lights_version,uses_shadows(scene%lights))
             return
         end if
-        number=display_version
-        if(.not.same_output(scene%light,raster_light()))return
-        number=image_version(scene)
+        if(.not.same_output(scene%light,raster_light()))number=display_version
         if(number>0)return
         number=5
         if(.not.same_light(scene%light,raster_light()))return
