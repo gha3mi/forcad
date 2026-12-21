@@ -146,11 +146,22 @@ module studio_mcp_schema
 
     character(*), parameter :: tool_set_camera = &
         '{"name":"set_camera","description":"Set one or more exact camera fields. Yaw and pitch are absolute '// &
-        'World angles. Choose a preset with world or working reference, or normal_to_grid. Changing only reference preserves the view. Pan is in pixels. This does not '// &
-        'affect geometry or Undo.","inputSchema":{"type":"object","properties":{"reference":{"type":"string","enum":["world","working"]},'// &
+        'World angles. Choose a preset with world or working reference, or normal_to_grid. Pan is in pixels. '// &
+        'For perspective set sensor width and either focal length or horizontal FOV. Supply eye and target in World model units '// &
+        'with an up direction instead of a preset, reference or angles. No geometry change or Undo.","inputSchema":{"type":"object","properties":{'// &
+        '"projection":{"type":"string","enum":["orthographic","perspective"]},'// &
+        '"sensor_width_mm":{"type":"number","exclusiveMinimum":0},"focal_length_mm":{"type":"number","exclusiveMinimum":0},'// &
+        '"fov_degrees":{"type":"number","exclusiveMinimum":0,"exclusiveMaximum":180},'// &
+        '"eye":'//construct_xyz//',"target":'//construct_xyz//',"up":'//construct_xyz//','// &
+        '"reference":{"type":"string","enum":["world","working"]},'// &
         '"preset":{"type":"string","enum":["isometric","front","back","left","right","top","bottom","normal_to_grid"]},"yaw_degrees":{"type":"number"},'// &
         '"pitch_degrees":{"type":"number"},"zoom":{"type":"number","exclusiveMinimum":0},'// &
         '"pan_x":{"type":"number"},"pan_y":{"type":"number"}},"required":[],'// &
+        '"not":{"required":["focal_length_mm","fov_degrees"]},'// &
+        '"dependentRequired":{"target":["eye"],"up":["eye"]},'// &
+        '"allOf":[{"if":{"required":["eye"]},'// &
+        '"then":{"required":["eye","target","up"],"propertyNames":{"enum":["eye","target","up","projection",'// &
+        '"sensor_width_mm","focal_length_mm","fov_degrees","zoom","pan_x","pan_y"]}}}],'// &
         '"additionalProperties":false,"minProperties":1},"annotations":{"openWorldHint":false}}'
 
     character(*), parameter :: tool_set_parameter_view = &

@@ -72,6 +72,16 @@ Under **View → Presets**, choose **Controls** to show the control lattice on s
 
 Use the eye beside a Scene row to toggle visibility. **View → Translucent** lets you see overlapping geometry.
 
+### Set the camera lens
+
+In **View → Camera**, click **Camera lens** below **Isometric view**. Keep **Orthographic** for parallel edges or choose **Perspective** to make distant objects appear smaller.
+
+- **Lens** sets the sensor width and focal length in millimetres. Edit **FOV** to specify the horizontal angle in degrees instead. For example, a 36 mm sensor and an 18 mm focal length give a 90° field of view.
+- **Eye** and **Target** position the camera and its aim point in World coordinates using model units.
+- **Up** sets the vertical direction in World coordinates. Use a vector that is not parallel to the viewing direction.
+
+Press **Enter** or leave a field to update the view. Camera changes stay in the current tab and leave the geometry and Undo history unchanged.
+
 ### Edit a material
 
 Select a patch or multipatch in **Scene** and choose **View → Material**. Click the color swatch or enter `#RRGGBB`. **Opacity** ranges from 0% (transparent) to 100% (opaque).

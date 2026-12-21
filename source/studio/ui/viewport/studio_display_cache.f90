@@ -42,7 +42,7 @@ module studio_display_cache
         integer(int64) :: revisions(3)=-1_int64
         integer :: mesh_options(3)=0,visible_count=-1,quality=0
         real(c_double) :: tolerance=0.0_c_double
-        real(c_double) :: projection(15)=0.0_c_double, clip(4)=0.0_c_double
+        real(c_double) :: projection(17)=0.0_c_double, clip(4)=0.0_c_double
         type(selection_set_t) :: isolation=selection_set_t()
     end type display_view
 

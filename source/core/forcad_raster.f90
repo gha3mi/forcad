@@ -5,6 +5,8 @@ module forcad_raster
         projection_uv,projection_planar,projection_cylindrical,projection_spherical,projection_box,projection_triplanar, &
         projection_uvw,valid_uvw_extent,patch_texture_frame
     use forcad_utils, only: quad_grid_offsets
+    use forcad_camera, only: viewport_camera,default_camera,view_position,projection_weight,camera_visible,projected_bounds, &
+        clip_projected_segment,clip_projected_polygon,projected_fraction
     use, intrinsic :: iso_fortran_env, only: int8,int32,int64,real32,dp=>real64
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     implicit none(type, external)
@@ -51,6 +53,7 @@ module forcad_raster
         ! Unit fractions. Two unset channels retain the original CAD lighting.
         real(dp) :: metallic=-1.0_dp,roughness=-1.0_dp
         type(raster_light) :: light=raster_light()
+        type(viewport_camera) :: camera=default_camera
     end type grid_lighting
 
     interface shade_grid_colors
@@ -95,6 +98,8 @@ module forcad_raster
         integer(int32),allocatable :: colors(:,:,:)
         real(real32),allocatable :: radiance(:,:,:,:)
         type(display_transform) :: display
+        type(viewport_camera) :: camera=default_camera
+        real(dp) :: principal(2)=0
         integer :: samples=0,pixel_step=1,sample_rows=1,samples_per_row=1
         real(dp) :: offsets(2,max_samples)=0.0_dp,sample_margin=0.0_dp
         integer :: origin(2)=[0,0], extent(2)=[0,0], first(2)=[1,1], last(2)=[0,0]
@@ -117,7 +122,7 @@ module forcad_raster
 
 contains
 
-    subroutine initialize(self,width,height,x_origin,y_origin,multisample,pixel_step,rows,sample_count,display)
+    subroutine initialize(self,width,height,x_origin,y_origin,multisample,pixel_step,rows,sample_count,display,camera)
         class(face_raster),intent(out) :: self
         integer,intent(in) :: width,height
         integer,intent(in),optional :: x_origin,y_origin,pixel_step
@@ -125,9 +130,11 @@ contains
         integer,intent(in),optional :: rows(2)
         integer,intent(in),optional :: sample_count
         type(raster_light),intent(in),optional :: display
+        type(viewport_camera),intent(in),optional :: camera
         integer :: allocation_status,first,last,x,y,lane
 
         if(width<=0.or.height<=0)return
+        if(present(camera))self%camera=camera
         if(present(pixel_step))self%pixel_step=max(1,pixel_step)
         self%extent=1+([width,height]-1)/self%pixel_step
         first=1
@@ -183,6 +190,7 @@ contains
         self%colors=0_int32
         if(present(x_origin))self%origin(1)=x_origin
         if(present(y_origin))self%origin(2)=y_origin
+        self%principal=(self%camera%screen-self%origin)/self%pixel_step
         self%first=[self%extent(1),last]
     end subroutine initialize
 
@@ -203,11 +211,16 @@ contains
     pure logical function quad_may_cover_sample(self,points) result(covered)
         class(face_raster),intent(in) :: self
         real(dp),intent(in) :: points(3,4)
-        real(dp) :: lo(2),hi(2)
+        real(dp) :: bounds(4)
 
-        lo=[minval(points(1,:)),minval(points(2,:))]
-        hi=[maxval(points(1,:)),maxval(points(2,:))]
-        covered=bounds_may_cover_sample(self,lo,hi)
+        if(self%camera%distance>0)then
+            bounds=projected_bounds(self%camera,points)
+            covered=.false.
+            if(any(bounds(:2)>bounds(3:)))return
+        else
+            bounds=[minval(points(1,:)),minval(points(2,:)),maxval(points(1,:)),maxval(points(2,:))]
+        end if
+        covered=bounds_may_cover_sample(self,bounds(:2),bounds(3:))
     end function quad_may_cover_sample
 
     pure logical function bounds_may_cover_sample(self,lo,hi) result(covered)
@@ -303,29 +316,32 @@ contains
         channels=encode_display(apply_gain(rgb,output),output%compression,output%transfer)
     end function
 
-    function shade_sample_grid(points,counts,scale,base,tint,amount,metallic,roughness,light) result(rgb)
+    function shade_sample_grid(points,counts,scale,base,tint,amount,metallic,roughness,light,camera) result(rgb)
         real(dp),contiguous,intent(in) :: points(:,:)
         real(dp),intent(in) :: scale,base(3),tint(3),amount
         integer,intent(in) :: counts(2)
         real(dp),optional,intent(in) :: metallic,roughness
         type(raster_light),optional,intent(in) :: light
+        type(viewport_camera),optional,intent(in) :: camera
         real(dp),allocatable :: rgb(:,:)
-        call shade_grid_colors(points,counts,scale,base,tint,amount,rgb,metallic,roughness,light)
+        call shade_grid_colors(points,counts,scale,base,tint,amount,rgb,metallic,roughness,light,camera)
     end function shade_sample_grid
 
-    subroutine shade_grid_channels(points,counts,scale,base,tint,amount,rgb,metallic,roughness,light)
+    subroutine shade_grid_channels(points,counts,scale,base,tint,amount,rgb,metallic,roughness,light,camera)
         real(dp),contiguous,intent(in) :: points(:,:)
         real(dp),intent(in) :: scale,base(3),tint(3),amount
         integer,intent(in) :: counts(2)
         real(dp),allocatable,intent(out) :: rgb(:,:)
         real(dp),optional,intent(in) :: metallic,roughness
         type(raster_light),optional,intent(in) :: light
+        type(viewport_camera),optional,intent(in) :: camera
         type(grid_lighting) :: lighting
 
         lighting=grid_lighting(scale,base,tint,amount)
         if(present(metallic))lighting%metallic=metallic
         if(present(roughness))lighting%roughness=roughness
         if(present(light))lighting%light=light
+        if(present(camera))lighting%camera=camera
         call shade_lit_grid(points,counts,lighting,rgb)
     end subroutine shade_grid_channels
 
@@ -382,25 +398,27 @@ contains
         f0=0.04_dp*(1-metallic)+metallic*base
         diffuse=(1-metallic)*base
         surface%ambient=0.22_dp*((1-f0)*diffuse+f0)
-        if(surface%point)then
+        surface%direction=light%direction
+        if(surface%point.or.lighting%camera%distance>0)then
             ! Keep the normal-incidence terms. The Schlick factor varies by vertex.
             surface%key_reflection=f0
         else
-            surface%direction=light%direction
             surface%halfway=key_half
             if(any(light%direction/=key_dir))surface%halfway=half_vector(light%direction)
             surface%key_reflection=f0+(1-f0)*(1-surface%halfway(3))**5
         end if
         surface%key_diffuse=light%intensity*((1-surface%key_reflection)*diffuse)
         surface%key_reflection=light%intensity*surface%key_reflection
-        surface%fill_reflection=f0+(1-f0)*(1-fill_half(3))**5
+        surface%fill_reflection=f0
+        if(lighting%camera%distance<=0)surface%fill_reflection=f0+(1-f0)*(1-fill_half(3))**5
         surface%fill_diffuse=(1-surface%fill_reflection)*diffuse
         ! Keep the GGX lobe finite even at zero roughness and normal incidence.
         surface%alpha2=max(roughness**4,1.0e-6_dp)
         surface%k=(roughness+1)**2/8
     end subroutine prepare_surface
 
-    pure function direct_light(surface,normal,direction,halfway,diffuse,reflection) result(rgb)
+    pure function direct_light(surface,normal,direction,halfway,diffuse,reflection,nv) result(rgb)
+        real(dp),intent(in) :: nv
         type(surface_response),intent(in) :: surface
         real(dp),intent(in) :: normal(3),direction(3),halfway(3),diffuse(3),reflection(3)
         real(dp) :: rgb(3),nl,nh,visibility,distribution
@@ -409,48 +427,78 @@ contains
         nh=max(0.0_dp,min(1.0_dp,dot_product(normal,halfway)))
         ! GGX distribution with Schlick-Smith visibility. Light strengths absorb 1/pi.
         distribution=surface%alpha2/(nh*nh*(surface%alpha2-1)+1)**2
-        visibility=0.25_dp/((nl*(1-surface%k)+surface%k)*(normal(3)*(1-surface%k)+surface%k))
+        visibility=0.25_dp/((nl*(1-surface%k)+surface%k)*(nv*(1-surface%k)+surface%k))
         rgb=nl*(diffuse+distribution*visibility*reflection)
     end function direct_light
 
-    pure function point_key(surface,normal,vertex,lighting) result(rgb)
+    pure function view_half(direction,toward_eye) result(h)
+        real(dp),intent(in) :: direction(3),toward_eye(3)
+        real(dp) :: h(3),length
+
+        h=direction+toward_eye
+        length=norm2(h)
+        if(length>tiny(length))h=h/length
+    end function
+
+    pure function varying_light(surface,normal,direction,toward_eye,diffuse,reflection,power) result(rgb)
+        type(surface_response),intent(in) :: surface
+        real(dp),intent(in) :: normal(3),direction(3),toward_eye(3),diffuse(3),reflection(3),power
+        real(dp) :: rgb(3),h(3),fresnel
+
+        h=view_half(direction,toward_eye)
+        fresnel=(1-max(0.0_dp,min(1.0_dp,dot_product(toward_eye,h))))**5
+        rgb=direct_light(surface,normal,direction,h,(1-fresnel)*diffuse,reflection+(power-reflection)*fresnel, &
+            max(0.0_dp,dot_product(toward_eye,normal)))
+    end function
+
+    pure function point_key(surface,normal,vertex,lighting,toward_eye) result(rgb)
+        real(dp),intent(in) :: toward_eye(3)
         type(surface_response),intent(in) :: surface
         real(dp),intent(in) :: normal(3),vertex(3)
         type(grid_lighting),intent(in) :: lighting
-        real(dp) :: rgb(3),ray(3),halfway(3),reflection(3),distance,ratio,attenuation,fresnel
+        real(dp) :: rgb(3),ray(3),distance,ratio,attenuation
 
         rgb=0
         associate(light=>lighting%light)
-            ray=light%position-vertex
-            ray(:2)=ray(:2)/lighting%scale
+            if(lighting%camera%distance>0)then
+                ray=view_position(lighting%camera,light%position)-vertex
+            else
+                ray=light%position-vertex
+                ray(:2)=ray(:2)/lighting%scale
+            end if
             distance=norm2(ray)
             ! Coincident points have no incident direction. A distant source contributes no light.
             if(.not.(distance>tiny(distance).and.distance<=huge(distance)))return
             if(dot_product(normal,ray)<=0)return
             ray=ray/distance
-            halfway=half_vector(ray)
-            fresnel=(1-halfway(3))**5
-            reflection=surface%key_reflection+(light%intensity-surface%key_reflection)*fresnel
             ! Evaluate 1 / (1 + (distance / range)**2) without squaring a large ratio.
             ratio=(min(distance,light%range)/max(distance,light%range))**2
             attenuation=merge(1.0_dp,ratio,distance<=light%range)/(1+ratio)
-            rgb=attenuation*direct_light(surface,normal,ray,halfway,(1-fresnel)*surface%key_diffuse,reflection)
+            rgb=attenuation*varying_light(surface,normal,ray,toward_eye,surface%key_diffuse,surface%key_reflection,light%intensity)
         end associate
     end function point_key
 
-    pure function surface_color(surface,normal,vertex,lighting) result(rgb)
+    pure function surface_color(surface,normal,vertex,lighting,toward_eye) result(rgb)
+        real(dp),intent(in) :: toward_eye(3)
         type(surface_response),intent(in) :: surface
         real(dp),intent(in) :: normal(3),vertex(3)
         type(grid_lighting),intent(in) :: lighting
-        real(dp) :: rgb(3),key(3)
+        real(dp) :: rgb(3),key(3),fill(3)
 
         if(surface%point)then
-            key=point_key(surface,normal,vertex,lighting)
+            key=point_key(surface,normal,vertex,lighting,toward_eye)
+        else if(lighting%camera%distance>0)then
+            key=varying_light(surface,normal,surface%direction,toward_eye,surface%key_diffuse,surface%key_reflection, &
+                lighting%light%intensity)
         else
-            key=direct_light(surface,normal,surface%direction,surface%halfway,surface%key_diffuse,surface%key_reflection)
+            key=direct_light(surface,normal,surface%direction,surface%halfway,surface%key_diffuse,surface%key_reflection,normal(3))
         end if
-        rgb=surface%ambient+key+ &
-            0.325_dp*direct_light(surface,normal,fill_dir,fill_half,surface%fill_diffuse,surface%fill_reflection)
+        if(lighting%camera%distance>0)then
+            fill=varying_light(surface,normal,fill_dir,toward_eye,surface%fill_diffuse,surface%fill_reflection,1.0_dp)
+        else
+            fill=direct_light(surface,normal,fill_dir,fill_half,surface%fill_diffuse,surface%fill_reflection,normal(3))
+        end if
+        rgb=surface%ambient+key+0.325_dp*fill
         if(.not.lighting%light%hdr)rgb=encode_display(surface%gain*rgb,1.0_dp,transfer_srgb)
     end function surface_color
 
@@ -461,43 +509,73 @@ contains
         type(surface_response),intent(in) :: surface
         real(dp),parameter :: halfway(3)=[-0.204_dp,-0.241_dp,0.948_dp]
         real(dp) :: a(3),b(3),normal(3),length,light,gloss,color(3)
-        real(dp) :: rgb(3)
+        real(dp) :: rgb(3),position(3),toward_eye(3),h(3)
         integer :: fa,fb,sa,sb
 
         fa=merge(1,0,column>0)
         fb=merge(1,0,column<width-1)
         sa=merge(width,0,vertex>width)
         sb=merge(width,0,vertex<=size(points,2)-width)
-        a=points(1:3,vertex+fb)-points(1:3,vertex-fa)
-        b=points(1:3,vertex+sb)-points(1:3,vertex-sa)
-        a(:2)=a(:2)/lighting%scale
-        b(:2)=b(:2)/lighting%scale
+        toward_eye=view
+        h=halfway
+        if(lighting%camera%distance>0)then
+            associate(cam=>lighting%camera)
+                position=view_position(cam,points(:,vertex))
+                a=view_position(cam,points(:,vertex+fb))-view_position(cam,points(:,vertex-fa))
+                b=view_position(cam,points(:,vertex+sb))-view_position(cam,points(:,vertex-sa))
+                toward_eye=[0.0_dp,0.0_dp,cam%distance]-position
+                length=norm2(toward_eye)
+                if(length>tiny(length))toward_eye=toward_eye/length
+                h=view_half(key_dir,toward_eye)
+            end associate
+        else
+            position=points(:,vertex)
+            a=points(1:3,vertex+fb)-points(1:3,vertex-fa)
+            b=points(1:3,vertex+sb)-points(1:3,vertex-sa)
+            a(:2)=a(:2)/lighting%scale
+            b(:2)=b(:2)/lighting%scale
+        end if
         normal=[a(2)*b(3)-a(3)*b(2),a(3)*b(1)-a(1)*b(3),a(1)*b(2)-a(2)*b(1)]
         length=norm2(normal)
         if(length>tiny(1.0_dp))then
-            normal=sign(1.0_dp,normal(3))*normal/length
+            if(lighting%camera%distance>0)then
+                normal=sign(1.0_dp,dot_product(toward_eye,normal))*normal/length
+            else
+                ! Preserve the sign of a zero Z component at orthographic silhouettes.
+                normal=sign(1.0_dp,normal(3))*normal/length
+            end if
         else
             normal=[0.0_dp,0.0_dp,1.0_dp]
         end if
         if(surface%active)then
-            color=surface_color(surface,normal,points(:,vertex),lighting)
+            color=surface_color(surface,normal,position,lighting,toward_eye)
         else
             light=0.56_dp+0.40_dp*max(0.0_dp,dot_product(normal,main_light))+0.13_dp*max(0.0_dp,dot_product(normal,fill_light))
-            gloss=24.0_dp*max(0.0_dp,dot_product(normal,halfway))**16
+            gloss=24.0_dp*max(0.0_dp,dot_product(normal,h))**16
             color=min(255.0_dp,light*lighting%base+gloss)
         end if
         rgb=color
         if(.not.lighting%light%hdr)rgb=(1.0_dp-lighting%amount)*color+lighting%amount*lighting%tint
     end function lit_vertex
 
-    pure real(dp) function projected_face_light(points,vertices,scale) result(light)
+    pure real(dp) function projected_face_light(points,vertices,scale,camera) result(light)
+        type(viewport_camera),intent(in),optional :: camera
         real(dp), intent(in) :: points(:,:),scale
         integer, intent(in) :: vertices(4)
         real(dp) :: a(3),b(3),normal(3),length
 
-        a=points(:,vertices(2))-points(:,vertices(1))
-        b=points(:,vertices(4))-points(:,vertices(1))
-        a(:2)=a(:2)/scale; b(:2)=b(:2)/scale
+        logical :: perspective
+
+        perspective=.false.
+        if(present(camera))perspective=camera%distance>0
+        if(perspective)then
+            a=view_position(camera,points(:,vertices(2)))-view_position(camera,points(:,vertices(1)))
+            b=view_position(camera,points(:,vertices(4)))-view_position(camera,points(:,vertices(1)))
+        else
+            a=points(:,vertices(2))-points(:,vertices(1))
+            b=points(:,vertices(4))-points(:,vertices(1))
+            a(:2)=a(:2)/scale; b(:2)=b(:2)/scale
+        end if
         normal=[a(2)*b(3)-a(3)*b(2),a(3)*b(1)-a(1)*b(3),a(1)*b(2)-a(2)*b(1)]
         length=norm2(normal)
         light=0.0_dp
@@ -521,7 +599,8 @@ contains
         cross2=a(1)*b(2)-a(2)*b(1)
     end function cross2
 
-    pure subroutine quad_point(map,xy,uv,depth,hit,half_open)
+    pure subroutine quad_point(map,xy,uv,depth,hit,half_open,limit)
+        real(dp),optional,intent(in) :: limit
         type(projected_quad),intent(in) :: map
         real(dp),intent(in) :: xy(2)
         real(dp),intent(out) :: uv(2),depth
@@ -574,6 +653,9 @@ contains
             end if
             d=map%origin(3)+u*map%u(3)+v*(map%v(3)+u*map%uv(3))
             if(d<depth)cycle
+            if(present(limit))then
+                if(d>limit)cycle
+            end if
             depth=d
             uv=max(0.0_dp,min(1.0_dp,[u,v]))
             hit=.true.
@@ -588,7 +670,68 @@ contains
         owns_edge=delta(2)>0.or.(delta(2)==0.and.delta(1)<0)
     end function owns_edge
 
-    pure subroutine projected_face_hit(points,xy,weights,depth,hit)
+    ! Before the perspective divide, each corner has a linear screen numerator.
+    ! Subtracting the ray at each depth gives two bilinear equations in native UV.
+    ! This still works for a folded quad and corners beyond the near plane.
+    pure subroutine undo_divide(camera,points,principal,linear)
+        type(viewport_camera),intent(in) :: camera
+        real(dp),intent(in) :: points(:,:),principal(2)
+        real(dp),intent(out) :: linear(3,size(points,2))
+        integer :: i
+
+        do i=1,size(points,2)
+            linear(:2,i)=(points(:2,i)-principal)*projection_weight(camera,points(3,i))
+            linear(3,i)=points(3,i)
+        end do
+    end subroutine
+
+    pure subroutine perspective_sample(map,camera,offset,uv,depth,hit)
+        type(projected_quad),intent(in) :: map
+        type(viewport_camera),intent(in) :: camera
+        real(dp),intent(in) :: offset(2)
+        real(dp),intent(out) :: uv(2),depth
+        logical,intent(out) :: hit
+        type(projected_quad) :: ray
+
+        ray=map
+        ray%origin(:2)=map%origin(:2)-offset*((camera%distance-map%origin(3))/camera%distance)
+        ray%u(:2)=map%u(:2)+offset*(map%u(3)/camera%distance)
+        ray%v(:2)=map%v(:2)+offset*(map%v(3)/camera%distance)
+        ray%uv(:2)=map%uv(:2)+offset*(map%uv(3)/camera%distance)
+        ray%a=cross2(ray%uv(:2),ray%u(:2))
+        ray%det=cross2(ray%u(:2),ray%v(:2))
+        call quad_point(ray,[0.0_dp,0.0_dp],uv,depth,hit,.true.,camera%distance-camera%near)
+    end subroutine
+
+    pure subroutine projected_face_hit(points,xy,weights,depth,hit,camera)
+        type(viewport_camera),optional,intent(in) :: camera
+        real(dp),intent(in) :: points(:,:),xy(2)
+        real(dp),intent(out) :: weights(:),depth
+        logical,intent(out) :: hit
+        real(dp) :: relative(3,size(weights))
+        integer :: i
+
+        hit=.false.
+        weights=0
+        depth=-huge(1.0_dp)
+        if(size(points,1)/=3.or.size(points,2)/=size(weights).or.size(weights)<3)return
+        if(.not.all(ieee_is_finite(xy)).or..not.all(ieee_is_finite(points)))return
+        if(present(camera))then
+            if(camera%distance>0)then
+                if(.not.camera_visible(camera,minval(points(3,:))))return
+                call undo_divide(camera,points,camera%screen,relative)
+                do i=1,size(weights)
+                    relative(:2,i)=relative(:2,i)-(xy-camera%screen)*((camera%distance-points(3,i))/camera%distance)
+                end do
+                call face_hit(relative,[0.0_dp,0.0_dp],weights,depth,hit,camera%distance-camera%near)
+                return
+            end if
+        end if
+        call face_hit(points,xy,weights,depth,hit)
+    end subroutine projected_face_hit
+
+    pure subroutine face_hit(points,xy,weights,depth,hit,limit)
+        real(dp),optional,intent(in) :: limit
         real(dp),intent(in) :: points(:,:),xy(2)
         real(dp),intent(out) :: weights(:),depth
         logical,intent(out) :: hit
@@ -598,11 +741,9 @@ contains
         hit=.false.
         weights=0
         depth=-huge(1.0_dp)
-        if(size(points,1)/=3.or.size(points,2)/=size(weights).or.size(weights)<3)return
-        if(.not.all(ieee_is_finite(xy)).or..not.all(ieee_is_finite(points)))return
         if(any(xy<minval(points(:2,:),dim=2)).or.any(xy>maxval(points(:2,:),dim=2)))return
         if(size(weights)==4)then
-            call quad_point(quad_map(points),xy,uv,depth,hit,.false.)
+            call quad_point(quad_map(points),xy,uv,depth,hit,.false.,limit)
             if(hit)weights=[(1-uv(1))*(1-uv(2)),uv(1)*(1-uv(2)),uv(1)*uv(2),(1-uv(1))*uv(2)]
         else
             call polygon_crossings(points,xy(2),edges,x,t,count)
@@ -616,6 +757,13 @@ contains
                     weights(j)=weights(j)+t(k)*merge(1-fraction,fraction,k==pair)
                 end do
                 depth=dot_product(points(3,:),weights)
+                if(present(limit))then
+                    if(depth>limit)then
+                        depth=-huge(1.0_dp)
+                        weights=0
+                        cycle
+                    end if
+                end if
                 hit=.true.
                 return
             end do
@@ -631,13 +779,16 @@ contains
             if(maxval(abs(relative-fraction*edge))>scale)cycle
             edge_depth=points(3,i)+fraction*(points(3,j)-points(3,i))
             if(edge_depth<depth)cycle
+            if(present(limit))then
+                if(edge_depth>limit)cycle
+            end if
             weights=0
             weights(i)=1-fraction
             weights(j)=fraction
             depth=edge_depth
             hit=.true.
         end do
-    end subroutine projected_face_hit
+    end subroutine face_hit
 
     pure subroutine polygon_crossings(points,y,edges,x,t,count)
         real(dp),intent(in) :: points(:,:),y
@@ -725,7 +876,7 @@ contains
         integer :: offsets(4),column_offsets(4),start,base,vertices(4),active(2),keys(slots),k,slot
         real(dp) :: cache(3,slots),pos(3,4),lower(2),upper(2)
         integer :: first(2),last(2)
-        real(dp) :: ymin,ymax,quad(3,4),rgb(3,4),xmin,xmax
+        real(dp) :: ymin,ymax,quad(3,4),rgb(3,4),xmin,xmax,bounds(4),limit
         integer(int32) :: overlay
 
         if(.not.self%ready())return
@@ -759,17 +910,29 @@ contains
         xmax=xmin+self%extent(1)*real(self%pixel_step,dp)
         ymin=self%origin(2)+(active(1)-1)*real(self%pixel_step,dp)
         ymax=self%origin(2)+active(2)*real(self%pixel_step,dp)
+        limit=huge(1.0_dp)
+        if(self%camera%distance>0)limit=self%camera%distance-self%camera%near
         do start=1,size(points,2)-width,width
-            if(maxval(points(2,start:start+2*width-1))<ymin.or.minval(points(2,start:start+2*width-1))>ymax)cycle
+            if(maxval(points(2,start:start+2*width-1))<ymin.or.minval(points(2,start:start+2*width-1))>ymax)then
+                if(self%camera%distance<=0)cycle
+                if(maxval(points(3,start:start+2*width-1))<=limit)cycle
+            end if
             do base=start,start+width-2
                 vertices=base+offsets
                 quad=points(:,vertices)
                 ! Reuse the screen bounds for band culling, sample coverage and rasterization.
-                lower(2)=minval(quad(2,:))
-                upper(2)=maxval(quad(2,:))
-                if(upper(2)<ymin.or.lower(2)>ymax)cycle
-                lower(1)=minval(quad(1,:))
-                upper(1)=maxval(quad(1,:))
+                if(self%camera%distance>0.and.maxval(quad(3,:))>limit)then
+                    if(minval(quad(3,:))>limit)cycle
+                    bounds=projected_bounds(self%camera,quad)
+                    lower=bounds(:2)
+                    upper=bounds(3:)
+                else
+                    lower(2)=minval(quad(2,:))
+                    upper(2)=maxval(quad(2,:))
+                    if(upper(2)<ymin.or.lower(2)>ymax)cycle
+                    lower(1)=minval(quad(1,:))
+                    upper(1)=maxval(quad(1,:))
+                end if
                 if(upper(1)<xmin.or.lower(1)>xmax)cycle
                 if(.not.bounds_may_cover_sample(self,lower,upper))cycle
                 if(.not.visible_quad(self,quad,rows,pos,lower,upper,first,last))cycle
@@ -825,6 +988,9 @@ contains
         if(.not.allocated(self%depth))return
         if(.not.all(ieee_is_finite([lo,hi])))return
         if(any(lo>hi))return
+        if(self%camera%distance>0)then
+            if(.not.camera_visible(self%camera,hi(3)))return
+        end if
         lower=(lo(:2)-self%origin)/self%pixel_step-self%offsets(:,self%samples)-self%sample_margin
         upper=(hi(:2)-self%origin)/self%pixel_step-self%offsets(:,1)+self%sample_margin
         if(.not.all(ieee_is_finite(lower)).or..not.all(ieee_is_finite(upper)))return
@@ -1083,7 +1249,7 @@ contains
         integer,intent(in) :: opacity
         integer,optional,intent(in) :: rows(2)
         real(dp),optional,intent(in) :: colors(3,4)
-        real(dp) :: pos(3,4),lower(2),upper(2)
+        real(dp) :: pos(3,4),lower(2),upper(2),bounds(4)
         integer :: first(2),last(2)
         integer(int32) :: overlay
 
@@ -1091,8 +1257,15 @@ contains
         if(.not.all(ieee_is_finite(rgb)))return
         overlay=0
         if(allocated(self%radiance))overlay=selection_ink(lighting,min(opacity,255))
-        lower=[minval(points(1,:)),minval(points(2,:))]
-        upper=[maxval(points(1,:)),maxval(points(2,:))]
+        if(self%camera%distance>0)then
+            bounds=projected_bounds(self%camera,points)
+            lower=bounds(:2)
+            upper=bounds(3:)
+            if(any(lower>upper))return
+        else
+            lower=[minval(points(1,:)),minval(points(2,:))]
+            upper=[maxval(points(1,:)),maxval(points(2,:))]
+        end if
         if(.not.visible_quad(self,points,rows,pos,lower,upper,first,last))return
         if(present(texture).and.present(images).and.present(base).and.present(colors))then
             call textured_fill(self,pos,lower,upper,first,last,min(opacity,255),colors,texture,images,points,base,overlay)
@@ -1134,11 +1307,12 @@ contains
         integer,intent(in) :: alpha,first(2),last(2)
         real(dp),optional,intent(in) :: colors(3,4)
         type(raster_order),optional,intent(inout) :: order
-        type(projected_quad) :: map
+        type(projected_quad) :: map,linear_map
+        real(dp) :: linear(3,4)
         type(quad_shading) :: shading
         real(dp) :: uv(2),depth,xy(2),zmax,slope(2),jac(4),vdet,shade(3)
         real(dp) :: axis(2),diagonal(2),offsets(4),strip_min,strip_max,strip_pad,offset
-        logical :: use_strip
+        logical :: use_strip,perspective,crossing
         real(dp) :: lower(2),upper(2),padding(2)
         real(dp) :: t(4),span(4),sy,lo,hi
         integer :: edges(4),ix,jx,k,scan_rows,count
@@ -1164,7 +1338,13 @@ contains
             end if
         end if
         if(.not.smooth)fragment=fragment_color(rgb,alpha)
-        if(map%det/=0)then
+        perspective=self%camera%distance>0
+        crossing=.false.
+        if(perspective)then
+            crossing=.not.camera_visible(self%camera,zmax)
+            call undo_divide(self%camera,pos,self%principal,linear)
+            linear_map=quad_map(linear)
+        else if(map%det/=0)then
             slope=[map%u(3)*map%v(2)-map%v(3)*map%u(2),map%u(1)*map%v(3)-map%v(1)*map%u(3)]/map%det
             if(abs(map%uv(3)-dot_product(slope,map%uv(:2)))<=64*epsilon(1.0_dp)*maxval(abs(pos(3,:))))then
                 vdet=cross2(map%uv(:2),map%v(:2))
@@ -1183,12 +1363,12 @@ contains
         lower=lower-padding
         upper=upper+padding
         scan_rows=0
-        if(last(1)-first(1)>12)then
+        if(last(1)-first(1)>12.and..not.crossing)then
             vdet=cross2(map%uv(:2),map%v(:2))
             jac=[map%det,map%det-map%a,map%det+vdet,map%det-map%a+vdet]
             if(all(jac>=0).or.all(jac<=0))scan_rows=self%sample_rows
         end if
-        use_strip=all(last-first>=2).and.maxval(max(abs(lower),abs(upper)))<sqrt(huge(1.0_dp))/8
+        use_strip=.not.crossing.and.all(last-first>=2).and.maxval(max(abs(lower),abs(upper)))<sqrt(huge(1.0_dp))/8
         if(use_strip)then
             diagonal=pos(:2,3)-pos(:2,1)
             axis=pos(:2,4)-pos(:2,2)
@@ -1226,7 +1406,11 @@ contains
                         offset=dot_product(axis,xy-pos(:2,1))
                         if(offset<strip_min.or.offset>strip_max)cycle
                     end if
-                    call quad_point(map,xy,uv,depth,hit,.true.)
+                    if(perspective)then
+                        call perspective_sample(linear_map,self%camera,xy-self%principal,uv,depth,hit)
+                    else
+                        call quad_point(map,xy,uv,depth,hit,.true.)
+                    end if
                     if(.not.hit.or.depth<self%depth(s,x,y))cycle
                     if(smooth)then
                         shade=interpolate_shading(shading,uv)
@@ -1249,8 +1433,9 @@ contains
     subroutine section_polygon(self,points,rgb)
         class(face_raster),intent(inout) :: self
         real(dp),intent(in) :: points(:,:),rgb(3)
-        real(dp) :: pos(3,size(points,2)),sx,key(size(points,2)),f(size(points,2)),z(2),d
-        integer :: x,y,s,first(2),last(2),edges(size(points,2)),next(2),pair,count,nodes(2)
+        real(dp) :: pos(3,2*size(points,2)),sx,key(2*size(points,2)),f(2*size(points,2)),z(2),d,t
+        integer :: x,y,s,first(2),last(2),edges(2*size(points,2)),next(2),pair,count,nodes(2),n,k
+        logical :: perspective
         integer(int32) :: fragment
 
         if(size(points,1)/=3.or.size(points,2)<3.or..not.self%ready())return
@@ -1259,24 +1444,41 @@ contains
             call self%flat_quad(points,rgb,255)
             return
         end if
-        pos=points
-        pos(1,:)=points(1,:)-self%origin(1)
-        pos(2,:)=points(2,:)-self%origin(2)
-        if(self%pixel_step/=1)pos(:2,:)=pos(:2,:)/self%pixel_step
-        call face_sample_span(self,minval(pos(:2,:),dim=2),maxval(pos(:2,:),dim=2),first,last)
+        perspective=self%camera%distance>0
+        if(perspective)then
+            call clip_projected_polygon(self%camera,points,pos,n)
+            if(n<3)return
+        else
+            n=size(points,2)
+            pos(:,:n)=points
+        end if
+        pos(1,:n)=pos(1,:n)-self%origin(1)
+        pos(2,:n)=pos(2,:n)-self%origin(2)
+        if(self%pixel_step/=1)pos(:2,:n)=pos(:2,:n)/self%pixel_step
+        call face_sample_span(self,minval(pos(:2,:n),dim=2),maxval(pos(:2,:n),dim=2),first,last)
         fragment=fragment_color(rgb,255)
         do y=first(2),last(2)
             do s=1,self%samples
-                call polygon_crossings(pos,y-1+self%offsets(2,s),edges,key,f,count)
+                call polygon_crossings(pos(:,:n),y-1+self%offsets(2,s),edges,key,f,count)
                 do pair=1,count-1,2
                     if(key(pair)>=key(pair+1))cycle
                     nodes=edges(pair:pair+1)
-                    next=mod(nodes,size(points,2))+1
+                    next=mod(nodes,n)+1
+                    if(perspective)then
+                        do k=1,2
+                            f(pair+k-1)=projected_fraction(self%camera,pos(3,nodes(k)),pos(3,next(k)),f(pair+k-1))
+                        end do
+                    end if
                     z=pos(3,nodes)+f(pair:pair+1)*(pos(3,next)-pos(3,nodes))
                     do x=first(1),last(1)
                         sx=x-1+self%offsets(1,s)
                         if(sx<=key(pair).or.sx>key(pair+1))cycle
-                        d=z(1)+(sx-key(pair))*(z(2)-z(1))/(key(pair+1)-key(pair))
+                        if(perspective)then
+                            t=projected_fraction(self%camera,z(1),z(2),(sx-key(pair))/(key(pair+1)-key(pair)))
+                            d=z(1)+t*(z(2)-z(1))
+                        else
+                            d=z(1)+(sx-key(pair))*(z(2)-z(1))/(key(pair+1)-key(pair))
+                        end if
                         if(d<self%depth(s,x,y))cycle
                         self%depth(s,x,y)=d
                         self%colors(s,x,y)=fragment
@@ -1349,7 +1551,10 @@ contains
         ymin=self%origin(2)+(active(1)-1-radius-1.0_dp)*self%pixel_step
         ymax=self%origin(2)+(active(2)+radius+1.0_dp)*self%pixel_step
         do node=1,size(points,2)-1
-            if(max(points(2,node),points(2,node+1))<ymin.or.min(points(2,node),points(2,node+1))>ymax)cycle
+            if(max(points(2,node),points(2,node+1))<ymin.or.min(points(2,node),points(2,node+1))>ymax)then
+                if(self%camera%distance<=0)cycle
+                if(camera_visible(self%camera,max(points(3,node),points(3,node+1))))cycle
+            end if
             call raster_line(self,points(:,node),points(:,node+1),alpha,fragment,radius,bias,.false.,rows)
         end do
     end subroutine polyline
@@ -1400,11 +1605,19 @@ contains
         real(dp) :: max_depth
         real(dp) :: t_start,t_end,low_t,high_t,lower_x,upper_x,first_sample,last_sample,margin(2),radius_squared
         integer :: x,y,sample,lo,hi,row_lo,row_hi,active(2)
-        logical :: full_detail,short_segment
+        logical :: full_detail,short_segment,visible,perspective
+        real(dp) :: a(3),b(3)
 
         if(.not.all(ieee_is_finite(first)).or..not.all(ieee_is_finite(last)))return
-        start=first(:2)-real(self%origin,dp)
-        finish=last(:2)-real(self%origin,dp)
+        a=first
+        b=last
+        perspective=self%camera%distance>0
+        if(perspective)then
+            call clip_projected_segment(self%camera,a,b,visible)
+            if(.not.visible)return
+        end if
+        start=a(:2)-real(self%origin,dp)
+        finish=b(:2)-real(self%origin,dp)
         if(self%pixel_step>1)then
             start=start/self%pixel_step
             finish=finish/self%pixel_step
@@ -1425,8 +1638,8 @@ contains
         lo=max(lo,active(1))
         hi=min(hi,active(2))
         if(lo>hi)return
-        max_depth=max(first(3),last(3))+depth_offset
-        max_depth=max_depth+8*epsilon(1.0_dp)*max(1.0_dp,abs(first(3)),abs(last(3)),abs(depth_offset))
+        max_depth=max(a(3),b(3))+depth_offset
+        max_depth=max_depth+8*epsilon(1.0_dp)*max(1.0_dp,abs(a(3)),abs(b(3)),abs(depth_offset))
         short_segment=full_detail.and.maxval(abs(delta))<=2.0_dp
         if(short_segment)then
             call line_sample_span(min(start(1),finish(1))-radius,max(start(1),finish(1))+radius, &
@@ -1459,7 +1672,8 @@ contains
                     pixel_fraction=0.0_dp
                     if(length_squared>tiny(1.0_dp))pixel_fraction=max(0.0_dp,min(1.0_dp,dot_product(v,delta)/length_squared))
                     if(sum((v-pixel_fraction*delta)**2)>radius_squared)cycle
-                    depth=(1.0_dp-pixel_fraction)*first(3)+pixel_fraction*last(3)+depth_offset
+                    if(perspective)pixel_fraction=projected_fraction(self%camera,a(3),b(3),pixel_fraction)
+                    depth=(1.0_dp-pixel_fraction)*a(3)+pixel_fraction*b(3)+depth_offset
                     if(depth<self%depth(sample,x,y))cycle
                     if(alpha==255)then
                         self%colors(sample,x,y)=fragment

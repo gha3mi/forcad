@@ -97,6 +97,7 @@ contains
     end procedure reset_document
 
     module procedure prepare_document_view
+        use forcad_camera,only: camera_lens
         use studio_mesh_section,only: mesh_section_settings
         use forcad,only: world_frame,plane_xy
         type(QTabWidget)::tabs
@@ -129,6 +130,7 @@ contains
         s%live_probe_axis=0; s%live_plot_axis=0
         call reset_domain_view(s)
         s%camera_frame=world_frame
+        s%lens=camera_lens()
         s%working_views=.false.
         s%grid_plane=plane_xy
         s%yaw=0.0_dp

@@ -1,6 +1,7 @@
 ! Immutable RGB texture data and projection onto native tensor-product face grids.
 module forcad_texture
     use forcad_kinds, only: rk
+    use forcad_camera, only: viewport_camera,default_camera,view_position,projection_weight,camera_visible
     use forcad_utils, only: coordinate_frame,frame_from_points
     use, intrinsic :: iso_fortran_env, only: int32,int64,dp=>real64
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
@@ -40,6 +41,7 @@ module forcad_texture
     type,public :: texture_binding
         private
         integer,public :: image=0
+        type(viewport_camera) :: camera=default_camera
         logical :: wrap
         integer :: width,projection,face=0
         real(dp) :: frame(3,3),origin(3),tile(2,2),offset(2),step(2),intervals(2),highlight(3)
@@ -315,7 +317,7 @@ contains
         c=[a(2)*b(3)-a(3)*b(2),a(3)*b(1)-a(1)*b(3),a(1)*b(2)-a(2)*b(1)]
     end function
 
-    subroutine bind_texture(binding,image,mapping,counts,source_counts,center,basis,screen,scale,highlight,face,attachment)
+    subroutine bind_texture(binding,image,mapping,counts,source_counts,center,basis,screen,scale,highlight,face,attachment,camera)
         !! Use the index of the prepared image in the texture array supplied at draw time.
         !! An omitted camera uses world XYZ directly. The default mapping uses normalized
         !! NURBS parameters in the supplied face grid order (UV, VW or WU).
@@ -328,10 +330,15 @@ contains
         integer,intent(in),optional :: source_counts(2),face
         real(dp),intent(in),optional :: center(3),basis(3,3),screen(2),scale,highlight(3)
         type(coordinate_frame),intent(in),optional :: attachment
+        type(viewport_camera),intent(in),optional :: camera
         real(dp) :: c,s,angle,origin(3),x(3),y(3)
 
         if(image<1.or.any(counts<2))return
         if(.not.mapping%valid())return
+        if(present(camera))then
+            if(camera%scale<=0)return
+            binding%camera=camera
+        end if
         binding%highlight=0
         if(present(highlight))binding%highlight=highlight
         binding%width=counts(1)
@@ -380,12 +387,23 @@ contains
                 binding%frame(2,:)=(-s*x+c*y)/mapping%scale(2)
                 binding%origin(:2)=binding%offset
             end if
-            if(present(scale))then
-                if(.not.(present(center).and.present(basis).and.present(screen)).or.scale<=0)return
-                binding%origin=binding%origin+matmul(binding%frame,center-origin)
-                binding%frame=matmul(binding%frame,transpose(basis))
-                binding%frame(:,:2)=binding%frame(:,:2)/scale
-                binding%origin=binding%origin-matmul(binding%frame(:,:2),screen)
+            if(present(camera).or.present(scale))then
+                if(.not.present(camera))then
+                    if(.not.(present(center).and.present(basis).and.present(screen)).or.scale<=0)return
+                    binding%camera%center=center
+                    binding%camera%basis=basis
+                    binding%camera%screen=screen
+                    binding%camera%scale=scale
+                end if
+                associate(cam=>binding%camera)
+                    binding%origin=binding%origin+matmul(binding%frame,cam%center-origin)
+                    binding%frame=matmul(binding%frame,transpose(cam%basis))
+                    ! Perspective must undo the divide at each corner using its own depth.
+                    if(cam%distance<=0)then
+                        binding%frame(:,:2)=binding%frame(:,:2)/cam%scale
+                        binding%origin=binding%origin-matmul(binding%frame(:,:2),cam%screen)
+                    end if
+                end associate
             else
                 binding%origin=binding%origin-matmul(binding%frame,origin)
             end if
@@ -495,7 +513,7 @@ contains
         type(texture_quad),intent(out) :: quad
         integer,intent(out) :: level
         real(dp) :: xy(2),lo(2),hi(2),du(2),dv(2),a(2),b(2),extent(2),footprint,det
-        real(dp) :: weight(3),factor,u(3),v(3),uv(3)
+        real(dp) :: weight(3),factor,u(3),v(3),uv(3),xyz(3,4),mid(3)
         integer :: i,side
 
         level=-1
@@ -503,6 +521,12 @@ contains
         if(.not.allocated(images(binding%image)%mips).or..not.allocated(images(binding%image)%pixels))return
         quad%projection=binding%projection
         extent=real(shape(images(binding%image)%pixels),dp)*pixel_step
+        xyz=points
+        if(binding%camera%distance>0)then
+            do i=1,4
+                xyz(:,i)=view_position(binding%camera,points(:,i))
+            end do
+        end if
         ! Only spatial projections need the third local coordinate.
         if(binding%projection==projection_uv)then
             if(binding%face>0)then
@@ -519,19 +543,19 @@ contains
             quad%v(:2)=binding%tile(:,2)*(hi(2)-lo(2))
             quad%uv(:2)=0
         else
-            quad%origin(:2)=binding%origin(:2)+matmul(binding%frame(:2,:),points(:,1))
-            quad%u(:2)=matmul(binding%frame(:2,:),points(:,2)-points(:,1))
-            quad%v(:2)=matmul(binding%frame(:2,:),points(:,4)-points(:,1))
-            quad%uv(:2)=matmul(binding%frame(:2,:),points(:,3)-points(:,4))-quad%u(:2)
+            quad%origin(:2)=binding%origin(:2)+matmul(binding%frame(:2,:),xyz(:,1))
+            quad%u(:2)=matmul(binding%frame(:2,:),xyz(:,2)-xyz(:,1))
+            quad%v(:2)=matmul(binding%frame(:2,:),xyz(:,4)-xyz(:,1))
+            quad%uv(:2)=matmul(binding%frame(:2,:),xyz(:,3)-xyz(:,4))-quad%u(:2)
         end if
         ! Leave room for all four bilinear terms before wrapping a finite coordinate.
         if(.not.all(abs([quad%origin(:2),quad%u(:2),quad%v(:2),quad%uv(:2)])<=huge(1.0_dp)/8))return
         if(quad%projection>projection_planar)then
             associate(z=>binding%frame(3,:))
-                quad%origin(3)=binding%origin(3)+dot_product(z,points(:,1))
-                quad%u(3)=dot_product(z,points(:,2)-points(:,1))
-                quad%v(3)=dot_product(z,points(:,4)-points(:,1))
-                quad%uv(3)=dot_product(z,points(:,3)-points(:,4))-quad%u(3)
+                quad%origin(3)=binding%origin(3)+dot_product(z,xyz(:,1))
+                quad%u(3)=dot_product(z,xyz(:,2)-xyz(:,1))
+                quad%v(3)=dot_product(z,xyz(:,4)-xyz(:,1))
+                quad%uv(3)=dot_product(z,xyz(:,3)-xyz(:,4))-quad%u(3)
             end associate
             if(.not.all(abs([quad%origin(3),quad%u(3),quad%v(3),quad%uv(3)])<=huge(1.0_dp)/8))return
             quad%tile=binding%tile
@@ -562,6 +586,19 @@ contains
         end select
         a=0.5_dp*(points(:2,2)-points(:2,1)+points(:2,3)-points(:2,4))
         b=0.5_dp*(points(:2,4)-points(:2,1)+points(:2,3)-points(:2,2))
+        if(binding%camera%distance>0)then
+            ! Differentiate the projected surface at its center for mip selection.
+            mid=sum(xyz,dim=2)*0.25_dp
+            associate(cam=>binding%camera)
+                if(camera_visible(cam,mid(3)))then
+                    u=0.5_dp*(xyz(:,2)-xyz(:,1)+xyz(:,3)-xyz(:,4))
+                    v=0.5_dp*(xyz(:,4)-xyz(:,1)+xyz(:,3)-xyz(:,2))
+                    factor=cam%scale/projection_weight(cam,mid(3))
+                    a=factor*(u(:2)+mid(:2)*(u(3)/(cam%distance-mid(3))))
+                    b=factor*(v(:2)+mid(:2)*(v(3)/(cam%distance-mid(3))))
+                end if
+            end associate
+        end if
         det=a(1)*b(2)-a(2)*b(1)
         level=0
         if(abs(det)>tiny(det))then

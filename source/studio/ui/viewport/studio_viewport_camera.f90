@@ -1,5 +1,7 @@
 module studio_viewport_camera
     use forcad, only: coordinate_frame,world_frame,rk
+    use forcad_camera, only: viewport_camera,default_camera,camera_lens,project_vertex,project_vertices,field_of_view,focal_length, &
+        camera_pose,configure_perspective,projected_axes,drag_in_frame,projection_weight,camera_visible,projected_bounds
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use qt, only: QIcon,QPoint,QTimer,QWidget,Qt_LeftButton,Qt_MiddleButton,Qt_RightButton
     use studio_icons, only: line_icon,camera_icons,icon_orbit
@@ -39,12 +41,10 @@ module studio_viewport_camera
     character(9),parameter :: camera_keys(7)=[character(9)::'isometric','front','back','left','right','top','bottom']
     integer, parameter :: zoom_quality_idle_ms=200, interactive_raster_area=300000
 
-    public :: gizmo_screen_axes,axis_drag_amount,screen_drag_offset,projected_drag_offset
+    public :: gizmo_screen_axes,screen_drag_offset
     real(dp),parameter,public :: min_axis_projection=0.18_dp
 
-    type :: viewport_camera
-        real(dp) :: center(3), screen(2), radius, scale, basis(3,3)
-    end type viewport_camera
+    public :: get_viewport_lens,set_viewport_lens
 
 contains
 
@@ -91,11 +91,134 @@ contains
         end function covers
     end function workspace_view_hit
 
+    ! The lens belongs to the view, just like zoom and pan. The pose is
+    ! represented once by the orbit basis, its target and the eye distance.
+    subroutine get_viewport_lens(s,perspective,sensor,focal,fov,eye,target,up)
+        type(studio_t),intent(in) :: s
+        logical,intent(out) :: perspective
+        real(dp),intent(out) :: sensor,focal,fov,eye(3),target(3),up(3)
+        type(viewport_camera) :: camera
+        real(dp) :: distance
+        logical :: empty
+
+        perspective=s%lens%perspective
+        sensor=s%lens%sensor
+        focal=s%lens%focal
+        fov=field_of_view(sensor,focal)
+        distance=s%lens%distance
+        if(distance>0)then
+            camera%basis=camera_projection(s)
+            target=s%lens%target
+        else
+            if(.not.prepare_camera(s,camera,empty))then
+                camera=default_camera
+                camera%basis=camera_projection(s)
+            end if
+            target=camera%center
+            distance=automatic_distance(s,camera)
+        end if
+        up=-camera%basis(2,:)
+        eye=target+distance*camera%basis(3,:)
+    end subroutine
+
+    subroutine set_viewport_lens(s,error,perspective,sensor,focal,fov,eye,target,up)
+        type(studio_t),intent(inout),target :: s
+        character(:),allocatable,intent(out) :: error
+        logical,optional,intent(in) :: perspective
+        real(dp),optional,intent(in) :: sensor,focal,fov,eye(3),target(3),up(3)
+        type(camera_lens) :: lens
+        type(viewport_camera) :: camera
+        real(dp) :: basis(3,3),angle
+        logical :: valid,empty,pose
+
+        lens=s%lens
+        pose=present(eye).or.present(target).or.present(up)
+        error='Specify eye, target and up together.'
+        if(pose.and..not.(present(eye).and.present(target).and.present(up)))return
+        error='Set either focal length or horizontal field of view.'
+        if(present(focal).and.present(fov))return
+        if(present(perspective))lens%perspective=perspective
+        if(present(sensor))lens%sensor=sensor
+        if(present(focal))lens%focal=focal
+        if(present(fov))lens%focal=focal_length(lens%sensor,fov)
+        error='Use positive, finite sensor and focal lengths and a field of view between 0 and 180 degrees.'
+        angle=field_of_view(lens%sensor,lens%focal)
+        if(angle<=0.or.angle>=180)return
+        if(.not.prepare_camera(s,camera,empty))then
+            error='Open a viewport to set the camera.'
+            return
+        end if
+        if(pose)then
+            error='Use distinct finite eye and target points and a nonparallel up direction.'
+            call camera_pose(eye,target,up,basis,lens%distance,valid)
+            if(.not.valid)return
+            lens%target=target
+        else if(lens%distance==0.and.lens%perspective)then
+            lens%target=camera%center
+            lens%distance=automatic_distance(s,camera)
+        end if
+        if(lens%distance>0)then
+            call configure_perspective(camera,lens%distance,real(s%surface%width(),dp),lens%sensor,lens%focal,valid)
+            error='The lens scale is outside the representable range.'
+            if(.not.valid)return
+        end if
+        if(pose)then
+            ! view_basis(0,0) looks along local Y, with Z up.
+            s%camera_frame=world_frame
+            s%camera_frame%axes(:,1)=basis(1,:)
+            s%camera_frame%axes(:,2)=-basis(3,:)
+            s%camera_frame%axes(:,3)=-basis(2,:)
+            s%yaw=-live_yaw_offset
+            s%pitch=-live_pitch_offset
+            call reset_live_viewport_zoom(s)
+        end if
+        s%lens=lens
+        s%fitted_view=0
+        call sync_viewport_orientation(s)
+        call s%surface%update()
+        error=''
+    end subroutine
+
+    real(dp) function automatic_distance(s,camera) result(distance)
+        !! Preserve the fitted span and digital zoom when switching lenses.
+        !! Allow for the nearest point of the scene before perspective division.
+        type(studio_t),intent(in) :: s
+        type(viewport_camera),intent(in) :: camera
+        real(dp) :: width
+        distance=camera%distance
+        if(distance>0)return
+        width=max(1.0_dp,real(s%surface%width(),dp))
+        distance=camera%radius+(width*s%zoom/camera%scale)*(s%lens%focal/s%lens%sensor)
+        distance=max(distance,1.01_dp*camera%radius)
+    end function
+
+    subroutine fit_camera_box(s,camera,lower,upper,bounds)
+        !! Fit a view-space box, leaving the full extent in front of the eye.
+        type(studio_t),intent(inout) :: s
+        type(viewport_camera),intent(in) :: camera
+        real(dp),intent(in) :: lower(3),upper(3),bounds(4)
+        real(dp) :: half(3),pan(2),distance,available(2),width
+
+        available=bounds(3:)-bounds(:2)
+        half=0.5_dp*upper-0.5_dp*lower
+        width=real(s%surface%width(),dp)
+        distance=half(3)+(width/(0.44_dp)*s%lens%focal/s%lens%sensor)*maxval(half(:2)/available)
+        if(distance<=0)distance=camera%distance
+        distance=max(distance,half(3)*1.01_dp)
+        if(.not.ieee_is_finite(distance))return
+        s%lens%target=camera%center+matmul(transpose(camera%basis),lower+half)
+        s%lens%distance=distance
+        pan=[s%pan_x,s%pan_y]+0.5_dp*(bounds(:2)+bounds(3:))-camera%screen
+        s%pan_x=pan(1)
+        s%pan_y=pan(2)
+        s%zoom=1
+    end subroutine
+
     logical function prepare_camera(s,camera,empty) result(ready)
         type(studio_t), intent(in) :: s
         type(viewport_camera), intent(out) :: camera
         logical,optional,intent(out) :: empty
-        real(dp) :: draw_height,draw_width,canvas_center,span(2),lower(3),upper(3)
+        real(dp) :: draw_height,draw_width,canvas_center,span(2),lower(3),upper(3),distance
         integer :: id
 
         ready=.false.
@@ -135,6 +258,16 @@ contains
             span=mesh_view_span(view_basis(scene_yaw,scene_pitch),0.5_dp*(upper-lower))
         end if
         camera%scale=0.88_dp*s%zoom*min(draw_width/span(1),draw_height/span(2))
+        if(s%lens%distance>0)camera%center=s%lens%target
+        if(s%lens%perspective)then
+            if(s%lens%distance>0)then
+                distance=s%lens%distance
+            else
+                distance=automatic_distance(s,camera)
+            end if
+            call configure_perspective(camera,distance,2*canvas_center*s%zoom,s%lens%sensor,s%lens%focal,ready)
+            if(.not.ready)return
+        end if
         ready=camera%scale>0.0_dp.and.ieee_is_finite(camera%scale).and.all(ieee_is_finite(camera%screen))
     end function prepare_camera
 
@@ -183,7 +316,7 @@ contains
         logical, intent(in), optional :: isolated_scene
         type(viewport_camera) :: camera
         type(selection_target_t), allocatable :: fitting(:)
-        real(dp) :: lower(2), upper(2), view(4), available(2), span(2), factor, zoom, pan(2)
+        real(dp) :: lower(2), upper(2), view(4), available(2), span(2), factor, zoom, pan(2),box(3,2)
         integer :: id
 
         fitted=.false.
@@ -204,6 +337,11 @@ contains
         available=view(3:)-view(:2)
         if(any(available<=0.0_dp))return
 
+        if(camera%distance>0)then
+            fitted=projected_selection_bounds(s,camera,fitting,lower,upper,box)
+            if(fitted)call fit_camera_box(s,camera,box(:,1),box(:,2),view)
+            return
+        end if
         if(.not.projected_selection_bounds(s,camera,fitting,lower,upper))return
         span=upper-lower
         factor=1.0_dp
@@ -220,17 +358,22 @@ contains
         fitted=.true.
     end function fit_workspace_selection
 
-    logical function projected_selection_bounds(s,camera,fitting,lower,upper) result(found)
+    logical function projected_selection_bounds(s,camera,fitting,lower,upper,box) result(found)
         type(studio_t),intent(in) :: s
         type(viewport_camera),intent(in) :: camera
         type(selection_target_t),intent(in) :: fitting(:)
         real(dp),intent(out) :: lower(2),upper(2)
+        real(dp),optional,intent(out) :: box(3,2)
         integer,allocatable :: mesh_ids(:)
         integer :: index,member,id
         real(dp) :: position(3)
 
         lower=huge(1.0_dp)
         upper=-huge(1.0_dp)
+        if(present(box))then
+            box(:,1)=huge(1.0_dp)
+            box(:,2)=-huge(1.0_dp)
+        end if
         found=.false.
         do index=1,size(fitting)
             associate(target=>fitting(index))
@@ -272,6 +415,13 @@ contains
 
             if(.not.all(ieee_is_finite(point)))return
             projected=rotate_for_view(camera,point-camera%center)
+            if(present(box))then
+                box(:,1)=min(box(:,1),projected)
+                box(:,2)=max(box(:,2),projected)
+            else if(camera%distance>0)then
+                if(.not.camera_visible(camera,projected(3)))return
+                projected(:2)=projected(:2)/projection_weight(camera,projected(3))
+            end if
             lower=min(lower,projected(:2))
             upper=max(upper,projected(:2))
             found=.true.
@@ -403,6 +553,13 @@ contains
         end if
         available=bounds(3:)-bounds(:2)
         if(any(available<=0.0_dp))return
+        if(camera%distance>0)then
+            call fit_camera_box(s,camera,matmul(camera%basis,0.5_dp*lower+0.5_dp*upper-camera%center)- &
+                matmul(abs(camera%basis),0.5_dp*(upper-lower)), &
+                matmul(camera%basis,0.5_dp*lower+0.5_dp*upper-camera%center)+matmul(abs(camera%basis),0.5_dp*(upper-lower)),bounds)
+            if(present(fitted))fitted=.true.
+            return
+        end if
         span=mesh_view_span(camera%basis,0.5_dp*(upper-lower))
         center=project_vertex(camera,lower+0.5_dp*(upper-lower))
         factor=1.0_dp
@@ -451,6 +608,7 @@ contains
         real(dp) :: bounds(4),available(2),center(2),span(2),lower(3),upper(3)
 
         call reset_live_viewport_zoom(s)
+        s%lens%distance=0
         if(.not.prepare_camera(s,camera))return
         bounds=clear_fit_bounds(s)
         available=bounds(3:)-bounds(:2)
@@ -461,9 +619,13 @@ contains
             if(.not.visible_mesh_bounds(s,lower,upper))return
             span=mesh_view_span(camera%basis,0.5_dp*(upper-lower))
         end if
-        s%zoom=0.88_dp*minval(available/span)/camera%scale
-        s%pan_x=center(1)-camera%screen(1)
-        s%pan_y=center(2)-camera%screen(2)
+        if(camera%distance>0)then
+            call fit_camera_box(s,camera,-[0.5_dp*span,camera%radius],[0.5_dp*span,camera%radius],bounds)
+        else
+            s%zoom=0.88_dp*minval(available/span)/camera%scale
+            s%pan_x=center(1)-camera%screen(1)
+            s%pan_y=center(2)-camera%screen(2)
+        end if
         s%fitted_view=[s%yaw,s%pitch,s%zoom,s%pan_x,s%pan_y]
     end subroutine fit_framed_scene_in_clear_area
 
@@ -767,63 +929,36 @@ contains
             if(visible_mesh_bounds(s,lower,upper))call fit_viewport_bounds(s,lower,upper,.false.)
             return
         end if
+        s%lens%distance=0
         target=[s%live_scene%dimension,s%live_scene%variant]
         call frame_studio_scene(s%document%scene,camera_projection(s),include_controls=any(s%layers(3:4)).and.s%selected_multipatch==0, &
                                 control_target=target)
     end subroutine frame_workspace_scene
 
-    pure function gizmo_screen_axes(camera,frame) result(axes)
+    pure function gizmo_screen_axes(camera,frame,origin) result(axes)
         type(coordinate_frame),intent(in) :: frame
         type(viewport_camera),intent(in) :: camera
+        real(dp),optional,intent(in) :: origin(3)
         real(dp) :: axes(2,3),projected(3)
         integer :: axis
 
+        if(present(origin).and.camera%distance>0)then
+            axes=projected_axes(camera,frame%axes,origin)
+            return
+        end if
         do axis=1,3
             projected=rotate_for_view(camera,frame%axes(:,axis))
             axes(:,axis)=projected(:2)
         end do
     end function gizmo_screen_axes
 
-    pure real(dp) function axis_drag_amount(displacement,projected,scale) result(amount)
-        real(dp),intent(in) :: displacement(2),projected(2),scale
-        real(dp) :: length_sq
-
-        amount=0.0_dp
-        length_sq=dot_product(projected,projected)
-        if(length_sq>=min_axis_projection**2)amount=dot_product(displacement,projected)/(length_sq*scale)
-    end function
-
-    logical function screen_drag_offset(camera,frame,displacement,axis,offset) result(visible)
+    logical function screen_drag_offset(camera,frame,displacement,axis,offset,origin) result(visible)
         type(viewport_camera),intent(in) :: camera
         type(coordinate_frame),intent(in) :: frame
-        real(dp),intent(in) :: displacement(2)
+        real(dp),intent(in) :: displacement(2),origin(3)
         integer,intent(in) :: axis
         real(dp),intent(out) :: offset(3)
-        visible=projected_drag_offset(gizmo_screen_axes(camera,frame),camera%scale,displacement,axis,offset)
-    end function
-
-    logical function projected_drag_offset(axes,scale,displacement,axis,offset) result(visible)
-        real(dp),intent(in) :: axes(2,3),scale,displacement(2)
-        integer,intent(in) :: axis
-        real(dp),intent(out) :: offset(3)
-        real(dp) :: det
-
-        visible=.true.
-        offset=0.0_dp
-        select case(axis)
-        case(0)
-            offset=matmul(transpose(axes),displacement)/scale
-        case(4)
-            det=axes(1,1)*axes(2,2)-axes(2,1)*axes(1,2)
-            visible=abs(det)>=min_axis_projection
-            if(visible)offset(:2)=[axes(2,2)*displacement(1)-axes(1,2)*displacement(2), &
-                axes(1,1)*displacement(2)-axes(2,1)*displacement(1)]/(scale*det)
-        case(1:3)
-            visible=norm2(axes(:,axis))>=min_axis_projection
-            offset(axis)=axis_drag_amount(displacement,axes(:,axis),scale)
-        case default
-            visible=.false.
-        end select
+        call drag_in_frame(camera,frame%axes,origin,displacement,axis,min_axis_projection,offset,visible)
     end function
 
     pure function rotate_for_view(camera,xyz) result(rotated)
@@ -832,24 +967,6 @@ contains
         real(dp) :: rotated(3)
         rotated=matmul(camera%basis,xyz)
     end function rotate_for_view
-
-    pure function project_vertex(camera,xyz) result(projected)
-        type(viewport_camera), intent(in) :: camera
-        real(dp), intent(in) :: xyz(3)
-        real(dp) :: projected(3)
-        projected=rotate_for_view(camera,xyz-camera%center)
-        projected(:2)=camera%screen+camera%scale*projected(:2)
-    end function project_vertex
-
-    pure subroutine project_vertices(camera,points,projected)
-        type(viewport_camera),intent(in) :: camera
-        real(dp),intent(in) :: points(:,:)
-        real(dp),intent(out) :: projected(3,size(points,2))
-
-        do concurrent(integer :: i=1:size(points,2))
-            projected(:,i)=project_vertex(camera,[points(1,i),points(2,i),points(3,i)])
-        end do
-    end subroutine project_vertices
 
     pure subroutine project_mesh_vertices(camera,points,projected)
         type(viewport_camera),intent(in) :: camera
@@ -876,8 +993,16 @@ contains
     pure function project_viewport_box(camera,lower,upper) result(bounds)
         type(viewport_camera),intent(in) :: camera
         real(dp),intent(in) :: lower(3),upper(3)
-        real(dp) :: bounds(4),half(3),center(3),reach(2)
+        real(dp) :: bounds(4),half(3),center(3),reach(2),corners(3,8)
+        integer :: i
 
+        if(camera%distance>0)then
+            do i=0,7
+                corners(:,i+1)=project_vertex(camera,merge(upper,lower,btest(i,[0,1,2])))
+            end do
+            bounds=projected_bounds(camera,corners)
+            return
+        end if
         half=0.5_dp*upper-0.5_dp*lower
         center=project_vertex(camera,lower+half)
         reach=camera%scale*matmul(abs(camera%basis(:2,:)),half)

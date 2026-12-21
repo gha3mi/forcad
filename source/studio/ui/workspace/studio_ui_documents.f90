@@ -1,4 +1,5 @@
 submodule(studio_ui) studio_ui_documents
+    use studio_camera_controls, only: sync_camera_bar
     use studio_viewport_deformation, only: close_deformation_controls
     use qt, only: QShortcut,QTabBar,Qt_ElideMiddle
     use studio_document, only: move_studio_document,set_document_project_directory
@@ -254,6 +255,7 @@ contains
                 if(allocated(view%isolated_meshes))deallocate(view%isolated_meshes)
                 if(allocated(s%isolation_mesh_names))view%isolated_meshes=s%isolation_mesh_names
                 view%camera_frame=s%camera_frame
+                view%lens=s%lens
                 view%grid_plane=s%grid_plane
                 view%working_views=s%working_views
                 view%camera=[s%yaw,s%pitch,s%zoom,s%pan_x,s%pan_y]
@@ -337,6 +339,7 @@ contains
         s%isolation=view%isolation
         if(allocated(view%isolated_meshes))s%isolation_mesh_names=view%isolated_meshes
         s%camera_frame=view%camera_frame
+        s%lens=view%lens
         s%grid_plane=view%grid_plane
         s%working_views=view%working_views
         s%yaw=view%camera(1)
@@ -372,6 +375,7 @@ contains
         call s%workspace%findChild('studioRibbonTabs',ribbon)
         call ribbon%setCurrentIndex(view%ribbon)
         call sync_controls(s)
+        call sync_camera_bar(s,.true.)
         call repaint_all(s)
     end subroutine restore_tab_view
 

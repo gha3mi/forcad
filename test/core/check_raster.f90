@@ -251,6 +251,7 @@ contains
         call check_point_light(ut,ti)
         call check_hdr_display(ut,ti)
         call check_hdr_raster(ut,ti)
+        call check_perspective(ut,ti)
         call check_texture(ut,ti)
         call check_projections(ut,ti)
         call check_patch_attachment(ut,ti)
@@ -724,6 +725,111 @@ contains
             group='forcad_raster',res=ok.and.pixel(1)==int(z'FF115AC9',int32).and.buffer%depth_at(zero,zero)==3,expected=.true.)
         ti=ti+1
     end subroutine check_hdr_raster
+
+    subroutine check_perspective(ut,ti)
+        use forcad_camera, only: viewport_camera,project_view
+        use forcad_raster, only: face_raster,projected_face_hit,grid_lighting,shade_grid_colors, &
+            raster_texture,raster_mapping,texture_binding,bind_texture,projection_planar,render_grid
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(viewport_camera) :: camera
+        type(face_raster) :: buffer
+        type(grid_lighting) :: lighting
+        type(raster_texture) :: image(1)
+        type(texture_binding) :: binding
+        type(raster_mapping) :: mapping
+        real(real64),parameter :: mid=6.5_real64,near=2.5_real64,tol=1.0e-11_real64,white(3)=[255,255,255]
+        real(real64) :: view(3,4),face(3,4),section(3,5),weight(4),w(5),depth,colors(3,4)
+        real(real64),allocatable :: lit(:,:)
+        integer(int32) :: pixels(32)
+        integer :: i
+        logical :: hit,ok
+
+        ! At the face center the true u and v are both 1/2. Ignoring perspective
+        ! would put the same sample one third of the way along its bottom edge.
+        camera%screen=near
+        camera%scale=2
+        camera%distance=10
+        camera%near=2
+        view(1,:)=[0,3,3,0]
+        view(2,:)=[0,0,3,3]
+        view(3,:)=[0,5,5,0]
+        do i=1,4
+            face(:,i)=project_view(camera,view(:,i))
+        end do
+        call projected_face_hit(face,[mid,mid],weight,depth,hit,camera)
+        ok=hit.and.maxval(abs(weight-0.25_real64))<tol.and.abs(depth-near)<tol
+        call buffer%initialize(32,32,1,1,sample_count=1,camera=camera)
+        call buffer%flat_quad(face,white,255)
+        call ut%test(ti)%check(name='Perspective face raster and picks recover the same model depth and weights', &
+            group='forcad_raster',res=ok.and.abs(buffer%depth_at(mid,mid)-near)<tol,expected=.true.)
+        ti=ti+1
+
+        image(1)%pixels=reshape([16711680,65280,255,16777215],[2,2])
+        call image(1)%prepare()
+        colors=255
+        ok=.true.
+        do i=1,2
+            if(i==2)then
+                mapping%projection=projection_planar
+                mapping%scale=3
+                mapping%y=[0,-1,0]
+            end if
+            call bind_texture(binding,1,mapping,[2,2],camera=camera)
+            call buffer%initialize(32,32,1,1,sample_count=1,camera=camera)
+            call buffer%cover_full_frame()
+            call render_grid(buffer,face(:,[1,2,4,3]),2,colors=colors,texture=binding,images=image)
+            call buffer%resolve_row(6,pixels)
+            ok=ok.and.pixels(6)==int(z'FFBCBCBC',int32)
+        end do
+        call ut%test(ti)%check(name='Perspective UV and spatial texture filtering agree at the model midpoint', &
+            group='forcad_raster',res=ok,expected=.true.)
+        ti=ti+1
+
+        section(:,:4)=face
+        section(:,5)=0.5_real64*(face(:,1)+face(:,4))
+        call buffer%initialize(32,32,sample_count=1,camera=camera)
+        call buffer%section_polygon(section,white)
+        call projected_face_hit(section,[mid,mid],w,depth,hit,camera)
+        ok=hit.and.abs(depth-near)<tol.and.abs(buffer%depth_at(mid,mid)-depth)<tol
+        call buffer%initialize(32,32,sample_count=1,camera=camera)
+        call buffer%line(face(:,1),face(:,2),white,255,1.0_real64)
+        call ut%test(ti)%check(name='Section fills and mesh edges interpolate perspective depth in model units', &
+            group='forcad_raster',res=ok.and.abs(buffer%depth_at(mid,near)-near)<tol,expected=.true.)
+        ti=ti+1
+
+        ! Two vertices reach the eye plane. The clipped edge is at x=26.5.
+        view(3,:)=[0,10,10,0]
+        do i=1,4
+            face(:,i)=project_view(camera,view(:,i))
+        end do
+        call projected_face_hit(face,[mid,mid],weight,depth,hit,camera)
+        ok=hit.and.abs(depth-4)<tol
+        call buffer%initialize(32,32,sample_count=1,camera=camera)
+        call buffer%flat_quad(face,white,255)
+        call projected_face_hit(face,[mid+21,mid],weight,depth,hit,camera)
+        ok=ok.and..not.hit.and.abs(buffer%depth_at(mid,mid)-4)<tol.and.buffer%depth_at(mid+21,mid)<0
+        call buffer%line(face(:,1),face(:,2),white,255,1.0_real64)
+        call ut%test(ti)%check(name='Near clipping rejects hidden hits and strokes without losing the visible quad', &
+            group='forcad_raster',res=ok.and.buffer%depth_at(mid+21,near)<0.and.abs(buffer%depth_at(mid,near)-4)<tol,expected=.true.)
+        ti=ti+1
+
+        view(3,:)=0
+        do i=1,4
+            face(:,i)=project_view(camera,view(:,i))
+        end do
+        lighting=grid_lighting(camera%scale,white,white,0.0_real64,metallic=1.0_real64,roughness=0.1_real64,camera=camera)
+        lighting%light%direction=[0,0,1]
+        lighting%light%hdr=.true.
+        call shade_grid_colors(face(:,[1,2,4,3]),[2,2],lighting,lit)
+        ok=all(lit(:,1)>lit(:,2))
+        lighting%light%point=.true.
+        lighting%light%position=project_view(camera,[0.0_real64,0.0_real64,5.0_real64])
+        call shade_grid_colors(face(:,[1,2,4,3]),[2,2],lighting,lit)
+        call ut%test(ti)%check(name='Perspective highlights follow the eye on both directional and point lit faces', &
+            group='forcad_raster',res=ok.and.all(lit(:,1)>lit(:,2)),expected=.true.)
+        ti=ti+1
+    end subroutine check_perspective
 
     subroutine check_texture(ut,ti)
         use forcad_raster, only: raster_texture,raster_mapping,move_texture,texture_binding,bind_texture, &

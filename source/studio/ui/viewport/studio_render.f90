@@ -4,6 +4,7 @@ module studio_render
     use studio_viewport_deformation, only: paint_lattice
     use studio_display_refinement, only: connect_display_refinement,request_display_refinement,refined_frame_ready
     use studio_live_viewport, only: paint_live_viewport,paint_viewport_hud
+    use studio_camera_controls,only: sync_camera_bar
     use studio_interface_display,only: interface_path
     use studio_viewport_camera, only: connect_viewport_zoom_quality,viewport_navigation_active,viewport_camera,prepare_camera
     use studio_viewport_selection, only: paint_viewport_selection
@@ -174,6 +175,7 @@ contains
         call request_display_refinement(s)
         request=s%surface%intProperty('studioSceneNeedsPaint',0)
         if(rebuild.or.request/=0.or.refined_frame_ready(s))then
+            if(s%widgets%ribbon%lens_open)call sync_camera_bar(s)
             s%viewport_frame_is_preview=viewport_navigation_active(s)
             ! Every ordinary scene update and every refined grid invalidates the resolved light.
             if(s%document%scene%light%hdr.and..not.s%viewport_frame_is_preview)then

@@ -10,6 +10,8 @@ module studio_ribbon
     use studio_commands, only: mirror_command,linear_pattern_command,circular_pattern_command
     use studio_theme, only: studio_tooltip,studio_ribbon_fill,build_opaque_panel
     use studio_workspace_widgets, only: studio_ribbon_controls,ribbon_item
+    use studio_icons, only: icon_lens
+    use studio_commands, only: camera_lens_command
     use studio_quality_controls, only: build_quality_controls
     use studio_icons, only: icon_align_frames,icon_interfaces,icon_patch_colors,icon_interface_issues,icon_parameter_panels
     use studio_icons, only: icon_select,icon_clear_selection,icon_orbit,icon_control_points,icon_face_grid,icon_bounding_face
@@ -575,6 +577,11 @@ contains
                 call action%setCheckable(.true.)
                 s%widgets%camera_view_actions(i)=action
                 call compact_icon_action(row,group,action,trim(camera_buttons(i)),column)
+                if(i==1)then
+                    call make_command(s%surface,'Camera lens','',s,camera_lens_command,icon_lens,controls%lens_action)
+                    call controls%lens_action%setCheckable(.true.)
+                    call compact_icon_action(row,group,controls%lens_action,'studioLensButton',column)
+                end if
             end do
 
             call ribbon_group(groups,'Reference',group,row)

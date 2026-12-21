@@ -2,6 +2,7 @@ module studio_document_tabs
     use, intrinsic :: iso_c_binding, only: dp=>c_double
     use, intrinsic :: iso_fortran_env, only: int64
     use qt, only: QAction,QShortcut,QTabBar,qt_string
+    use forcad_camera, only: camera_lens
     use studio_mesh_section,only: mesh_section_settings
     use forcad, only: coordinate_frame,plane_xy
     use studio_status_bar, only: studio_status_log
@@ -16,6 +17,7 @@ module studio_document_tabs
         type(qt_string),allocatable :: isolated_meshes(:)
         type(mesh_section_settings) :: section
         type(coordinate_frame) :: camera_frame
+        type(camera_lens) :: lens=camera_lens()
         integer :: grid_plane=plane_xy
         logical :: working_views=.false.
         real(dp) :: camera(5)=0.0_dp,domain(5)=0.0_dp,probe(3)=0.0_dp

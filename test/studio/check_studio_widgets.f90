@@ -22,7 +22,7 @@ module forcad_test_studio_widgets
     use studio_viewport_camera, only: settle_camera_frame, frame_workspace_scene, workspace_view_hit, prepare_camera, &
         project_vertex, viewport_camera, look_normal_to_frame, set_viewport_orientation, viewport_sample_count, &
         clear_fit_bounds, fit_around_panels, set_camera_reference, gizmo_screen_axes, live_viewport_point, set_grid_plane, &
-        orbit_live_viewport
+        orbit_live_viewport,zoom_live_viewport
     use studio_display_refinement, only: watch_panel_scroll, refined_frame_ready, connect_display_refinement, &
         request_display_refinement, finish_display_refinement, display_grid_current
     use, intrinsic :: iso_c_binding, only: c_double, c_ptr, c_associated
@@ -886,6 +886,7 @@ contains
         call inline_rectangle()
         call inline_sections()
         call exact_box()
+        call camera_controls()
         call edit_material()
         call ribbon_copies()
         call inline_scene_rename()
@@ -1572,6 +1573,55 @@ contains
             call invoke_command(w,undo_patch_command)
             call check('Entering three dimensions records one edit',document_undo_stamp(w%document)==before)
             call invoke_command(w,redo_patch_command)
+        end subroutine
+
+        subroutine camera_controls()
+            type(viewport_camera) :: fitted
+            logical :: ready
+            type(QToolButton) :: button
+            integer(int64) :: stamp
+            integer :: top
+
+            stamp=document_undo_stamp(w%document)
+            call w%widgets%ribbon_tabs%setCurrentIndex(view_ribbon_tab)
+            call w%window%resize(800,620)
+            call QApplication_processEvents()
+            top=w%columns%y()
+            call w%command_ribbon%findChild('studioLensButton',button)
+            call button%click()
+            call QApplication_processEvents()
+            associate(c=>w%widgets%ribbon)
+                call check('Camera settings fit the compact strip and start in orthographic mode', &
+                    c%lens_bar%isVisible().and.w%columns%y()==top.and.c%projection%currentText()=='Orthographic'.and. &
+                    .not.c%lens_field(1)%isEnabled().and.c%lens_field(3)%x()+c%lens_field(3)%width()<=c%lens_bar%width())
+                call c%projection%setCurrentText('Perspective')
+                call c%lens_field(1)%setText('36')
+                call key(c%lens_field(1),Qt_Key_Return)
+                call c%lens_field(3)%setText('90')
+                call key(c%lens_field(3),Qt_Key_Return)
+                call check('A 90 degree horizontal field of view updates the focal length', &
+                    w%lens%perspective.and.abs(w%lens%focal-18)<tol.and.c%lens_field(2)%text()=='18')
+                call c%lens_field(3)%setText('180')
+                call key(c%lens_field(3),Qt_Key_Return)
+                call check('Invalid camera angles restore the last valid lens', &
+                    abs(w%lens%focal-18)<tol.and.c%lens_field(3)%text()=='90')
+                call c%lens_page%setCurrentText('Target')
+                call c%lens_field(1)%setText('12')
+                call key(c%lens_field(1),Qt_Key_Return)
+                call check('Camera target edits use World coordinates on a tilted working plane', &
+                    c%lens_unit%isVisible().and.c%lens_label(1)%text()=='X'.and.abs(w%lens%target(1)-12)<tol)
+                call invoke_command(w,fit_scene_command)
+                ready=prepare_camera(w,fitted)
+                call check('Fit all restores the scene target and retains the perspective lens',ready.and.fitted%distance>0.and. &
+                    norm2(fitted%center-w%document%scene%center)<tol.and.abs(w%lens%focal-18)<tol)
+                call c%projection%setCurrentText('Orthographic')
+                call c%quality_button%click()
+                call QApplication_processEvents()
+                call check('Quality replaces the camera strip without a document edit', &
+                    .not.w%lens%perspective.and..not.c%lens_bar%isVisible().and.c%quality_bar%isVisible().and. &
+                    document_undo_stamp(w%document)==stamp)
+                call c%quality_button%click()
+            end associate
         end subroutine
 
         subroutine edit_material()
@@ -3369,6 +3419,7 @@ contains
         type(document_undo_result_t) :: undone
         type(viewport_camera) :: camera
         real(rk) :: center(3),expected(3),delta(3),axes(2,3),start(2),finish(2),values(3)
+        real(rk) :: anchor(3),moved(3)
         integer :: op,route,member,i,axis
         integer(int64) :: stamp
         logical :: ok,pass
@@ -3387,21 +3438,40 @@ contains
         stamp=document_undo_stamp(s%document)
         do op=1,3
             pass=.true.
-            do route=1,4
+            do route=1,merge(5,4,op==1)
+                s%lens%perspective=route==5
                 call select_multipatch_group(s,group,reveal=.false.)
-                call set_viewport_orientation(s,merge(2,6,op==1))
+                if(route==5)then
+                    ! An oblique view gives the local Z handle both depth and a visible screen direction.
+                    call set_viewport_orientation(s,1)
+                else
+                    call set_viewport_orientation(s,merge(2,6,op==1))
+                end if
                 call frame_workspace_scene(s)
                 if(s%transform_mode/=op)call invoke_command(s,translate_geometry_command+op-1)
                 if(.not.prepare_camera(s,camera))error stop 'No camera for transform test'
                 axis=merge(1,3,op==3)
                 select case(route)
-                case(1)
+                case(1,5)
+                    if(op==1)then
+                        anchor=project_vertex(camera,before(1)%points(:,1))
+                        call zoom_live_viewport(s,1.0_rk,anchor(1),anchor(2))
+                        ok=prepare_camera(s,camera)
+                        moved=project_vertex(camera,before(1)%points(:,1))
+                        call check('Cursor zoom holds a tilted control at the pointer in '// &
+                            merge('perspective ','orthographic',route==5),ok.and.norm2(moved-anchor)<tolerance)
+                        call zoom_live_viewport(s,-1.0_rk,anchor(1),anchor(2))
+                        if(.not.prepare_camera(s,camera))error stop 'No camera after cursor zoom'
+                    end if
                     ok=transform_gizmo_point(s,axis,0.15_rk,start(1),start(2))
                     if(op/=2)ok=transform_gizmo_point(s,axis,0.8_rk,start(1),start(2))
                     if(.not.ok)error stop 'Tilted transform handle is outside the viewport'
                     axes=gizmo_screen_axes(camera,frame)
                     select case(op)
-                    case(1); finish=start+0.5_rk*camera%scale*axes(:,axis)
+                    case(1)
+                        anchor=project_vertex(camera,center)
+                        moved=project_vertex(camera,center+0.5_rk*frame%axes(:,axis))
+                        finish=start+(moved(:2)-anchor(:2))
                     case(2); ok=transform_gizmo_point(s,axis,0.4_rk,finish(1),finish(2))
                     case default; finish=start+67.0_rk*axes(:,axis)/norm2(axes(:,axis))
                     end select

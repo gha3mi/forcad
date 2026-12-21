@@ -12,6 +12,7 @@ module studio_display_refinement
     use studio_single_patch, only: copy_single_patch_geometry,single_patch_revision
     use studio_forcad, only: rk,sample_display_grid
     use studio_viewport_camera, only: viewport_camera,prepare_camera,viewport_zoom_active,viewport_box_visible
+    use forcad_camera, only: projection_weight
     use studio_viewport_mesh, only: mesh_covered_patches
     implicit none(type,external)
     private
@@ -154,7 +155,7 @@ contains
 
         incoming%revisions=[s%document%document_revision,document_undo_stamp(s%document),s%document%mesh_generation]
         incoming%projection=[camera%center,camera%screen,camera%scale, &
-            reshape(camera%basis,[9])]
+            reshape(camera%basis,[9]),camera%distance,camera%near]
         incoming%clip=[0.0_dp,0.0_dp,real(s%surface%width(),dp),real(s%surface%height(),dp)]
         incoming%mesh_options=[s%mesh_view,s%section%mode,merge(1,0,s%mesh_shaded)]
         incoming%quality=s%viewport_quality
@@ -271,6 +272,20 @@ contains
         end do
     end function grid_bytes
 
+    pure real(dp) function sampling_scale(camera,controls) result(scale)
+        type(viewport_camera),intent(in) :: camera
+        real(dp),intent(in) :: controls(:,:)
+        integer :: i
+        real(dp) :: front
+        scale=camera%scale
+        if(camera%distance==0.or.size(controls,2)==0)return
+        front=-huge(1.0_dp)
+        do i=1,size(controls,2)
+            front=max(front,dot_product(camera%basis(3,:),controls(:,i)-camera%center))
+        end do
+        scale=scale/projection_weight(camera,front)
+    end function
+
     subroutine schedule_samples(s,camera,deferred)
         type(studio_t),intent(inout),target :: s
         type(viewport_camera),intent(in) :: camera
@@ -347,7 +362,8 @@ contains
                                 counts=1
                                 counts(:rank)=max(5,min(9,entry%base(:rank)))
                             else
-                                counts=display_sample_counts(entry%base,rank,entry%error,camera%scale,entry%counts, &
+                                counts=display_sample_counts(entry%base,rank,entry%error, &
+                                    sampling_scale(camera,patch%controls),entry%counts, &
                                     quality=s%viewport_quality,custom=s%custom_quality)
                                 if(all(counts==entry%base))then
                                     if(allocated(entry%grids(1)%points))then
@@ -495,7 +511,8 @@ contains
                             entry%needs_pilot=.false.
                             if(job%valid)entry%error=max(entry%error,job%error)
                         else if(ready)then
-                            wanted=display_sample_counts(entry%base,job%kind,entry%error,camera%scale,entry%counts, &
+                            wanted=display_sample_counts(entry%base,job%kind,entry%error, &
+                                sampling_scale(camera,s%document%scene%catalog(job%kind)%entries(job%variant)%patch%controls),entry%counts, &
                                 quality=s%viewport_quality,custom=s%custom_quality)
                             if(all(wanted==job%counts))then
                                 entry%attempted=job%counts

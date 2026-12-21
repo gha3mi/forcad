@@ -175,6 +175,7 @@ contains
         call check('Automatically approved edits undo as one step',result%boolValue('ok').and.document_undo_stamp(w%document)==before)
         call result%delete()
         call linked_operations()
+        call lens_operations()
         call finish_studio_mcp()
         call w%window%delete()
 
@@ -188,6 +189,59 @@ contains
             ti=ti+1
         end subroutine check
 
+
+        subroutine lens_operations()
+            use studio_mcp_arguments, only: vector_arg
+            use studio_state, only: dp
+            character(76),parameter :: invalid(*)=[character(76)::'{"focal_length_mm":24,"fov_degrees":60}', &
+                '{"eye":[1,2,3]}','{"sensor_width_mm":0}','{"fov_degrees":180}', &
+                '{"eye":[0,0,3],"target":[0,0,1],"up":[0,0,2]}']
+            type(QJsonObject) :: camera
+            real(dp) :: eye(3),target(3),up(3)
+            integer(int64) :: stamp
+            integer :: i
+            logical :: valid
+
+            stamp=document_undo_stamp(w%document)
+            call issue('{"command":"camera.lens","arguments":{"projection":"perspective","sensor_width_mm":36,'// &
+                '"fov_degrees":90,"eye":[10,20,60],"target":[10,20,0],"up":[0,1,0]}}')
+            camera=result%objectValue('camera')
+            call check('The camera command sets projection and derives focal length from the horizontal angle', &
+                result%boolValue('ok').and.camera%stringValue('projection')=='perspective'.and. &
+                abs(camera%doubleValue('focal_length_mm')-18)<1e-10_dp)
+            call camera%delete()
+            call result%delete()
+            args=QJsonObject()
+            call execute_operation(w,'inspect_view',args,result)
+            call args%delete()
+            camera=result%objectValue('camera')
+            valid=vector_arg(camera,'eye',eye)
+            valid=vector_arg(camera,'target',target).and.valid
+            valid=vector_arg(camera,'up',up).and.valid
+            call check('Inspect view reports the same World eye, target and normalized up vector',valid.and. &
+                norm2(eye-[10,20,60])<1e-10_dp.and.norm2(target-[10,20,0])<1e-10_dp.and.norm2(up-[0,1,0])<1e-10_dp)
+            call camera%delete()
+            call result%delete()
+            valid=.true.
+            do i=1,size(invalid)
+                call issue('{"command":"camera.lens","arguments":'//trim(invalid(i))//'}')
+                valid=valid.and..not.result%boolValue('ok')
+                call result%delete()
+            end do
+            call check('Invalid camera poses and conflicting lens inputs leave the viewport intact', &
+                valid.and.w%lens%perspective.and.abs(w%lens%focal-18)<1e-10_dp.and.norm2(w%lens%target-[10,20,0])<1e-10_dp)
+            call issue('{"command":"camera.lens","arguments":{"focal_length_mm":36}}')
+            camera=result%objectValue('camera')
+            call check('Changing focal length retains the sensor width and recalculates the field of view', &
+                result%boolValue('ok').and.abs(camera%doubleValue('sensor_width_mm')-36)<1e-10_dp.and. &
+                abs(camera%doubleValue('fov_degrees')-53.130102354156_dp)<1e-10_dp)
+            call camera%delete()
+            call result%delete()
+            call issue('{"command":"camera.lens","arguments":{"projection":"orthographic"}}')
+            call check('Camera edits and projection changes stay out of Undo', &
+                result%boolValue('ok').and..not.w%lens%perspective.and.document_undo_stamp(w%document)==stamp)
+            call result%delete()
+        end subroutine
 
         subroutine lighting_operations()
             use studio_mcp_arguments, only: vector_arg

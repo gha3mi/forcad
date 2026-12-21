@@ -1,4 +1,6 @@
 module studio_viewport_primitives
+    use forcad_camera, only: camera_visible,clip_projected_segment,projected_fraction
+    use studio_mesh_section, only: projected_front
     use forcad_utils, only: quad_grid_offsets
     use forcad_raster, only: projected_face_hit
     use qt, only: QPainter, QPainterPath
@@ -9,7 +11,7 @@ module studio_viewport_primitives
 
     public :: screen_quad, project_points, preview_transform, draw_dot, paint_tensor_lines, append_tensor_path
     public :: volume_face_front, nearest_curve_parameter, nearest_quad_point
-    public :: pick_sample_grid,segment_distance
+    public :: pick_sample_grid,segment_distance,nearest_projected_segment,draw_projected_path
 
     real(dp), parameter :: pick_radius=17.0_dp
 
@@ -71,26 +73,29 @@ contains
         call painter%drawEllipse(center(1)-radius,center(2)-radius,2.0_dp*radius,2.0_dp*radius)
     end subroutine draw_dot
 
-    subroutine paint_tensor_lines(painter,projected,counts,axes,line_limit,boundary_only,visible_faces)
+    subroutine paint_tensor_lines(painter,projected,counts,axes,line_limit,boundary_only,visible_faces,camera)
+        type(viewport_camera),intent(in),optional :: camera
         type(QPainter), intent(inout) :: painter
         real(dp), intent(in) :: projected(:,:)
         integer, intent(in) :: counts(3),line_limit
         logical, intent(in) :: axes(3),boundary_only
         logical, intent(in), optional :: visible_faces(6)
 
-        call trace_tensor_lines(projected,counts,axes,line_limit,boundary_only,visible_faces,painter=painter)
+        call trace_tensor_lines(projected,counts,axes,line_limit,boundary_only,visible_faces,painter=painter,camera=camera)
     end subroutine paint_tensor_lines
 
-    subroutine append_tensor_path(path,projected,counts,axes)
+    subroutine append_tensor_path(path,projected,counts,axes,camera)
+        type(viewport_camera),intent(in) :: camera
         type(QPainterPath), intent(inout) :: path
         real(dp), intent(in) :: projected(:,:)
         integer, intent(in) :: counts(3)
         logical, intent(in) :: axes(3)
 
-        call trace_tensor_lines(projected,counts,axes,maxval(counts),.false.,path=path)
+        call trace_tensor_lines(projected,counts,axes,maxval(counts),.false.,path=path,camera=camera)
     end subroutine append_tensor_path
 
-    subroutine trace_tensor_lines(projected,counts,axes,line_limit,boundary_only,visible_faces,painter,path)
+    subroutine trace_tensor_lines(projected,counts,axes,line_limit,boundary_only,visible_faces,painter,path,camera)
+        type(viewport_camera),intent(in),optional :: camera
         type(QPainter), intent(inout), optional :: painter
         real(dp), intent(in) :: projected(:,:)
         integer, intent(in) :: counts(3),line_limit
@@ -99,6 +104,13 @@ contains
         type(QPainterPath), intent(inout), optional :: path
         integer :: stride(3),axis,first,second,i,j,lines_along_first,lines_along_second
         integer :: index_first,index_second,base,last,step,point
+        real(dp) :: a(3),b(3)
+        logical :: visible,clip
+
+        clip=.false.
+        if(present(camera))then
+            if(camera%distance>0)clip=.not.camera_visible(camera,maxval(projected(3,:)))
+        end if
 
         stride=[1,counts(1),counts(1)*counts(2)]
         do axis=1,3
@@ -121,7 +133,20 @@ contains
                     index_first=i*(counts(first)-1)/max(1,lines_along_first)
                     base=1+index_first*stride(first)+index_second*stride(second)
                     last=base+(counts(axis)-1)*step
-                    if(present(path))then
+                    if(clip)then
+                        do point=base+step,last,step
+                            a=projected(:,point-step)
+                            b=projected(:,point)
+                            call clip_projected_segment(camera,a,b,visible)
+                            if(.not.visible)cycle
+                            if(present(path))then
+                                call path%moveTo(a(1),a(2))
+                                call path%lineTo(b(1),b(2))
+                            else
+                                call painter%drawLine(a(1),a(2),b(1),b(2))
+                            end if
+                        end do
+                    else if(present(path))then
                         call path%moveTo(projected(1,base),projected(2,base))
                         do point=base+step,last,step
                             call path%lineTo(projected(1,point),projected(2,point))
@@ -134,12 +159,12 @@ contains
         end do
     end subroutine trace_tensor_lines
 
-    pure logical function volume_face_front(points,counts,side,lower,upper) result(front)
+    pure logical function volume_face_front(camera,points,counts,side,lower,upper) result(front)
+        type(viewport_camera),intent(in) :: camera
         real(dp), intent(in) :: points(:,:)
         integer, intent(in) :: counts(3),side
         integer, intent(in), optional :: lower(3),upper(3)
         integer :: axis,first,second,base,inward,stride(3),origin(3),span(3)
-        real(dp) :: a(3),b(3),c(3),normal(3)
 
         origin=0
         if(present(lower))origin=lower
@@ -153,20 +178,71 @@ contains
             base=base+span(axis)*stride(axis)
             inward=-inward
         end if
-        a=points(:,base+stride(first))-points(:,base)
-        b=points(:,base+stride(second))-points(:,base)
-        c=points(:,base+inward)-points(:,base)
-        normal=[a(2)*b(3)-a(3)*b(2),a(3)*b(1)-a(1)*b(3),a(1)*b(2)-a(2)*b(1)]
-        front=normal(3)*dot_product(normal,c)<0.0_dp
+        front=projected_front(points(:,base),points(:,base+stride(first)),points(:,base+stride(second)), &
+            points(:,base+inward),camera)
     end function volume_face_front
 
 
-    subroutine nearest_curve_parameter(projected,click,u,hit,distance_squared,view_depth)
+    subroutine draw_projected_path(painter,camera,points)
+        type(QPainter),intent(inout) :: painter
+        type(viewport_camera),intent(in) :: camera
+        real(dp),intent(in) :: points(:,:)
+        integer :: i
+        real(dp) :: a(3),b(3)
+        logical :: visible
+
+        if(size(points,2)<2)return
+        if(camera%distance>0)then
+            if(.not.camera_visible(camera,maxval(points(3,:))))then
+                do i=2,size(points,2)
+                    a=points(:,i-1)
+                    b=points(:,i)
+                    call clip_projected_segment(camera,a,b,visible)
+                    if(visible)call painter%drawLine(a(1),a(2),b(1),b(2))
+                end do
+                return
+            end if
+        end if
+        if(size(points,2)==2)then
+            call painter%drawLine(points(1,1),points(2,1),points(1,2),points(2,2))
+        else
+            call painter%drawPolyline(points(1,:),points(2,:))
+        end if
+    end subroutine draw_projected_path
+
+    ! Pick in pixels, then recover the fraction on the original model segment.
+    pure subroutine nearest_projected_segment(camera,click,first,last,distance,fraction)
+        type(viewport_camera),intent(in) :: camera
+        real(dp),intent(in) :: first(3),last(3),click(2)
+        real(dp),intent(out) :: distance,fraction
+        real(dp) :: a(3),b(3),delta(2),offset(2),length_squared,ends(2)
+        logical :: visible
+
+        a=first
+        b=last
+        fraction=0
+        if(camera%distance>0)then
+            call clip_projected_segment(camera,a,b,visible,ends)
+            if(.not.visible)then
+                distance=huge(distance)
+                return
+            end if
+        end if
+        delta=b(:2)-a(:2)
+        length_squared=sum(delta**2)
+        offset=click-a(:2)
+        if(length_squared>=1.0e-8_dp)fraction=max(0.0_dp,min(1.0_dp,dot_product(offset,delta)/length_squared))
+        distance=sum((offset-fraction*delta)**2)
+        if(camera%distance>0)fraction=ends(1)+(ends(2)-ends(1))*projected_fraction(camera,a(3),b(3),fraction)
+    end subroutine nearest_projected_segment
+
+    subroutine nearest_curve_parameter(camera,projected,click,u,hit,distance_squared,view_depth)
+        type(viewport_camera),intent(in) :: camera
         real(dp), intent(in) :: projected(:,:),click(2)
         real(dp), intent(out) :: u
         logical, intent(out) :: hit
         real(dp), intent(out), optional :: distance_squared,view_depth
-        real(dp) :: delta(2),offset(2),fraction,distance,nearest,length_squared,depth,nearest_depth
+        real(dp) :: fraction,distance,nearest,depth,nearest_depth
         integer :: segment
 
         nearest=pick_radius**2
@@ -176,15 +252,10 @@ contains
         if(size(projected,2)==1)then
             nearest=sum((click-projected(:2,1))**2)
             nearest_depth=projected(3,1)
-            hit=nearest<=pick_radius**2
+            hit=nearest<=pick_radius**2.and.camera_visible(camera,nearest_depth)
         end if
         do segment=1,size(projected,2)-1
-            delta=projected(:2,segment+1)-projected(:2,segment)
-            length_squared=sum(delta**2)
-            offset=click-projected(:2,segment)
-            fraction=0.0_dp
-            if(length_squared>=1.0e-8_dp)fraction=max(0.0_dp,min(1.0_dp,dot_product(offset,delta)/length_squared))
-            distance=sum((offset-fraction*delta)**2)
+            call nearest_projected_segment(camera,click,projected(:,segment),projected(:,segment+1),distance,fraction)
             if (distance>nearest) cycle
             depth=(1.0_dp-fraction)*projected(3,segment)+fraction*projected(3,segment+1)
             if (distance==nearest.and.depth<=nearest_depth) cycle
@@ -196,25 +267,21 @@ contains
         if(present(view_depth))view_depth=nearest_depth
     end subroutine nearest_curve_parameter
 
-    subroutine nearest_quad_point(points,click,limit,weight,distance)
+    subroutine nearest_quad_point(camera,points,click,limit,weight,distance)
+        type(viewport_camera),intent(in) :: camera
         real(dp),intent(in) :: points(3,4),click(2),limit
         real(dp),intent(out) :: weight(4),distance
-        real(dp) :: depth,edge(2),offset(2),fraction,length,d
+        real(dp) :: depth,fraction,d
         logical :: hit
         integer :: i,j
 
-        call projected_face_hit(points,click,weight,depth,hit)
+        call projected_face_hit(points,click,weight,depth,hit,camera=camera)
         distance=0.0_dp
         if(hit)return
         distance=huge(distance)
         do i=1,4
             j=mod(i,4)+1
-            offset=click-points(:2,i)
-            edge=points(:2,j)-points(:2,i)
-            length=dot_product(edge,edge)
-            fraction=0
-            if(length>tiny(length))fraction=max(0.0_dp,min(1.0_dp,dot_product(offset,edge)/length))
-            d=sum((offset-fraction*edge)**2)
+            call nearest_projected_segment(camera,click,points(:,i),points(:,j),d,fraction)
             if(d>limit.or.d>=distance)cycle
             distance=d
             weight=0
@@ -223,7 +290,8 @@ contains
         end do
     end subroutine nearest_quad_point
 
-    subroutine pick_sample_grid(projected,nu,nv,click,uv,hit)
+    subroutine pick_sample_grid(camera,projected,nu,nv,click,uv,hit)
+        type(viewport_camera),intent(in) :: camera
         real(dp), intent(in) :: projected(:,:),click(2)
         integer, intent(in) :: nu,nv
         real(dp), intent(out) :: uv(2)
@@ -240,7 +308,7 @@ contains
             do i=1,nu-1
                 start=(j-1)*nu+i
                 corners=start+offsets
-                call projected_face_hit(projected(:,corners),click,weight,depth,inside)
+                call projected_face_hit(projected(:,corners),click,weight,depth,inside,camera=camera)
                 if(.not.inside.or.depth<best_depth)cycle
                 best_depth=depth
                 uv=[(i-1+weight(2)+weight(3))/(nu-1),(j-1+weight(3)+weight(4))/(nv-1)]
@@ -253,6 +321,7 @@ contains
         nearest=pick_radius**2
         nearest_node=0
         do i=1,size(projected,2)
+            if(.not.camera_visible(camera,projected(3,i)))cycle
             distance=sum((projected(:2,i)-click)**2)
             if (distance>=nearest) cycle
             nearest=distance

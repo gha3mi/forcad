@@ -15,6 +15,7 @@ module studio_viewport_deformation
     use studio_parameter_editor, only: parameter_number_pattern,parse_parameter_number
     use studio_units, only: display_length,model_length,length_caption
     use studio_presentation_text, only: integer_text,number_text
+    use forcad_camera, only: camera_visible
     use studio_viewport_camera, only: viewport_camera,prepare_camera,project_vertex,fit_viewport_bounds
     use studio_viewport_primitives, only: paint_tensor_lines,draw_dot
     use studio_viewport_transform, only: screen_drag_offset,paint_frame_axes
@@ -672,13 +673,13 @@ contains
         associate(e=>s%deformation)
             xy=reshape([(project_vertex(camera,e%handles(i,:)),i=1,size(e%handles,1))],[3,size(e%handles,1)])
             call p%setPen(QPen(QColor(192,148,72),1.0_rk))
-            call paint_tensor_lines(p,xy,e%draft%lattice%volume%get_nc(),[.true.,.true.,.true.],huge(1),.false.)
+            call paint_tensor_lines(p,xy,e%draft%lattice%volume%get_nc(),[.true.,.true.,.true.],huge(1),.false.,camera=camera)
             call p%setBrush(QColor(244,181,75))
             do i=1,size(e%handles,1)
-                call draw_dot(p,xy(:2,i),2.8_rk)
+                if(camera_visible(camera,xy(3,i)))call draw_dot(p,xy(:2,i),2.8_rk)
             end do
             call p%setBrush(QColor(255,244,197))
-            call draw_dot(p,xy(:2,e%active),5.0_rk)
+            if(camera_visible(camera,xy(3,e%active)))call draw_dot(p,xy(:2,e%active),5.0_rk)
             if(e%drag_constraint%currentIndex()>0.and..not.e%pin%isChecked())then
                 call paint_frame_axes(p,camera,handle_frame(e),e%handles(e%active,:),e%drag_constraint%currentIndex())
             end if
@@ -687,6 +688,7 @@ contains
                     if(.not.e%draft%movable(i))cycle
                     if(.not.e%pin%isChecked().and..not.e%draft%pinned(i))cycle
                     q=project_vertex(camera,e%draft%mapped(i,:))
+                    if(.not.camera_visible(camera,q(3)))cycle
                     call p%setBrush(QColor(70,174,205))
                     if(e%draft%pinned(i))call p%setBrush(QColor(244,99,104))
                     call draw_dot(p,q(:2),4.0_rk)
@@ -731,6 +733,7 @@ contains
                 else
                     q=project_vertex(camera,e%handles(i,:))
                 end if
+                if(.not.camera_visible(camera,q(3)))cycle
                 dist=norm2(q(:2)-e%last)
                 if(dist>best)cycle
                 if(abs(dist-best)<1.0e-6_rk.and.q(3)<depth)cycle
@@ -766,7 +769,8 @@ contains
         if(all(d==0.0_rk))return
         s%deformation%last=pos
         frame=handle_frame(s%deformation)
-        if(.not.screen_drag_offset(c,frame,d,s%deformation%drag_constraint%currentIndex(),delta))then
+        if(.not.screen_drag_offset(c,frame,d,s%deformation%drag_constraint%currentIndex(),delta, &
+            s%deformation%handles(s%deformation%active,:)))then
             call s%status%showMessage('This axis points along the view. Orbit to drag it, or enter its coordinate.',4500)
             s%deformation%drag=.false.
             return

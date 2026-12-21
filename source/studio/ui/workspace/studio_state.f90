@@ -4,10 +4,11 @@ module studio_state
     use studio_commands, only: vertex_snap,mesh_ribbon_tab,view_ribbon_tab
     use studio_forcad, only: studio_native_patch,multipatch_join
     use fordebug, only: debug
+    use forcad_camera, only: viewport_camera,default_camera,camera_lens
     use forcad_raster, only: raster_light,radiance_pixel
     use studio_window_frame, only: window_frame
     use studio_tool_style, only: tool_strip_controls,exit_copy,exit_fill,exit_construction,exit_transform,exit_deformation,exit_control, &
-        exit_mesh,exit_join,exit_quality
+        exit_mesh,exit_join,exit_quality,exit_lens
     use studio_deformation_edit, only: deformation_edit
     use studio_coordinate_frames, only: frame_collection
     use qt_core, only: qt_slot
@@ -76,7 +77,7 @@ module studio_state
     type,public :: viewport_radiance_t
         type(radiance_pixel),allocatable :: pixels(:,:)
         type(raster_light) :: light
-        real(dp) :: projection(15)
+        real(dp) :: projection(17)
         integer(int64) :: revisions(2),display_quads
         integer :: origin(2),step,samples
         logical :: valid=.false.,reused=.false.
@@ -113,9 +114,10 @@ module studio_state
     end type control_dependency_source_t
 
     type :: control_drag_t
+        type(viewport_camera) :: camera=default_camera
         character(:),allocatable :: frame_name
         type(coordinate_frame) :: frame
-        real(dp) :: origin(3)=0.0_dp,axes(2,3)=0.0_dp,scale=1.0_dp,grid_spacing=1.0_dp,last_pointer(2)=0.0_dp
+        real(dp) :: origin(3)=0.0_dp,grid_spacing=1.0_dp,last_pointer(2)=0.0_dp
         integer :: grid_plane=plane_xy
         integer :: constraint=0,snap_target=vertex_snap,point=0,kind=0,patch=0,assembly=0
         integer(int64) :: stamps(3)=0_int64
@@ -124,6 +126,7 @@ module studio_state
     end type
 
     type :: viewport_transform_t
+        type(viewport_camera) :: camera=default_camera
         real(dp) :: typed_values(3)=0
         type(coordinate_frame) :: frame=world_frame
         real(dp) :: grid_spacing=1.0_dp
@@ -131,7 +134,7 @@ module studio_state
         integer,allocatable :: variants(:)
         integer(int64),allocatable :: revisions(:)
         real(dp) :: pivot(3)=0.0_dp,screen(2)=0.0_dp,start(2)=0.0_dp
-        real(dp) :: linear(3,3)=viewport_world_axes,offset(3)=0.0_dp,view(14)=0.0_dp,basis(3,2)=0.0_dp
+        real(dp) :: linear(3,3)=viewport_world_axes,offset(3)=0.0_dp
         real(dp) :: plane(2,2)=0.0_dp,spin_last=0.0_dp,spin_total=0.0_dp,amount=0.0_dp
         logical :: snapped=.false.,numeric=.false.
     end type viewport_transform_t
@@ -496,6 +499,7 @@ module studio_state
         logical :: domain_edit_knots=.false., domain_knot_details=.false.
         integer :: domain_knot_tool=knot_select_tool
         type(coordinate_frame) :: camera_frame
+        type(camera_lens) :: lens=camera_lens()
         integer :: grid_plane=plane_xy
         logical :: working_views=.false.
         real(dp) :: yaw = 0.0_dp, pitch = 0.0_dp, zoom = 1.0_dp
@@ -748,6 +752,7 @@ contains
         s%knot_drag_grid=live_patch_grid()
         s%knot_drag_plot=single_patch_plot()
         s%camera_frame=world_frame
+        s%lens=camera_lens()
         s%grid_plane=plane_xy
         s%working_views=.false.
         s%yaw=0.0_dp; s%pitch=0.0_dp; s%zoom=1.0_dp
@@ -828,7 +833,7 @@ contains
         use studio_commands, only: frame_align_command,units_command
         use studio_tool_style, only: exit_align,exit_units
         use studio_commands, only: fill_surface_command
-        use studio_icons, only: icon_frame,icon_quality,icon_offset_copy,icon_interfaces,icon_generate_mesh,icon_free_form_deformation
+        use studio_icons, only: icon_frame,icon_lens,icon_quality,icon_offset_copy,icon_interfaces,icon_generate_mesh,icon_free_form_deformation
         use studio_commands, only: translate_geometry_command,rotate_geometry_command,scale_geometry_command,edit_controls_command
         use studio_command_registry, only: command_visual
         type(studio_t),intent(inout) :: s
@@ -898,6 +903,16 @@ contains
                     glyph=icon_quality
                 end if
                 call ribbon%quality_bar%setVisible(active==exit_quality)
+            end if
+            if(.not.ribbon%lens_bar%isNull())then
+                call ribbon%lens_action%setEnabled(active==0.or.active==exit_quality)
+                if(active/=0.or.tab/=view_ribbon_tab)ribbon%lens_open=.false.
+                if(ribbon%lens_open)then
+                    active=exit_lens
+                    glyph=icon_lens
+                end if
+                call ribbon%lens_action%setChecked(ribbon%lens_open)
+                call ribbon%lens_bar%setVisible(ribbon%lens_open)
             end if
         end associate
         if(active==0.and.s%join_view%selected>0.and.s%join_view%group==s%selected_multipatch.and..not.s%mesh_only)then

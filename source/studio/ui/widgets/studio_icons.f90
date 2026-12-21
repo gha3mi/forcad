@@ -49,6 +49,7 @@ module studio_icons
     integer, parameter, public :: icon_snap_off=188, icon_snap_grid=189, icon_grid_spacing=190
     integer, parameter, public :: icon_drag_x=191, icon_drag_y=192, icon_drag_z=193, icon_drag_xy=194
     integer, parameter, public :: icon_pick_auto=195, icon_control_points=196
+    integer, parameter, public :: icon_lens=197
     integer, parameter, public :: viewport_style_icons(*)=[8,21]
     integer, parameter, public :: camera_icons(7)=[25,icon_camera_front,icon_camera_back,icon_camera_left, &
         icon_camera_right,icon_camera_top,icon_camera_bottom]
@@ -225,6 +226,12 @@ contains
             call cube(p,kind)
         case(22,icon_control_points)
             call control_net(p,points_only=kind==icon_control_points)
+        case(icon_lens)
+            call ink(p,blue,2.1_dp)
+            call p%drawPolyline([7,27,27,7],[12,4,28,20])
+            call ink(p,aqua)
+            call p%drawEllipse(3,10,8,12)
+            call p%drawLine(15,16,22,16)
         case(icon_quality)
             call ink(p,blue,2.1_dp)
             call p%setBrush(QColor(68,147,225,96))

@@ -1,4 +1,5 @@
 module studio_canvas_construction
+    use forcad_camera, only: camera_ray,camera_visible,drag_in_frame,projection_weight
     use qt, only: QWidget,QPoint,QVBoxLayout,QComboBox,QHBoxLayout,QLabel,QLineEdit,QPushButton,QSpinBox,QShortcut,Qt_WidgetWithChildrenShortcut
     use qt, only: QSizePolicy_Maximum,QSizePolicy_Preferred
     use qt, only: QtfEventFilter,QMouseEvent,QPointF,QRect,Qt_SizeHorCursor,Qt_LeftButton,Qt_ShiftModifier
@@ -1183,17 +1184,19 @@ contains
         real(dp),intent(in) :: x,y
         real(dp),intent(out) :: point(3)
         type(viewport_camera) :: camera
-        real(dp) :: world(3),ray(3),normal(3),cosine
+        real(dp) :: world(3),ray(3),normal(3),cosine,depth
         logical :: empty
         ok=prepare_camera(s,camera,empty)
         if(.not.ok)return
         normal=s%tool%frame%axes(:,3)
-        ray=camera%basis(3,:)
+        call camera_ray(camera,[x,y],world,ray)
         cosine=dot_product(normal,ray)
-        ok=abs(cosine)>sqrt(epsilon(cosine))
+        ok=abs(cosine)>sqrt(epsilon(cosine))*norm2(ray)
         if(.not.ok)return
-        world=camera%center+matmul(transpose(camera%basis(:2,:)),([x,y]-camera%screen)/camera%scale)
-        world=world+ray*((dot_product(s%tool%frame%origin-world,normal)+s%tool%anchor(3))/cosine)
+        depth=(dot_product(s%tool%frame%origin-world,normal)+s%tool%anchor(3))/cosine
+        ok=camera_visible(camera,depth)
+        if(.not.ok)return
+        world=world+ray*depth
         point=s%tool%frame%point_to_local(world)
         point(3)=s%tool%anchor(3)
         if(s%snap_enabled.and.s%snap_target==grid_snap.and.s%grid_spacing>0)point(:2)=anint(point(:2)/s%grid_spacing)*s%grid_spacing
@@ -1326,7 +1329,8 @@ contains
         type(studio_t),intent(inout) :: s
         real(dp),intent(in) :: x,y
         type(viewport_camera) :: camera
-        real(dp) :: point(3),axis(2),delta(2),distance,center(3),offset(2),angle
+        real(dp) :: point(3),axis(2),delta(2),distance,center(3),offset(2),angle,axes(3,3),drag(3)
+        logical :: visible
         logical :: empty
         associate(t=>s%tool)
             if(canvas_feature(t%command))then
@@ -1351,9 +1355,19 @@ contains
                     angle=t%start_amount+atan2d(axis(2)*offset(1)-axis(1)*offset(2),dot_product(axis,offset))
                     t%amount=angle+360*anint((t%amount-angle)/360)
                 else
-                    axis=matmul(camera%basis(:2,:),t%direction)
-                    distance=-delta(2)/camera%scale
-                    if(norm2(axis)>0.18_dp)distance=dot_product(delta,axis)/(sum(axis**2)*camera%scale)
+                    point=t%reference_origin
+                    if(t%command<construction_command)point=t%frame%point_to_world(t%point)
+                    point=point+t%direction*model_length(t%start_amount,s%document%model_unit,t%unit)
+                    axes=t%frame%axes
+                    axes(:,3)=t%direction
+                    call drag_in_frame(camera,axes,point,delta,3,0.18_dp,drag,visible)
+                    if(visible)then
+                        distance=drag(3)
+                    else
+                        center=project_vertex(camera,point)
+                        if(.not.camera_visible(camera,center(3)))return
+                        distance=-delta(2)*projection_weight(camera,center(3))/camera%scale
+                    end if
                     t%amount=t%start_amount+display_length(distance,s%document%model_unit,t%unit)
                 end if
                 call show_amount(s)

@@ -75,7 +75,11 @@ contains
         call set_viewport_orientation(s,6)
         call frame_workspace_scene(s)
         call picking()
+        call select_box()
         call check('Original mesh picks its second cell',pick_cell(2)==2)
+        s%lens%perspective=.true.
+        call check('Perspective picking keeps the exact off-axis hex cell',pick_cell(2)==2)
+        s%lens%perspective=.false.
         before=document_undo_stamp(s%document)
         call resize_boxes('30')
         edited=document_undo_stamp(s%document)
@@ -209,8 +213,51 @@ contains
                 entry%material_id=0
                 entry%face_ids(6)=0
                 call move_alloc(original%items,scene%library%items)
+                s%lens%perspective=.true.
+                call live_viewport_point(s,xyz,x,y)
+                call pick_scene_patch(s,x,y,kind,variant,number=side,filter=pick_face)
+                call check('Perspective picking selects the nearest native volume face', &
+                    kind==3.and.variant==owner.and.side==6.and.opaque_patch_depth(s,x,y)>rear)
+                s%lens%perspective=.false.
             end associate
         end subroutine picking
+
+        subroutine select_box()
+            use studio_viewport_scene, only: pick_scene_patch, pick_edge
+            use studio_viewport_selection, only: collect_viewport_region
+            use studio_state, only: area_box, area_lasso
+            use studio_selection, only: selection_target_t, selection_patch
+            type(selection_target_t),allocatable :: targets(:)
+            real(rk) :: xyz(3),edge(3),x,y,region(2,2),lasso(2,4)
+            integer :: owner,kind,variant,side,mode,original_edge
+            logical :: ok,area
+
+            associate(p=>s%document%meshes(2)%parts(1))
+                owner=p%variant
+                xyz=sum(p%points,dim=1)/size(p%points,1)
+                edge=[xyz(1),minval(p%points(:,2)),maxval(p%points(:,3))]
+            end associate
+            original_edge=0
+            ok=.true.
+            area=.true.
+            do mode=0,1
+                s%lens%perspective=mode==1
+                call live_viewport_point(s,edge,x,y)
+                call pick_scene_patch(s,x,y,kind,variant,number=side,filter=pick_edge)
+                if(mode==0)original_edge=side
+                ok=ok.and.kind==3.and.variant==owner.and.side>0.and.side==original_edge
+                call live_viewport_point(s,xyz,x,y)
+                region=reshape([x+3,y-3,x-3,y+3],[2,2])
+                call collect_viewport_region(s,region,area_box,targets)
+                area=area.and.size(targets)==1.and.all(targets%category==selection_patch.and.targets%id==owner)
+                lasso=reshape([x-3,y-3,x+4,y-2,x+3,y+3,x-3,y+4],[2,4])
+                call collect_viewport_region(s,lasso,area_lasso,targets)
+                area=area.and.size(targets)==1.and.all(targets%category==selection_patch.and.targets%id==owner)
+            end do
+            s%lens%perspective=.false.
+            call check('Both projections identify the same top edge',ok)
+            call check('Box and lasso selection identify the same volume in both projections',area)
+        end subroutine
 
         integer function pick_cell(index) result(cell)
             integer,intent(in) :: index

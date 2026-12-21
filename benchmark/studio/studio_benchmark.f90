@@ -10,7 +10,8 @@ program studio_benchmark
     use studio_presentation_text, only: studio_version
     use studio_ui, only: build_ui,load_project_workspace,has_visible_meshes
     use studio_commands, only: quality_presentation,viewport_shaded
-    use studio_viewport_camera, only: viewport_sample_count,viewport_raster_step,zoom_live_viewport,sync_viewport_orientation
+    use studio_viewport_camera, only: viewport_sample_count,viewport_raster_step,zoom_live_viewport, &
+        sync_viewport_orientation,set_viewport_lens
     use studio_viewport_scene, only: pick_scene_patch
     use studio_display_refinement, only: display_refinement_pending,finish_display_refinement
     use studio_platform_files, only: current_directory,open_regular,copy_open_file,close_file,resolved_file_path,last_path_separator
@@ -35,7 +36,7 @@ program studio_benchmark
     real(dp) :: camera(5),start_scale
     integer :: repeats,unit,width,height,status,patches(3),projection,stage_unit
     integer(int64) :: rate,peak
-    logical :: started,mesh_visible,field,patch_local,hdr
+    logical :: started,mesh_visible,field,patch_local,hdr,perspective
     character(:),allocatable :: light
 
     started=.false.
@@ -66,6 +67,11 @@ program studio_benchmark
     scene%viewport_style=viewport_shaded
     scene%geometry_edges=.true.
     call settle()
+    if(perspective)then
+        call set_viewport_lens(scene,error,perspective=.true.)
+        if(len(error)>0)call fail(error)
+        call settle()
+    end if
     width=scene%surface%width()
     height=scene%surface%height()
     camera=[scene%yaw,scene%pitch,scene%zoom,scene%pan_x,scene%pan_y]
@@ -95,6 +101,7 @@ contains
         projection=-1
         field=.false.
         hdr=.false.
+        perspective=.false.
         patch_local=.false.
         light=''
         repeats=3
@@ -108,12 +115,13 @@ contains
                 print '(a)', 'studio_benchmark [--project FILE] [--case all|fit|close] [--repeat N]', &
                     '                 [--csv NEW_FILE] [--stages NEW_FILE] [--capture NEW_DIRECTORY]', &
                     '                 [--texture uv|planar|cylindrical|spherical|box|triplanar|uvw]', &
-                    '                 [--field] [--patch-local] [--light camera|point] [--hdr]', &
+                    '                 [--field] [--patch-local] [--light camera|point] [--hdr] [--perspective]', &
                     'Defaults to Chess, both views, three measured passes after warm-up.', &
                     'Stage CSV reports wall times and separate band_* totals summed across concurrent workers.'
                 stop
             end if
-            if(key=='--field'.or.key=='--patch-local'.or.key=='--hdr')then
+            if(key=='--field'.or.key=='--patch-local'.or.key=='--hdr'.or.key=='--perspective')then
+                if(key=='--perspective')perspective=.true.
                 if(key=='--hdr')hdr=.true.
                 if(key=='--field')field=.true.
                 if(key=='--patch-local')patch_local=.true.
@@ -247,6 +255,7 @@ contains
 
         project_name=project(last_path_separator(project)+1:)
         if(projection>=0)project_name=project_name//' ['//trim(projection_name(projection))//']'
+        if(perspective)project_name=project_name//' [perspective]'
         if(field)project_name=project_name//' [field]'
         if(patch_local)project_name=project_name//' [patch local]'
         if(len(light)>0)project_name=project_name//' ['//light//' light]'

@@ -38,7 +38,7 @@ module studio_mcp_view
     use studio_viewport_camera, only: viewport_camera, workspace_view_bounds, prepare_camera, &
         live_yaw_offset, live_pitch_offset, wrap_view_angle, viewport_zoom_range,world_camera_angles,camera_projection, &
         viewport_orientation,camera_keys,grid_plane_names,set_camera_reference,set_viewport_orientation,set_grid_plane, &
-        look_normal_to_frame,sync_viewport_orientation
+        look_normal_to_frame,sync_viewport_orientation,set_viewport_lens,get_viewport_lens
     use studio_project_tree, only: scene_filter_all,scene_filter_geometry,scene_filter_multipatches,scene_filter_meshes, &
         scene_filter_hidden,scene_filter_stale,scene_filter_curves,scene_filter_surfaces,scene_filter_volumes
     implicit none(type, external)
@@ -492,17 +492,25 @@ contains
     end subroutine inspect_view
 
     subroutine set_camera(s,args,result,error)
-        type(studio_t),intent(inout) :: s
+        use studio_mcp_arguments, only: vector_arg
+        type(studio_t),intent(inout),target :: s
         type(QJsonObject),intent(in) :: args
         type(QJsonObject),intent(inout) :: result
         character(:),allocatable,intent(out) :: error
         real(dp) :: yaw,pitch,zoom,pan(2),degrees,limits(2)
-        logical :: angles
-        integer :: reference,preset
+        logical :: angles,pose
+        logical,allocatable :: perspective
+        real(dp),allocatable :: sensor,focal,fov,eye(:),target(:),up(:)
+        integer :: reference,preset,projection
         character(14),parameter :: presets(*)=[character(14)::camera_keys,'normal_to_grid']
 
-        error='Supply a preset, reference, yaw_degrees, pitch_degrees, zoom, pan_x or pan_y.'
-        if(.not.only_fields(args,'|preset|reference|yaw_degrees|pitch_degrees|zoom|pan_x|pan_y|').or.args%isEmpty())return
+        error='Supply a projection, lens, pose, orientation, zoom or pan.'
+        if(.not.only_fields(args,'|preset|reference|yaw_degrees|pitch_degrees|zoom|pan_x|pan_y|'// &
+            'projection|sensor_width_mm|focal_length_mm|fov_degrees|eye|target|up|').or.args%isEmpty())return
+        projection=workspace_choice(args,'projection',[character(12)::'orthographic','perspective'])
+        error='Choose orthographic or perspective projection.'
+        if(projection<0)return
+        if(projection>0)perspective=projection==2
         reference=workspace_choice(args,'reference',[character(7)::'world','working'])
         preset=workspace_choice(args,'preset',presets)
         error='Choose a listed camera preset and a world or working reference.'
@@ -512,9 +520,29 @@ contains
         if(angles.and.(preset/=0.or.reference==2))return
         error='Normal to grid uses the working grid.'
         if(preset==size(presets).and.reference==1)return
+        pose=args%contains('eye').or.args%contains('target').or.args%contains('up')
+        if(pose)then
+            error='Give eye, target and up as three World vectors without a preset, reference or angles.'
+            if(angles.or.reference/=0.or.preset/=0)return
+            allocate(eye(3),target(3),up(3))
+            if(.not.vector_arg(args,'eye',eye))return
+            if(.not.vector_arg(args,'target',target))return
+            if(.not.vector_arg(args,'up',up))return
+        end if
+        error='Give finite numeric lens settings.'
+        if(args%contains('sensor_width_mm'))then
+            allocate(sensor)
+            if(.not.number_arg(args,'sensor_width_mm',sensor))return
+        end if
+        if(args%contains('focal_length_mm'))then
+            allocate(focal)
+            if(.not.number_arg(args,'focal_length_mm',focal))return
+        end if
+        if(args%contains('fov_degrees'))then
+            allocate(fov)
+            if(.not.number_arg(args,'fov_degrees',fov))return
+        end if
         call world_camera_angles(s,yaw,pitch)
-        zoom=s%zoom
-        pan=[s%pan_x,s%pan_y]
         if(args%contains('yaw_degrees'))then
             error='Camera yaw must be a finite angle in degrees.'
             if(.not.number_arg(args,'yaw_degrees',degrees))return
@@ -538,6 +566,10 @@ contains
         if(args%contains('pan_y'))then
             if(.not.number_arg(args,'pan_y',pan(2)))return
         end if
+        if(projection/=0.or.pose.or.allocated(sensor).or.allocated(focal).or.allocated(fov))then
+            call set_viewport_lens(s,error,perspective,sensor,focal,fov,eye,target,up)
+            if(len(error)>0)return
+        end if
         if(reference/=0)call set_camera_reference(s,reference==2)
         if(angles)then
             s%camera_frame=world_frame
@@ -549,9 +581,9 @@ contains
         else if(preset>0)then
             call set_viewport_orientation(s,preset)
         end if
-        s%zoom=zoom
-        s%pan_x=pan(1)
-        s%pan_y=pan(2)
+        if(args%contains('zoom'))s%zoom=zoom
+        if(args%contains('pan_x'))s%pan_x=pan(1)
+        if(args%contains('pan_y'))s%pan_y=pan(2)
         call s%surface%update()
         call describe_view(s,result)
         error=''
@@ -1104,8 +1136,18 @@ contains
         type(coordinate_frame) :: section_frame
         real(dp) :: yaw,pitch,basis(3,3),offset
         integer :: preset,section
+        logical :: perspective
+        real(dp) :: sensor,focal,fov,eye(3),target(3),up(3)
 
         view=QJsonObject()
+        call get_viewport_lens(s,perspective,sensor,focal,fov,eye,target,up)
+        call view%insert('projection',trim(merge('perspective ','orthographic',perspective)))
+        call view%insert('sensor_width_mm',sensor)
+        call view%insert('focal_length_mm',focal)
+        call view%insert('fov_degrees',fov)
+        call insert_numbers(view,'eye',eye)
+        call insert_numbers(view,'target',target)
+        call insert_numbers(view,'up',up)
         call world_camera_angles(s,yaw,pitch)
         call view%insert('yaw_degrees',modulo(yaw/radians_per_degree,360.0_dp))
         call view%insert('pitch_degrees',pitch/radians_per_degree)

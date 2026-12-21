@@ -1,4 +1,5 @@
 module studio_viewport_mesh
+    use forcad_camera, only: camera_visible,clip_projected_polygon
     use forcad_utils, only: mesh_quad_nodes=>quad_perimeter
     use forcad_raster, only: projected_face_hit,projected_face_light
     use forcad, only: coordinate_frame
@@ -17,8 +18,8 @@ module studio_viewport_mesh
     use studio_viewport_camera, only: viewport_camera, prepare_camera, workspace_view_hit, mesh_drawable, mesh_volume_limits, &
         rotate_for_view,project_vertex,project_mesh_vertices,project_viewport_box,viewport_clip_intersects,viewport_thread_count
     use studio_viewport_primitives, only: screen_quad, project_points, draw_dot, paint_tensor_lines, volume_face_front, &
-        nearest_curve_parameter, preview_transform
-    use studio_mesh_section, only: mesh_section_face, build_mesh_section, mesh_boundary_cells, mesh_hex_faces
+        nearest_curve_parameter, preview_transform,draw_projected_path
+    use studio_mesh_section, only: mesh_section_face, build_mesh_section, mesh_boundary_cells, mesh_hex_faces,projected_front
     implicit none(type, external)
     private
 
@@ -101,7 +102,10 @@ contains
                         a=project_vertex(camera,patch%points(:,first))
                         b=project_vertex(camera,patch%points(:,last))
                         p=project_vertex(camera,patch%points(:,mid))
-                        if(mod(n(axis),2)==0)p=0.5_dp*(p+project_vertex(camera,patch%points(:,mid+stride(axis))))
+                        if(mod(n(axis),2)==0)then
+                            p=project_vertex(camera,0.5_dp*(patch%points(:,mid)+patch%points(:,mid+stride(axis))))
+                        end if
+                        if(.not.camera_visible(camera,p(3)))cycle
                         if(any(p(:2)<bounds(:2)).or.any(p(:2)>bounds(3:)))cycle
                         if(norm2(a(:2)-p(:2))+norm2(b(:2)-p(:2))<24)cycle
                         offset=p(:2)-center
@@ -212,8 +216,13 @@ contains
         if(section_axis>0)then
             section_normal=frame%axes(:,3)
             if(s%section%positive)section_normal=-section_normal
-            section_normal=rotate_for_view(camera,section_normal)
-            section_front=section_normal(3)>0.0_dp
+            if(camera%distance>0)then
+                position=camera%center+camera%distance*camera%basis(3,:)
+                section_front=dot_product(position-(frame%origin+frame%axes(:,3)*section_coordinate),section_normal)>0
+            else
+                section_normal=rotate_for_view(camera,section_normal)
+                section_front=section_normal(3)>0.0_dp
+            end if
         end if
         part_count=0
         allocate(visible(studio_mesh_count(s)))
@@ -272,7 +281,7 @@ contains
                     world=mesh_world_points(s,piece,transform)
                     call project_points(s,camera,projected%points,world)
                     call build_mesh_section(world,projected%points,piece%cells,counts,lower,upper, &
-                        frame,section_coordinate,s%section%positive,section_front,projected%section_faces)
+                        frame,section_coordinate,s%section%positive,section_front,projected%section_faces,camera)
                 else
                     dimensions=size(piece%points,2)
                     y_column=min(dimensions,2)
@@ -432,7 +441,8 @@ contains
         end if
     end function mesh_world_points
 
-    subroutine paint_mesh_layer_guides(painter,s,parts,navigating)
+    subroutine paint_mesh_layer_guides(camera,painter,s,parts,navigating)
+        type(viewport_camera),intent(in) :: camera
         type(QPainter), intent(inout) :: painter
         type(studio_t), intent(in) :: s
         type(projected_mesh_part), intent(in) :: parts(:)
@@ -449,13 +459,14 @@ contains
             associate(part=>parts(i))
                 if(s%document%meshes(part%mesh)%kind/=3)cycle
                 if(all(part%lower==0).and.all(part%upper==part%counts-1))cycle
-                call paint_tensor_lines(painter,part%points,part%counts,[.true.,.true.,.true.],1,boundary_only=.true.)
+                call paint_tensor_lines(painter,part%points,part%counts,[.true.,.true.,.true.],1,boundary_only=.true.,camera=camera)
             end associate
         end do
         call painter%restore()
     end subroutine paint_mesh_layer_guides
 
-    subroutine paint_mesh_details(painter,s,parts,navigating,source_selected)
+    subroutine paint_mesh_details(camera,painter,s,parts,navigating,source_selected)
+        type(viewport_camera),intent(in) :: camera
         type(QPainter), intent(inout) :: painter
         type(studio_t), intent(in) :: s
         type(projected_mesh_part), intent(in) :: parts(:)
@@ -506,36 +517,37 @@ contains
                     if(kind==3.and.s%mesh_view==mesh_lattice.and..not.preview)then
                         call painter%setPen(QPen(QColor(228,168,92,merge(103,70,selected)),0.8_dp))
                         call paint_tensor_lines(painter,points,counts,[.true.,.true.,.true.], &
-                            maxval(counts),boundary_only=.false.)
+                            maxval(counts),boundary_only=.false.,camera=camera)
                     end if
                     if(s%mesh_shaded.and.kind>1.and..not.wireframe)cycle
                     if(preview)then
                         if(kind==3)then
-                            call paint_mesh_perimeter(painter,points,counts,lower,upper,kind,straight_preview_tolerance)
+                            call paint_mesh_perimeter(camera,painter,points,counts,lower,upper,kind,straight_preview_tolerance)
                         else
-                            call paint_mesh_perimeter(painter,points,counts,[0,0,0],counts-1,kind,straight_preview_tolerance)
+                            call paint_mesh_perimeter(camera,painter,points,counts,[0,0,0],counts-1,kind,straight_preview_tolerance)
                         end if
                     else
                         if(wireframe.and.kind==3)then
                             call painter%setPen(shared_edge)
-                            call paint_mesh_perimeter(painter,points,counts,lower,upper,kind,straight_grid_tolerance)
+                            call paint_mesh_perimeter(camera,painter,points,counts,lower,upper,kind,straight_grid_tolerance)
                             call painter%setPen(wire)
                         else if(new_mesh.or.kind==1.or.s%mesh_view==mesh_lattice)then
                             call painter%setPen(wire)
                         end if
                         select case(kind)
                         case(1)
-                            call painter%drawPolyline(points(1,:),points(2,:))
+                            call draw_projected_path(painter,camera,points)
                             marker=QPen(QColor(255,231,181,alpha),1.3_dp)
                             call painter%setPen(marker)
                             call painter%setBrush(QColor('#172732'))
                             do node=1,size(points,2)
+                                if(.not.camera_visible(camera,points(3,node)))cycle
                                 call draw_dot(painter,points(:2,node),merge(3.2_dp,2.7_dp,selected))
                             end do
                         case(2)
-                            call paint_mesh_grid(painter,points,counts,[0,0,0],counts-1,kind,wireframe)
+                            call paint_mesh_grid(camera,painter,points,counts,[0,0,0],counts-1,kind,wireframe)
                         case(3)
-                            call paint_mesh_grid(painter,points,counts,lower,upper,kind,wireframe)
+                            call paint_mesh_grid(camera,painter,points,counts,lower,upper,kind,wireframe)
                         case default
                             cycle
                         end select
@@ -543,7 +555,7 @@ contains
                     if(all(s%canvas_gesture%viewport_mesh_hover(:2)==[part%mesh,part%part]))then
                         cell=s%canvas_gesture%viewport_mesh_hover(3)
                         if(cell>=1.and.cell<=size(mesh%parts(part%part)%cells,1))then
-                            call paint_mesh_cell(painter,points,counts,mesh%parts(part%part)%cells(cell,:), &
+                            call paint_mesh_cell(camera,painter,points,counts,mesh%parts(part%part)%cells(cell,:), &
                                 kind,lower,upper,wireframe,hovered=.true.)
                         end if
                     end if
@@ -554,14 +566,14 @@ contains
                                 if(target%category/=selection_mesh.or.target%id/=part%mesh.or.target%part/=part%part)cycle
                                 cell=target%item
                                 if(cell<1.or.cell>size(mesh%parts(part%part)%cells,1))cycle
-                                call paint_mesh_cell(painter,points,counts,mesh%parts(part%part)%cells(cell,:), &
+                                call paint_mesh_cell(camera,painter,points,counts,mesh%parts(part%part)%cells(cell,:), &
                                     kind,lower,upper,wireframe)
                             end associate
                         end do
                     else if(part%part==s%mesh_cell(1))then
                         cell=s%mesh_cell(2)
                         if(cell<1.or.cell>size(mesh%parts(part%part)%cells,1))cycle
-                        call paint_mesh_cell(painter,points,counts,mesh%parts(part%part)%cells(cell,:),kind,lower,upper,wireframe)
+                        call paint_mesh_cell(camera,painter,points,counts,mesh%parts(part%part)%cells(cell,:),kind,lower,upper,wireframe)
                     end if
                 end associate
             end associate
@@ -569,7 +581,8 @@ contains
         call painter%restore()
     end subroutine paint_mesh_details
 
-    subroutine paint_mesh_cell(painter,points,counts,nodes,kind,lower,upper,wireframe,hovered)
+    subroutine paint_mesh_cell(camera,painter,points,counts,nodes,kind,lower,upper,wireframe,hovered)
+        type(viewport_camera),intent(in) :: camera
         type(QPainter), intent(inout) :: painter
         real(dp), intent(in) :: points(:,:)
         integer, intent(in) :: counts(3),nodes(:),kind,lower(3),upper(3)
@@ -594,29 +607,42 @@ contains
         case(1)
             if(.not.hover)then
                 call painter%setPen(QPen(QColor(146,77,187,238),7.0_dp))
-                call painter%drawLine(points(1,nodes(1)),points(2,nodes(1)),points(1,nodes(2)),points(2,nodes(2)))
+                call draw_projected_path(painter,camera,points(:,nodes(:2)))
                 call painter%setPen(QPen(outline,3.0_dp))
             end if
-            call painter%drawLine(points(1,nodes(1)),points(2,nodes(1)),points(1,nodes(2)),points(2,nodes(2)))
+            call draw_projected_path(painter,camera,points(:,nodes(:2)))
         case(2)
             face=nodes(mesh_quad_nodes)
-            call painter%drawPolygon(points(1,face),points(2,face))
+            call paint_face()
         case(3)
             do side=1,6
                 if(wireframe)then
                     face=nodes(mesh_hex_faces(:,side))
                 else
-                    if(.not.mesh_boundary_face(points,counts,nodes,side,lower,upper,face))cycle
+                    if(.not.mesh_boundary_face(camera,points,counts,nodes,side,lower,upper,face))cycle
                 end if
-                call painter%drawPolygon(points(1,face),points(2,face))
+                call paint_face()
             end do
         case default
             continue
         end select
         call painter%restore()
+    contains
+        subroutine paint_face()
+            real(dp) :: polygon(3,8)
+            integer :: count
+
+            if(camera%distance>0)then
+                call clip_projected_polygon(camera,points(:,face),polygon,count)
+                if(count>=3)call painter%drawPolygon(polygon(1,:count),polygon(2,:count))
+            else
+                call painter%drawPolygon(points(1,face),points(2,face))
+            end if
+        end subroutine
     end subroutine paint_mesh_cell
 
-    subroutine paint_mesh_perimeter(painter,points,counts,lower,upper,kind,tolerance)
+    subroutine paint_mesh_perimeter(camera,painter,points,counts,lower,upper,kind,tolerance)
+        type(viewport_camera),intent(in) :: camera
         type(QPainter), intent(inout) :: painter
         real(dp), intent(in) :: points(:,:)
         integer, intent(in) :: counts(3),lower(3),upper(3),kind
@@ -638,16 +664,23 @@ contains
                     b=b+1
                 end do
                 last=first+span(axis)*stride(axis)
-                call paint_mesh_stroke(painter,points,first,last,stride(axis),tolerance)
+                call paint_mesh_stroke(camera,painter,points,first,last,stride(axis),tolerance)
             end do
         end do
     end subroutine paint_mesh_perimeter
 
-    subroutine paint_mesh_stroke(painter,points,first,last,stride,tolerance)
+    subroutine paint_mesh_stroke(camera,painter,points,first,last,stride,tolerance)
+        type(viewport_camera),intent(in) :: camera
         type(QPainter), intent(inout) :: painter
         real(dp), intent(in) :: points(:,:),tolerance
         integer, intent(in) :: first,last,stride
 
+        if(camera%distance>0)then
+            if(.not.camera_visible(camera,maxval(points(3,first:last:stride))))then
+                call draw_projected_path(painter,camera,points(:,first:last:stride))
+                return
+            end if
+        end if
         if(straight_mesh_edge(points,first,last,stride,tolerance))then
             call painter%drawLine(points(1,first),points(2,first),points(1,last),points(2,last))
         else
@@ -681,7 +714,8 @@ contains
         straight=.true.
     end function straight_mesh_edge
 
-    logical function mesh_boundary_face(points,counts,nodes,side,lower,upper,face) result(visible)
+    logical function mesh_boundary_face(camera,points,counts,nodes,side,lower,upper,face) result(visible)
+        type(viewport_camera),intent(in) :: camera
         real(dp), intent(in) :: points(:,:)
         integer, intent(in) :: counts(3),nodes(:),side,lower(3),upper(3)
         integer, intent(out) :: face(4)
@@ -699,22 +733,18 @@ contains
             inward=nodes(1)
         end if
         if(mod((face(1)-1)/stride(axis),counts(axis))/=target)return
-        visible=mesh_face_front(points,face,inward)
+        visible=mesh_face_front(camera,points,face,inward)
     end function mesh_boundary_face
 
-    pure logical function mesh_face_front(points,face,inward) result(visible)
+    pure logical function mesh_face_front(camera,points,face,inward) result(visible)
+        type(viewport_camera),intent(in) :: camera
         real(dp),intent(in) :: points(:,:)
         integer,intent(in) :: face(4),inward
-        real(dp) :: a(3),b(3),c(3),normal(3)
-
-        a=points(:,face(2))-points(:,face(1))
-        b=points(:,face(4))-points(:,face(1))
-        c=points(:,inward)-points(:,face(1))
-        normal=[a(2)*b(3)-a(3)*b(2),a(3)*b(1)-a(1)*b(3),a(1)*b(2)-a(2)*b(1)]
-        visible=normal(3)*dot_product(normal,c)<0.0_dp
+        visible=projected_front(points(:,face(1)),points(:,face(2)),points(:,face(4)),points(:,inward),camera)
     end function mesh_face_front
 
-    subroutine paint_mesh_grid(painter,points,counts,lower,upper,kind,wireframe)
+    subroutine paint_mesh_grid(camera,painter,points,counts,lower,upper,kind,wireframe)
+        type(viewport_camera),intent(in) :: camera
         type(QPainter), intent(inout) :: painter
         real(dp), intent(in) :: points(:,:)
         integer, intent(in) :: counts(3),lower(3),upper(3),kind
@@ -729,7 +759,7 @@ contains
         border=merge(1,0,wireframe.and.kind==3)
         do side=merge(5,1,kind==2),merge(5,6,kind==2)
             front=.true.
-            if(kind==3)front=volume_face_front(points,counts,side,lower,upper)
+            if(kind==3)front=volume_face_front(camera,points,counts,side,lower,upper)
             if(.not.front.and..not.wireframe)cycle
             spacing=merge(3.0_dp,5.0_dp,front)
             normal=(side+1)/2
@@ -751,9 +781,9 @@ contains
                     first=base+i*stride(across)
                     last=first+span(along)*stride(along)
                     if(wireframe)then
-                        call paint_mesh_stroke(painter,points,first,last,stride(along),straight_grid_tolerance)
+                        call paint_mesh_stroke(camera,painter,points,first,last,stride(along),straight_grid_tolerance)
                     else
-                        call painter%drawPolyline(points(1,first:last:stride(along)),points(2,first:last:stride(along)))
+                        call draw_projected_path(painter,camera,points(:,first:last:stride(along)))
                     end if
                 end do
             end do
@@ -799,13 +829,15 @@ contains
             if(require_opaque.and.kind==1)cycle
             radius=merge(mesh_line_pick_radius,0.0_dp,kind==1)
             associate(points=>parts(k)%points,counts=>parts(k)%counts,lower=>parts(k)%lower,upper=>parts(k)%upper)
-                if(any(click<minval(points(:2,:),dim=2)-radius))cycle
-                if(any(click>maxval(points(:2,:),dim=2)+radius))cycle
+                if(camera%distance<=0.or.camera_visible(camera,maxval(points(3,:))))then
+                    if(any(click<minval(points(:2,:),dim=2)-radius))cycle
+                    if(any(click>maxval(points(:2,:),dim=2)+radius))cycle
+                end if
                 if(allocated(parts(k)%section_faces))then
                     do i=1,size(parts(k)%section_faces)
                         associate(clipped=>parts(k)%section_faces(i))
                             if(.not.clipped%front)cycle
-                            if(.not.mesh_face_hit(clipped%points(:,:clipped%count),click,depth))cycle
+                            if(.not.mesh_face_hit(camera,clipped%points(:,:clipped%count),click,depth))cycle
                             distance=0.0_dp
                             c=clipped%cell
                             call offer_hit(clipped%side)
@@ -817,13 +849,13 @@ contains
                     select case(kind)
                     case(1)
                         do c=1,size(cells,1)
-                            call nearest_curve_parameter(points(:,cells(c,:)),click,parameter,hit,distance,depth)
+                            call nearest_curve_parameter(camera,points(:,cells(c,:)),click,parameter,hit,distance,depth)
                             if(hit.and.distance<=radius**2)call offer_hit(0)
                         end do
                     case(2)
                         do c=1,size(cells,1)
                             vertices=cells(c,mesh_quad_nodes)
-                            if(mesh_face_hit(points(:,vertices),click,depth))then
+                            if(mesh_face_hit(camera,points(:,vertices),click,depth))then
                                 distance=0.0_dp
                                 call offer_hit(0)
                             end if
@@ -831,7 +863,7 @@ contains
                     case(3)
                         do side=1,6
                             if(.not.s%mesh_shaded)then
-                                if(.not.volume_face_front(points,counts,side,lower,upper))cycle
+                                if(.not.volume_face_front(camera,points,counts,side,lower,upper))cycle
                             end if
                             call mesh_boundary_cells(counts,lower,upper,side,base,step,extent)
                             do j=0,extent(2)-1
@@ -840,8 +872,8 @@ contains
                                     if(require_opaque.and.s%mesh_view==mesh_lattice)then
                                         if(.not.mesh_cell_in_selection(s,id,p,c))cycle
                                     end if
-                                    if(.not.mesh_boundary_face(points,counts,cells(c,:),side,lower,upper,vertices))cycle
-                                    if(.not.mesh_face_hit(points(:,vertices),click,depth))cycle
+                                    if(.not.mesh_boundary_face(camera,points,counts,cells(c,:),side,lower,upper,vertices))cycle
+                                    if(.not.mesh_face_hit(camera,points(:,vertices),click,depth))cycle
                                     distance=0.0_dp
                                     call offer_hit(side)
                                 end do
@@ -870,15 +902,17 @@ contains
         end subroutine offer_hit
     end subroutine pick_mesh_cell
 
-    logical function mesh_face_hit(vertices,click,depth) result(hit)
+    logical function mesh_face_hit(camera,vertices,click,depth) result(hit)
+        type(viewport_camera),intent(in) :: camera
         real(dp), intent(in) :: vertices(:,:),click(2)
         real(dp), intent(out) :: depth
         real(dp) :: weights(size(vertices,2))
 
-        call projected_face_hit(vertices,click,weights,depth,hit)
+        call projected_face_hit(vertices,click,weights,depth,hit,camera=camera)
     end function mesh_face_hit
 
-    subroutine add_mesh_faces(quads,used,s,part,part_index,selected,preview,spacing,canvas,bounds)
+    subroutine add_mesh_faces(camera,quads,used,s,part,part_index,selected,preview,spacing,canvas,bounds)
+        type(viewport_camera),intent(in) :: camera
         type(screen_quad), intent(inout) :: quads(:)
         integer, intent(inout) :: used
         type(studio_t), intent(in) :: s
@@ -904,7 +938,7 @@ contains
             if(preview.and.mesh%kind>=2)then
                 jump=mesh_overview_stride(part,spacing)
                 if(any(jump>1))then
-                    call append_mesh_overview(quads,used,part,part_index,mesh%kind,selected,jump,clip,clip_faces)
+                    call append_mesh_overview(camera,quads,used,part,part_index,mesh%kind,selected,jump,clip,clip_faces)
                     return
                 end if
             end if
@@ -914,7 +948,7 @@ contains
                     do cell=1,size(cells,1)
                         vertices=cells(cell,mesh_quad_nodes)
                         if(clip_faces)then
-                            if(.not.mesh_quad_on_screen(points,vertices,clip))cycle
+                            if(.not.mesh_quad_on_screen(camera,points,vertices,clip))cycle
                         end if
                         used=used+1
                         quads(used)=screen_quad(vertices,0,0,0.25_dp*sum(points(3,vertices)),selected,part_index,cell)
@@ -925,10 +959,10 @@ contains
                         do j=0,extent(2)-1
                             do i=0,extent(1)-1
                                 cell=base+i*step(1)+j*step(2)
-                                if(.not.mesh_boundary_face(points,part%counts,cells(cell,:),side, &
+                                if(.not.mesh_boundary_face(camera,points,part%counts,cells(cell,:),side, &
                                     part%lower,part%upper,vertices))cycle
                                 if(clip_faces)then
-                                    if(.not.mesh_quad_on_screen(points,vertices,clip))cycle
+                                    if(.not.mesh_quad_on_screen(camera,points,vertices,clip))cycle
                                 end if
                                 used=used+1
                                 quads(used)=screen_quad(vertices,side,0,0.25_dp*sum(points(3,vertices)), &
@@ -943,10 +977,17 @@ contains
         end associate
     end subroutine add_mesh_faces
 
-    pure logical function mesh_quad_on_screen(points,face,clip) result(visible)
+    pure logical function mesh_quad_on_screen(camera,points,face,clip) result(visible)
+        type(viewport_camera),intent(in) :: camera
         real(dp),intent(in) :: points(:,:),clip(4)
         integer,intent(in) :: face(4)
 
+        if(camera%distance>0)then
+            if(.not.camera_visible(camera,maxval(points(3,face))))then
+                visible=camera_visible(camera,minval(points(3,face)))
+                return
+            end if
+        end if
         visible=maxval(points(1,face))>=clip(1).and.minval(points(1,face))<=clip(3).and. &
             maxval(points(2,face))>=clip(2).and.minval(points(2,face))<=clip(4)
     end function mesh_quad_on_screen
@@ -974,7 +1015,8 @@ contains
         end do
     end function mesh_overview_stride
 
-    subroutine append_mesh_overview(quads,used,part,part_index,kind,selected,jump,clip,clip_faces)
+    subroutine append_mesh_overview(camera,quads,used,part,part_index,kind,selected,jump,clip,clip_faces)
+        type(viewport_camera),intent(in) :: camera
         type(screen_quad),intent(inout) :: quads(:)
         integer,intent(inout) :: used
         type(projected_mesh_part),intent(in) :: part
@@ -1003,10 +1045,10 @@ contains
                     start=base+i*stride(along)+j*stride(across)
                     face=start+[0,a,a+b,b]
                     if(clip_faces)then
-                        if(.not.mesh_quad_on_screen(part%points,face,clip))cycle
+                        if(.not.mesh_quad_on_screen(camera,part%points,face,clip))cycle
                     end if
                     if(kind==3)then
-                        if(.not.mesh_face_front(part%points,face,start+inward))cycle
+                        if(.not.mesh_face_front(camera,part%points,face,start+inward))cycle
                     end if
                     used=used+1
                     quads(used)=screen_quad(face,side,0,0.25_dp*sum(part%points(3,face)),selected,part_index,0)
@@ -1015,17 +1057,19 @@ contains
         end do
     end subroutine append_mesh_overview
 
-    function mesh_face_color(points,vertices,scale,selected,picked,opacity,source_rgb) result(color)
+    function mesh_face_color(camera,points,vertices,scale,selected,picked,opacity,source_rgb) result(color)
+        type(viewport_camera),intent(in) :: camera
         integer,intent(in) :: source_rgb(3)
         real(dp), intent(in) :: points(:,:),scale
         integer, intent(in) :: vertices(4),opacity
         logical, intent(in) :: selected,picked
         type(QColor) :: color
 
-        color=lit_mesh_color(projected_face_light(points,vertices,scale),selected,picked,opacity,.false.,source_rgb)
+        color=lit_mesh_color(projected_face_light(points,vertices,scale,camera=camera),selected,picked,opacity,.false.,source_rgb)
     end function mesh_face_color
 
-    function mesh_section_color(face,scale,selected,picked,opacity,source_rgb) result(color)
+    function mesh_section_color(camera,face,scale,selected,picked,opacity,source_rgb) result(color)
+        type(viewport_camera),intent(in) :: camera
         integer,intent(in) :: source_rgb(3)
         type(mesh_section_face), intent(in) :: face
         real(dp), intent(in) :: scale
@@ -1033,7 +1077,7 @@ contains
         logical, intent(in) :: selected,picked
         type(QColor) :: color
 
-        color=lit_mesh_color(projected_face_light(face%points,[1,2,3,face%count],scale),selected,picked,opacity,face%side==0,source_rgb)
+        color=lit_mesh_color(projected_face_light(face%points,[1,2,3,face%count],scale,camera=camera),selected,picked,opacity,face%side==0,source_rgb)
     end function mesh_section_color
 
     function lit_mesh_color(light,selected,picked,opacity,cap,source_rgb) result(color)

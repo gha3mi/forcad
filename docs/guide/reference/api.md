@@ -91,6 +91,38 @@ See [Evaluate a surface point and its tangents](../fortran/evaluate-a-surface.ht
 | `assemble_sensitivities` | Patch-local derivatives combined for independent multipatch controls and log weights | [Length gradient at a shared control](../fortran/shared-control-sensitivity.html), [volume gradients at a shared face](../fortran/shared-face-volume-sensitivity.html) |
 | `cmp_elem(shared=.true.)` / `interface_quadrature` | Global element connectivity / paired interface parameters and integration weights | [Solve across two volumes and verify face flux](../iga/solve-two-volumes-poisson.html) |
 
+## Project a point and recover its position
+
+This example uses an 800 × 600 viewport, a 36 mm sensor and a 50 mm lens. The printed distance should be close to zero.
+
+```fortran
+program camera_point
+    use iso_fortran_env, only: dp => real64
+    use forcad_camera, only: viewport_camera, camera_pose, configure_perspective, &
+        project_vertex, camera_visible, camera_ray
+    implicit none
+
+    type(viewport_camera) :: cam
+    real(dp) :: distance, p(3), screen(3), origin(3), ray(3)
+    logical :: ok
+
+    cam%center = [0, 0, 0]
+    cam%screen = [400, 300]
+    call camera_pose([3,4,12]*1.0_dp, cam%center, [0,0,1]*1.0_dp, cam%basis, distance, ok)
+    if (.not. ok) error stop "Invalid camera pose"
+    call configure_perspective(cam, distance, 800.0_dp, 36.0_dp, 50.0_dp, ok)
+    if (.not. ok) error stop "Invalid lens"
+
+    p = [1, 0, 2]
+    screen = project_vertex(cam, p)
+    if (.not. camera_visible(cam, screen(3))) error stop "Behind the near plane"
+    call camera_ray(cam, screen(:2), origin, ray)
+    print *, norm2(origin + screen(3)*ray - p)
+end program
+```
+
+Screen Y increases downward. Depth is measured from the target plane toward the eye in model units. The ray starts on that plane and advances by one depth unit per step. For orthographic projection, set `cam%scale` in pixels per model unit and omit `configure_perspective`.
+
 ## Texture a quad grid
 
 `forcad_raster` takes decoded RGB pixels in `(column, row)` order, starting at the top left. Each integer holds `0x00RRGGBB`. Prepare each image once and pass its one-based index to `bind_texture`. Several grids can share the same image array.
@@ -134,7 +166,7 @@ call bind_texture(binding, 1, raster_mapping(projection=projection_cylindrical, 
     scale=[0.25_real64, 20.0_real64]), [2,2])
 ```
 
-The other choices are `projection_planar`, `projection_spherical`, `projection_box` and `projection_triplanar`. Supply `origin` and orthonormal `x` and `y` axes for a local frame. Pass the orthographic camera to `bind_texture` for projected points. `projection_lengths(projection)` identifies the tile axes measured in model units. See [texture placement](studio.html#map-a-texture) for orientation and scale.
+The other choices are `projection_planar`, `projection_spherical`, `projection_box` and `projection_triplanar`. Supply `origin` and orthonormal `x` and `y` axes for a local frame. For perspective, pass the same `camera=cam` to `buffer%initialize`, `bind_texture` and `grid_lighting`. `projection_lengths(projection)` identifies the tile axes measured in model units. See [texture placement](studio.html#map-a-texture) for orientation and scale.
 
 To attach a planar texture to a patch, import `coordinate_frame` from `forcad_utils` and `patch_texture_frame` and `projection_planar` from `forcad_raster`. Declare `type(coordinate_frame) :: placement` and `logical :: ok`. In the quad example above, move the binding call below the grid initialization and replace it with
 

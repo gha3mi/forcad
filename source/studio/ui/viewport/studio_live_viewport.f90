@@ -1,5 +1,6 @@
 ! Project the session's native patch samples into one Qt viewport.
 module studio_live_viewport
+    use forcad_camera, only: camera_visible,clip_projected_segment,clip_projected_polygon,camera_ray
     use, intrinsic :: iso_fortran_env, only: int64
     use forcad_utils, only: quad_grid_offsets
     use studio_ruler_extract,only: ruler_current
@@ -22,7 +23,8 @@ module studio_live_viewport
         workspace_view_hit, prepare_camera, projected_selection_bounds, rotate_for_view, project_vertex, fit_mesh_selection, fit_around_panels, &
         fit_framed_scene_in_clear_area, zoom_live_viewport, reset_live_viewport_zoom, frame_workspace_scene, live_viewport_point, &
         viewport_sample_count,viewport_navigation_active
-    use studio_viewport_primitives, only: project_points, preview_transform, draw_dot, paint_tensor_lines,append_tensor_path,volume_face_front
+    use studio_viewport_primitives, only: project_points, preview_transform, draw_dot, paint_tensor_lines,append_tensor_path,volume_face_front, &
+        draw_projected_path
     use studio_viewport_scene, only: projected_patch, project_scene, has_slice, show_volume_slice, active_patch_visible, &
         projected_control_patch,project_selected_controls,project_shared_controls,viewport_control_position,project_control_dependencies, &
         pick_scene_patch, pick_live_viewport,opaque_patch_depth, begin_live_control_drag, update_live_control_drag, viewport_feature_text, &
@@ -185,7 +187,7 @@ contains
         if(s%viewport_style==viewport_wireframe.or.viewport_sample_count(s)==1)then
             call painter%setRenderHint(QPainter_Antialiasing,.false.)
         end if
-        if(s%mesh_view==mesh_layer)call paint_mesh_layer_guides(painter,s,mesh_parts,navigating=navigating)
+        if(s%mesh_view==mesh_layer)call paint_mesh_layer_guides(camera,painter,s,mesh_parts,navigating=navigating)
         if(present(stages))call system_clock(start)
         call paint_viewport_geometry(painter,s,camera,objects,mesh_parts,nint(width),nint(height),mesh_coverage,navigating, &
             display_quads,stages,radiance)
@@ -198,17 +200,17 @@ contains
             workload%display_quads=display_quads
         end if
         do object=1,size(objects)
-            if(show_guides(object))call paint_scene_lines(painter,s,objects(object))
+            if(show_guides(object))call paint_scene_lines(camera,painter,s,objects(object))
         end do
         if(s%physical_knots.and..not.s%mesh_only)call paint_physical_knot_grid(painter,s,camera,objects,preview,show_guides)
-        call paint_mesh_details(painter,s,mesh_parts,navigating=navigating,source_selected=mesh_sources_selected)
-        if(.not.s%mesh_only.and.s%selected_multipatch>0)call paint_interfaces(painter,s,objects,show_guides,paths)
-        if(allocated(s%refinement_preview_patches))call paint_refinement_preview(painter,s,objects,show_guides)
+        call paint_mesh_details(camera,painter,s,mesh_parts,navigating=navigating,source_selected=mesh_sources_selected)
+        if(.not.s%mesh_only.and.s%selected_multipatch>0)call paint_interfaces(camera,painter,s,objects,show_guides,paths)
+        if(allocated(s%refinement_preview_patches))call paint_refinement_preview(camera,painter,s,objects,show_guides)
         call painter%restore()
 
         if (active_visible.and.dimension==3.and.has_slice(s,counts).and.show_volume_slice(s)) then
             call project_points(s,camera,slice,s%live_slice,preview)
-            call paint_slice(painter,s,slice,[counts(1),counts(2),1])
+            call paint_slice(camera,painter,s,slice,[counts(1),counts(2),1])
         end if
         if(any(s%layers(3:4)).and..not.s%mesh_only)then
             call paint_control_guides(painter,s,camera,[0.0_dp,0.0_dp,width,height],preview,mesh_coverage,controls)
@@ -219,6 +221,7 @@ contains
             if(s%selected_multipatch==0)then
                 do point=1,size(controls,2)
                     if(point==s%selected_control)cycle
+                    if(.not.camera_visible(camera,controls(3,point)))cycle
                     if(control_in_selection(s,point))call draw_dot(painter,controls(:2,point),5.4_dp)
                 end do
             end if
@@ -228,20 +231,10 @@ contains
                     if(viewport_control_position(s,point,marker))then
                         marker=project_vertex(camera,marker)
                         call painter%setPen(QPen(QColor(119,218,211,160),1.3_dp,Qt_DotLine))
-                        call painter%drawLine(marker(1),marker(2),controls(1,point),controls(2,point))
+                        call draw_projected_path(painter,camera,reshape([marker,controls(:,point)],[3,2]))
                     end if
                 end if
-                if(s%control_dragging.and.s%control_snapped)then
-                    marker(1:2)=controls(:2,point)
-                    call painter%setPen(QPen(QColor('#b7f7d1'),1.9_dp))
-                    call painter%setBrush(QColor('#2ba980'))
-                    call painter%drawPolygon(marker(1)+[0.0_dp,8.0_dp,0.0_dp,-8.0_dp], &
-                        marker(2)+[-8.0_dp,0.0_dp,8.0_dp,0.0_dp])
-                else
-                    call painter%setPen(QPen(QColor(185,251,243),1.6_dp))
-                    call painter%setBrush(QColor(39,163,160))
-                    call draw_dot(painter,controls(:2,point),6.0_dp)
-                end if
+                if(camera_visible(camera,controls(3,point)))call paint_selected_control()
             end if
         end if
         call painter%restore()
@@ -250,6 +243,20 @@ contains
             stages%geometry=split-start-stages%raster
             stages%overlay=finish-split
         end if
+    contains
+        subroutine paint_selected_control()
+            if(s%control_dragging.and.s%control_snapped)then
+                marker(1:2)=controls(:2,point)
+                call painter%setPen(QPen(QColor('#b7f7d1'),1.9_dp))
+                call painter%setBrush(QColor('#2ba980'))
+                call painter%drawPolygon(marker(1)+[0.0_dp,8.0_dp,0.0_dp,-8.0_dp], &
+                    marker(2)+[-8.0_dp,0.0_dp,8.0_dp,0.0_dp])
+            else
+                call painter%setPen(QPen(QColor(185,251,243),1.6_dp))
+                call painter%setBrush(QColor(39,163,160))
+                call draw_dot(painter,controls(:2,point),6.0_dp)
+            end if
+        end subroutine
     end subroutine paint_live_viewport
 
     subroutine paint_probe_marker(painter,s,camera)
@@ -269,6 +276,7 @@ contains
         marker=s%live_probe%point
         if(transform_drag_matches(s))marker=preview_transform(s%transform_drag,marker)
         marker=project_vertex(camera,marker)
+        if(.not.camera_visible(camera,marker(3)))return
         call painter%save()
         call painter%setPen(QPen(QColor(13,43,53),1.8_dp))
         call painter%setBrush(QColor(247,252,255))
@@ -404,13 +412,18 @@ contains
             call painter%setBrush(QColor(0,0,0,0))
             if(op==revolve_operation)then
                 center=project_vertex(camera,t%frame%origin)
+                if(.not.camera_visible(camera,center(3)))return
                 call draw_dot(painter,center(:2),38.0_dp)
                 screen=center(:2)+38.0_dp*[cosd(t%amount),-sind(t%amount)]
             else
                 center=project_vertex(camera,t%anchor)
+                if(.not.camera_visible(camera,center(3)))return
                 distance=model_length(t%amount,s%document%model_unit,t%unit)
                 tip=project_vertex(camera,t%anchor+t%direction*distance)
+                if(.not.camera_visible(camera,tip(3)))return
                 direction=matmul(camera%basis(:2,:),t%direction)
+                if(camera%distance>0)direction=direction+(center(:2)-camera%screen)* &
+                    (dot_product(camera%basis(3,:),t%direction)/(camera%scale*camera%distance))
                 if(norm2(direction)<0.18_dp)direction=[0.0_dp,-1.0_dp]
                 screen=tip(:2)+sign(13.0_dp,t%amount)*direction/norm2(direction)
             end if
@@ -434,9 +447,9 @@ contains
                 if(.not.allocated(g%points))cycle
                 call project_points(s,camera,p,g%points)
                 if(size(p,2)==1)then
-                    call draw_dot(painter,p(:2,1),6.0_dp)
+                    if(camera_visible(camera,p(3,1)))call draw_dot(painter,p(:2,1),6.0_dp)
                 else
-                    call paint_tensor_lines(painter,p,g%counts,g%counts>1,3,.false.)
+                    call paint_tensor_lines(painter,p,g%counts,g%counts>1,3,.false.,camera=camera)
                 end if
             end associate
         end do
@@ -461,20 +474,20 @@ contains
                 rank=count(o%counts>1)
                 stride=[1,o%counts(1),product(o%counts(:2))]
                 call painter%setPen(QPen(QColor('#60d4e5'),1.2_dp))
-                call paint_tensor_lines(painter,p,o%counts,o%counts>1,3,.true.)
+                call paint_tensor_lines(painter,p,o%counts,o%counts>1,3,.true.,camera=camera)
                 if(allocated(o%sections))call paint_section_guides(painter,s,camera,o,rank)
                 if(allocated(o%trim_points))then
                     call painter%setPen(QPen(QColor('#ffcc77'),1.8_dp))
                     do j=1,size(o%trim_points,3)
                         call project_points(s,camera,markers,o%trim_points(:,:,j))
-                        call draw_dot(painter,markers(:2,1),3.0_dp)
-                        call draw_dot(painter,markers(:2,2),3.0_dp)
+                        if(camera_visible(camera,markers(3,1)))call draw_dot(painter,markers(:2,1),3.0_dp)
+                        if(camera_visible(camera,markers(3,2)))call draw_dot(painter,markers(:2,2),3.0_dp)
                     end do
                     call painter%setPen(QPen(QColor('#60d4e5'),1.2_dp))
                 end if
                 if(s%tool%command==0)then
                     mid=1+sum((o%counts/2)*stride)
-                    call painter%drawText(p(1,mid),p(2,mid)-5,trim(draft%names(i)))
+                    if(camera_visible(camera,p(3,mid)))call painter%drawText(p(1,mid),p(2,mid)-5,trim(draft%names(i)))
                 end if
                 do side=1,2*rank
                     tag=o%status(side)
@@ -500,12 +513,13 @@ contains
                                 k=6-axis-d
                                 if(pos(k)/=1.and.pos(k)/=o%counts(k))cycle
                             end if
-                            call painter%drawLine(p(1,j),p(2,j),p(1,j+stride(d)),p(2,j+stride(d)))
+                            call draw_projected_path(painter,camera,p(:,[j,j+stride(d)]))
                         end do
                     end do
                     pos=1+o%counts/2
                     pos(axis)=n
                     j=1+sum((pos-1)*stride)
+                    if(.not.camera_visible(camera,p(3,j)))cycle
                     call draw_dot(painter,p(:2,j),3.0_dp)
                     label=trim(draft%names(i))//' '//multipatch_side_label(rank,side)
                     if(o%side_sources(side)>0)then
@@ -538,14 +552,16 @@ contains
         call painter%setPen(QPen(QColor('#ffcc77'),1.8_dp))
         do i=1,size(outline%sections,3)
             call project_points(s,camera,points,outline%sections(:,:,i))
-            call paint_tensor_lines(painter,points,counts,counts>1,1,.true.)
+            call paint_tensor_lines(painter,points,counts,counts>1,1,.true.,camera=camera)
             if(outline%sweep)then
                 label=trim(sweep_labels(i))
             else
                 label=integer_text(i)
             end if
-            call draw_dot(painter,points(:2,1),2.5_dp)
-            call painter%drawText(points(1,1)+4,points(2,1)-5,label)
+            if(camera_visible(camera,points(3,1)))then
+                call draw_dot(painter,points(:2,1),2.5_dp)
+                call painter%drawText(points(1,1)+4,points(2,1)-5,label)
+            end if
             if(outline%sweep)cycle
             j=1+counts(1)/2
             call mark_direction(j,1,'+U')
@@ -560,6 +576,7 @@ contains
             integer,intent(in) :: tip,stride
             character(*),intent(in) :: label
             real(dp) :: edge(2),side(2),base(2),length
+            if(.not.camera_visible(camera,maxval(points(3,[tip,tip-stride]))))return
             edge=points(:2,tip)-points(:2,tip-stride)
             length=norm2(edge)
             if(length<1.0_dp)return
@@ -592,10 +609,13 @@ contains
         motion=viewport_navigation_active(s)
         device_scale=s%surface%devicePixelRatio()
         subdued=s%mesh_tool%active.and.s%feature_pick_mode/=pick_control_points.and..not.s%control_dragging
-        if(s%layers(3))call paint_control_nets(painter,patches,motion,device_scale==1.0_dp,subdued)
+        if(s%layers(3))call paint_control_nets(camera,painter,patches,motion,device_scale==1.0_dp,subdued)
         if(.not.s%layers(4))return
         call project_shared_controls(s,camera,patches,shared,shared_visible,preview)
-        call paint_control_points(painter,patches,clip,motion,device_scale,shared,shared_visible,subdued,s%shared_controls%copies)
+        if(camera%distance>0)then
+            where(shared(3,:)>camera%distance-camera%near)shared_visible=.false.
+        end if
+        call paint_control_points(camera,painter,patches,clip,motion,device_scale,shared,shared_visible,subdued,s%shared_controls%copies)
         if(s%control_dragging)call paint_control_dependencies(painter,s,camera,clip,shared_visible,mesh_coverage)
         if(size(shared_visible)>0)then
             if(s%surface_tool==1.and.allocated(s%selected_shared_controls))then
@@ -642,6 +662,7 @@ contains
                         index=patch_index(target%id,target%rank)
                         if(index==0.or.index==active)cycle
                         if(target%item<1.or.target%item>size(patches(index)%points,2))cycle
+                        if(.not.camera_visible(camera,patches(index)%points(3,target%item)))cycle
                         call draw_dot(painter,patches(index)%points(:2,target%item),5.4_dp)
                     end associate
                 end do
@@ -669,12 +690,14 @@ contains
         do i=1,size(visible)
             if(.not.visible(i))cycle
             if(any(points(:2,i)<clip(:2)-radius).or.any(points(:2,i)>clip(3:)+radius))cycle
+            if(.not.camera_visible(camera,points(3,i)))cycle
             call draw_dot(painter,points(:2,i),radius)
         end do
         call painter%restore()
     end subroutine paint_control_dependencies
 
-    subroutine paint_control_nets(painter,patches,motion,native_scale,subdued)
+    subroutine paint_control_nets(camera,painter,patches,motion,native_scale,subdued)
+        type(viewport_camera),intent(in) :: camera
         type(QPainter),intent(inout) :: painter
         type(projected_control_patch),intent(in) :: patches(:)
         logical,intent(in) :: motion,native_scale,subdued
@@ -699,10 +722,10 @@ contains
             associate(patch=>patches(i))
                 axes=[.true.,patch%kind>=2,patch%kind==3]
                 if(batched)then
-                    call append_tensor_path(path,patch%points,patch%counts,axes)
+                    call append_tensor_path(path,patch%points,patch%counts,axes,camera)
                     if(.not.motion)call flush_guide_path(painter,path,pen)
                 else
-                    call paint_tensor_lines(painter,patch%points,patch%counts,axes,maxval(patch%counts),boundary_only=.false.)
+                    call paint_tensor_lines(painter,patch%points,patch%counts,axes,maxval(patch%counts),boundary_only=.false.,camera=camera)
                 end if
             end associate
         end do
@@ -713,7 +736,8 @@ contains
         call painter%restore()
     end subroutine paint_control_nets
 
-    subroutine paint_control_points(painter,patches,clip,motion,device_scale,shared,shared_visible,subdued,shared_copies)
+    subroutine paint_control_points(camera,painter,patches,clip,motion,device_scale,shared,shared_visible,subdued,shared_copies)
+        type(viewport_camera),intent(in) :: camera
         type(QPainter),intent(inout) :: painter
         type(projected_control_patch),intent(in) :: patches(:)
         real(dp),intent(in) :: clip(4)
@@ -749,6 +773,7 @@ contains
             associate(patch=>patches(i))
                 if(allocated(patch%shared_ids))cycle
                 do point=1,size(patch%points,2)
+                    if(.not.camera_visible(camera,patch%points(3,point)))cycle
                     call paint_marker(patch%points(:2,point),patch%focused,1)
                 end do
             end associate
@@ -893,10 +918,14 @@ contains
                 step=max(1.0_dp,anint(step/spacing))*spacing
             end if
         end if
-        right=camera%basis(1,:)
-        down=camera%basis(2,:)
-        ray=camera%basis(3,:)
-        cursor=camera%center-(s%pan_x*right+s%pan_y*down)/camera%scale
+        if(camera%distance>0)then
+            call camera_ray(camera,camera%screen-[s%pan_x,s%pan_y],cursor,ray)
+        else
+            right=camera%basis(1,:)
+            down=camera%basis(2,:)
+            ray=camera%basis(3,:)
+            cursor=camera%center-(s%pan_x*right+s%pan_y*down)/camera%scale
+        end if
         point=frame%point_to_local(cursor)
         denominator=dot_product(ray,frame%axes(:,3))
         if(abs(denominator)>0.15_dp)then
@@ -924,6 +953,7 @@ contains
             integer, intent(in) :: axis
             real(dp), intent(in) :: value
             real(dp) :: first(3),last(3),a(3),b(3)
+            logical :: visible
             integer :: fixed
 
             fixed=3-axis
@@ -934,6 +964,8 @@ contains
             last(axis)=point(axis)+extent
             a=project_vertex(camera,frame%point_to_world(first))
             b=project_vertex(camera,frame%point_to_world(last))
+            call clip_projected_segment(camera,a,b,visible)
+            if(.not.visible)return
             call painter%drawLine(a(1),a(2),b(1),b(2))
         end subroutine draw_grid_line
 
@@ -954,7 +986,7 @@ contains
         type(QPainterPath) :: path
 
         navigating=viewport_navigation_active(s)
-        batched=.not.navigating.and.s%surface%devicePixelRatio()==1.0_dp
+        batched=camera%distance==0.and..not.navigating.and.s%surface%devicePixelRatio()==1.0_dp
         width=merge(1.0_dp,1.55_dp,batched)
         if(navigating)width=0.0_dp
         line_pen=QPen(QColor(151,250,205,235),width)
@@ -975,6 +1007,7 @@ contains
                     if(pen_kind/=1)call painter%setPen(marker_pen)
                     pen_kind=1
                     do point=1,size(points,2)
+                        if(.not.camera_visible(camera,points(3,point)))cycle
                         call draw_dot(painter,points(:2,point),4.7_dp)
                     end do
                     cycle
@@ -982,7 +1015,7 @@ contains
                 skin=object%kind==3.and.s%layers(1).and.object%opaque
                 if(skin)then
                     front(0)=.false.
-                    front(1:)=[(volume_face_front(object%points,object%counts,side),side=1,6)]
+                    front(1:)=[(volume_face_front(camera,object%points,object%counts,side),side=1,6)]
                 end if
                 if(.not.batched.and.pen_kind/=2)call painter%setPen(line_pen)
                 pen_kind=2
@@ -991,7 +1024,7 @@ contains
                         if(.not.any(front(grid%faces(:,line))))cycle
                     end if
                     if(.not.batched)then
-                        call painter%drawPolyline(points(1,grid%lines(line,:)),points(2,grid%lines(line,:)))
+                        call draw_projected_path(painter,camera,points(:,grid%lines(line,:)))
                         cycle
                     end if
                     node=grid%lines(line,1)
@@ -1023,7 +1056,8 @@ contains
         path=QPainterPath()
     end subroutine flush_guide_path
 
-    subroutine paint_scene_lines(painter,s,object)
+    subroutine paint_scene_lines(camera,painter,s,object)
+        type(viewport_camera),intent(in) :: camera
         type(QPainter), intent(inout) :: painter
         type(studio_t), intent(in) :: s
         type(projected_patch), intent(in) :: object
@@ -1032,7 +1066,7 @@ contains
 
         guides=(object%selection_marked.or.object%group_member).and.s%layers(parameter_lines_layer)
         if(object%kind==1)then
-            if(guides.and..not.object%is_point)call paint_curve_parameter_marks(painter,object%points)
+            if(guides.and..not.object%is_point)call paint_curve_parameter_marks(camera,painter,object%points)
             return
         end if
         wireframe=s%layers(2)
@@ -1042,20 +1076,21 @@ contains
         front(0)=.false.
         front(1:)=.true.
         if(object%kind==3.and..not.wireframe.and.s%layers(1).and.object%opaque)then
-            front(1:)=[(volume_face_front(object%points,object%counts,side),side=1,6)]
+            front(1:)=[(volume_face_front(camera,object%points,object%counts,side),side=1,6)]
         end if
         if(object%kind==2)then
-            call paint_face_isocurves(painter,object%points,object%counts(:2),limit)
+            call paint_face_isocurves(camera,painter,object%points,object%counts(:2),limit)
         else
             do side=1,6
                 if(.not.front(side))cycle
                 call projected_face_axes(object,side,axes,counts)
-                call paint_face_isocurves(painter,object%boundary(side)%points,counts,limit)
+                call paint_face_isocurves(camera,painter,object%boundary(side)%points,counts,limit)
             end do
         end if
     end subroutine paint_scene_lines
 
-    subroutine paint_face_isocurves(painter,points,counts,limit)
+    subroutine paint_face_isocurves(camera,painter,points,counts,limit)
+        type(viewport_camera),intent(in) :: camera
         type(QPainter), intent(inout) :: painter
         real(dp), intent(in) :: points(:,:)
         integer, intent(in) :: counts(2),limit
@@ -1069,12 +1104,13 @@ contains
             do line=1,lines-1
                 first=1+(line*(counts(across)-1)/lines)*steps(across)
                 last=first+(counts(axis)-1)*steps(axis)
-                call painter%drawPolyline(points(1,first:last:steps(axis)),points(2,first:last:steps(axis)))
+                call draw_projected_path(painter,camera,points(:,first:last:steps(axis)))
             end do
         end do
     end subroutine paint_face_isocurves
 
-    subroutine paint_refinement_preview(painter,s,objects,show_guides)
+    subroutine paint_refinement_preview(camera,painter,s,objects,show_guides)
+        type(viewport_camera),intent(in) :: camera
         type(QPainter),intent(inout) :: painter
         type(studio_t),intent(in) :: s
         type(projected_patch),intent(in) :: objects(:)
@@ -1092,26 +1128,27 @@ contains
                 if(object%variant<1.or.object%variant>size(s%refinement_preview_patches))cycle
                 if(.not.s%refinement_preview_patches(object%variant))cycle
                 if(object%kind==1)then
-                    call painter%drawPolyline(object%points(1,:),object%points(2,:))
+                    call draw_projected_path(painter,camera,object%points(:,:))
                     cycle
                 end if
                 front(0)=.false.
                 front(1:)=.true.
                 if(object%kind==3.and.s%layers(1).and.object%opaque)then
-                    front(1:)=[(volume_face_front(object%points,object%counts,side),side=1,6)]
+                    front(1:)=[(volume_face_front(camera,object%points,object%counts,side),side=1,6)]
                 end if
                 do edge=1,edge_total(object%kind)
                     sides=patch_edge_boundaries(object%kind,edge)
                     if(.not.any(front(sides)))cycle
                     points=projected_edge(object,edge,sides)
-                    call painter%drawPolyline(points(1,:),points(2,:))
+                    call draw_projected_path(painter,camera,points(:,:))
                 end do
             end associate
         end do
         call painter%restore()
     end subroutine paint_refinement_preview
 
-    subroutine paint_curve_parameter_marks(painter,path)
+    subroutine paint_curve_parameter_marks(camera,painter,path)
+        type(viewport_camera),intent(in) :: camera
         type(QPainter), intent(inout) :: painter
         real(dp), intent(in) :: path(:,:)
         real(dp) :: arrow(2),tail(2),wing(2),direction(2),length
@@ -1121,11 +1158,13 @@ contains
         call painter%setPen(QPen(QColor(18,58,73),1.0_dp))
         call painter%setBrush(QColor(171,226,240))
         do point=1,size(path,2),step
+            if(.not.camera_visible(camera,path(3,point)))cycle
             call draw_dot(painter,path(:2,point),2.3_dp)
         end do
 
         if(size(path,2)<2)return
         point=max(1,2*(size(path,2)-1)/3)
+        if(.not.camera_visible(camera,maxval(path(3,point:point+1))))return
         arrow=path(:2,point+1)
         direction=arrow-path(:2,point)
         length=norm2(direction)
@@ -1138,12 +1177,14 @@ contains
         call painter%drawLine(arrow(1),arrow(2),tail(1)-wing(1),tail(2)-wing(2))
     end subroutine paint_curve_parameter_marks
 
-    subroutine paint_slice(painter,s,slice,counts)
+    subroutine paint_slice(camera,painter,s,slice,counts)
+        type(viewport_camera),intent(in) :: camera
         type(QPainter), intent(inout) :: painter
         type(studio_t), intent(in) :: s
         real(dp), intent(in) :: slice(:,:)
         integer, intent(in) :: counts(3)
-        integer :: offsets(4),i,j,base,nu,nv,vertices(4)
+        integer :: offsets(4),i,j,base,nu,nv,vertices(4),n
+        real(dp) :: polygon(3,8)
         if (.not.any(s%layers([1,2,parameter_lines_layer]))) return
         nu=counts(1); nv=counts(2)
         offsets=quad_grid_offsets(nu)
@@ -1156,17 +1197,22 @@ contains
                 do i=1,nu-1
                     base=(j-1)*nu+i
                     vertices=base+offsets
-                    call painter%drawPolygon(slice(1,vertices),slice(2,vertices))
+                    if(camera%distance>0)then
+                        call clip_projected_polygon(camera,slice(:,vertices),polygon,n)
+                        if(n>=3)call painter%drawPolygon(polygon(1,:n),polygon(2,:n))
+                    else
+                        call painter%drawPolygon(slice(1,vertices),slice(2,vertices))
+                    end if
                 end do
             end do
             call painter%restore()
         end if
         if (s%layers(parameter_lines_layer)) then
             call painter%setPen(QPen(QColor(135,244,234,184),0.9_dp))
-            call paint_tensor_lines(painter,slice,counts,[.true.,.true.,.false.],4,boundary_only=.false.)
+            call paint_tensor_lines(painter,slice,counts,[.true.,.true.,.false.],4,boundary_only=.false.,camera=camera)
         end if
         call painter%setPen(QPen(QColor(156,252,237),1.7_dp))
-        call paint_tensor_lines(painter,slice,counts,[.true.,.true.,.false.],1,boundary_only=.false.)
+        call paint_tensor_lines(painter,slice,counts,[.true.,.true.,.false.],1,boundary_only=.false.,camera=camera)
     end subroutine paint_slice
 
     subroutine paint_triad(painter,camera,bounds,label_world)

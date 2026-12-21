@@ -20,6 +20,7 @@ module studio_command_registry
         home_command, import_iges_command, import_project_command, insert_assembly_knot_command, &
         insert_knot_command, inspect_patch_command, interaction_guide_command, &
         interactive_quality_command, interface_guides_command, interface_issues_command, &
+        camera_lens_command, &
         isometric_view_command, knots_u_command, knots_v_command, knots_w_command, &
         lasso_selection_command, left_view_command, linear_pattern_command, loft_command, &
         measure_geometry_command, mesh_edges_command, mesh_only_command, mesh_patch_counts_command, &
@@ -56,6 +57,7 @@ module studio_command_registry
         icon_maximize, icon_measure, icon_mesh, icon_mesh_pick, icon_mesh_shaded, icon_paste, icon_refresh, &
         icon_bounding_edge, icon_exit_isolation, icon_scene_reference, icon_screenshot, icon_settings, icon_fast_shaded, viewport_style_icons
     use studio_icons, only: icon_save_as,icon_translucent,icon_parameter_panels,icon_interface_check,icon_clear_selection,icon_interfaces,icon_patch_colors,icon_interface_issues
+    use studio_icons, only: icon_lens
     use studio_icons, only: icon_control_points,icon_new_multipatch,icon_clean_display,icon_control_structure, &
         icon_duplicate,icon_offset_copy,icon_knot_values,icon_align_frames,icon_frame_normal,icon_domain_panel,icon_basis_panel
     use studio_icons, only: icon_design_parameters,icon_frame,icon_add_frame,icon_mirror,icon_linear_pattern,icon_circular_pattern, &
@@ -234,6 +236,8 @@ module studio_command_registry
         command_entry(generate_mesh_command, 'mesh.generate', 'Generate mesh with current sizing', 'mesh', glyph=icon_generate_mesh), &
         command_entry(mesh_patch_counts_command, 'mesh.cell-counts', 'Mesh cell counts', 'mesh', field='patch_cells', glyph=icon_mesh_size), &
         command_entry(mesh_target_size_command, 'mesh.target-size', 'Mesh target size', 'mesh', glyph=icon_mesh_size, field='target_size'), &
+        command_entry(camera_lens_command, 'camera.lens', 'Camera lens', 'set_camera', &
+            'projection perspective orthographic sensor focal length field of view eye target up', glyph=icon_lens), &
         command_entry(isometric_view_command, 'camera.isometric', 'Isometric view', view_action, 'camera reset home', shortcut='R', caption='Isometric', glyph=camera_icons(1)), &
         command_entry(fit_scene_command, 'camera.fit', 'Fit scene', view_action, 'camera frame visible geometry', shortcut='F', caption='Fit all', glyph=19), &
         command_entry(fit_selection_command, 'camera.fit-selection', 'Fit selection', view_action, 'camera frame all selected geometry', shortcut='Shift+F', glyph=icon_fit_selection), &

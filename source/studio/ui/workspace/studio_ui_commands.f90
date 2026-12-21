@@ -1,5 +1,7 @@
 submodule(studio_ui) studio_ui_commands
     use, intrinsic :: iso_c_binding, only: c_int
+    use studio_camera_controls, only: toggle_camera_bar
+    use studio_commands, only: camera_lens_command
     use studio_viewport_deformation, only: close_deformation_controls
     use studio_ruler_extract,only: start_ruler_extract,cancel_ruler_extract
     use studio_parameter_editor, only: focus_exact_input
@@ -172,7 +174,7 @@ contains
         end if
         ! A contextual editor takes the place of the previous live tool.
         select case(command)
-        case(add_patch_command,frame_align_command,frame_create_command,affine_geometry_command,units_command,color_command,fill_surface_command:fill_volume_command, &
+        case(camera_lens_command,add_patch_command,frame_align_command,frame_create_command,affine_geometry_command,units_command,color_command,fill_surface_command:fill_volume_command, &
              elevate_degree_command,reduce_degree_command,refine_command,insert_assembly_knot_command,elevate_assembly_degree_command)
             if(s%canvas_only)call toggle_canvas(s)
             if(s%mesh_tool%active)call close_mesh_sizing(s)
@@ -443,6 +445,9 @@ contains
             i=findloc(camera_commands,command,dim=1)
             call set_viewport_orientation(s,i)
             call s%status%showMessage(trim(camera_names(i)),2500)
+        case(camera_lens_command)
+            call toggle_camera_bar(s)
+            return
         case(frame_normal_command)
             call look_normal_to_frame(s)
             call s%surface%update()
@@ -456,7 +461,7 @@ contains
             call fit_around_panels(s)
             call s%status%showMessage('Scene fitted around panels',2500)
         case(fit_selection_command)
-            if(s%isolation%count()>0.or.s%mesh_only)then
+            if(s%isolation%count()>0.or.s%mesh_only.or.s%lens%perspective.or.s%lens%distance>0)then
                 focused=primary_workspace_target(s)
                 if(allocated(s%selection%items))then
                     changed=fit_workspace_selection(s)
