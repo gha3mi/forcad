@@ -16,7 +16,10 @@ module studio_lights
     private
 
     character(*),parameter,public :: light_fields(*)=[character(11)::'x','y','z','dx','dy','dz','up_x','up_y','up_z', &
-        'r','g','b','temperature','intensity','inner','outer','width','height','cutoff']
+        'r','g','b','temperature','intensity','inner','outer','width','height','cutoff','tolerance']
+    character(*),parameter,public :: shadow_masks(*)=[character(16)::'none','surfaces','volumes','surfaces+volumes', &
+        'meshes','surfaces+meshes','volumes+meshes','all']
+    integer,parameter :: base_fields=19 ! Project format 14
     type,public :: light_definition
         character(64) :: name=''
         integer :: frame=0  ! -1 camera, 0 World, positive named frame index
@@ -28,7 +31,7 @@ module studio_lights
         type(light_definition),allocatable :: items(:)
     end type
 
-    public :: light_slots,light_count,light_id,light_values,set_light_values,world_light
+    public :: uses_shadows,light_slots,light_count,light_id,light_values,set_light_values,world_light
     public :: same_lights,driven_lights,resolve_lights,import_lights,read_lights,write_lights
 
 contains
@@ -43,6 +46,22 @@ contains
         type(light_set),intent(in) :: lights
         n=0
         if(allocated(lights%items))n=count(lights%items%name/='')
+    end function
+
+    pure logical function uses_shadows(lights) result(extended)
+        type(light_set),intent(in) :: lights
+        type(light_source),parameter :: base=light_source()
+        integer :: i
+
+        extended=.true.
+        do i=1,light_slots(lights)
+            associate(item=>lights%items(i),v=>lights%items(i)%value)
+                if(item%name=='')cycle
+                if(v%shadows.or.v%samples/=base%samples.or.v%casters/=base%casters.or.v%receivers/=base%receivers)return
+                if(v%tolerance>0.or.item%expression(base_fields+1)/='')return
+            end associate
+        end do
+        extended=.false.
     end function
 
     pure integer function light_id(lights,name) result(id)
@@ -62,7 +81,8 @@ contains
         type(light_definition),intent(in) :: item
         real(real64) :: values(size(light_fields))
         associate(v=>item%value)
-            values=[v%position,v%direction,v%up,v%color,v%temperature,v%intensity,v%inner,v%outer,v%width,v%height,v%cutoff]
+            values=[v%position,v%direction,v%up,v%color,v%temperature,v%intensity,v%inner,v%outer,v%width,v%height, &
+                v%cutoff,v%tolerance]
         end associate
     end function
 
@@ -81,6 +101,7 @@ contains
             v%width=values(17)
             v%height=values(18)
             v%cutoff=values(19)
+            v%tolerance=values(20)
         end associate
     end subroutine
 
@@ -232,7 +253,7 @@ contains
                     fields(j)=result%value
                     if(all(result%powers==0))cycle
                     select case(j)
-                    case(1:3,17:19)
+                    case(1:3,17:20)
                         error=prefix//trim(light_fields(j))//' needs a length.'
                         if(any(result%powers/=[1,0]))return
                     case(15:16)
@@ -286,6 +307,7 @@ contains
                 v%width=v%width*scale
                 v%height=v%height*scale
                 v%cutoff=v%cutoff*scale
+                v%tolerance=v%tolerance*scale
                 error=trim(v%issue(display_length(1.0_real64,unit,unit_m)))
                 if(len(error)>0)return
             end associate
@@ -301,19 +323,28 @@ contains
         call move_alloc(pending%items,lights%items)
     end subroutine
 
-    subroutine write_lights(unit,lights,status)
+    subroutine write_lights(unit,lights,status,with_shadows)
         integer,intent(in) :: unit
         type(light_set),intent(in) :: lights
         integer,intent(out) :: status
-        integer :: i,j,n
+        logical,intent(in) :: with_shadows
+        integer :: i,j,n,nf
+        real(real64) :: fields(size(light_fields))
 
+        nf=merge(size(fields),base_fields,with_shadows)
         write(unit,iostat=status)light_slots(lights)
         do i=1,light_slots(lights)
             if(status/=0)return
             associate(item=>lights%items(i))
-                write(unit,iostat=status)item%name,item%frame,item%value%kind,merge(1,0,item%value%visible),light_values(item)
+                fields=light_values(item)
+                write(unit,iostat=status)item%name,item%frame,item%value%kind,merge(1,0,item%value%visible),fields(:nf)
                 if(status/=0)return
-                do j=1,size(light_fields)
+                if(with_shadows)then
+                    write(unit,iostat=status)merge(1,0,item%value%shadows),item%value%samples, &
+                        item%value%casters,item%value%receivers
+                    if(status/=0)return
+                end if
+                do j=1,nf
                     n=len_trim(item%expression(j))
                     write(unit,iostat=status)n,item%expression(j)(:n)
                     if(status/=0)return
@@ -322,14 +353,17 @@ contains
         end do
     end subroutine
 
-    subroutine read_lights(unit,lights,status)
+    subroutine read_lights(unit,lights,status,with_shadows)
         integer,intent(in) :: unit
         type(light_set),intent(out) :: lights
         integer,intent(out) :: status
         real(real64) :: fields(size(light_fields))
-        integer :: i,j,n,m,visible
-        integer,parameter :: minimum=64+(3+size(light_fields))*integer_units+size(light_fields)*real_units
+        logical,intent(in) :: with_shadows
+        integer :: i,j,n,m,visible,nf,minimum,shadows
 
+        fields=0.0_real64
+        nf=merge(size(fields),base_fields,with_shadows)
+        minimum=64+(3+nf+merge(4,0,with_shadows))*integer_units+nf*real_units
         read(unit,iostat=status)n
         if(status/=0)return
         status=1
@@ -338,15 +372,22 @@ contains
         if(status/=0)return
         do i=1,n
             associate(item=>lights%items(i))
-                read(unit,iostat=status)item%name,item%frame,item%value%kind,visible,fields
+                read(unit,iostat=status)item%name,item%frame,item%value%kind,visible,fields(:nf)
                 if(status/=0)return
+                if(with_shadows)then
+                    read(unit,iostat=status)shadows,item%value%samples,item%value%casters,item%value%receivers
+                    if(status/=0)return
+                    status=1
+                    if(shadows<0.or.shadows>1)return
+                    item%value%shadows=shadows==1
+                end if
                 status=1
                 if(visible<0.or.visible>1.or.item%frame< -1)return
                 item%value%visible=visible==1
                 item%value%camera=item%frame==-1
                 call set_light_values(item,fields)
                 if(.not.item%value%valid())return
-                do j=1,size(fields)
+                do j=1,nf
                     read(unit,iostat=status)m
                     if(status/=0)return
                     if(m==0)cycle

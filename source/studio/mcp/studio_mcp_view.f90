@@ -18,7 +18,7 @@ module studio_mcp_view
     use studio_canvas_input, only: min_domain_zoom,max_domain_zoom,domain_pitch_limit
     use studio_domain_projection, only: cube_yaw,cube_pitch
     use studio_materials, only: material_id
-    use studio_lights,only: light_definition,light_fields,light_id,light_count,light_slots,light_values,set_light_values
+    use studio_lights,only: light_definition,light_fields,shadow_masks,light_id,light_count,light_slots,light_values,set_light_values
     use studio_scene, only: project_patch_exists
     use studio_multipatch_collection, only: count_multipatches
     use studio_ui, only: active_length_unit,select_patch, select_project_mesh, select_multipatch_group, set_workspace_material, select_workspace_mesh_cell, &
@@ -334,6 +334,10 @@ contains
             call description%insert('kind',trim(source_kinds(item%value%kind)))
             call description%insert('intensity_unit',trim(intensity_units(item%value%kind)))
             call description%insert('visible',item%value%visible)
+            call description%insert('shadows',item%value%shadows)
+            call description%insert('samples',item%value%samples)
+            call description%insert('casters',trim(shadow_masks(1+item%value%casters)))
+            call description%insert('receivers',trim(shadow_masks(1+item%value%receivers)))
             if(item%frame<0)then
                 call description%insert('camera_relative',.true.)
             else
@@ -394,6 +398,10 @@ contains
             item%value%kind=findloc(source_kinds,args%stringValue('kind'),dim=1)
         end if
         if(args%contains('visible'))item%value%visible=args%boolValue('visible')
+        if(args%contains('shadows'))item%value%shadows=args%boolValue('shadows')
+        if(args%contains('samples'))item%value%samples=bounded_integer(args,'samples',1,64)
+        if(args%contains('casters'))item%value%casters=findloc(shadow_masks,args%stringValue('casters'),dim=1)-1
+        if(args%contains('receivers'))item%value%receivers=findloc(shadow_masks,args%stringValue('receivers'),dim=1)-1
         if(args%contains('camera_relative'))item%frame=merge(-1,0,args%boolValue('camera_relative'))
         if(args%contains('frame'))then
             error='Use either frame or camera_relative.'

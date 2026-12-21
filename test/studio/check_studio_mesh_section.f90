@@ -1,6 +1,9 @@
 module forcad_test_studio_mesh_section
     use forunittest, only: unit_tests
-    use studio_state, only: dp
+    use studio_state, only: dp, studio_t, initialize_state
+    use studio_display_cache, only: viewport_shadow_cache
+    use studio_visibility, only: prepare_visibility
+    use forcad_visibility, only: visibility_hit
     use forcad,only: coordinate_frame,plane_yz
     use forcad_camera, only: viewport_camera, project_vertices, unproject_vertex
     use studio_mesh_section, only: build_mesh_section, mesh_section_face
@@ -97,6 +100,41 @@ contains
         call ut%test(ti)%check(name="Perspective cap vertices recover the physical edge intersections", &
             group="studio_mesh_section",res=depth,expected=0.0_dp,tol=1.0e-12_dp)
         ti = ti + 1
+        call check_world_visibility(ut, ti, world, counts)
     end subroutine run_studio_mesh_section_tests
+
+    subroutine check_world_visibility(ut, ti, world, counts)
+        type(unit_tests), intent(inout) :: ut
+        integer, intent(inout) :: ti
+        integer, intent(in) :: counts(3)
+        real(dp), intent(in) :: world(:, :)
+        type(studio_t) :: s
+        type(viewport_shadow_cache) :: cache
+        type(visibility_hit) :: hit
+        real(dp), parameter :: eye(3) = [1000.5_dp, 0.5_dp, 10.0_dp], ray(3) = [0.0_dp, 0.0_dp, -1.0_dp]
+        logical :: ok
+
+        call initialize_state(s)
+        s%tool%kind = 3
+        s%tool%grid%counts = counts
+        s%tool%grid%points = world
+        s%tool%grid%points(1, :) = world(1, :) + 1000.0_dp
+        call prepare_visibility(s, cache, ok)
+        call cache%index%nearest(eye, ray, 20.0_dp, 2, 0.0_dp, hit)
+        call ut%test(ti)%check(name="Offscreen volume casts from its ten boundary quads", group="studio_mesh_section", &
+            res=ok.and.cache%index%count()==10.and.hit%kind==3.and.hit%face==6.and.hit%cell==1, expected=.true.)
+        ti = ti + 1
+        s%tool%grid%points(3, :) = world(3, :) + 5.0_dp
+        call prepare_visibility(s, cache, ok)
+        call cache%index%nearest(eye, ray, 20.0_dp, 2, 0.0_dp, hit)
+        call ut%test(ti)%check(name="Motion refits live caster bounds without a document edit", group="studio_mesh_section", &
+            res=ok.and.abs(hit%distance-4.0_dp)<1.0e-12_dp, expected=.true.)
+        ti = ti + 1
+        deallocate(s%tool%grid%points)
+        call prepare_visibility(s, cache, ok)
+        call ut%test(ti)%check(name="Closing the construction clears its shadow", group="studio_mesh_section", &
+            res=ok.and.cache%index%count()==0, expected=.true.)
+        ti = ti + 1
+    end subroutine check_world_visibility
 
 end module forcad_test_studio_mesh_section

@@ -1,0 +1,420 @@
+! World-space visibility over native bilinear quads. The projection solver is
+! shared with rasterization and picking, including both roots of a folded face.
+module forcad_visibility
+    use, intrinsic :: iso_fortran_env, only: dp=>real64
+    use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
+    implicit none(type,external)
+    private
+
+    public :: projected_quad,quad_map,cross2,quad_point
+
+    type,public :: visibility_quad
+        real(dp) :: xyz(3,4)=0 !! World coordinates in perimeter order.
+        integer :: kind=2,object=0,part=0,face=0,cell=0 !! 2 surface, 3 volume, 4 mesh
+    end type
+
+    type,public :: visibility_hit
+        integer :: kind=0,object=0,part=0,face=0,cell=0 !! Kind zero indicates a miss.
+        real(dp) :: distance=huge(1.0_dp),uv(2)=0
+    end type
+
+    type :: bounds_node
+        real(dp) :: lo(3)=0,hi(3)=0
+        integer :: first=0,last=0,child=0,mask=0
+    end type
+
+    ! Each split leaves at least two faces on either side. At most N nodes,
+    ! one permutation and two sets of faces (during a refit) fit this budget.
+    integer,parameter :: bytes_per_face=(2*storage_size(visibility_quad())+storage_size(bounds_node())+storage_size(0))/8
+    integer,parameter,public :: visibility_capacity=floor(real(512*1024*1024,dp)/bytes_per_face)
+
+    type,public :: visibility_index
+        private
+        type(visibility_quad),allocatable :: faces(:)
+        type(bounds_node),allocatable :: nodes(:)
+        integer,allocatable :: order(:)
+        integer :: used=0
+        real(dp) :: scale=0
+    contains
+        procedure :: build => build_index
+        procedure :: refit => refit_index
+        procedure :: clear => clear_index
+        procedure :: count => face_count
+        procedure :: bytes => index_bytes
+        procedure :: nearest => nearest_hit
+        procedure :: blocked => is_blocked
+    end type
+
+    type :: projected_quad
+        real(dp) :: origin(3),u(3),v(3),uv(3),a,det
+    end type projected_quad
+
+contains
+
+    pure function quad_map(points) result(map)
+        real(dp), intent(in) :: points(3,4)
+        type(projected_quad) :: map
+
+        map%origin=points(:,1)
+        map%u=points(:,2)-points(:,1)
+        map%v=points(:,4)-points(:,1)
+        map%uv=points(:,3)-points(:,4)-map%u
+        map%a=cross2(map%uv(:2),map%u(:2))
+        map%det=cross2(map%u(:2),map%v(:2))
+    end function quad_map
+
+    pure real(dp) function cross2(a,b)
+        real(dp),intent(in) :: a(2),b(2)
+        cross2=a(1)*b(2)-a(2)*b(1)
+    end function cross2
+
+    pure subroutine quad_point(map,xy,uv,depth,hit,half_open,limit)
+        real(dp),optional,intent(in) :: limit
+        type(projected_quad),intent(in) :: map
+        real(dp),intent(in) :: xy(2)
+        real(dp),intent(out) :: uv(2),depth
+        logical,intent(out) :: hit
+        logical,intent(in) :: half_open
+        real(dp),parameter :: tol=32*epsilon(1.0_dp)
+        real(dp) :: r(2),b,c,discriminant,root,roots(2),u,v,d,h(2),jac
+        integer :: i,n
+
+        hit=.false.
+        depth=-huge(1.0_dp)
+        uv=0
+        r=xy-map%origin(:2)
+        b=cross2(r,map%uv(:2))-map%det
+        c=cross2(r,map%v(:2))
+        if(abs(map%a)<=tol*abs(b))then
+            if(b==0)return
+            roots(1)=-c/b
+            n=1
+        else
+            discriminant=b*b-4*map%a*c
+            if(discriminant< -tol*(b*b+abs(4*map%a*c)))return
+            discriminant=max(0.0_dp,discriminant)
+            root=-0.5_dp*(b+sign(sqrt(discriminant),b))
+            if(root==0)then
+                roots(1)=-b/(2*map%a)
+                n=1
+            else
+                roots=[root/map%a,c/root]
+                n=2
+            end if
+        end if
+        do i=1,n
+            u=roots(i)
+            if(u< -tol.or.u>1+tol)cycle
+            h=map%v(:2)+u*map%uv(:2)
+            if(abs(h(1))>abs(h(2)))then
+                v=(r(1)-u*map%u(1))/h(1)
+            else
+                if(h(2)==0)cycle
+                v=(r(2)-u*map%u(2))/h(2)
+            end if
+            if(v< -tol.or.v>1+tol)cycle
+            if(half_open.and.min(u,v,1-u,1-v)<=tol)then
+                jac=cross2(map%u(:2)+v*map%uv(:2),h)
+                if(u<=tol.and..not.owns_edge(-h,jac))cycle
+                if(u>=1-tol.and..not.owns_edge(h,jac))cycle
+                if(v<=tol.and..not.owns_edge(map%u(:2),jac))cycle
+                if(v>=1-tol.and..not.owns_edge(-map%u(:2)-map%uv(:2),jac))cycle
+            end if
+            d=map%origin(3)+u*map%u(3)+v*(map%v(3)+u*map%uv(3))
+            if(d<depth)cycle
+            if(present(limit))then
+                if(d>limit)cycle
+            end if
+            depth=d
+            uv=max(0.0_dp,min(1.0_dp,[u,v]))
+            hit=.true.
+        end do
+    end subroutine quad_point
+
+    pure logical function owns_edge(tangent,jac)
+        real(dp),intent(in) :: tangent(2),jac
+        real(dp) :: delta(2)
+
+        delta=sign(1.0_dp,jac)*tangent
+        owns_edge=delta(2)>0.or.(delta(2)==0.and.delta(1)<0)
+    end function owns_edge
+
+    pure integer function face_count(self) result(n)
+        class(visibility_index),intent(in) :: self
+        n=0
+        if(allocated(self%faces))n=size(self%faces)
+    end function
+
+    pure integer function index_bytes(self) result(bytes)
+        !! Retained storage, excluding the transient replacement array during refits.
+        class(visibility_index),intent(in) :: self
+        bytes=self%count()*(bytes_per_face-storage_size(visibility_quad())/8)
+    end function
+
+    subroutine clear_index(self)
+        class(visibility_index),intent(inout) :: self
+        if(allocated(self%faces))deallocate(self%faces)
+        if(allocated(self%nodes))deallocate(self%nodes)
+        if(allocated(self%order))deallocate(self%order)
+        self%used=0
+        self%scale=0
+    end subroutine
+
+    pure logical function valid_face(q) result(valid)
+        type(visibility_quad),intent(in) :: q
+        valid=q%kind>=2.and.q%kind<=4.and.all(ieee_is_finite(q%xyz))
+        if(valid)valid=maxval(abs(q%xyz))<huge(1.0_dp)/16
+    end function
+
+    subroutine build_index(self,quads,ok)
+        !! Take ownership of a complete scene. The caller retains invalid input.
+        class(visibility_index),intent(inout) :: self
+        type(visibility_quad),allocatable,intent(inout) :: quads(:)
+        logical,intent(out) :: ok
+        integer :: i,n,status
+
+        call self%clear()
+        ok=.false.
+        if(.not.allocated(quads))return
+        if(lbound(quads,1)/=1)return
+        n=size(quads)
+        if(n>visibility_capacity)return
+        do i=1,n
+            if(.not.valid_face(quads(i)))return
+        end do
+        if(n>0)then
+            allocate(self%nodes(n),stat=status)
+            if(status==0)allocate(self%order(n),stat=status)
+            if(status/=0)then
+                call self%clear()
+                return
+            end if
+            do i=1,n
+                self%order(i)=i
+            end do
+        end if
+        call move_alloc(quads,self%faces)
+        if(n>0)then
+            self%used=1
+            call split_node(self,1,1,n)
+            self%scale=maxval(self%nodes(1)%hi-self%nodes(1)%lo)
+        end if
+        ok=.true.
+    end subroutine
+
+    subroutine enclose(node,faces,order)
+        type(bounds_node),intent(inout) :: node
+        type(visibility_quad),intent(in) :: faces(:)
+        integer,intent(in) :: order(:)
+        real(dp) :: margin(3)
+        integer :: i
+
+        node%lo=huge(1.0_dp)
+        node%hi=-huge(1.0_dp)
+        node%mask=0
+        do i=node%first,node%last
+            associate(q=>faces(order(i)))
+                node%lo=min(node%lo,minval(q%xyz,dim=2))
+                node%hi=max(node%hi,maxval(q%xyz,dim=2))
+                node%mask=ibset(node%mask,q%kind-2)
+            end associate
+        end do
+        ! A ray on a shared edge must enter both adjacent bounds after rounding.
+        margin=16*epsilon(1.0_dp)*max(abs(node%lo),abs(node%hi))+tiny(1.0_dp)
+        node%lo=node%lo-margin
+        node%hi=node%hi+margin
+    end subroutine
+
+    recursive subroutine split_node(self,index,first,last)
+        class(visibility_index),intent(inout) :: self
+        integer,intent(in) :: index,first,last
+        integer :: axis,i,j,child,n,temp
+        real(dp) :: pivot
+
+        n=last-first+1
+        associate(node=>self%nodes(index))
+            node%first=first
+            node%last=last
+            node%child=0
+            call enclose(node,self%faces,self%order)
+            if(n<=6)return
+            axis=maxloc(node%hi-node%lo,dim=1)
+            pivot=2*(node%lo(axis)+node%hi(axis))
+            child=self%used+1
+            self%used=self%used+2
+            node%child=child
+        end associate
+        ! Midpoint split by centroid. Limit the depth for coincident faces or
+        ! highly clustered data, with no secondary sort or scratch allocation.
+        i=first
+        j=last
+        do while(i<=j)
+            if(sum(self%faces(self%order(i))%xyz(axis,:))<pivot)then
+                i=i+1
+            else
+                temp=self%order(i)
+                self%order(i)=self%order(j)
+                self%order(j)=temp
+                j=j-1
+            end if
+        end do
+        if(4*min(i-first,last-i+1)<n)i=first+n/2
+        call split_node(self,child,first,i-1)
+        call split_node(self,child+1,i,last)
+    end subroutine
+
+    subroutine refit_index(self,quads,ok)
+        !! Reuse the partition after motion. New identities require a rebuild.
+        class(visibility_index),intent(inout) :: self
+        type(visibility_quad),allocatable,intent(inout) :: quads(:)
+        logical,intent(out) :: ok
+        integer :: i,j,k,child
+
+        ok=.false.
+        if(.not.allocated(quads))return
+        if(lbound(quads,1)/=1)return
+        if(size(quads)/=self%count())return
+        do i=1,size(quads)
+            associate(a=>self%faces(i),b=>quads(i))
+                if(.not.valid_face(b))return
+                if(a%kind/=b%kind.or.a%object/=b%object.or.a%part/=b%part.or.a%face/=b%face.or.a%cell/=b%cell)return
+            end associate
+        end do
+        do i=self%used,1,-1
+            associate(node=>self%nodes(i))
+                child=node%child
+                if(child>0)then
+                    node%lo=min(self%nodes(child)%lo,self%nodes(child+1)%lo)
+                    node%hi=max(self%nodes(child)%hi,self%nodes(child+1)%hi)
+                else
+                    do j=node%first,node%last
+                        k=self%order(j)
+                        if(any(quads(k)%xyz/=self%faces(k)%xyz))then
+                            call enclose(node,quads,self%order)
+                            exit
+                        end if
+                    end do
+                end if
+            end associate
+        end do
+        call move_alloc(quads,self%faces)
+        if(self%used>0)self%scale=maxval(self%nodes(1)%hi-self%nodes(1)%lo)
+        ok=.true.
+    end subroutine
+
+    pure logical function is_blocked(self,origin,ray,limit,mask,tolerance) result(blocked)
+        !! Query the open segment from origin along a unit direction. No allocation.
+        class(visibility_index),intent(in) :: self
+        real(dp),intent(in) :: origin(3),ray(3),limit,tolerance
+        integer,intent(in) :: mask
+        type(visibility_hit) :: hit
+        call traverse(self,origin,ray,limit,mask,tolerance,.true.,hit)
+        blocked=hit%kind/=0
+    end function
+
+    pure subroutine nearest_hit(self,origin,ray,limit,mask,tolerance,hit)
+        !! Return the closest positive intersection, including its native UV.
+        !! Mask bits 0, 1 and 2 admit surfaces, volumes and meshes respectively.
+        class(visibility_index),intent(in) :: self
+        real(dp),intent(in) :: origin(3),ray(3),limit,tolerance
+        integer,intent(in) :: mask
+        type(visibility_hit),intent(out) :: hit
+        call traverse(self,origin,ray,limit,mask,tolerance,.false.,hit)
+    end subroutine
+
+    pure subroutine traverse(self,origin,ray,limit,mask,tolerance,any_hit,hit)
+        class(visibility_index),intent(in) :: self
+        real(dp),intent(in) :: origin(3),ray(3),limit,tolerance
+        integer,intent(in) :: mask
+        logical,intent(in) :: any_hit
+        type(visibility_hit),intent(out) :: hit
+        ! Each child takes at most 3/4 of its parent's range. The fixed stack
+        ! covers even a full visibility_capacity index without recursion.
+        integer :: stack(64),n,i,j,k,x,y,z,child
+        real(dp) :: inverse(3),start,finish,a,b,tol,roundoff,depth,uv(2),p(3,4),scale
+        logical :: found
+
+        if(self%used==0.or.iand(mask,7)==0)return
+        if(.not.all(ieee_is_finite(origin)).or..not.all(ieee_is_finite(ray)))return
+        if(.not.ieee_is_finite(limit).or..not.ieee_is_finite(tolerance))return
+        if(limit<=tolerance.or.tolerance<0)return
+        z=maxloc(abs(ray),dim=1)
+        if(abs(ray(z))<tiny(1.0_dp))return
+        x=mod(z,3)+1
+        y=mod(x,3)+1
+        inverse=0
+        do k=1,3
+            if(abs(ray(k))>=tiny(1.0_dp))inverse(k)=1/ray(k)
+        end do
+        ! Local spacing protects translated scenes. Limit the scene contribution
+        ! by the local face scale so a distant object cannot erase thin walls.
+        roundoff=8*spacing(maxval(abs(origin)))
+        if(limit<=roundoff)return
+        start=max(roundoff,tolerance)
+        finish=limit
+        n=1
+        stack(1)=1
+        search: do while(n>0)
+            i=stack(n)
+            n=n-1
+            associate(node=>self%nodes(i))
+                if(iand(node%mask,mask)==0)cycle search
+                a=start
+                b=finish
+                do k=1,3
+                    if(inverse(k)>0)then
+                        a=max(a,(node%lo(k)-origin(k))*inverse(k))
+                        b=min(b,(node%hi(k)-origin(k))*inverse(k))
+                    else if(inverse(k)<0)then
+                        a=max(a,(node%hi(k)-origin(k))*inverse(k))
+                        b=min(b,(node%lo(k)-origin(k))*inverse(k))
+                    else if(origin(k)<node%lo(k).or.origin(k)>node%hi(k))then
+                        cycle search
+                    end if
+                    if(a>b)cycle search
+                end do
+                child=node%child
+                if(child/=0)then
+                    k=maxloc(node%hi-node%lo,dim=1)
+                    if(ray(k)>=0)then
+                        stack(n+1:n+2)=[child+1,child]
+                    else
+                        stack(n+1:n+2)=[child,child+1]
+                    end if
+                    n=n+2
+                    cycle search
+                end if
+                do j=node%first,node%last
+                    associate(q=>self%faces(self%order(j)))
+                        if(.not.btest(mask,q%kind-2))cycle
+                        ! Shear onto the plane perpendicular to the dominant axis.
+                        ! Negative ray distance lets the shared solver select the
+                        ! first root beyond the surface, even on a folded quad.
+                        p(3,:)=(origin(z)-q%xyz(z,:))*inverse(z)
+                        p(1,:)=q%xyz(x,:)-origin(x)+ray(x)*p(3,:)
+                        p(2,:)=q%xyz(y,:)-origin(y)+ray(y)*p(3,:)
+                        scale=maxval(abs(p))
+                        tol=tolerance+max(roundoff,32*epsilon(1.0_dp)*min(self%scale,scale))
+                        if(tol>=finish)cycle
+                        if(scale>1.0e60_dp.or.scale<1.0e-60_dp)then
+                            if(scale<tiny(1.0_dp))cycle
+                            p(:2,:)=p(:2,:)/scale
+                        end if
+                        call quad_point(quad_map(p),[0.0_dp,0.0_dp],uv,depth,found,.false.,-tol)
+                        if(.not.found.or.-depth>=finish)cycle
+                        hit%kind=q%kind
+                        if(any_hit)return
+                        finish=-depth
+                        hit%distance=finish
+                        hit%uv=uv
+                        hit%object=q%object
+                        hit%part=q%part
+                        hit%face=q%face
+                        hit%cell=q%cell
+                    end associate
+                end do
+            end associate
+        end do search
+    end subroutine
+
+end module forcad_visibility

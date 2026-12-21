@@ -34,9 +34,9 @@ program studio_benchmark
     character(:),allocatable :: project,project_name,filter,csv,capture,error,csv_prefix,csv_suffix,stages
     character(80) :: threads
     real(dp) :: camera(5),start_scale
-    integer :: repeats,unit,width,height,status,patches(3),projection,stage_unit,source_count
+    integer :: repeats,unit,width,height,status,patches(3),projection,stage_unit,source_count,area_samples
     integer(int64) :: rate,peak
-    logical :: started,mesh_visible,field,patch_local,hdr,perspective
+    logical :: started,shadows,mesh_visible,field,patch_local,hdr,perspective
     character(:),allocatable :: light
 
     started=.false.
@@ -107,6 +107,8 @@ contains
         light=''
         repeats=3
         source_count=0
+        shadows=.false.
+        area_samples=0
         csv=''
         stages=''
         capture=''
@@ -118,9 +120,15 @@ contains
                     '                 [--csv NEW_FILE] [--stages NEW_FILE] [--capture NEW_DIRECTORY]', &
                     '                 [--texture uv|planar|cylindrical|spherical|box|triplanar|uvw]', &
                     '                 [--field] [--patch-local] [--light camera|point] [--lights N] [--hdr] [--perspective]', &
+                    '                 [--shadows] [--area-samples 1..64]', &
                     'Defaults to Chess, both views, three measured passes after warm-up.', &
                     'Stage CSV reports wall times and separate band_* totals summed across concurrent workers.'
                 stop
+            end if
+            if(key=='--shadows')then
+                shadows=.true.
+                i=i+1
+                cycle
             end if
             if(key=='--field'.or.key=='--patch-local'.or.key=='--hdr'.or.key=='--perspective')then
                 if(key=='--perspective')perspective=.true.
@@ -136,6 +144,12 @@ contains
             select case(key)
             case('--project')
                 project=value
+            case('--area-samples')
+                if(verify(value,'0123456789')/=0)error stop 'Expected 1 to 64 disk samples'
+                read(value,*,iostat=io)area_samples
+                if(io/=0)error stop 'Invalid sample count'
+                if(area_samples<1.or.area_samples>64)error stop 'Expected 1 to 64 disk samples'
+                shadows=.true.
             case('--lights')
                 if(verify(value,'0123456789')/=0)error stop 'Expected a positive source count'
                 read(value,*,iostat=io)source_count
@@ -166,6 +180,7 @@ contains
             end select
             i=i+2
         end do
+        if(shadows)source_count=max(source_count,1)
         if(projection==projection_uvw)field=.true.
         if(len(stages)>0.and.stages==csv)error stop 'Choose separate files for --stages and --csv'
         if(field.and.projection<0)projection=projection_uv
@@ -257,11 +272,11 @@ contains
         end associate
     end subroutine apply_finish
 
-    ! Scale the point sources with the model and hold their total power constant.
+    ! Scale the emitters with the model and hold their total power constant.
     ! Only this temporary document is modified. Installation is outside all timings.
     subroutine add_sources()
         use studio_lights,only: light_definition,light_slots
-        use forcad_lights,only: light_point
+        use forcad_lights,only: light_point,light_disk
         use studio_units,only: display_length,unit_m
         type(light_definition),allocatable :: items(:)
         integer :: i,n,rc
@@ -283,6 +298,14 @@ contains
                     source%position=model%center+radius*[1.5_dp*cos(angle),1.5_dp*sin(angle),1.5_dp]
                     source%intensity=3*metres**2/source_count
                     source%cutoff=4*radius
+                    source%shadows=shadows
+                    if(area_samples>0)then
+                        source%kind=light_disk
+                        source%width=0.5_dp*radius
+                        source%direction=model%center-source%position
+                        source%intensity=source%intensity/(acos(-1.0_dp)*(metres/4)**2)
+                        source%samples=area_samples
+                    end if
                     if(.not.source%valid())call fail('Invalid light source for this model scale')
                 end associate
             end do
@@ -295,7 +318,12 @@ contains
 
         project_name=project(last_path_separator(project)+1:)
         if(projection>=0)project_name=project_name//' ['//trim(projection_name(projection))//']'
-        if(source_count>0)project_name=project_name//' [+'//integer_text(source_count)//' point sources]'
+        if(area_samples>0)then
+            project_name=project_name//' [+'//integer_text(source_count)//' disks x '//integer_text(area_samples)//' samples]'
+        else if(source_count>0)then
+            project_name=project_name//' [+'//integer_text(source_count)//' point sources]'
+        end if
+        if(shadows)project_name=project_name//' [shadows]'
         if(perspective)project_name=project_name//' [perspective]'
         if(field)project_name=project_name//' [field]'
         if(patch_local)project_name=project_name//' [patch local]'
@@ -415,6 +443,14 @@ contains
             call QThread_msleep(5)
         end do
         if(scene%viewport_frame%isNull())call fail('No viewport frame')
+        if(shadows)then
+            if(.not.allocated(scene%display_cache%lights))call fail('No prepared lighting')
+            associate(cache=>scene%display_cache%lights)
+                if(cache%limited)call fail('Shadow index over budget')
+                if(.not.allocated(cache%shadows))call fail('No shadow cache')
+                if(cache%shadows%index%count()==0)call fail('No shadow casters')
+            end associate
+        end if
     end subroutine settle
 
     subroutine mouse(kind,x,y,button,buttons)

@@ -301,7 +301,35 @@ Pass metres per model unit to `prepare_lights`. Reuse the prepared array for eve
 | `light_rectangle` | cd/m² | Center, direction, up vector, full width and height |
 | `light_disk` | cd/m² | Center, direction and diameter in `width` |
 
-These sources add to the existing key and fill. A positive `cutoff` fades local sources to zero at that radius. Zero keeps inverse-square falloff without a cutoff. A positive `temperature` uses a three-band approximation, neutral at 6500 K. Set it to zero to use linear RGB. Area lights sample four positions on the emitting face. This stage models direct lighting without cast shadows or indirect bounces.
+These sources add to the existing key and fill. A positive `cutoff` fades local sources to zero at that radius. Zero keeps inverse-square falloff without a cutoff. A positive `temperature` uses a three-band approximation, neutral at 6500 K. Set it to zero to use linear RGB. Area lights use four samples with shadows off.
+
+### Cast shadows from native quads
+
+Add `use forcad_visibility, only: visibility_index, visibility_quad` to the program above. Declare these variables alongside `lamp`.
+
+```fortran
+type(visibility_index), target :: scene
+type(visibility_quad), allocatable :: faces(:)
+```
+
+Insert the following before `call prepare_lights`. A 20 mm square between the first lamp and the origin blocks that lamp at the first grid point. The second lamp still contributes.
+
+```fortran
+allocate(faces(1))
+faces(1)%xyz = reshape(real([-10,-10,250, 10,-10,250, 10,10,250, -10,10,250], dp), [3,4])
+faces(1)%kind = 2
+call scene%build(faces, ok)
+if (.not. ok) error stop "Invalid shadow geometry"
+grid%visibility => scene
+grid%receiver = 2
+lamp(1)%shadows = .true.
+```
+
+Supply corners in perimeter order in world coordinates. Use kind 2 for surfaces, 3 for volume faces and 4 for meshes. A light’s `casters` and `receivers` are independent masks. Add 1 for surfaces, 2 for volumes and 4 for meshes. The default 7 includes all three. For disk or rectangular lights, set `samples` from 1 to 64. Zero `tolerance` chooses an automatic lower bound on intersection distance. Positive values are in model units.
+
+A successful `build` takes ownership of the array. Keep `scene` alive while shading. Reuse it across light and camera changes. For motion, call `scene%refit(faces, ok)` with new coordinates and unchanged kind, object, part, face and cell IDs in the same order. Rebuild if the topology changes. Use `scene%blocked(origin, ray, limit, mask, tolerance)` for a visibility test or `call scene%nearest(origin, ray, limit, mask, tolerance, hit)` to recover a `visibility_hit`. Pass a unit world direction and a positive maximum distance. A miss returns `hit%kind == 0`.
+
+`shade_grid_colors` evaluates vertices. Use `render_grid` for shadows inside coarse quads.
 
 See [Adjust project lighting](studio.html#adjust-project-lighting) for named frames and parameter expressions in ForCAD Studio.
 

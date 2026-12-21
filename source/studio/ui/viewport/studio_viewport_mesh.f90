@@ -35,7 +35,7 @@ module studio_viewport_mesh
     real(dp),parameter :: step_width=24.0_dp,half_height=13.0_dp
     character(*),parameter :: directions='UVW'
     character(7),parameter :: axis_colors(3)=['#8ce0db','#a2c7fb','#eda9da']
-    public :: mesh_covered_patches
+    public :: mesh_covered_patches,mesh_world_points
     public :: paint_mesh_details, pick_mesh_cell, add_mesh_faces, mesh_face_color, mesh_section_face, mesh_section_color
 
     real(dp), parameter :: mesh_line_pick_radius=7.0_dp, straight_grid_tolerance=1.0e-8_dp, straight_preview_tolerance=0.6_dp

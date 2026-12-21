@@ -161,7 +161,7 @@ contains
         type(viewport_radiance_t),allocatable :: radiance
         type(viewport_light_cache),allocatable,target :: lights
         integer(int64) :: started,finished,rate
-        logical :: rebuild
+        logical :: rebuild,limited
 
         scale=s%surface%devicePixelRatio()
         pixels=nint([w,h]*scale)
@@ -204,8 +204,16 @@ contains
                 else if(allocated(lights))then
                     deallocate(lights)
                 end if
+                limited=.false.
+                if(allocated(lights))limited=lights%limited
                 call paint_live_viewport(frame_painter,s,w,h,frame_camera=camera,paths=paths, &
                     workload=workload,stages=stages,radiance=radiance,lights=lights)
+                if(allocated(lights))then
+                    if(lights%limited.and..not.limited)then
+                        call s%status%showMessage('Shadow index exceeds available memory. Hide objects or reduce detail.', &
+                            6000,warning=.true.)
+                    end if
+                end if
                 call move_alloc(lights,s%display_cache%lights)
                 s%viewport_frame_camera=camera
                 if(allocated(radiance))then
@@ -259,6 +267,11 @@ contains
             end if
             s%frames_drawn=0
             bytes=s%display_cache%grid_bytes
+            if(allocated(s%display_cache%lights))then
+                associate(cache=>s%display_cache%lights)
+                    if(allocated(cache%shadows))bytes=bytes+cache%shadows%index%bytes()
+                end associate
+            end if
             if(allocated(s%radiance))bytes=bytes+size(s%radiance%pixels,kind=int64)*(storage_size(s%radiance%pixels)/8)
             if(.not.s%viewport_frame%isNull())bytes=bytes+4_int64*s%viewport_frame%width()*s%viewport_frame%height()
             call s%status%setPerformance(fps,s%canvas_gesture%frame_time_ms,real(bytes,dp)/1048576)

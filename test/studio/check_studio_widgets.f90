@@ -1752,6 +1752,43 @@ contains
                 call check('A rectangle changes independently of a hidden spot',light_count(lights)==2.and. &
                     .not.lights%items(id)%value%visible.and.lights%items(m%source_id)%value%kind==light_rectangle.and. &
                     lights%items(m%source_id)%value%width==4.and.m%source_field(2)%isVisible())
+                call m%source_group%setCurrentText('Shadows')
+                call m%source_shadows%click()
+                call QApplication_processEvents()
+                ok=allocated(w%display_cache%lights)
+                if(ok)ok=allocated(w%display_cache%lights%shadows)
+                if(ok)ok=w%display_cache%lights%shadows%index%bytes()>0
+                call check('Enabling shadows builds the shared index for the visible model',ok)
+                call m%source_shadows%click()
+                call QApplication_processEvents()
+                ok=allocated(w%display_cache%lights)
+                if(ok)ok=.not.allocated(w%display_cache%lights%shadows)
+                call check('Disabling shadows releases the index while keeping the light',ok)
+                call m%source_shadows%click()
+                call check('Area light shadows and sample count fit the compact row',m%source_samples%isVisible().and. &
+                    m%source_samples%x()+m%source_samples%width()<=m%pages(7)%width().and.lights%items(m%source_id)%value%shadows)
+                before=document_undo_stamp(w%document)
+                call m%source_samples%setText('2.5')
+                call key(m%source_samples,Qt_Key_Return)
+                call check('Fractional shadow samples restore the last count without an edit', &
+                    document_undo_stamp(w%document)==before.and.m%source_samples%text()=='4')
+                call m%source_samples%setText('12')
+                call key(m%source_samples,Qt_Key_Return)
+                ok=lights%items(m%source_id)%value%samples==12
+                call invoke_command(w,undo_patch_command)
+                call check('One Undo restores the previous sample count',ok.and.document_undo_stamp(w%document)==before.and. &
+                    m%source_samples%text()=='4'.and.m%source_shadows%isChecked())
+                call m%source_group%setCurrentText('Cast by')
+                call m%source_mask%setCurrentText('Surfaces + volumes')
+                call m%source_group%setCurrentText('Receive on')
+                call m%source_mask%setCurrentText('Meshes')
+                call check('Cast and receive filters are independent',lights%items(m%source_id)%value%casters==3.and. &
+                    lights%items(m%source_id)%value%receivers==4)
+                call m%source_group%setCurrentText('Tolerance')
+                call m%source_field(1)%setText('=1/10')
+                call key(m%source_field(1),Qt_Key_Return)
+                call check('Shadow tolerance accepts a live expression',lights%items(m%source_id)%expression(20)=='1/10'.and. &
+                    abs(lights%items(m%source_id)%value%tolerance-0.1_rk)<1e-10_rk)
                 call m%source_group%setCurrentText('Source')
                 call m%source_kind%setCurrentText('Disk')
                 call m%source_group%setCurrentText('Size')

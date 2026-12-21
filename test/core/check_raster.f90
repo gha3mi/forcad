@@ -245,11 +245,13 @@ contains
         call ut%test(ti)%check(name='Raster bands preserve full frame colors and depths at offsets and reduced resolution', &
             group='forcad_raster',res=ok,expected=.true.)
         ti=ti+1
+        call check_visibility(ut,ti)
         call check_grid_lighting(ut,ti)
         call check_surface_material(ut,ti)
         call check_material_light(ut,ti)
         call check_point_light(ut,ti)
         call check_project_lights(ut,ti)
+        call test_shadow_shading(ut,ti)
         call check_hdr_display(ut,ti)
         call check_hdr_raster(ut,ti)
         call check_perspective(ut,ti)
@@ -263,6 +265,97 @@ contains
             group='forcad_raster',res=band%ready(),expected=.false.)
         ti=ti+1
     end subroutine run_raster_tests
+
+    subroutine check_visibility(ut,ti)
+        use forcad_visibility, only: visibility_index,visibility_quad,visibility_hit
+        use, intrinsic :: ieee_arithmetic, only: ieee_value,ieee_quiet_nan
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(visibility_index) :: scene
+        type(visibility_quad),allocatable :: faces(:),next(:)
+        type(visibility_hit) :: hit
+        real(real64),parameter :: zero=0,one=1,half=0.5_real64,thin=1.0e-9_real64
+        real(real64),parameter :: up(3)=[zero,zero,one],far=huge(one)
+        real(real64) :: origin(3),ray(3)
+        logical :: ok,valid
+        integer :: i
+
+        allocate(faces(1))
+        faces(1)%xyz(1,:)=[0,4,0,0]
+        faces(1)%xyz(2,:)=[0,0,0,4]
+        faces(1)%xyz(3,:)=[0,1,1,0]
+        call scene%build(faces,valid)
+        origin=[0.75_real64,0.75_real64,zero]
+        call scene%nearest(origin,up,one,1,zero,hit)
+        ok=valid.and.hit%kind==2.and.abs(hit%distance-0.25_real64)<1.0e-12_real64
+        origin(3)=0.25_real64
+        call scene%nearest(origin,up,one,1,zero,hit)
+        call ut%test(ti)%check(name='A folded quad keeps its second crossing after rejecting self-contact', &
+            group='forcad_visibility',res=ok.and.hit%kind==2.and.abs(hit%distance-half)<1.0e-12_real64,expected=.true.)
+        ti=ti+1
+
+        allocate(faces(20))
+        do i=1,size(faces)
+            faces(i)%object=i
+            faces(i)%xyz(1,:)=[0,1,1,0]+i-1
+            faces(i)%xyz(2,:)=[0,0,1,1]
+            faces(i)%xyz(3,:)=one
+        end do
+        faces(2)%kind=3
+        faces(2)%face=5
+        faces(3)%kind=4
+        faces(3)%part=12
+        faces(3)%cell=24
+        faces(3)%face=6
+        faces(3)%xyz(3,3)=3
+        next=faces
+        call scene%build(faces,valid)
+        origin=[2+half,half,zero]
+        call scene%nearest(origin,up,far,7,zero,hit)
+        ok=valid.and.scene%count()==20.and..not.allocated(faces).and.hit%kind==4.and.hit%object==3.and.hit%face==6.and. &
+            hit%part==12.and.hit%cell==24.and.maxval(abs(hit%uv-half))<1.0e-12_real64
+        call ut%test(ti)%check(name='A warped mesh face retains bilinear depth, cell, part and face identity', &
+            group='forcad_visibility',res=ok.and.abs(hit%distance-1.5_real64)<1.0e-12_real64,expected=.true.)
+        ti=ti+1
+        ok=.not.scene%blocked(origin,up,far,3,zero).and.scene%blocked(origin,up,far,4,zero)
+        origin=[one,half,zero]
+        ok=ok.and.scene%blocked(origin,up,far,1,zero).and.scene%blocked(origin,up,far,2,zero)
+        call ut%test(ti)%check(name='Adjacent patches have no light leak at a shared edge with either mask', &
+            group='forcad_visibility',res=ok.and..not.scene%blocked(origin,up,far,4,zero),expected=.true.)
+        ti=ti+1
+        origin=[one+half,half,zero]
+        ok=.not.scene%blocked(origin,up,one,7,zero).and..not.scene%blocked(origin,up,half,7,zero).and. &
+            scene%blocked(origin,up,one+thin,7,zero)
+        origin(3)=one
+        call ut%test(ti)%check(name='Open ray endpoints exclude the receiver and any faces behind the emitter', &
+            group='forcad_visibility',res=ok.and..not.scene%blocked(origin,up,far,7,zero),expected=.true.)
+        ti=ti+1
+        origin=[one+half,half,one-thin]
+        ok=scene%blocked(origin,up,far,7,zero).and..not.scene%blocked(origin,up,far,7,2*thin)
+        ray=[one,zero,4*thin]
+        call ut%test(ti)%check(name='Thin gaps and grazing rays block light until the model tolerance excludes them', &
+            group='forcad_visibility',res=ok.and.scene%blocked(origin,ray,far,7,zero),expected=.true.)
+        ti=ti+1
+
+        next(2)%xyz(1,:)=next(2)%xyz(1,:)+1.0e6_real64
+        call scene%refit(next,valid)
+        ok=valid.and..not.scene%blocked(origin,up,far,7,zero)
+        origin=[1.0e6_real64+1+half,half,2*one]
+        call scene%nearest(origin,-up,far,7,zero,hit)
+        call ut%test(ti)%check(name='Refit moves an offscreen blocker beyond the old root and retains the volume face', &
+            group='forcad_visibility',res=ok.and.hit%kind==3.and.hit%object==2.and.hit%face==5.and.hit%distance==one,expected=.true.)
+        ti=ti+1
+        allocate(faces(1))
+        call scene%refit(faces,valid)
+        ok=.not.valid.and.scene%blocked(origin,-up,far,7,zero)
+        faces(1)%xyz(1,1)=ieee_value(one,ieee_quiet_nan)
+        call scene%build(faces,valid)
+        call scene%clear()
+        call ut%test(ti)%check(name='Changed topology requires rebuild and invalid input never installs a partial tree', &
+            group='forcad_visibility',res=ok.and..not.valid.and.scene%count()==0.and..not.scene%blocked(origin,-up,far,7,zero), &
+            expected=.true.)
+        ti=ti+1
+    end subroutine check_visibility
 
     subroutine check_grid_lighting(ut,ti)
         use forcad_raster, only: grid_lighting
@@ -1503,5 +1596,96 @@ contains
         call buffer%section_polygon(cut,2*rgb)
         call buffer%line([4,8,7]*1.0_real64,[29,24,6]*1.0_real64,rgb,185,1.5_real64)
     end subroutine draw_test_faces
+
+    subroutine test_shadow_shading(ut,ti)
+        use forcad_visibility, only: visibility_index,visibility_quad
+        use forcad_lights, only: light_source,prepare_lights,prepared_lights,light_point,light_rectangle,light_disk
+        use forcad_raster, only: face_raster,render_grid,grid_lighting,shade_grid_colors,mesh_shadow_color
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(face_raster) :: buffer
+        type(visibility_index),target :: scene
+        type(visibility_quad),allocatable :: faces(:)
+        type(prepared_lights),target :: sources
+        type(light_source) :: lamp
+        type(grid_lighting) :: lighting
+        real(real64),parameter :: one=1.0_real64,zero=0.0_real64,base(3)=[real(real64)::140,140,140]
+        real(real64) :: grid(3,4),floor_light(3),blocked(3),color(3)
+        real(real64),allocatable :: rgb(:,:)
+        integer(int32) :: pixels(9)
+        integer :: kind
+        logical :: ok,valid
+
+        grid(1,:)=[0,9,0,9]
+        grid(2,:)=[0,0,9,9]
+        grid(3,:)=0
+        allocate(faces(1))
+        faces(1)%xyz(1,:)=[3,6,6,3]
+        faces(1)%xyz(2,:)=[-3,-3,-6,-6]
+        faces(1)%xyz(3,:)=1
+        call scene%build(faces,ok)
+        lamp=light_source(shadows=.true.)
+        lighting=grid_lighting(one,base,base,zero,sources=sources,visibility=scene)
+        call prepare_lights([lamp],lighting%camera,one,sources,valid)
+        call buffer%initialize(9,9,multisample=.false.)
+        call render_grid(buffer,grid,2,lighting=lighting)
+        call buffer%resolve_row(5,pixels)
+        call ut%test(ti)%check(name='A central shadow leaves the corners lit and does not change receiver depth', &
+            group='forcad_lights',res=ok.and.valid.and.pixels(2)==pixels(8).and.pixels(2)/=pixels(5).and. &
+            buffer%depth_at(4.5_real64,4.5_real64)==0,expected=.true.)
+        ti=ti+1
+
+        grid(:2,:)=grid(:2,:)+4.5_real64
+        lighting%light%hdr=.true.
+        lamp=light_source(kind=light_point,position=[4.5_real64,-4.5_real64,2*one],shadows=.true.)
+        call prepare_lights([lamp],lighting%camera,one,sources,valid)
+        call shade_grid_colors(grid,[2,2],lighting,rgb)
+        floor_light=rgb(:,1)
+        lamp%casters=2
+        call prepare_lights([lamp],lighting%camera,one,sources,valid)
+        call shade_grid_colors(grid,[2,2],lighting,rgb)
+        ok=valid.and.all(rgb(:,1)>floor_light)
+        lamp%casters=1
+        lamp%receivers=4
+        call prepare_lights([lamp],lighting%camera,one,sources,valid)
+        call shade_grid_colors(grid,[2,2],lighting,rgb)
+        lighting%receiver=4
+        color=mesh_shadow_color(grid(:,:1),base,lighting)
+        call ut%test(ti)%check(name='Caster and receiver masks independently control surface and mesh visibility', &
+            group='forcad_lights',res=ok.and.valid.and.all(rgb(:,1)>floor_light).and.all(color<base),expected=.true.)
+        ti=ti+1
+
+        lighting%receiver=2
+        lamp%receivers=1
+        do kind=light_rectangle,light_disk
+            lamp%kind=kind
+            lamp%samples=32
+            lamp%width=one
+            call prepare_lights([lamp],lighting%camera,one,sources,valid)
+            call shade_grid_colors(grid,[2,2],lighting,rgb)
+            ok=valid.and.all(rgb(:,1)==floor_light)
+            lamp%width=10
+            lamp%height=10
+            call prepare_lights([lamp],lighting%camera,one,sources,valid)
+            call shade_grid_colors(grid,[2,2],lighting,rgb)
+            blocked=rgb(:,1)
+            nullify(lighting%visibility)
+            call shade_grid_colors(grid,[2,2],lighting,rgb)
+            lighting%visibility=>scene
+            call ut%test(ti)%check(name=merge('Rectangle','Disk     ',kind==light_rectangle)//' extent softens a hard shadow', &
+                group='forcad_lights',res=ok.and.valid.and.all(blocked>floor_light).and.all(blocked<rgb(:,1)),expected=.true.)
+            ti=ti+1
+        end do
+        lamp%samples=65
+        ok=.not.lamp%valid()
+        lamp%samples=1
+        lamp%tolerance=-one
+        ok=ok.and..not.lamp%valid()
+        lamp%tolerance=zero
+        lamp%casters=8
+        call ut%test(ti)%check(name='Reject invalid shadow budgets, tolerances and masks', &
+            group='forcad_lights',res=ok.and..not.lamp%valid(),expected=.true.)
+        ti=ti+1
+    end subroutine test_shadow_shading
 
 end module forcad_test_raster

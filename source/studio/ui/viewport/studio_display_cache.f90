@@ -3,6 +3,7 @@ module studio_display_cache
     use, intrinsic :: iso_fortran_env, only: int64
     use qt, only: QThread,QTimer
     use forcad_lights, only: prepared_lights,light_source
+    use forcad_visibility, only: visibility_index
     use studio_selection, only: selection_set_t
     implicit none(type,external)
     private
@@ -47,8 +48,31 @@ module studio_display_cache
         type(selection_set_t) :: isolation=selection_set_t()
     end type display_view
 
+    ! A pose-independent key for the visible world grids, including offscreen casters.
+    type,public :: shadow_patch
+        integer(int64) :: revision=0
+        integer :: kind=0,variant=0,counts(3)=1,slot=0
+        logical :: refined=.false.,casts(6)=.false.
+    end type
+
+    type,public :: visibility_sources
+        type(shadow_patch),allocatable :: patches(:)
+        logical,allocatable :: meshes(:)
+        integer(int64) :: document=-1,mesh_generation=-1
+        integer :: count=0,layer(2)=0,section=0
+        logical :: live=.false.,positive=.false.,exact=.false.
+        real(c_double) :: plane(3,2)=0,cut=0
+    end type
+
+    type,public :: viewport_shadow_cache
+        type(visibility_index) :: index
+        type(visibility_sources) :: sources
+    end type
+
     ! Project lights are prepared once for a camera pose, never inside a raster band.
     type,public :: viewport_light_cache
+        type(viewport_shadow_cache),allocatable :: shadows
+        logical :: limited=.false.
         type(light_source),allocatable :: inputs(:)
         type(prepared_lights) :: prepared
         real(c_double) :: basis(3,3)=0,center(3)=0

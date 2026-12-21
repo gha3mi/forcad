@@ -274,7 +274,8 @@ contains
         character(:),allocatable :: error
         integer(int64) :: before
         logical :: changed
-        integer :: driver,rank,id
+        integer :: driver,rank,id,unit,version
+        character(len('ForCAD Studio project')) :: signature
 
         call reset_project_document(doc,.false.)
         doc%model_unit=unit_mm
@@ -362,6 +363,42 @@ contains
             res=same_lights(loaded%scene%lights,doc%scene%lights).and..not.document_has_changes(loaded).and. &
             abs(loaded%scene%lights%items(2)%value%inner-15)<1e-10_rk.and.loaded%scene%lights%items(2)%value%camera,expected=.true.)
         ti=ti+1
+        open(newunit=unit,file=project,status='old',access='stream',form='unformatted',action='read')
+        read(unit) signature,version
+        close(unit)
+        call ut%test(ti)%check(name='Ordinary lights keep format 14 and load without shadows',group='studio_project_file', &
+            res=version==14.and..not.loaded%scene%lights%items(1)%value%shadows,expected=.true.)
+        ti=ti+1
+        item=doc%scene%lights%items(1)
+        item%value%shadows=.true.
+        item%value%samples=13
+        item%value%casters=3
+        item%value%receivers=5
+        item%expression(20)='Extent / 100'
+        before=document_undo_stamp(doc)
+        changed=edit_light_source(doc,1,item,.false.,error)
+        if(.not.changed)error stop error
+        call undo_document_edit(doc,undo)
+        call ut%test(ti)%check(name='Undo restores all shadow options together',group='studio_project_file', &
+            res=undo%changed.and.document_undo_stamp(doc)==before.and.same_lights(doc%scene%lights,loaded%scene%lights), &
+            expected=.true.)
+        ti=ti+1
+        changed=redo_document_edit(doc,error)
+        if(.not.changed)error stop error
+        call save_project_document(doc,project,error,remember_path=.true.)
+        if(len(error)>0)error stop error
+        open(newunit=unit,file=project,status='old',access='stream',form='unformatted',action='read')
+        read(unit) signature,version
+        close(unit)
+        call open_project_document(loaded,project,error)
+        if(len(error)>0)error stop error
+        associate(v=>loaded%scene%lights%items(1)%value)
+            call ut%test(ti)%check(name='Format 15 round trips shadow masks, budget and linked tolerance',group='studio_project_file', &
+                res=version==15.and.same_lights(loaded%scene%lights,doc%scene%lights).and.v%shadows.and.v%samples==13.and. &
+                v%casters==3.and.v%receivers==5.and.abs(v%tolerance-0.3_rk)<1e-10_rk.and. &
+                loaded%scene%lights%items(1)%expression(20)=='Extent / 100',expected=.true.)
+            ti=ti+1
+        end associate
         changed=edit_light_source(loaded,1,item,.true.,error)
         call ut%test(ti)%check(name='Removing a source preserves other source IDs',group='studio_project_file', &
             res=changed.and.light_id(loaded%scene%lights,'Spot')==2.and.document_has_changes(loaded),expected=.true.)
@@ -376,6 +413,10 @@ contains
         if(.not.changed)error stop error
         if(light_count(target%scene%lights)/=2)error stop 'Expected both project lights after Undo and import.'
         associate(panel=>target%scene%lights%items(1))
+            call ut%test(ti)%check(name='Project import scales the tolerance and preserves masks',group='studio_project_file', &
+                res=panel%value%shadows.and.panel%value%casters==3.and.panel%value%receivers==5.and. &
+                abs(panel%value%tolerance-0.03_rk)<1e-10_rk,expected=.true.)
+            ti=ti+1
             call ut%test(ti)%check(name='Project import resolves foreign frames and converts light dimensions',group='studio_project_file', &
                 res=panel%frame==0.and.all(panel%expression=='').and.abs(panel%value%width-6)<1e-10_rk.and. &
                 abs(panel%value%position(3)-3.8_rk)<1e-10_rk.and.target%scene%lights%items(2)%value%camera,expected=.true.)

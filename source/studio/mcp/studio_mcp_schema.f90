@@ -935,22 +935,31 @@ module studio_mcp_schema
 contains
 
     function light_source_schema() result(schema)
-        use studio_lights,only: light_fields
-        character(:),allocatable :: schema
+        use studio_lights,only: light_fields,shadow_masks
+        character(:),allocatable :: schema,mask
         integer :: i
 
+        mask='{"type":"string","enum":["'//trim(shadow_masks(1))//'"'
+        do i=2,size(shadow_masks)
+            mask=mask//',"'//trim(shadow_masks(i))//'"'
+        end do
+        mask=mask//']}'
         schema='{"name":"set_light_source","description":"Create, edit or remove one project light in one Undo step. '// &
             'Inspect IDs with inspect_view. Create needs name and kind. Edit and remove need id. Supply numbers or '// &
             'parameter expressions. Position x/y/z, width (disk diameter), height and cutoff use model units. '// &
             'Cutoff 0 keeps inverse-square falloff unbounded. dx/dy/dz is the emitted direction. up_x/up_y/up_z orient '// &
             'rectangles. Spot inner/outer are half angles in degrees. Use linear r/g/b or temperature in kelvin '// &
             '(1000 to 40000, 0 selects RGB). Intensity in lux for directional, cd for point and spot, cd/m² for area. '// &
+            'Enable shadows per light. For area lights use samples for quality and size for softness. '// &
+            'Select casters and receivers by object type. Tolerance is a model length (0 for automatic). '// &
             'Choose frame by name (World or a named frame) or camera_relative=true (right, down, toward viewer).",'// &
             '"inputSchema":{"type":"object","required":["action"],"additionalProperties":false,"properties":{'// &
             '"action":{"type":"string","enum":["create","edit","remove"]},'// &
             '"id":{"type":"integer","minimum":1,"maximum":2147483647},'// &
             '"name":{"type":"string","minLength":1,"maxLength":64},'// &
             '"kind":{"type":"string","enum":["directional","point","spot","rectangle","disk"]},'// &
+            '"shadows":{"type":"boolean"},"samples":{"type":"integer","minimum":1,"maximum":64},'// &
+            '"casters":'//mask//',"receivers":'//mask//','// &
             '"frame":{"type":"string","minLength":1},"camera_relative":{"type":"boolean"},"visible":{"type":"boolean"}'
         do i=1,size(light_fields)
             schema=schema//',"'//trim(light_fields(i))//'":{"oneOf":[{"type":"number"},'// &

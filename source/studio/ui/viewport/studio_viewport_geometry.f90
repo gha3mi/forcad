@@ -3,6 +3,9 @@ module studio_viewport_geometry
     use forcad_utils, only: quad_grid_offsets,coordinate_frame
     use forcad_lights,only: light_source,prepared_lights,prepare_lights,same_source
     use studio_display_cache,only: viewport_light_cache
+    use studio_visibility, only: prepare_visibility
+    use forcad_visibility, only: visibility_index
+    use forcad_raster, only: mesh_shadow_color
     use studio_lights,only: light_count,light_slots,world_light
     use studio_units,only: display_length,unit_m
     use studio_scene, only: default_material_rgb,effective_material_id,texture_anchor_frame
@@ -123,6 +126,9 @@ contains
         type(viewport_light_cache),target :: local_lights
         type(viewport_light_cache),pointer :: cache_lights
         type(prepared_lights),pointer :: sources
+        type(visibility_index),pointer :: visibility
+        type(grid_lighting) :: mesh_light
+        logical :: shadow_ready,shade_mesh
         type(viewport_radiance_t),optional,intent(inout) :: radiance
         type(viewport_stages_t),optional,intent(inout) :: stages
         type(QPainter),intent(inout) :: painter
@@ -158,6 +164,18 @@ contains
         logical,allocatable :: selected_mesh(:)
         logical,allocatable :: coverage(:,:)
 
+        nullify(sources,visibility)
+        shade_mesh=.false.
+        if(light_slots(s%document%scene%lights)>0)then
+            cache_lights=>local_lights
+            if(present(lights))cache_lights=>lights
+            call prepare_view_lights(s,camera,cache_lights)
+            if(cache_lights%prepared%count()>0)sources=>cache_lights%prepared
+            if(cache_lights%prepared%receivers==0)then
+                if(allocated(cache_lights%shadows))deallocate(cache_lights%shadows)
+                cache_lights%limited=.false.
+            end if
+        end if
         display_quads=0_int64
         if(size(objects)+size(parts)==0)return
         motion=.false.
@@ -265,12 +283,24 @@ contains
             key%hdr=.false.
             capture=.false.
         end if
-        nullify(sources)
-        if(batch_count>0.and.light_slots(s%document%scene%lights)>0)then
-            cache_lights=>local_lights
-            if(present(lights))cache_lights=>lights
-            call prepare_view_lights(s,camera,cache_lights)
-            if(cache_lights%prepared%count()>0)sources=>cache_lights%prepared
+        if(associated(sources))then
+            ! All raster workers share one immutable world-space index for this frame.
+            if(sources%receivers/=0)then
+                if(.not.allocated(cache_lights%shadows))allocate(cache_lights%shadows)
+                call prepare_visibility(s,cache_lights%shadows,shadow_ready)
+                cache_lights%limited=.not.shadow_ready
+                if(shadow_ready)then
+                    if(cache_lights%shadows%index%count()>0)visibility=>cache_lights%shadows%index
+                end if
+                shade_mesh=associated(visibility).and.btest(sources%receivers,2)
+                if(shade_mesh)then
+                    mesh_light%base=0
+                    mesh_light%camera=camera
+                    mesh_light%sources=>sources
+                    mesh_light%visibility=>visibility
+                    mesh_light%receiver=4
+                end if
+            end if
         end if
         if(mapped_faces>0)call bind_visible_textures()
         if(.not.light.and.batch_count>=64.and.grid_face_count>=parallel_face_count)call order_grid_faces()
@@ -536,7 +566,7 @@ contains
                         if(batch%opacity/=255)cycle
                         associate(b=>patch_bounds(batch%face,batch%object))
                             if(bounds_occluded(buffer,[b%lower,b%far],[b%upper,b%near],rows))cycle
-                            lighting=face_lighting(s,patch,batch%face,camera,key,sources,associated(batch%texture))
+                            lighting=face_lighting(s,patch,batch%face,camera,key,sources,visibility,associated(batch%texture))
                             if(patch%kind==2)then
                                 call render_grid(buffer,patch%points,batch%width,rows,order,lighting, &
                                     texture=batch%texture,images=s%document%scene%textures%items,ticks=grid_ticks)
@@ -756,7 +786,7 @@ contains
                         end if
                         next=next+1
                         call projected_face_axes(patch,batch%face,axes,face_counts)
-                        lighting=face_lighting(s,patch,batch%face,camera,key,sources,.true.)
+                        lighting=face_lighting(s,patch,batch%face,camera,key,sources,visibility,.true.)
                         call bind_texture(textures(next),finish%texture, &
                             finish%mapping,face_counts,patch%source_counts(axes),camera%center,camera%basis, &
                             camera%screen,camera%scale,lighting%amount*lighting%tint,face=merge(batch%face,5,patch%kind==3), &
@@ -792,7 +822,7 @@ contains
             associate(patch=>objects(patch_id),colors=>shading(face,patch_id))
                 colors%opacity=batches(index)%opacity
                 colors%batch=index
-                lighting=face_lighting(s,patch,face,camera,key,sources,associated(batches(index)%texture))
+                lighting=face_lighting(s,patch,face,camera,key,sources,visibility,associated(batches(index)%texture))
                 if(key%hdr.and.lighting%amount>0)colors%overlay=lighting
                 call projected_face_axes(patch,face,axes,face_counts)
                 if(patch%kind==3)then
@@ -883,7 +913,9 @@ contains
             else
                 picked=cell_selected(quad%mesh_part,quad%mesh_cell)
                 color=mesh_face_color(camera,points,[1,2,3,4],camera%scale,quad%selected,picked,opacity,parts(quad%mesh_part)%source_rgb)
-                call buffer%flat_quad(points,real([color%r,color%g,color%b],dp),opacity,rows)
+                rgb(:,1)=real([color%r,color%g,color%b],dp)
+                if(shade_mesh.and..not.picked)rgb(:,1)=mesh_shadow_color(points,rgb(:,1),mesh_light)
+                call buffer%flat_quad(points,rgb(:,1),opacity,rows)
             end if
         end subroutine paint_quad_fill
 
@@ -967,6 +999,7 @@ contains
                             else
                                 color=mesh_section_color(camera,poly,camera%scale,selected,picked,255,piece%source_rgb)
                                 rgb=real([color%r,color%g,color%b],dp)
+                                if(shade_mesh.and..not.picked)rgb=mesh_shadow_color(poly%points(:,:poly%count),rgb,mesh_light)
                                 call buffer%section_polygon(poly%points(:,:poly%count),rgb)
                             end if
                         end associate
@@ -1139,8 +1172,9 @@ contains
         end do
     end subroutine append_face
 
-    function face_lighting(s,patch,side,camera,key,sources,textured) result(lighting)
+    function face_lighting(s,patch,side,camera,key,sources,visibility,textured) result(lighting)
         type(prepared_lights),pointer,intent(in) :: sources
+        type(visibility_index),pointer,intent(in) :: visibility
         type(viewport_camera),intent(in) :: camera
         type(raster_light),intent(in) :: key
         logical,intent(in) :: textured
@@ -1165,7 +1199,8 @@ contains
             tint=hover_ink
             amount=0.12_dp
         end if
-        lighting=grid_lighting(camera%scale,base,tint,amount,0.01_dp*finish%metallic,0.01_dp*finish%roughness,key,camera,sources)
+        lighting=grid_lighting(camera%scale,base,tint,amount,0.01_dp*finish%metallic,0.01_dp*finish%roughness, &
+            key,camera,sources,visibility,patch%kind)
     end function face_lighting
 
     subroutine draw_patch_lines(s,patch,bias,camera,suppressed_edges,buffer,rows,painter,bounds)

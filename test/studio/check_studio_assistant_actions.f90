@@ -206,15 +206,22 @@ contains
                 len(result%stringValue('error'))>0.and.document_undo_stamp(w%document)==before)
             call result%delete()
             call submit(prefix//'{"action":"create","name":"Panel","kind":"rectangle","camera_relative":true,'// &
+                '"shadows":true,"samples":9,"casters":"surfaces+meshes","receivers":"volumes","tolerance":"1 / 100",'// &
                 '"intensity":"2 * 5","temperature":3200,"width":20,"height":40,"z":5}}')
             call wait_for_review()
             call check('Review names the emitter and its requested expression before applying it', &
                 index(review,'Panel')>0.and.index(review,'2 * 5')>0.and.light_count(w%document%scene%lights)==0)
+            call check('Review shows shadow controls before applying them',index(review,'Samples 9')>0.and. &
+                index(review,'surfaces+meshes')>0.and.index(review,'Tolerance')>0)
             call decide_studio_mcp_approval(.true.)
             call receive()
             stamp=document_undo_stamp(w%document)
             source=result%objectValue('source')
             expressions=source%objectValue('expressions')
+            call check('Assistant returns the shadow budget, masks and tolerance expression',source%boolValue('shadows').and. &
+                source%intValue('samples')==9.and.source%stringValue('casters')=='surfaces+meshes'.and. &
+                source%stringValue('receivers')=='volumes'.and.expressions%stringValue('tolerance')=='1 / 100'.and. &
+                abs(source%doubleValue('tolerance')-0.01_rk)<1e-10_rk)
             call check('A source edit returns the original expression and evaluated intensity',result%boolValue('ok').and. &
                 result%boolValue('changed').and.result%intValue('id')==1.and.stamp/=before.and.source%boolValue('camera_relative') &
                 .and.expressions%stringValue('intensity')=='2 * 5'.and.abs(source%doubleValue('intensity')-10)<1e-10_rk)
@@ -225,7 +232,12 @@ contains
             call check('Invalid Kelvin leaves the previous lighting and history intact', &
                 .not.result%boolValue('ok').and.document_undo_stamp(w%document)==stamp)
             call result%delete()
-            call issue(prefix//'{"action":"edit","id":1,"r":0.2,"intensity":6,"visible":false}}')
+            call submit(prefix//'{"action":"edit","id":1,"samples":65}}')
+            call receive()
+            call check('A shadow budget beyond 64 is rejected before approval',.not.result%boolValue('ok').and. &
+                len(result%stringValue('error'))>0.and.document_undo_stamp(w%document)==stamp)
+            call result%delete()
+            call issue(prefix//'{"action":"edit","id":1,"r":0.2,"intensity":6,"visible":false,"tolerance":0}}')
             source=result%objectValue('source')
             call check('Literal source fields replace linked values and RGB switches off temperature', &
                 result%boolValue('ok').and..not.source%boolValue('visible').and..not.source%contains('expressions') &

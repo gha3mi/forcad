@@ -150,7 +150,10 @@ module studio_state
     type :: material_controls
         type(QWidget) :: bar,pages(9)
         logical :: lighting=.false.
-        type(QComboBox) :: source,source_kind,source_group,source_frame
+        type(QComboBox) :: source,source_kind,source_group,source_frame,source_mask
+        type(QCheckBox) :: source_shadows
+        type(QLineEdit) :: source_samples
+        type(QLabel) :: source_samples_label
         type(QPushButton) :: source_add,source_remove,source_visible
         type(QLineEdit) :: source_name,source_field(3)
         type(QLabel) :: source_label(3)

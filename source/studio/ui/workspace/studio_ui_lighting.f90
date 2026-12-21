@@ -1,4 +1,5 @@
 submodule(studio_ui) studio_ui_lighting
+    use qt, only: QCheckBox
     use forcad_lights, only: light_directional,light_point,light_spot,light_rectangle,light_disk
     use forcad_raster, only: raster_light
     use studio_scene, only: commit_studio_light
@@ -391,6 +392,26 @@ contains
             call m%source_frame%setFixedWidth(205)
             call m%source_frame%currentIndexChanged%connect(source_option_changed,s)
             call row%addWidget(m%source_frame)
+            m%source_shadows=QCheckBox('Enabled',m%pages(7))
+            call m%source_shadows%setAccessibleName('Cast shadows')
+            call set_status_hint(m%source_shadows,'Trace direct shadows from this light. Translucent faces block light as solids.')
+            call m%source_shadows%clicked%connect(shadow_changed,s)
+            call row%addWidget(m%source_shadows)
+            m%source_samples_label=QLabel('Samples')
+            call row%addWidget(m%source_samples_label)
+            m%source_samples=QLineEdit(parent=m%pages(7))
+            call tool_field(m%source_samples)
+            call m%source_samples%setFixedWidth(56)
+            call m%source_samples%setAccessibleName('Shadow samples')
+            call set_status_hint(m%source_samples,'Use 1 to 64 samples per area light. More samples smooth soft shadow edges.')
+            call m%source_samples%editingFinished%connect(shadow_changed,s)
+            call row%addWidget(m%source_samples)
+            m%source_mask=QComboBox()
+            call m%source_mask%setFixedWidth(205)
+            call m%source_mask%addItems([character(18)::'None','Surfaces','Volumes','Surfaces + volumes', &
+                'Meshes','Surfaces + meshes','Volumes + meshes','All'])
+            call m%source_mask%currentIndexChanged%connect(source_option_changed,s)
+            call row%addWidget(m%source_mask)
             do i=1,size(m%source_field)
                 m%source_label(i)=QLabel('')
                 call row%addWidget(m%source_label(i))
@@ -418,13 +439,14 @@ contains
         if(kind==light_spot)call combo%addItem('Cone')
         if(kind==light_rectangle.or.kind==light_disk)call combo%addItem('Size')
         if(kind/=light_directional)call combo%addItem('Cutoff')
+        call combo%addItems([character(10)::'Shadows','Cast by','Receive on','Tolerance'])
         if(group/='')call combo%setCurrentText(group)
     end subroutine
 
     subroutine sync_sources(s)
         type(studio_t),intent(inout) :: s
         integer :: i,first,id,kind
-        logical :: active,shown
+        logical :: active,shown,area
         character(:),allocatable :: group
 
         associate(m=>s%material,lights=>s%document%scene%lights,frames=>s%document%frames)
@@ -441,6 +463,7 @@ contains
             m%source_id=id
             active=id>0
             shown=.false.
+            area=.false.
             if(active)then
                 associate(item=>lights%items(id))
                     call m%source%setCurrentText(trim(item%name))
@@ -451,6 +474,7 @@ contains
                     kind=item%value%kind
                     call m%source_kind%setCurrentIndex(kind-1)
                     call source_groups(m%source_group,kind)
+                    area=kind==light_rectangle.or.kind==light_disk
                 end associate
             else
                 call m%source%addItem('No lights')
@@ -475,6 +499,24 @@ contains
                     call m%source_frame%addItem('Frame · '//frames%name_at(i))
                 end do
                 call m%source_frame%setCurrentIndex(lights%items(id)%frame+1)
+            end if
+            call m%source_shadows%setVisible(group=='Shadows')
+            call m%source_samples_label%setVisible(group=='Shadows'.and.area)
+            call m%source_samples%setVisible(group=='Shadows'.and.area)
+            call m%source_mask%setVisible(group=='Cast by'.or.group=='Receive on')
+            if(active)then
+                associate(v=>lights%items(id)%value)
+                    select case(group)
+                    case('Shadows')
+                        call m%source_shadows%setChecked(v%shadows)
+                        if(area)call show_material_value(m%source_samples,integer_text(v%samples))
+                    case('Cast by','Receive on')
+                        call m%source_mask%setAccessibleName('Shadows · '//group)
+                        call m%source_mask%setCurrentIndex(merge(v%casters,v%receivers,group=='Cast by'))
+                    case default
+                        ! Other property groups display no shadow controls.
+                    end select
+                end associate
             end if
             call source_fields(s,group)
         end associate
@@ -541,6 +583,16 @@ contains
                 fields(1)=19
                 labels(1)=length_caption('Distance',unit)
                 hint='Optional limit on inverse-square lighting. Zero leaves the light unbounded.'
+            case('Shadows')
+                hint='Enable cast shadows for this light. Use Size to change the softness of area lights.'
+            case('Cast by','Receive on')
+                hint='Choose which objects cast shadows for this light.'
+                if(group=='Receive on')hint='Choose which objects receive shadows from this light.'
+                call set_status_hint(m%source_mask,hint)
+            case('Tolerance')
+                fields(1)=20
+                labels(1)=length_caption('Offset',unit)
+                hint='Enter a nonnegative shadow tolerance. Zero uses automatic scale and precision.'
             case('Frame')
                 hint='Choose the frame for the position and direction.'
             case default
@@ -661,6 +713,36 @@ contains
         call apply_source(s,id,item,.false.)
     end subroutine
 
+    subroutine shadow_changed(data)
+        class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
+        type(light_definition) :: item
+        integer :: id
+        real(dp) :: samples
+        logical :: valid
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        if(.not.lighting_current(s))return
+        associate(m=>s%material)
+            id=m%source_id
+            if(id<=0.or.m%source_group%currentText()/='Shadows')return
+            item=s%document%scene%lights%items(id)
+            item%value%shadows=m%source_shadows%isChecked()
+            if(m%source_samples%isVisible())then
+                valid=parse_parameter_number(s%widgets%interval_validator,m%source_samples%text(),samples)
+                if(valid)valid=samples>=1.and.samples<=64.and.abs(anint(samples)-samples)<=0
+                if(.not.valid)then
+                    call s%status%showMessage('Enter a whole number from 1 to 64.',4500,warning=.true.)
+                    call show_material_value(m%source_samples,integer_text(item%value%samples))
+                    return
+                end if
+                item%value%samples=nint(samples)
+            end if
+            call apply_source(s,id,item,.false.)
+        end associate
+    end subroutine
+
     subroutine source_option_changed(index,data)
         integer,intent(in) :: index
         class(*),intent(inout),optional :: data
@@ -674,11 +756,18 @@ contains
         id=s%material%source_id
         if(id<=0)return
         item=s%document%scene%lights%items(id)
-        if(s%material%source_group%currentText()=='Frame')then
+        select case(s%material%source_group%currentText())
+        case('Frame')
             item%frame=index-1
-        else
+        case('Cast by')
+            item%value%casters=index
+        case('Receive on')
+            item%value%receivers=index
+        case('Source')
             item%value%kind=index+1
-        end if
+        case default
+            return
+        end select
         call apply_source(s,id,item,.false.)
     end subroutine
 

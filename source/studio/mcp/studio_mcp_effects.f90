@@ -444,7 +444,8 @@ contains
             text=text//sep//trim(s%document%scene%lights%items(id)%name)
         end if
         text=text//field(args,'name')//field(args,'kind')//field(args,'visible')// &
-            field(args,'frame')//field(args,'camera_relative')
+            field(args,'frame')//field(args,'camera_relative')//field(args,'shadows')//field(args,'samples')// &
+            field(args,'casters')//field(args,'receivers')
         do i=1,size(light_fields)
             if(args%contains(trim(light_fields(i))))text=text//field(args,trim(light_fields(i)))
         end do

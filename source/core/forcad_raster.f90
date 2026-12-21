@@ -1,4 +1,5 @@
 module forcad_raster
+    use forcad_visibility, only: visibility_index,projected_quad,quad_map,cross2,quad_point
     use forcad_lights, only: prepared_lights,light_directional,light_spot,light_rectangle,light_disk
     use forcad_texture, only: raster_texture,raster_mapping,move_texture,texture_binding,bind_texture, &
         texture_quad,map_texture_quad,texture_color,srgb_to_linear,linear_to_srgb, &
@@ -18,12 +19,8 @@ module forcad_raster
         projection_spherical,projection_box,projection_triplanar,projection_uvw,valid_uvw_extent,patch_texture_frame
     public :: bounds_occluded, shade_grid_colors, prepare_raster_order
     public :: display_input,display_color,display_row
-    public :: projected_face_light,shade_sample_grid,render_grid
+    public :: mesh_shadow_color,projected_face_light,shade_sample_grid,render_grid
     public :: quad_may_cover_sample, projected_face_hit
-
-    type :: projected_quad
-        real(dp) :: origin(3),u(3),v(3),uv(3),a,det
-    end type projected_quad
 
     real(dp),parameter :: main_light(3)=[-0.38_dp,-0.45_dp,0.808_dp],fill_light(3)=[0.78_dp,0.32_dp,0.54_dp]
     real(dp),parameter :: view(3)=[0.0_dp,0.0_dp,1.0_dp]
@@ -56,6 +53,8 @@ module forcad_raster
         type(raster_light) :: light=raster_light()
         type(viewport_camera) :: camera=default_camera
         type(prepared_lights),pointer :: sources=>null() !! Shared, immutable for the duration of a frame.
+        type(visibility_index),pointer :: visibility=>null()
+        integer :: receiver=2 !! Same kind as a visibility_quad.
     end type grid_lighting
 
     interface shade_grid_colors
@@ -64,7 +63,7 @@ module forcad_raster
 
     ! Quantities shared by every vertex of a constant material.
     type :: surface_response
-        logical :: active,point
+        logical :: active,point,shadows
         real(dp) :: direction(3),halfway(3),ambient(3),key_diffuse(3),fill_diffuse(3)
         real(dp) :: key_reflection(3),fill_reflection(3),alpha2,k,gain
         real(dp) :: source_diffuse(3),source_reflection(3)
@@ -367,7 +366,7 @@ contains
         do start=1,size(points,2),counts(1)
             do column=0,counts(1)-1
                 vertex=start+column
-                rgb(:,vertex)=lit_vertex(points,vertex,column,counts(1),lighting,surface)
+                rgb(:,vertex)=lit_vertex(points,vertex,column,counts(1),lighting,surface,.false.)
             end do
         end do
     end subroutine shade_lit_grid
@@ -392,12 +391,16 @@ contains
 
         surface%active=lighting%metallic>=0.0_dp.or.lighting%roughness>=0.0_dp.or.lighting%light%hdr
         surface%count=0
+        surface%shadows=.false.
         if(associated(lighting%sources))then
             surface%count=lighting%sources%count()
             if(surface%count>0)then
                 surface%active=.true.
                 call lighting%sources%candidates(points,lighting%camera,surface%indices)
                 if(allocated(surface%indices))surface%count=size(surface%indices)
+                if(associated(lighting%visibility).and.surface%count>0.and.lighting%receiver>=2.and.lighting%receiver<=4)then
+                    surface%shadows=btest(lighting%sources%receivers,lighting%receiver-2)
+                end if
             end if
         end if
         if(.not.surface%active)return
@@ -502,11 +505,15 @@ contains
         type(surface_response),intent(in) :: surface
         type(grid_lighting),intent(in) :: lighting
         real(dp),intent(in) :: normal(3),position(3),toward_eye(3)
-        real(dp) :: sum_rgb(3),p(3),ray(3),distance2,cosine,attenuation,t
+        real(dp) :: sum_rgb(3),p(3),ray(3),distance2,cosine,attenuation,t,world(3),limit,weight,total
+        logical :: mesh,blocked
         integer :: i,j,k
 
         p=position
         if(lighting%camera%distance==0)p=view_position(lighting%camera,position)
+        if(surface%shadows)world=lighting%camera%center+matmul(transpose(lighting%camera%basis),p)
+        mesh=lighting%receiver==4
+        total=0
         sum_rgb=0
         do i=1,surface%count
             j=i
@@ -515,11 +522,12 @@ contains
                 do k=1,light%samples
                     if(light%kind==light_directional)then
                         ray=-light%axis
-                        if(dot_product(normal,ray)<=0)cycle
+                        if(.not.mesh.and.dot_product(normal,ray)<=0)cycle
                         attenuation=1
+                        limit=huge(1.0_dp)
                     else
                         ray=light%position(:,k)-p
-                        if(dot_product(normal,ray)<=0)cycle
+                        if(.not.mesh.and.dot_product(normal,ray)<=0)cycle
                         distance2=dot_product(ray,ray)
                         if(.not.(distance2>tiny(distance2).and.distance2<=huge(distance2)))cycle
                         attenuation=1/max(distance2,light%min_distance2)
@@ -530,7 +538,8 @@ contains
                             t=distance2/(light%cutoff**2)
                             attenuation=attenuation*(1-t*t)**2
                         end if
-                        ray=ray/sqrt(distance2)
+                        limit=sqrt(distance2)
+                        ray=ray/limit
                         if(light%kind==light_spot)then
                             cosine=-dot_product(ray,light%axis)
                             if(cosine<light%outer)cycle
@@ -544,11 +553,50 @@ contains
                             attenuation=attenuation*cosine
                         end if
                     end if
+                    blocked=.false.
+                    if(surface%shadows)then
+                        if(btest(light%receivers,lighting%receiver-2))blocked=lighting%visibility%blocked(world, &
+                            matmul(transpose(lighting%camera%basis),ray),limit,light%casters,light%tolerance)
+                    end if
+                    if(mesh)then
+                        ! Mesh fills are display ink. Preserve their hue and the ambient
+                        ! contribution instead of applying the material response to them.
+                        weight=attenuation*sum(light%rgb)
+                        total=total+weight
+                        if(blocked)sum_rgb=sum_rgb+weight
+                        cycle
+                    end if
+                    if(blocked)cycle
                     sum_rgb=sum_rgb+attenuation*light%rgb*varying_light(surface,normal,ray,toward_eye, &
                         surface%source_diffuse,surface%source_reflection,1.0_dp)
                 end do
             end associate
         end do
+        if(mesh)sum_rgb=1-sum_rgb/(3+total)
+    end function
+
+    pure function mesh_shadow_color(points,rgb,lighting) result(color)
+        !! Modulate the existing flat display color at a cell or section centroid.
+        real(dp),intent(in) :: points(:,:),rgb(3)
+        type(grid_lighting),intent(in) :: lighting
+        type(surface_response) :: surface
+        real(dp) :: center(3),color(3)
+        integer :: i
+
+        color=rgb
+        if(lighting%receiver/=4.or.size(points,2)==0)return
+        call prepare_surface(lighting,surface,points)
+        if(.not.surface%shadows)return
+        center=0
+        do i=1,size(points,2)
+            if(lighting%camera%distance>0)then
+                center=center+view_position(lighting%camera,points(:,i))
+            else
+                center=center+points(:,i)
+            end if
+        end do
+        center=center/size(points,2)
+        color=linear_to_srgb(srgb_to_linear(rgb)*project_light(surface,view,center,lighting,view))
     end function
 
     pure function surface_color(surface,normal,vertex,lighting,toward_eye) result(rgb)
@@ -576,7 +624,8 @@ contains
         if(.not.lighting%light%hdr)rgb=encode_display(surface%gain*rgb,1.0_dp,transfer_srgb)
     end function surface_color
 
-    pure function lit_vertex(points,vertex,column,width,lighting,surface) result(rgb)
+    pure function lit_vertex(points,vertex,column,width,lighting,surface,normals) result(rgb)
+        logical,intent(in) :: normals
         real(dp),contiguous,intent(in) :: points(:,:)
         integer,intent(in) :: vertex,column,width
         type(grid_lighting),intent(in) :: lighting
@@ -621,6 +670,10 @@ contains
         else
             normal=[0.0_dp,0.0_dp,1.0_dp]
         end if
+        if(normals)then
+            rgb=normal
+            return
+        end if
         if(surface%active)then
             color=surface_color(surface,normal,position,lighting,toward_eye)
         else
@@ -631,6 +684,31 @@ contains
         rgb=color
         if(.not.lighting%light%hdr)rgb=(1.0_dp-lighting%amount)*color+lighting%amount*lighting%tint
     end function lit_vertex
+
+    pure function shade_fragment(shading,uv,projected,surface,lighting) result(rgb)
+        type(quad_shading),intent(in) :: shading
+        real(dp),intent(in) :: uv(2),projected(3)
+        type(surface_response),intent(in) :: surface
+        type(grid_lighting),intent(in) :: lighting
+        real(dp) :: rgb(3),normal(3),position(3),toward_eye(3),length
+
+        normal=interpolate_shading(shading,uv)
+        length=norm2(normal)
+        toward_eye=view
+        position=projected
+        if(lighting%camera%distance>0)then
+            position=view_position(lighting%camera,projected)
+            toward_eye=[0.0_dp,0.0_dp,lighting%camera%distance]-position
+            toward_eye=toward_eye/norm2(toward_eye)
+        end if
+        if(length>tiny(length))then
+            normal=normal/length
+        else
+            normal=toward_eye
+        end if
+        rgb=surface_color(surface,normal,position,lighting,toward_eye)
+        if(.not.lighting%light%hdr)rgb=(1-lighting%amount)*rgb+lighting%amount*lighting%tint
+    end function
 
     pure real(dp) function projected_face_light(points,vertices,scale,camera) result(light)
         type(viewport_camera),intent(in),optional :: camera
@@ -655,94 +733,6 @@ contains
         light=0.0_dp
         if(length>tiny(1.0_dp))light=abs(dot_product(normal/length,[-0.35_dp,-0.45_dp,0.82_dp]))
     end function projected_face_light
-
-    pure function quad_map(points) result(map)
-        real(dp), intent(in) :: points(3,4)
-        type(projected_quad) :: map
-
-        map%origin=points(:,1)
-        map%u=points(:,2)-points(:,1)
-        map%v=points(:,4)-points(:,1)
-        map%uv=points(:,3)-points(:,4)-map%u
-        map%a=cross2(map%uv(:2),map%u(:2))
-        map%det=cross2(map%u(:2),map%v(:2))
-    end function quad_map
-
-    pure real(dp) function cross2(a,b)
-        real(dp),intent(in) :: a(2),b(2)
-        cross2=a(1)*b(2)-a(2)*b(1)
-    end function cross2
-
-    pure subroutine quad_point(map,xy,uv,depth,hit,half_open,limit)
-        real(dp),optional,intent(in) :: limit
-        type(projected_quad),intent(in) :: map
-        real(dp),intent(in) :: xy(2)
-        real(dp),intent(out) :: uv(2),depth
-        logical,intent(out) :: hit
-        logical,intent(in) :: half_open
-        real(dp),parameter :: tol=32*epsilon(1.0_dp)
-        real(dp) :: r(2),b,c,discriminant,root,roots(2),u,v,d,h(2),jac
-        integer :: i,n
-
-        hit=.false.
-        depth=-huge(1.0_dp)
-        uv=0
-        r=xy-map%origin(:2)
-        b=cross2(r,map%uv(:2))-map%det
-        c=cross2(r,map%v(:2))
-        if(abs(map%a)<=tol*abs(b))then
-            if(b==0)return
-            roots(1)=-c/b
-            n=1
-        else
-            discriminant=b*b-4*map%a*c
-            if(discriminant< -tol*(b*b+abs(4*map%a*c)))return
-            discriminant=max(0.0_dp,discriminant)
-            root=-0.5_dp*(b+sign(sqrt(discriminant),b))
-            if(root==0)then
-                roots(1)=-b/(2*map%a)
-                n=1
-            else
-                roots=[root/map%a,c/root]
-                n=2
-            end if
-        end if
-        do i=1,n
-            u=roots(i)
-            if(u< -tol.or.u>1+tol)cycle
-            h=map%v(:2)+u*map%uv(:2)
-            if(abs(h(1))>abs(h(2)))then
-                v=(r(1)-u*map%u(1))/h(1)
-            else
-                if(h(2)==0)cycle
-                v=(r(2)-u*map%u(2))/h(2)
-            end if
-            if(v< -tol.or.v>1+tol)cycle
-            if(half_open.and.min(u,v,1-u,1-v)<=tol)then
-                jac=cross2(map%u(:2)+v*map%uv(:2),h)
-                if(u<=tol.and..not.owns_edge(-h,jac))cycle
-                if(u>=1-tol.and..not.owns_edge(h,jac))cycle
-                if(v<=tol.and..not.owns_edge(map%u(:2),jac))cycle
-                if(v>=1-tol.and..not.owns_edge(-map%u(:2)-map%uv(:2),jac))cycle
-            end if
-            d=map%origin(3)+u*map%u(3)+v*(map%v(3)+u*map%uv(3))
-            if(d<depth)cycle
-            if(present(limit))then
-                if(d>limit)cycle
-            end if
-            depth=d
-            uv=max(0.0_dp,min(1.0_dp,[u,v]))
-            hit=.true.
-        end do
-    end subroutine quad_point
-
-    pure logical function owns_edge(tangent,jac)
-        real(dp),intent(in) :: tangent(2),jac
-        real(dp) :: delta(2)
-
-        delta=sign(1.0_dp,jac)*tangent
-        owns_edge=delta(2)>0.or.(delta(2)==0.and.delta(1)<0)
-    end function owns_edge
 
     ! Before the perspective divide, each corner has a linear screen numerator.
     ! Subtracting the ray at each depth gives two bilinear equations in native UV.
@@ -953,6 +943,7 @@ contains
         real(dp) :: ymin,ymax,quad(3,4),rgb(3,4),xmin,xmax,bounds(4),limit
         integer(int32) :: overlay
 
+        surface%shadows=.false.
         if(.not.self%ready())return
         if(width<2.or.size(points,1)/=3)return
         if(mod(size(points,2),width)/=0)return
@@ -1015,7 +1006,8 @@ contains
                     do k=1,4
                         slot=1+mod(vertices(k)-1,slots)
                         if(keys(slot)/=vertices(k))then
-                            cache(:,slot)=lit_vertex(points,vertices(k),base-start+column_offsets(k),width,lighting,surface)
+                            cache(:,slot)=lit_vertex(points,vertices(k),base-start+column_offsets(k),width, &
+                                lighting,surface,surface%shadows)
                             keys(slot)=vertices(k)
                         end if
                         rgb(:,k)=cache(:,slot)
@@ -1029,9 +1021,10 @@ contains
                 end if
                 if(.not.all(ieee_is_finite(rgb)))cycle
                 if(present(texture).and.present(images))then
-                    call textured_fill(self,pos,lower,upper,first,last,255,rgb,texture,images,quad,base,overlay,order)
+                    call textured_fill(self,pos,lower,upper,first,last,255,rgb,texture,images,quad,base,overlay,order, &
+                        lighting,surface)
                 else
-                    call fill_quad(self,pos,lower,upper,first,last,255,rgb(:,1),overlay,rgb,order)
+                    call fill_quad(self,pos,lower,upper,first,last,255,rgb(:,1),overlay,rgb,order,lighting=lighting,surface=surface)
                 end if
             end do
         end do
@@ -1349,7 +1342,9 @@ contains
     end subroutine draw_quad
 
     ! Keep texture setup and its array descriptor out of the ordinary CAD path.
-    subroutine textured_fill(self,pos,lower,upper,first,last,alpha,colors,texture,images,points,base,overlay,order)
+    subroutine textured_fill(self,pos,lower,upper,first,last,alpha,colors,texture,images,points,base,overlay,order,lighting,surface)
+        type(grid_lighting),optional,intent(in) :: lighting
+        type(surface_response),optional,intent(in) :: surface
         integer(int32),intent(in) :: overlay
         type(raster_texture),intent(in) :: images(:)
         class(face_raster),intent(inout) :: self
@@ -1363,16 +1358,20 @@ contains
         call map_texture_quad(texture,images,points,base,self%pixel_step,pattern,level)
         select case(level)
         case(-1)
-            call fill_quad(self,pos,lower,upper,first,last,alpha,colors(:,1),overlay,colors,order)
+            call fill_quad(self,pos,lower,upper,first,last,alpha,colors(:,1),overlay,colors,order, &
+                lighting=lighting,surface=surface)
         case(0)
-            call fill_quad(self,pos,lower,upper,first,last,alpha,colors(:,1),overlay,colors,order,pattern,images(texture%image)%pixels)
+            call fill_quad(self,pos,lower,upper,first,last,alpha,colors(:,1),overlay,colors,order,pattern, &
+                images(texture%image)%pixels,lighting,surface)
         case default
             call fill_quad(self,pos,lower,upper,first,last,alpha,colors(:,1),overlay,colors,order,pattern, &
-                images(texture%image)%mips(level)%pixels)
+                images(texture%image)%mips(level)%pixels,lighting,surface)
         end select
     end subroutine textured_fill
 
-    subroutine fill_quad(self,pos,lo_bounds,hi_bounds,first,last,alpha,rgb,overlay,colors,order,pattern,texels)
+    subroutine fill_quad(self,pos,lo_bounds,hi_bounds,first,last,alpha,rgb,overlay,colors,order,pattern,texels,lighting,surface)
+        type(grid_lighting),optional,intent(in) :: lighting
+        type(surface_response),optional,intent(in) :: surface
         integer(int32),intent(in) :: overlay
         type(texture_quad),intent(in),optional :: pattern
         integer(int32),intent(in),optional,contiguous :: texels(:,:)
@@ -1392,7 +1391,11 @@ contains
         integer :: edges(4),ix,jx,k,scan_rows,count
         integer :: x,y,s
         integer(int32) :: fragment
-        logical :: hit,smooth
+        logical :: hit,smooth,shadows,lit
+        real(dp) :: illumination(3)
+
+        shadows=.false.
+        if(present(surface))shadows=surface%shadows
 
         zmax=maxval(pos(3,:))
         lower=lo_bounds
@@ -1405,7 +1408,7 @@ contains
             shading%v=colors(:,4)-rgb
             shading%uv=colors(:,3)-colors(:,4)-shading%u
             smooth=any(shading%u/=0).or.any(shading%v/=0).or.any(shading%uv/=0)
-            if(present(pattern).or.allocated(self%radiance))then
+            if(shadows.or.present(pattern).or.allocated(self%radiance))then
                 smooth=.true.
             else if(smooth.and.maxval(upper-lower)>=1.5_dp)then
                 smooth=.not.uniform_display_color(colors)
@@ -1418,7 +1421,7 @@ contains
             crossing=.not.camera_visible(self%camera,zmax)
             call undo_divide(self%camera,pos,self%principal,linear)
             linear_map=quad_map(linear)
-        else if(map%det/=0)then
+        else if(.not.shadows.and.map%det/=0)then
             slope=[map%u(3)*map%v(2)-map%v(3)*map%u(2),map%u(1)*map%v(3)-map%v(1)*map%u(3)]/map%det
             if(abs(map%uv(3)-dot_product(slope,map%uv(:2)))<=64*epsilon(1.0_dp)*maxval(abs(pos(3,:))))then
                 vdet=cross2(map%uv(:2),map%v(:2))
@@ -1472,6 +1475,7 @@ contains
                 end if
             end if
             do x=ix,jx
+                lit=.false.
                 do s=1,self%samples
                     if(self%depth(s,x,y)>zmax)cycle
                     xy=real([x-1,y-1],dp)+self%offsets(:,s)
@@ -1487,7 +1491,17 @@ contains
                     end if
                     if(.not.hit.or.depth<self%depth(s,x,y))cycle
                     if(smooth)then
-                        shade=interpolate_shading(shading,uv)
+                        if(shadows)then
+                            ! Illuminate the first covered sample once per pixel and quad.
+                            ! Texture, depth and coverage remain per antialiasing sample.
+                            if(.not.lit)then
+                                illumination=shade_fragment(shading,uv,[self%origin+xy*self%pixel_step,depth],surface,lighting)
+                                lit=.true.
+                            end if
+                            shade=illumination
+                        else
+                            shade=interpolate_shading(shading,uv)
+                        end if
                         if(present(pattern))shade=texture_color(pattern,texels,uv,shade,linear_light=allocated(self%radiance))
                         if(allocated(self%radiance))then
                             call store_radiance(self,s,x,y,depth,overlay,alpha,order,shade)

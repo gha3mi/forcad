@@ -18,6 +18,8 @@ To frame a screenshot, try “Switch to [perspective](../reference/studio.html#s
 
 [Lighting](../reference/studio.html#adjust-project-lighting) affects the entire project. Try “Add a rectangular light called Panel in the World frame, 500 mm above the origin, facing down the Z axis. Set its width to twice the length parameter Span, height to 400 mm and luminance to 30 cd/m².” Check the frame, units and expression before approval. Ask for the evaluated width after changing Span.
 
+To [cast shadows](../reference/studio.html#cast-shadows-from-a-project-light), try “Enable shadows on Panel with 8 samples. Let volumes cast shadows on surfaces and meshes.” Check the light name and both object groups before approval. Increase the panel size for softer edges or the sample count for smoother edges.
+
 The key light is separate. Try “Place the point key at (10, 20, 50) mm in the working frame with a half-intensity range of 40 mm.” To include every shaded face and retain detail in bright areas, try “Enable [HDR sRGB](../reference/studio.html#adjust-hdr-output), set exposure to −1 stop and highlight compression to 0.4.”
 
 For a mirror or pattern, ask for a preview of the selected patches or assemblies. For example, “Preview six positions around this edge, including the original.” Check the axis, angle between positions and number of new objects before applying. One Undo removes all copies.

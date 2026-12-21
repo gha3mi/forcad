@@ -47,7 +47,7 @@ contains
             if(status==0)call write_material_maps(unit,values%library,status,version=12)
         end if
         if(status==0.and.allocated(values%light))call write_light(unit,values%light,status,display_version)
-        if(status==0.and.allocated(values%lights))call write_lights(unit,values%lights,status)
+        if(status==0.and.allocated(values%lights))call write_lights(unit,values%lights,status,.true.)
         if(status==0.and.allocated(values%frames))call write_frames(unit,values%frames,status)
         close(unit,iostat=closed)
         saved=status==0.and.closed==0
@@ -90,7 +90,7 @@ contains
         if(status==0)then
             if(has_lights)then
                 allocate(values%lights)
-                call read_lights(unit,values%lights,status)
+                call read_lights(unit,values%lights,status,.true.)
             end if
         end if
         if(status==0.and.remaining_file_units(unit)>0)then

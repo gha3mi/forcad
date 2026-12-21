@@ -22,19 +22,24 @@ module forcad_lights
         real(dp) :: inner=15,outer=30 !! Spot half angles in degrees.
         real(dp) :: width=1,height=1 !! Full dimensions. Width is the disk diameter.
         real(dp) :: cutoff=0 !! Optional support radius. Zero keeps inverse-square falloff unbounded.
+        logical :: shadows=.false.
+        integer :: samples=4 !! Finite source budget. Point, spot and directional use a single ray.
+        integer :: casters=7,receivers=7 !! Bit masks for surfaces (1), volumes (2) and mesh faces (4).
+        real(dp) :: tolerance=0 !! Minimum ray distance in model units. Zero selects automatic bias.
     contains
         procedure :: valid => source_valid
         procedure :: issue => source_issue
     end type
 
     type :: emitter
-        integer :: kind,samples
-        real(dp) :: axis(3),rgb(3),position(3,4),cutoff,inner,outer,min_distance2
+        integer :: kind,samples,casters,receivers
+        real(dp) :: axis(3),rgb(3),position(3,64),tolerance,cutoff,inner,outer,min_distance2
     end type
 
     type,public :: prepared_lights
         !! Read-only during shading. Rebuild on source, model scale or camera pose changes.
         type(emitter),allocatable :: items(:)
+        integer :: receivers=0
         logical :: bounded=.false.
     contains
         procedure :: count => source_count
@@ -47,7 +52,9 @@ contains
         equal=a%kind==b%kind.and.(a%visible.eqv.b%visible).and.(a%camera.eqv.b%camera).and. &
             all(a%position==b%position).and.all(a%direction==b%direction).and.all(a%up==b%up).and. &
             all(a%color==b%color).and.a%temperature==b%temperature.and.a%intensity==b%intensity.and. &
-            a%inner==b%inner.and.a%outer==b%outer.and.a%width==b%width.and.a%height==b%height.and.a%cutoff==b%cutoff
+            a%inner==b%inner.and.a%outer==b%outer.and.a%width==b%width.and.a%height==b%height.and.a%cutoff==b%cutoff.and. &
+            (a%shadows.eqv.b%shadows).and.a%samples==b%samples.and.a%tolerance==b%tolerance.and. &
+            a%casters==b%casters.and.a%receivers==b%receivers
     end function
 
     pure logical function source_valid(self,metres_per_unit) result(ok)
@@ -60,17 +67,23 @@ contains
         class(light_source),intent(in) :: self
         real(dp),optional,intent(in) :: metres_per_unit
         character(96) :: message
-        real(dp) :: basis(3,3),values(19),peak,power
+        real(dp) :: basis(3,3),values(20),peak,power
         logical :: ok
 
         message='Choose a directional, point, spot, rectangular or disk light.'
         if(self%kind<light_directional.or.self%kind>light_disk)return
         message='Use finite light properties.'
         values=[self%position,self%direction,self%up,self%color,self%temperature,self%intensity, &
-            self%inner,self%outer,self%width,self%height,self%cutoff]
+            self%inner,self%outer,self%width,self%height,self%cutoff,self%tolerance]
         if(.not.all(ieee_is_finite(values)))return
         message='Use zero or a representable normal value for each light property.'
         if(any(values/=0.and.abs(values)<tiny(1.0_dp)))return
+        message='Choose 1 to 64 samples for a finite light.'
+        if(self%samples<1.or.self%samples>64)return
+        message='Select surfaces, volumes or meshes for shadow casters and receivers.'
+        if(min(self%casters,self%receivers)<0.or.max(self%casters,self%receivers)>7)return
+        message='Use a nonnegative shadow tolerance in model units.'
+        if(self%tolerance<0.or.self%tolerance>max_length)return
         message='Use a nonzero light direction.'
         if(self%kind/=light_point.and.maxval(abs(self%direction))<tiny(1.0_dp))return
         if(self%kind==light_rectangle)then
@@ -114,9 +127,9 @@ contains
                 end if
                 power=power-2*log(metres_per_unit)
             else if(self%kind==light_rectangle)then
-                power=power+log(self%width)+log(self%height)-log(4.0_dp)
+                power=power+log(self%width)+log(self%height)-log(real(merge(self%samples,4,self%shadows),dp))
             else if(self%kind==light_disk)then
-                power=power+2*log(self%width)+log(pi/16)
+                power=power+2*log(self%width)+log(pi/(4*merge(self%samples,4,self%shadows)))
             end if
             if(power>log(max_signal).or.power<log(tiny(1.0_dp)))return
         end if
@@ -191,6 +204,10 @@ contains
             n=n+1
             associate(s=>input(i),light=>items(n))
                 light%kind=s%kind
+                light%casters=merge(s%casters,0,s%shadows)
+                light%receivers=merge(s%receivers,0,light%casters/=0)
+                light%tolerance=s%tolerance
+                prepared%receivers=ior(prepared%receivers,light%receivers)
                 light%rgb=emission_color(s)*(s%intensity/pi)
                 light%cutoff=0
                 light%samples=1
@@ -235,11 +252,8 @@ contains
                         u=matmul(camera%basis,u)
                         v=matmul(camera%basis,v)
                     end if
-                    light%samples=4
-                    light%position(:,1)=center-u-v
-                    light%position(:,2)=center+u-v
-                    light%position(:,3)=center-u+v
-                    light%position(:,4)=center+u+v
+                    light%samples=merge(s%samples,4,s%shadows)
+                    call area_positions(light,center,u,v)
                     ! Area and distance squared scale together, independent of model units.
                     light%rgb=light%rgb*(area/light%samples)
                 end if
@@ -256,6 +270,36 @@ contains
             type(light_source),intent(in) :: source
             enabled=source%visible.and.source%intensity>0.and.(source%temperature>0.or.any(source%color>0))
         end function
+    end subroutine
+
+    pure subroutine area_positions(light,center,u,v)
+        type(emitter),intent(inout) :: light
+        real(dp),intent(in) :: center(3),u(3),v(3)
+        real(dp) :: t,theta,r
+        integer :: j
+
+        ! Preserve four-point quadrature for the ordinary lighting path. Other
+        ! budgets distribute equal areas deterministically in the emitter plane.
+        select case(light%samples)
+        case(1)
+            light%position(:,1)=center
+        case(4)
+            light%position(:,1)=center-u-v
+            light%position(:,2)=center+u-v
+            light%position(:,3)=center-u+v
+            light%position(:,4)=center+u+v
+        case default
+            do j=1,light%samples
+                t=(j-0.5_dp)/light%samples
+                theta=(j-1)*(3-sqrt(5.0_dp))
+                if(light%kind==light_disk)then
+                    r=2*sqrt(t)
+                    light%position(:,j)=center+r*(cos(pi*theta)*u+sin(pi*theta)*v)
+                else
+                    light%position(:,j)=center+sqrt(3.0_dp)*((2*t-1)*u+(modulo(theta+1,2.0_dp)-1)*v)
+                end if
+            end do
+        end select
     end subroutine
 
     pure subroutine region_sources(self,points,camera,indices)

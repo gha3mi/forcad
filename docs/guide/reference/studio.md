@@ -158,7 +158,7 @@ In **View → Material → Field**, select **Volume UVW** and enter `mix(u,v,w)`
 
 ### Adjust project lighting
 
-Open **View → Lighting** with any project open. Lighting affects shaded surfaces and volumes. No geometry selection is required.
+Open **View → Lighting** with any project open. Lighting affects shaded surfaces, volumes and filled mesh faces. No geometry selection is required.
 
 1. In **Sources**, choose a type and click **+**. Give the light a unique name. To add another type, click **+** first, then change the new light’s type under **Source**.
 2. Select **Frame** and choose **World**, a named frame or **Camera**. Camera coordinates start at the target, with X right, Y down and Z toward the eye.
@@ -177,6 +177,16 @@ Distances use model units. Unitless projects treat one unit as one metre for lig
 Set **Kelvin** to 1000–40000 K for a color temperature or zero to use **Linear RGB**. Editing an RGB value switches back to RGB. The eye button hides a source without losing its settings. The trash button removes it. **Undo** reverses one edit.
 
 To drive the width of a rectangle light, create a length parameter named `Span` in [Model → Parameters](../how-to/project-parameters.html). Under **Size**, enter `=2*Span` for the width. Editing `Span` now updates the light. Enter a number to replace the expression.
+
+### Cast shadows from a project light
+
+In **View → Lighting → Sources**, select a light, choose **Shadows** and check **Enabled**. Only this light is blocked. Other lights and the fill can still illuminate the shadow. Shadows are off for new lights.
+
+- For sharp shadows, use a directional, point or spot light. For softer edges, increase **Size** on a rectangle or disk. Increase **Samples** under **Shadows** to smooth stepped edges. The range is 1–64. More samples take longer to draw.
+- **Cast by** chooses which objects block the light. **Receive on** chooses where shadows appear. Select surfaces, volumes, meshes or a combination. Only filled mesh faces participate. A translucent face blocks light like an opaque one. Fully transparent faces do not block light.
+- Leave **Tolerance** at zero for automatic handling of surface precision. A positive offset in model units ignores very close intersections. Too large a value can separate shadows from their objects. Use an expression such as `=Span/100000` to scale the offset with the model.
+
+Shadows use the model’s display quads, including objects outside the view. Mesh shading samples the center of each filled cell face. Mesh lines and selection marks keep their colors. The visibility index has a 512 MiB budget including temporary faces for updates. If the scene exceeds it, Studio shows a warning and draws without shadows. Hide objects or reduce display detail to try again.
 
 ### Adjust the key light
 
@@ -218,7 +228,7 @@ On the **View** tab, click the current preset under **Quality** (for example **B
 
 ForCAD Studio remembers these settings when launched without arguments. Command-line captures start at **Balanced**. Display settings leave the geometry, mesh cells and picking unchanged.
 
-While a project is open, the status bar shows viewport performance just before **Messages**. **fps** measures the frame rate during consecutive redraws. A dash means there are too few frames to measure a rate. **ms** is the time to render the last frame. **Cache** measures the memory used by the viewport image and refined display grids. Compact windows keep the value in MiB and omit the Cache label. Home hides the readout.
+While a project is open, the status bar shows viewport performance just before **Messages**. **fps** measures the frame rate during consecutive redraws. A dash means there are too few frames to measure a rate. **ms** is the time to render the last frame. **Cache** measures the memory used by the viewport image, refined display grids, HDR buffer and shadow index. Compact windows keep the value in MiB and omit the Cache label. Home hides the readout.
 
 ### Inspect a multipatch
 

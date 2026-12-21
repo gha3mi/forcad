@@ -13,7 +13,7 @@ module studio_project_file
     use studio_scene, only: studio_scene_t,frame_studio_scene,clear_material_history,move_studio_scene,prepare_texture_anchors, &
         scene_patch_appearance,restore_patch_appearance
     use studio_property_stream, only: appearance_fields,valid_appearance
-    use studio_lights, only: light_set,light_count,resolve_lights,write_lights,read_lights
+    use studio_lights, only: light_set,light_count,uses_shadows,resolve_lights,write_lights,read_lights
     use studio_materials, only: material_definition,material_count,material_slots,write_materials,read_materials, &
         resolve_materials,resolve_definition,resolve_field,material_is_driven,valid_links,read_light,write_light,same_light,has_position, &
         same_output,display_version, &
@@ -58,7 +58,7 @@ module studio_project_file
     end type patch_record
 
     character(*), parameter :: signature='ForCAD Studio project'
-    integer, parameter :: lights_version=14,version=lights_version,endian_marker=int(z'01020304')
+    integer, parameter :: lights_version=14,shadows_version=15,version=shadows_version,endian_marker=int(z'01020304')
     ! Versions 4 onward use the same per-patch appearance record.
     integer, parameter :: fields_by_version(version)=[5,5,7,spread(appearance_fields,1,version-3)]
 
@@ -338,8 +338,10 @@ contains
         type(studio_patch_catalog),intent(in),optional :: catalog
         integer :: kind,id
 
-        number=lights_version
-        if(light_count(scene%lights)>0)return
+        if(light_count(scene%lights)>0)then
+            number=merge(shadows_version,lights_version,uses_shadows(scene%lights))
+            return
+        end if
         number=display_version
         if(.not.same_output(scene%light,raster_light()))return
         number=image_version(scene)
@@ -396,7 +398,7 @@ contains
             if(status/=0)return
         end if
         if(file_version>=lights_version)then
-            call write_lights(unit,scene%lights,status)
+            call write_lights(unit,scene%lights,status,file_version>=shadows_version)
             if(status/=0)return
         end if
         if(file_version>=6)then
@@ -590,7 +592,7 @@ contains
         end if
         if(file_version>=lights_version)then
             error='Invalid or incomplete project light sources.'
-            call read_lights(unit,scene%lights,status)
+            call read_lights(unit,scene%lights,status,file_version>=shadows_version)
             if(status/=0)return
         end if
         if(file_version>=6)then
