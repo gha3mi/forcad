@@ -148,7 +148,15 @@ module studio_state
     end type
 
     type :: material_controls
-        type(QWidget) :: bar,pages(8)
+        type(QWidget) :: bar,pages(9)
+        logical :: lighting=.false.
+        type(QComboBox) :: source,source_kind,source_group,source_frame
+        type(QPushButton) :: source_add,source_remove,source_visible
+        type(QLineEdit) :: source_name,source_field(3)
+        type(QLabel) :: source_label(3)
+        integer :: source_id=0,source_slots(3)=0
+        character(257) :: source_text(3)=''
+        character(64) :: source_title=''
         type(QLineEdit) :: formula
         character(256) :: formula_text=''
         type(QPushButton) :: import_image
@@ -827,7 +835,7 @@ contains
 
     subroutine sync_tool_row(s)
         use studio_tool_style, only: exit_coordinates,exit_material
-        use studio_commands, only: color_command
+        use studio_commands, only: color_command,lighting_command
         use studio_commands, only: frame_create_command,affine_geometry_command
         use studio_tool_style, only: exit_refinement
         use studio_commands, only: frame_align_command,units_command
@@ -877,7 +885,7 @@ contains
             command=frame_align_command
         else if(s%material%active)then
             active=exit_material
-            command=color_command
+            command=merge(lighting_command,color_command,s%material%lighting)
         else if(s%unit_tool%active)then
             active=exit_units
             command=units_command

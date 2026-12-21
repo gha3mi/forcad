@@ -207,6 +207,8 @@ contains
             if(present(result))call read_selected_target(result,'created_objects',target)
             if(.not.has_identity(target))call read_selected_target(args,'targets',target)
             if(.not.has_identity(target))call active_target(s,target)
+        case('set_light_source')
+            target%activity='Project light'
         case('transform_selection','set_material','deform_selection','inspect_lattice')
             if(name=='set_material')then
                 if(args%stringValue('action')=='lighting')then

@@ -20,7 +20,7 @@ module studio_command_registry
         home_command, import_iges_command, import_project_command, insert_assembly_knot_command, &
         insert_knot_command, inspect_patch_command, interaction_guide_command, &
         interactive_quality_command, interface_guides_command, interface_issues_command, &
-        camera_lens_command, &
+        camera_lens_command, lighting_command, &
         isometric_view_command, knots_u_command, knots_v_command, knots_w_command, &
         lasso_selection_command, left_view_command, linear_pattern_command, loft_command, &
         measure_geometry_command, mesh_edges_command, mesh_only_command, mesh_patch_counts_command, &
@@ -57,7 +57,7 @@ module studio_command_registry
         icon_maximize, icon_measure, icon_mesh, icon_mesh_pick, icon_mesh_shaded, icon_paste, icon_refresh, &
         icon_bounding_edge, icon_exit_isolation, icon_scene_reference, icon_screenshot, icon_settings, icon_fast_shaded, viewport_style_icons
     use studio_icons, only: icon_save_as,icon_translucent,icon_parameter_panels,icon_interface_check,icon_clear_selection,icon_interfaces,icon_patch_colors,icon_interface_issues
-    use studio_icons, only: icon_lens
+    use studio_icons, only: icon_lens,icon_light
     use studio_icons, only: icon_control_points,icon_new_multipatch,icon_clean_display,icon_control_structure, &
         icon_duplicate,icon_offset_copy,icon_knot_values,icon_align_frames,icon_frame_normal,icon_domain_panel,icon_basis_panel
     use studio_icons, only: icon_design_parameters,icon_frame,icon_add_frame,icon_mirror,icon_linear_pattern,icon_circular_pattern, &
@@ -276,7 +276,9 @@ module studio_command_registry
         command_entry(viewport_layer_base+parameter_lines_layer-1, 'display.parameter-lines', 'Parameter lines', view_action, 'display guides isocurves sample selection', glyph=24, switch=.true.), &
         command_entry(world_grid_command, 'display.ground-grid', 'Working grid', view_action, 'display viewport work plane', glyph=12, switch=.true.), &
         command_entry(color_command, 'display.color', 'Material', 'set_material', &
-            'object appearance metallic roughness opacity rgb lighting exposure texture mapping hdr white balance compression', glyph=37), &
+            'object appearance metallic roughness opacity rgb texture mapping', glyph=37), &
+        command_entry(lighting_command, 'display.lighting', 'Lighting', 'set_light_source', &
+            'directional point spot rectangle disk exposure key hdr output color temperature white balance compression', glyph=icon_light), &
         command_entry(translucent_command, 'display.translucency', 'Translucent', edit_action, 'material color opaque transparent', glyph=icon_translucent), &
         command_entry(project_isolate_command, 'display.isolate', 'Isolate selection', view_action, 'hide other objects visibility scene', glyph=icon_isolate), &
         command_entry(project_show_all_command, 'display.show-all', 'Show all objects', edit_action, 'reveal unhide geometry and meshes visibility scene', caption='Show all', glyph=31), &

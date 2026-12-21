@@ -1,4 +1,5 @@
 module forcad_raster
+    use forcad_lights, only: prepared_lights,light_directional,light_spot,light_rectangle,light_disk
     use forcad_texture, only: raster_texture,raster_mapping,move_texture,texture_binding,bind_texture, &
         texture_quad,map_texture_quad,texture_color,srgb_to_linear,linear_to_srgb, &
         projection_name,projection_code,projection_lengths, &
@@ -54,6 +55,7 @@ module forcad_raster
         real(dp) :: metallic=-1.0_dp,roughness=-1.0_dp
         type(raster_light) :: light=raster_light()
         type(viewport_camera) :: camera=default_camera
+        type(prepared_lights),pointer :: sources=>null() !! Shared, immutable for the duration of a frame.
     end type grid_lighting
 
     interface shade_grid_colors
@@ -65,6 +67,9 @@ module forcad_raster
         logical :: active,point
         real(dp) :: direction(3),halfway(3),ambient(3),key_diffuse(3),fill_diffuse(3)
         real(dp) :: key_reflection(3),fill_reflection(3),alpha2,k,gain
+        real(dp) :: source_diffuse(3),source_reflection(3)
+        integer :: count
+        integer,allocatable :: indices(:)
     end type surface_response
 
     ! Per-row conversion parameters. Exposure never changes cached radiance.
@@ -357,7 +362,7 @@ contains
             allocate(rgb(3,0))
             return
         end if
-        call prepare_surface(lighting,surface)
+        call prepare_surface(lighting,surface,points)
         allocate(rgb(3,product(counts)))
         do start=1,size(points,2),counts(1)
             do column=0,counts(1)-1
@@ -378,13 +383,23 @@ contains
         if(length>tiny(length))h=h/length
     end function half_vector
 
-    pure subroutine prepare_surface(lighting,surface)
+    pure subroutine prepare_surface(lighting,surface,points)
+        real(dp),intent(in) :: points(:,:)
         type(grid_lighting),intent(in) :: lighting
         type(surface_response),intent(out) :: surface
         type(raster_light) :: light
         real(dp) :: metallic,roughness,base(3),f0(3),diffuse(3)
 
         surface%active=lighting%metallic>=0.0_dp.or.lighting%roughness>=0.0_dp.or.lighting%light%hdr
+        surface%count=0
+        if(associated(lighting%sources))then
+            surface%count=lighting%sources%count()
+            if(surface%count>0)then
+                surface%active=.true.
+                call lighting%sources%candidates(points,lighting%camera,surface%indices)
+                if(allocated(surface%indices))surface%count=size(surface%indices)
+            end if
+        end if
         if(.not.surface%active)return
         light=lighting%light
         ! Preserve visibility for direct Core callers with malformed light settings.
@@ -397,6 +412,10 @@ contains
 
         f0=0.04_dp*(1-metallic)+metallic*base
         diffuse=(1-metallic)*base
+        if(surface%count>0)then
+            surface%source_diffuse=(1-f0)*diffuse
+            surface%source_reflection=f0
+        end if
         surface%ambient=0.22_dp*((1-f0)*diffuse+f0)
         surface%direction=light%direction
         if(surface%point.or.lighting%camera%distance>0)then
@@ -478,6 +497,60 @@ contains
         end associate
     end function point_key
 
+    pure function project_light(surface,normal,position,lighting,toward_eye) result(sum_rgb)
+        !! Irradiance-weighted GGX contribution, before exposure and tone mapping.
+        type(surface_response),intent(in) :: surface
+        type(grid_lighting),intent(in) :: lighting
+        real(dp),intent(in) :: normal(3),position(3),toward_eye(3)
+        real(dp) :: sum_rgb(3),p(3),ray(3),distance2,cosine,attenuation,t
+        integer :: i,j,k
+
+        p=position
+        if(lighting%camera%distance==0)p=view_position(lighting%camera,position)
+        sum_rgb=0
+        do i=1,surface%count
+            j=i
+            if(allocated(surface%indices))j=surface%indices(i)
+            associate(light=>lighting%sources%items(j))
+                do k=1,light%samples
+                    if(light%kind==light_directional)then
+                        ray=-light%axis
+                        if(dot_product(normal,ray)<=0)cycle
+                        attenuation=1
+                    else
+                        ray=light%position(:,k)-p
+                        if(dot_product(normal,ray)<=0)cycle
+                        distance2=dot_product(ray,ray)
+                        if(.not.(distance2>tiny(distance2).and.distance2<=huge(distance2)))cycle
+                        attenuation=1/max(distance2,light%min_distance2)
+                        if(light%cutoff>0)then
+                            ! The artistic support window fades smoothly to zero. It never
+                            ! replaces the physical inverse-square term with a range curve.
+                            if(distance2>=light%cutoff**2)cycle
+                            t=distance2/(light%cutoff**2)
+                            attenuation=attenuation*(1-t*t)**2
+                        end if
+                        ray=ray/sqrt(distance2)
+                        if(light%kind==light_spot)then
+                            cosine=-dot_product(ray,light%axis)
+                            if(cosine<light%outer)cycle
+                            if(cosine<light%inner)then
+                                t=(cosine-light%outer)/(light%inner-light%outer)
+                                attenuation=attenuation*t*t*(3-2*t)
+                            end if
+                        else if(light%kind==light_rectangle.or.light%kind==light_disk)then
+                            cosine=-dot_product(ray,light%axis)
+                            if(cosine<=0)cycle
+                            attenuation=attenuation*cosine
+                        end if
+                    end if
+                    sum_rgb=sum_rgb+attenuation*light%rgb*varying_light(surface,normal,ray,toward_eye, &
+                        surface%source_diffuse,surface%source_reflection,1.0_dp)
+                end do
+            end associate
+        end do
+    end function
+
     pure function surface_color(surface,normal,vertex,lighting,toward_eye) result(rgb)
         real(dp),intent(in) :: toward_eye(3)
         type(surface_response),intent(in) :: surface
@@ -499,6 +572,7 @@ contains
             fill=direct_light(surface,normal,fill_dir,fill_half,surface%fill_diffuse,surface%fill_reflection,normal(3))
         end if
         rgb=surface%ambient+key+0.325_dp*fill
+        if(surface%count>0)rgb=rgb+project_light(surface,normal,vertex,lighting,toward_eye)
         if(.not.lighting%light%hdr)rgb=encode_display(surface%gain*rgb,1.0_dp,transfer_srgb)
     end function surface_color
 
@@ -884,7 +958,7 @@ contains
         if(mod(size(points,2),width)/=0)return
         if(present(lighting))then
             if(lighting%scale<=0)return
-            call prepare_surface(lighting,surface)
+            call prepare_surface(lighting,surface,points)
             keys(:min(slots,size(points,2)))=0
         else
             if(.not.present(colors))return

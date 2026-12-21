@@ -7,7 +7,7 @@ program studio_benchmark
     use forcad_raster, only: projection_code,projection_name,projection_lengths,projection_cylindrical,projection_spherical, &
         projection_uv,projection_uvw,raster_light
     use studio_state, only: studio_t,dp,initialize_state,scene_patch_drawn
-    use studio_presentation_text, only: studio_version
+    use studio_presentation_text, only: studio_version,integer_text
     use studio_ui, only: build_ui,load_project_workspace,has_visible_meshes
     use studio_commands, only: quality_presentation,viewport_shaded
     use studio_viewport_camera, only: viewport_sample_count,viewport_raster_step,zoom_live_viewport, &
@@ -34,7 +34,7 @@ program studio_benchmark
     character(:),allocatable :: project,project_name,filter,csv,capture,error,csv_prefix,csv_suffix,stages
     character(80) :: threads
     real(dp) :: camera(5),start_scale
-    integer :: repeats,unit,width,height,status,patches(3),projection,stage_unit
+    integer :: repeats,unit,width,height,status,patches(3),projection,stage_unit,source_count
     integer(int64) :: rate,peak
     logical :: started,mesh_visible,field,patch_local,hdr,perspective
     character(:),allocatable :: light
@@ -62,6 +62,7 @@ program studio_benchmark
     if(len(error)>0)call fail(error)
     if(projection>=0.or.len(light)>0)call apply_finish()
     if(hdr)scene%document%scene%light%hdr=.true.
+    if(source_count>0)call add_sources()
     scene%interactive_quality=.false.
     scene%viewport_quality=quality_presentation
     scene%viewport_style=viewport_shaded
@@ -105,6 +106,7 @@ contains
         patch_local=.false.
         light=''
         repeats=3
+        source_count=0
         csv=''
         stages=''
         capture=''
@@ -115,7 +117,7 @@ contains
                 print '(a)', 'studio_benchmark [--project FILE] [--case all|fit|close] [--repeat N]', &
                     '                 [--csv NEW_FILE] [--stages NEW_FILE] [--capture NEW_DIRECTORY]', &
                     '                 [--texture uv|planar|cylindrical|spherical|box|triplanar|uvw]', &
-                    '                 [--field] [--patch-local] [--light camera|point] [--hdr] [--perspective]', &
+                    '                 [--field] [--patch-local] [--light camera|point] [--lights N] [--hdr] [--perspective]', &
                     'Defaults to Chess, both views, three measured passes after warm-up.', &
                     'Stage CSV reports wall times and separate band_* totals summed across concurrent workers.'
                 stop
@@ -134,6 +136,11 @@ contains
             select case(key)
             case('--project')
                 project=value
+            case('--lights')
+                if(verify(value,'0123456789')/=0)error stop 'Expected a positive source count'
+                read(value,*,iostat=io)source_count
+                if(io/=0)error stop 'Invalid source count'
+                if(source_count<1)error stop 'Expected a positive source count'
             case('--light')
                 if(value/='camera'.and.value/='point')error stop 'Expected camera or point'
                 light=value
@@ -250,11 +257,45 @@ contains
         end associate
     end subroutine apply_finish
 
+    ! Scale the point sources with the model and hold their total power constant.
+    ! Only this temporary document is modified. Installation is outside all timings.
+    subroutine add_sources()
+        use studio_lights,only: light_definition,light_slots
+        use forcad_lights,only: light_point
+        use studio_units,only: display_length,unit_m
+        type(light_definition),allocatable :: items(:)
+        integer :: i,n,rc
+        real(dp) :: angle,radius,metres
+
+        associate(model=>scene%document%scene)
+            n=light_slots(model%lights)
+            if(source_count>huge(n)-n)call fail('Too many light sources')
+            allocate(items(n+source_count),stat=rc)
+            if(rc/=0)call fail('Could not allocate benchmark lights')
+            if(n>0)items(:n)=model%lights%items
+            radius=max(model%radius,tiny(1.0_dp))
+            metres=display_length(radius,scene%document%model_unit,unit_m)
+            do i=1,source_count
+                angle=2*acos(-1.0_dp)*(i-1)/source_count
+                items(n+i)%name='Benchmark light '//integer_text(n+i)
+                associate(source=>items(n+i)%value)
+                    source%kind=light_point
+                    source%position=model%center+radius*[1.5_dp*cos(angle),1.5_dp*sin(angle),1.5_dp]
+                    source%intensity=3*metres**2/source_count
+                    source%cutoff=4*radius
+                    if(.not.source%valid())call fail('Invalid light source for this model scale')
+                end associate
+            end do
+            call move_alloc(items,model%lights%items)
+        end associate
+    end subroutine
+
     subroutine describe_project()
         integer :: kind,id
 
         project_name=project(last_path_separator(project)+1:)
         if(projection>=0)project_name=project_name//' ['//trim(projection_name(projection))//']'
+        if(source_count>0)project_name=project_name//' [+'//integer_text(source_count)//' point sources]'
         if(perspective)project_name=project_name//' [perspective]'
         if(field)project_name=project_name//' [field]'
         if(patch_local)project_name=project_name//' [patch local]'

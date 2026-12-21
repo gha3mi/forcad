@@ -10,6 +10,7 @@ module studio_operations
     use studio_exchange, only: studio_exchange_suffix
     implicit none(type,external)
     private
+    public :: validate_light_change
     public :: activate_command,execute_operation,prepare_operation,dispatch_operation,requires_approval,reject_request
 
     interface
@@ -20,6 +21,13 @@ module studio_operations
             type(QJsonObject),intent(in),optional :: arguments
             type(QJsonObject),intent(out),optional :: result
         end subroutine activate_command
+
+        module subroutine validate_light_change(s,args,error)
+            implicit none(type,external)
+            type(studio_t),intent(inout) :: s
+            type(QJsonObject),intent(in) :: args
+            character(:),allocatable,intent(out) :: error
+        end subroutine
 
         module subroutine prepare_operation(s,name,args,error)
             implicit none(type,external)

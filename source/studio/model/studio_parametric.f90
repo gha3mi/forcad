@@ -6,6 +6,7 @@ module studio_parametric
         tube_shape,revolve_operation
     use studio_dimensions, only: resolve_fields,add_parameter,rename_parameter,delete_parameter,take_design_error
     use studio_document, only: studio_document_t,publish_changes
+    use studio_lights, only: light_set,driven_lights,same_lights,resolve_lights
     use studio_materials, only: material_library,material_slots,resolve_materials,material_is_driven
     use studio_textures, only: texture_count,truncate_textures
     use studio_scene, only: studio_material_replay,push_material_edit,release_unused_textures
@@ -228,16 +229,32 @@ contains
         character(:),allocatable,intent(out) :: error
         type(debug),optional,intent(inout) :: diagnostic
         type(material_library) :: pending
+        type(light_set) :: sources
         type(studio_property_values) :: before
         type(studio_material_replay) :: previous
         integer :: i,n
-        logical :: linked
+        logical :: linked,materials
 
+        ! Resolve driven sources atomically with the geometry, even when the
+        ! parameter has no geometric dependents. Undo uses the same stamp.
+        associate(lights=>document%scene%lights)
+            if(driven_lights(lights))then
+                sources=lights
+                call resolve_lights(sources,document%patches%design,document%model_unit,document%frames,error,edit)
+                if(len(error)>0)then
+                    if(present(diagnostic))call diagnostic%set(code=2047,category='workspace',location='publish_parameter_edit', &
+                        message=error,suggestion='Check the expression and units in View → Lighting.',severity=debug_error)
+                    return
+                end if
+                if(.not.same_lights(sources,lights))before%lights=lights
+            end if
+        end associate
         associate(library=>document%scene%library,textures=>document%scene%textures)
             do i=1,material_slots(library)
                 if(material_is_driven(library%items(i)))exit
             end do
-            if(i>material_slots(library))then
+            materials=i<=material_slots(library)
+            if(.not.materials.and..not.allocated(before%lights))then
                 call publish_changes(document,edit,error)
                 return
             end if
@@ -245,16 +262,20 @@ contains
             ! Sample changed recipes before publishing any geometry. Store image
             ! IDs, not pixels, and reuse the patch stamp for one atomic Undo.
             n=texture_count(textures)
-            pending=library
-            call resolve_materials(pending,document%patches%design,error,textures,linked)
+            error=''
+            linked=.false.
+            if(materials)then
+                pending=library
+                call resolve_materials(pending,document%patches%design,error,textures,linked)
+            end if
             if(len(error)>0)then
                 if(present(diagnostic))call diagnostic%set(code=2047,category='workspace',location='publish_parameter_edit', &
                     message=error,suggestion='Check linked Numbers and texture formulas in View → Material.', &
                     severity=debug_error)
-            else if(linked)then
-                before%library=library
+            else if(linked.or.allocated(before%lights))then
+                if(linked)before%library=library
                 if(.not.save_property_history(before,previous%payload,patch_history_project(document%patches)))then
-                    error='Could not record the linked material change.'
+                    error='Could not record the linked appearance change.'
                 end if
             end if
             if(len(error)==0)call publish_changes(document,edit,error)
@@ -264,11 +285,12 @@ contains
                 call release_unused_textures(document%scene)
                 return
             end if
-            call move_alloc(pending%items,library%items)
-            if(linked)then
+            if(materials)call move_alloc(pending%items,library%items)
+            if(allocated(before%lights))call move_alloc(sources%items,document%scene%lights%items)
+            if(linked.or.allocated(before%lights))then
                 previous%stamp=single_patch_undo_stamp(document%patches)
                 call push_material_edit(document%scene,previous)
-                call release_unused_textures(document%scene)
+                if(linked)call release_unused_textures(document%scene)
             end if
         end associate
     end subroutine

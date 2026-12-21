@@ -2,6 +2,7 @@ module studio_display_cache
     use, intrinsic :: iso_c_binding, only: c_double
     use, intrinsic :: iso_fortran_env, only: int64
     use qt, only: QThread,QTimer
+    use forcad_lights, only: prepared_lights,light_source
     use studio_selection, only: selection_set_t
     implicit none(type,external)
     private
@@ -46,7 +47,16 @@ module studio_display_cache
         type(selection_set_t) :: isolation=selection_set_t()
     end type display_view
 
+    ! Project lights are prepared once for a camera pose, never inside a raster band.
+    type,public :: viewport_light_cache
+        type(light_source),allocatable :: inputs(:)
+        type(prepared_lights) :: prepared
+        real(c_double) :: basis(3,3)=0,center(3)=0
+        integer :: unit=-1
+    end type
+
     type :: viewport_display_cache
+        type(viewport_light_cache),allocatable :: lights
         integer(int64) :: document=-1_int64
         integer :: next_rank=1,next_variant=1
         integer(int64) :: last_preview_redraw=0_int64,grid_bytes=0_int64

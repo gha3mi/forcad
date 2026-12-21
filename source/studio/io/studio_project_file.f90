@@ -13,6 +13,7 @@ module studio_project_file
     use studio_scene, only: studio_scene_t,frame_studio_scene,clear_material_history,move_studio_scene,prepare_texture_anchors, &
         scene_patch_appearance,restore_patch_appearance
     use studio_property_stream, only: appearance_fields,valid_appearance
+    use studio_lights, only: light_set,light_count,resolve_lights,write_lights,read_lights
     use studio_materials, only: material_definition,material_count,material_slots,write_materials,read_materials, &
         resolve_materials,resolve_definition,resolve_field,material_is_driven,valid_links,read_light,write_light,same_light,has_position, &
         same_output,display_version, &
@@ -57,7 +58,7 @@ module studio_project_file
     end type patch_record
 
     character(*), parameter :: signature='ForCAD Studio project'
-    integer, parameter :: version=display_version,endian_marker=int(z'01020304')
+    integer, parameter :: lights_version=14,version=lights_version,endian_marker=int(z'01020304')
     ! Versions 4 onward use the same per-patch appearance record.
     integer, parameter :: fields_by_version(version)=[5,5,7,spread(appearance_fields,1,version-3)]
 
@@ -174,6 +175,8 @@ contains
         character(:),allocatable :: staging,temporary,parent
         integer :: unit,status,closed,templates,separator,i
         type(material_definition) :: item
+        type(light_set) :: lights
+        integer,allocatable :: light_roots(:)
         integer(c_int) :: file
         logical :: removed
 
@@ -189,6 +192,15 @@ contains
             if(len(error)==0)call resolve_field(item,catalog%design,error)
             if(len(error)>0)return
         end do
+        error='Choose valid project and display units.'
+        if(.not.valid_unit_id(units_id).or..not.valid_unit_id(display_unit))return
+        lights=scene%lights
+        if(present(catalog))then
+            call resolve_lights(lights,catalog%design,units_id,frames,error,roots=light_roots)
+        else
+            call resolve_lights(lights,unit=units_id,frames=frames,error=error,roots=light_roots)
+        end if
+        if(len(error)>0)return
         error='Could not create a temporary file next to the project.'
         templates=0
         if(present(include_templates))templates=merge(1,0,include_templates)
@@ -207,7 +219,7 @@ contains
         end if
         if(status==0)then
             error='Could not write this project.'
-            call write_document(unit,scene,collection,units_id,display_unit,templates,status,catalog)
+            call write_document(unit,scene,collection,units_id,display_unit,templates,status,catalog,light_roots)
             if(status==0)call write_project_meshes(unit,meshes,catalog,status)
             if(status==0.and.present(frames))then
                 if(frames%count()>0)call write_frames(unit,frames,status)
@@ -326,6 +338,8 @@ contains
         type(studio_patch_catalog),intent(in),optional :: catalog
         integer :: kind,id
 
+        number=lights_version
+        if(light_count(scene%lights)>0)return
         number=display_version
         if(.not.same_output(scene%light,raster_light()))return
         number=image_version(scene)
@@ -348,13 +362,14 @@ contains
         end do
     end function document_version
 
-    subroutine write_document(unit,scene,collection,units_id,display_unit,templates,status,catalog)
+    subroutine write_document(unit,scene,collection,units_id,display_unit,templates,status,catalog,light_roots)
         integer, intent(in) :: unit,units_id,display_unit,templates
         type(studio_scene_t), intent(in) :: scene
         type(multipatch_collection), intent(in) :: collection
         integer, intent(out) :: status
         type(studio_patch_catalog), intent(in), optional :: catalog
         integer :: counts(3),selection(3),kind,variant,index,present_flag,material(appearance_fields)
+        integer,intent(in) :: light_roots(:)
         integer :: file_version,fields
         integer,allocatable :: bindings(:,:)
         class(*), allocatable :: geometry
@@ -370,7 +385,7 @@ contains
         write(unit,iostat=status)signature,file_version,endian_marker,storage_size(0),storage_size(0.0_rk), &
             storage_size(0.0_c_double),units_id,display_unit,templates,counts,selection,count_multipatches(collection)
         if(status/=0)return
-        call write_project_design(unit,catalog,bindings,status)
+        call write_project_design(unit,catalog,bindings,status,light_roots)
         if(status/=0)return
         if(file_version>=4)then
             call write_materials(unit,scene%library,status)
@@ -378,6 +393,10 @@ contains
         end if
         if(file_version>=5)then
             call write_light(unit,scene%light,status,file_version)
+            if(status/=0)return
+        end if
+        if(file_version>=lights_version)then
+            call write_lights(unit,scene%lights,status)
             if(status/=0)return
         end if
         if(file_version>=6)then
@@ -443,6 +462,8 @@ contains
         integer :: unit,status,closed
         character :: extra
 
+        integer,allocatable :: light_roots(:)
+
         project%error='Could not read the selected project file.'
         if(len_trim(project%path)==0.or.index(project%path,c_null_char)/=0)return
         open(newunit=unit,file=project%path,status='old',action='read',access='stream',form='unformatted',iostat=status)
@@ -462,7 +483,10 @@ contains
             end if
         end if
         if(len(project%error)==0)then
-            if(.not.valid_design_frames(project%patches,project%frames))project%error='Invalid design bindings or working frames.'
+            call resolve_lights(project%scene%lights,project%patches%design,project%units,project%frames,project%error,roots=light_roots)
+        end if
+        if(len(project%error)==0)then
+            if(.not.valid_design_frames(project%patches,project%frames,light_roots))project%error='Invalid design bindings or working frames.'
         end if
         if(len(project%error)==0)then
             read(unit,iostat=status)extra
@@ -562,6 +586,11 @@ contains
         if(file_version>=5)then
             error='Invalid or incomplete project lighting.'
             call read_light(unit,scene%light,status,file_version)
+            if(status/=0)return
+        end if
+        if(file_version>=lights_version)then
+            error='Invalid or incomplete project light sources.'
+            call read_lights(unit,scene%lights,status)
             if(status/=0)return
         end if
         if(file_version>=6)then

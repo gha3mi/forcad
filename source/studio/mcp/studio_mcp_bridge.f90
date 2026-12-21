@@ -389,6 +389,7 @@ contains
     end subroutine decide_studio_mcp_approval
 
     logical function queue_approval(directory,payload,rejection,diagnostic) result(queued)
+        use studio_operations,only: validate_light_change
         type(debug),intent(out) :: diagnostic
         integer(c_int),intent(in) :: directory
         character(*),intent(in) :: payload
@@ -432,6 +433,7 @@ contains
             end if
         end if
         if(name=='assemble')call assembly_approval_summary(workspace,args,summary,rejection,diagnostic)
+        if(name=='set_light_source')call validate_light_change(workspace,args,rejection)
         if(name=='mesh')call mesh_approval_summary(workspace,args,summary,rejection,diagnostic)
         if(len(rejection)>0)then
             call args%delete()

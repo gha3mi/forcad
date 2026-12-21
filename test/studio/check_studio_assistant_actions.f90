@@ -126,6 +126,7 @@ contains
         call bind_studio_mcp(w,append_studio_assistant_mcp_event)
         session=start_studio_mcp(for_assistant=.true.,require_approval=.true.)
         call lighting_operations()
+        call source_operations()
         call submit('{"command":"model.rectangle","arguments":{"name":"Incomplete"}}')
         call receive()
         reason=result%objectValue('diagnostic')
@@ -189,6 +190,76 @@ contains
             ti=ti+1
         end subroutine check
 
+
+        subroutine source_operations()
+            use qt,only: QJsonArray
+            use studio_lights,only: light_count
+            character(*),parameter :: prefix='{"command":"display.lighting","arguments":'
+            type(QJsonArray) :: page
+            type(QJsonObject) :: report,source,expressions
+            integer(int64) :: stamp
+            logical :: valid
+
+            call submit(prefix//'{"action":"create","name":"Panel","kind":"spot","inner":40,"outer":10}}')
+            call receive()
+            call check('An invalid spot cone is rejected before approval',.not.result%boolValue('ok').and. &
+                len(result%stringValue('error'))>0.and.document_undo_stamp(w%document)==before)
+            call result%delete()
+            call submit(prefix//'{"action":"create","name":"Panel","kind":"rectangle","camera_relative":true,'// &
+                '"intensity":"2 * 5","temperature":3200,"width":20,"height":40,"z":5}}')
+            call wait_for_review()
+            call check('Review names the emitter and its requested expression before applying it', &
+                index(review,'Panel')>0.and.index(review,'2 * 5')>0.and.light_count(w%document%scene%lights)==0)
+            call decide_studio_mcp_approval(.true.)
+            call receive()
+            stamp=document_undo_stamp(w%document)
+            source=result%objectValue('source')
+            expressions=source%objectValue('expressions')
+            call check('A source edit returns the original expression and evaluated intensity',result%boolValue('ok').and. &
+                result%boolValue('changed').and.result%intValue('id')==1.and.stamp/=before.and.source%boolValue('camera_relative') &
+                .and.expressions%stringValue('intensity')=='2 * 5'.and.abs(source%doubleValue('intensity')-10)<1e-10_rk)
+            call expressions%delete()
+            call source%delete()
+            call result%delete()
+            call issue(prefix//'{"action":"edit","id":1,"temperature":400}}')
+            call check('Invalid Kelvin leaves the previous lighting and history intact', &
+                .not.result%boolValue('ok').and.document_undo_stamp(w%document)==stamp)
+            call result%delete()
+            call issue(prefix//'{"action":"edit","id":1,"r":0.2,"intensity":6,"visible":false}}')
+            source=result%objectValue('source')
+            call check('Literal source fields replace linked values and RGB switches off temperature', &
+                result%boolValue('ok').and..not.source%boolValue('visible').and..not.source%contains('expressions') &
+                .and.source%doubleValue('temperature')==0.and.source%doubleValue('intensity')==6)
+            call source%delete()
+            call result%delete()
+            call issue(prefix//'{"action":"create","name":"Beam","kind":"spot","outer":55}}')
+            valid=result%boolValue('ok')
+            call result%delete()
+            args=object('{"light_offset":1,"light_limit":1}')
+            call execute_operation(w,'inspect_view',args,result)
+            report=result%objectValue('lighting')
+            page=report%arrayValue('sources')
+            source=page%objectAt(0)
+            call check('Inspect view pages through the project light sources',valid.and.result%boolValue('ok').and. &
+                page%size()==1.and.source%stringValue('name')=='Beam'.and.report%intValue('source_count')==2)
+            call source%delete()
+            call page%delete()
+            call report%delete()
+            call result%delete()
+            call args%delete()
+            call issue(prefix//'{"action":"remove","id":1}}')
+            call check('Removing an emitter preserves other project lights',result%boolValue('ok').and. &
+                light_count(w%document%scene%lights)==1)
+            call result%delete()
+            call activate_command(w,undo_patch_command)
+            valid=light_count(w%document%scene%lights)==2
+            call activate_command(w,undo_patch_command)
+            call activate_command(w,undo_patch_command)
+            valid=valid.and.document_undo_stamp(w%document)==stamp
+            call activate_command(w,undo_patch_command)
+            call check('One Undo per source edit restores the exact starting state',valid.and. &
+                document_undo_stamp(w%document)==before.and.light_count(w%document%scene%lights)==0)
+        end subroutine
 
         subroutine lens_operations()
             use studio_mcp_arguments, only: vector_arg
@@ -1326,8 +1397,8 @@ contains
         ti = ti + 1
 
         context%has_shape=.true.
-        call check('Command search finds Material by HDR and highlight compression', &
-            any(search_commands(context,'HDR compression')==command_index('display.color')))
+        call check('Command search finds Lighting by HDR and highlight compression', &
+            any(search_commands(context,'HDR compression')==command_index('display.lighting')))
         context%entity_kind=2
         context%can_edit=.true.
         context%has_visible_geometry=.true.

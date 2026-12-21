@@ -249,6 +249,7 @@ contains
         call check_surface_material(ut,ti)
         call check_material_light(ut,ti)
         call check_point_light(ut,ti)
+        call check_project_lights(ut,ti)
         call check_hdr_display(ut,ti)
         call check_hdr_raster(ut,ti)
         call check_perspective(ut,ti)
@@ -471,6 +472,154 @@ contains
             group='forcad_raster',res=ok.and.ibits(pixel(2),0,8)==64.and.ibits(pixel(1),0,8)<64,expected=.true.)
         ti=ti+1
     end subroutine check_material_light
+
+    subroutine check_project_lights(ut,ti)
+        use forcad_lights, only: light_source,prepared_lights,prepare_lights,same_source,light_point,light_spot, &
+            light_rectangle,light_disk
+        use forcad_raster, only: grid_lighting,shade_grid_colors
+        use, intrinsic :: ieee_arithmetic, only: ieee_value,ieee_quiet_nan
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(grid_lighting) :: lighting
+        type(light_source) :: sources(2)
+        type(prepared_lights),target :: prepared
+        real(real64),parameter :: one=1.0_real64,zero=0.0_real64,tol=1.0e-10_real64
+        real(real64),parameter :: front(3)=[zero,zero,one],base(3)=[real(real64)::180,180,180]
+        real(real64) :: grid(3,4),single(3),point(3),warm(3)
+        real(real64),allocatable :: reference(:,:),colors(:,:)
+        integer,allocatable :: indices(:)
+        integer :: kind
+        logical :: valid,ok
+
+        grid(1,:)=[0,1,0,1]
+        grid(2,:)=[0,0,1,1]
+        grid(3,:)=0
+        lighting=grid_lighting(one,base,base,zero)
+        call shade_grid_colors(grid,[2,2],lighting,reference)
+        sources(1)=light_source(intensity=zero)
+        sources(2)=light_source(visible=.false.)
+        call prepare_lights(sources,lighting%camera,one,prepared,valid)
+        lighting%sources=>prepared
+        call shade_grid_colors(grid,[2,2],lighting,colors)
+        call ut%test(ti)%check(name='Zero-power and hidden lights leave ordinary CAD shading unchanged', &
+            group='forcad_lights',res=valid.and.prepared%count()==0.and.all(colors==reference),expected=.true.)
+        ti=ti+1
+
+        lighting%light%hdr=.true.
+        call shade_grid_colors(grid,[2,2],lighting,reference)
+        sources=light_source(direction=-2*front,intensity=20*one)
+        call prepare_lights(sources(:1),lighting%camera,one,prepared,valid)
+        call shade_grid_colors(grid,[2,2],lighting,colors)
+        single=colors(:,1)-reference(:,1)
+        ok=valid.and.all(single>one)
+        call prepare_lights(sources,lighting%camera,one,prepared,valid)
+        call shade_grid_colors(grid,[2,2],lighting,colors)
+        call ut%test(ti)%check(name='Two project sources add in linear HDR before exposure and tone mapping', &
+            group='forcad_lights',res=ok.and.valid.and.maxval(abs(colors(:,1)-reference(:,1)-2*single))<tol,expected=.true.)
+        ti=ti+1
+
+        sources(1)=light_source(kind=light_point,position=front,intensity=20*one)
+        call prepare_lights(sources(:1),lighting%camera,one,prepared,valid)
+        call shade_grid_colors(grid,[2,2],lighting,colors)
+        point=colors(:,1)-reference(:,1)
+        ok=valid.and.maxval(abs(point-single))<tol
+        sources(1)%position=2000*front
+        call prepare_lights(sources(:1),lighting%camera,0.001_real64,prepared,valid)
+        call shade_grid_colors(grid,[2,2],lighting,colors)
+        call ut%test(ti)%check(name='Candela and lux agree at one metre and 2000 mm gives one quarter the irradiance', &
+            group='forcad_lights',res=ok.and.valid.and.maxval(abs(colors(:,1)-reference(:,1)-point/4))<tol,expected=.true.)
+        ti=ti+1
+
+        sources(1)=light_source(kind=light_spot,position=front,inner=20*one,outer=30*one,intensity=20*one)
+        call prepare_lights(sources(:1),lighting%camera,one,prepared,valid)
+        call shade_grid_colors(grid,[2,2],lighting,colors)
+        ok=valid.and.maxval(abs(colors(:,1)-reference(:,1)-point))<tol.and.all(colors(:,2:)==reference(:,2:))
+        sources(1)%outer=70
+        call prepare_lights(sources(:1),lighting%camera,one,prepared,valid)
+        call shade_grid_colors(grid,[2,2],lighting,colors)
+        call ut%test(ti)%check(name='Spot lights illuminate the axis and fade smoothly between cone half angles', &
+            group='forcad_lights',res=ok.and.valid.and.all(colors(:,2)>reference(:,2)).and.all(colors(:,2)<colors(:,1)), &
+            expected=.true.)
+        ti=ti+1
+
+        ok=.true.
+        do kind=light_rectangle,light_disk
+            sources(1)=light_source(kind=kind,position=front)
+            call prepare_lights(sources(:1),lighting%camera,one,prepared,valid)
+            call shade_grid_colors(grid,[2,2],lighting,colors)
+            single=colors(:,1)-reference(:,1)
+            ok=ok.and.valid.and.all(single>zero)
+            sources(1)%position=1000*front
+            sources(1)%width=1000
+            sources(1)%height=1000
+            call prepare_lights(sources(:1),lighting%camera,0.001_real64,prepared,valid)
+            call shade_grid_colors(grid,[2,2],lighting,colors)
+            ok=ok.and.valid.and.maxval(abs(colors(:,1)-reference(:,1)-single))<tol
+            sources(1)%direction=front
+            call prepare_lights(sources(:1),lighting%camera,one,prepared,valid)
+            call shade_grid_colors(grid,[2,2],lighting,colors)
+            ok=ok.and.valid.and.all(colors==reference)
+        end do
+        call ut%test(ti)%check(name='Rectangles and disks emit from one side and preserve luminance under unit changes', &
+            group='forcad_lights',res=ok,expected=.true.)
+        ti=ti+1
+
+        sources(1)=light_source(temperature=2500*one,color=[zero,zero,one])
+        call prepare_lights(sources(:1),lighting%camera,one,prepared,valid)
+        call shade_grid_colors(grid,[2,2],lighting,colors)
+        warm=colors(:,1)-reference(:,1)
+        ok=valid.and.warm(1)>warm(2).and.warm(2)>warm(3)
+        sources(1)%temperature=0
+        call prepare_lights(sources(:1),lighting%camera,one,prepared,valid)
+        call shade_grid_colors(grid,[2,2],lighting,colors)
+        ok=ok.and.valid.and.all(colors(1:2,:)==reference(1:2,:)).and.all(colors(3,:)>reference(3,:))
+        call ut%test(ti)%check(name='Temperature replaces the linear RGB tint until the temperature is cleared', &
+            group='forcad_lights',res=ok,expected=.true.)
+        ti=ti+1
+
+        sources(1)=light_source(kind=light_point,position=front,cutoff=2*one)
+        sources(2)=sources(1)
+        sources(2)%camera=.true.
+        lighting%camera%center=[real(real64)::10,0,0]
+        call prepare_lights(sources,lighting%camera,one,prepared,valid)
+        call prepared%candidates(grid,lighting%camera,indices)
+        ok=valid.and.allocated(indices).and..not.same_source(sources(1),sources(2))
+        if(ok)ok=size(indices)==1.and.all(indices==2)
+        call shade_grid_colors(grid,[2,2],lighting,colors)
+        ok=ok.and.all(colors(:,1)>reference(:,1))
+        lighting%camera%center=0
+        call prepare_lights(sources,lighting%camera,one,prepared,valid)
+        single=colors(:,1)-reference(:,1)
+        call shade_grid_colors(grid,[2,2],lighting,colors)
+        call ut%test(ti)%check(name='Bounded world and camera lamps separate after target motion and recombine exactly', &
+            group='forcad_lights',res=ok.and.valid.and.maxval(abs(colors(:,1)-reference(:,1)-2*single))<tol,expected=.true.)
+        ti=ti+1
+
+        sources(1)=light_source(kind=light_rectangle,up=front)
+        ok=.not.sources(1)%valid()
+        sources(1)=light_source(kind=light_spot,inner=60*one)
+        ok=ok.and..not.sources(1)%valid()
+        sources(1)=light_source(temperature=one)
+        ok=ok.and..not.sources(1)%valid()
+        sources(1)=light_source(width=ieee_value(one,ieee_quiet_nan))
+        call prepare_lights(sources,lighting%camera,one,prepared,valid)
+        ok=ok.and..not.valid.and.prepared%count()==0
+        call prepare_lights(sources(2:),lighting%camera,zero,prepared,valid)
+        call ut%test(ti)%check(name='Invalid source properties and model scales never install partial lighting', &
+            group='forcad_lights',res=ok.and..not.valid.and.prepared%count()==0,expected=.true.)
+        ti=ti+1
+
+        sources(1)=light_source(kind=light_rectangle,width=1.0e120_real64,height=1.0e120_real64,intensity=1.0e120_real64)
+        ok=.not.sources(1)%valid()
+        sources(1)=light_source(intensity=huge(one),color=base)
+        ok=ok.and..not.sources(1)%valid()
+        sources(1)=light_source(kind=light_point,intensity=1.0e37_real64)
+        ok=ok.and.sources(1)%valid(one).and..not.sources(1)%valid(0.001_real64)
+        call prepare_lights(sources,lighting%camera,0.001_real64,prepared,valid)
+        call ut%test(ti)%check(name='Source edits reject overflowing color, area and model-scale products before shading', &
+            group='forcad_lights',res=ok.and..not.valid.and.prepared%count()==0,expected=.true.)
+        ti=ti+1
+    end subroutine check_project_lights
 
     subroutine check_point_light(ut,ti)
         use forcad_raster, only: raster_light,grid_lighting,shade_grid_colors

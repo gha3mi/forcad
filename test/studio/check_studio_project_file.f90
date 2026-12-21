@@ -250,7 +250,146 @@ contains
                 res=item%bindings(3)==binding.and.item%value%roughness==35,expected=.true.)
             ti=ti+1
         end associate
+        call check_light_sources(ut,ti,project)
     end subroutine run_studio_project_file_tests
+
+    subroutine check_light_sources(ut,ti,project)
+        use, intrinsic :: iso_fortran_env, only: int64
+        use forcad, only: coordinate_frame
+        use forcad_lights, only: light_rectangle,light_spot,light_source
+        use studio_lights, only: light_definition,light_count,light_id,same_lights,world_light
+        use studio_document, only: edit_light_source,change_document_units,commit_working_frames
+        use studio_edit_history, only: document_undo_stamp,undo_document_edit,redo_document_edit,document_undo_result_t
+        use studio_coordinate_frames, only: frame_collection
+        use studio_project_merge, only: merge_studio_document
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        character(*),intent(in) :: project
+        type(studio_document_t) :: doc,loaded,target
+        type(frame_collection) :: frames
+        type(coordinate_frame) :: placement
+        type(light_definition) :: item
+        type(light_source) :: source
+        type(document_undo_result_t) :: undo
+        character(:),allocatable :: error
+        integer(int64) :: before
+        logical :: changed
+        integer :: driver,rank,id
+
+        call reset_project_document(doc,.false.)
+        doc%model_unit=unit_mm
+        call construct_studio_primitive(box_shape,'Subject',[0.0_rk,0.0_rk,0.0_rk], &
+            [2.0_rk,3.0_rk,4.0_rk],rank,id,error,doc%patches)
+        if(len(error)>0)error stop error
+        placement%origin=[10,20,30]
+        if(.not.frames%append('Rig',placement))error stop 'Expected a named light frame'
+        changed=commit_working_frames(doc,frames,'Rig',error)
+        if(.not.changed)error stop error
+        driver=0
+        call manage_parameter(doc,'create',driver,'Span','25 mm','length',unit_mm,changed,error)
+        if(.not.changed)error stop error
+        item%name='Panel'
+        item%value%kind=light_rectangle
+        item%value%position=[1,2,3]
+        item%frame=1
+        item%expression(17)='Span + Span'
+        before=document_undo_stamp(doc)
+        changed=edit_light_source(doc,0,item,.false.,error,validate_only=.true.)
+        call ut%test(ti)%check(name='Light validation does not insert a source or record an edit',group='studio_project_file', &
+            res=changed.and.light_count(doc%scene%lights)==0.and.document_undo_stamp(doc)==before,expected=.true.)
+        ti=ti+1
+        changed=edit_light_source(doc,0,item,.false.,error)
+        if(.not.changed)error stop error
+        source=world_light(doc%scene%lights%items(1),doc%frames)
+        call ut%test(ti)%check(name='An area light resolves its local position and two length references',group='studio_project_file', &
+            res=all(source%position==[11,22,33]).and.source%width==50,expected=.true.)
+        ti=ti+1
+        frames%entries(1)%placement%origin(3)=35
+        changed=commit_working_frames(doc,frames,'Move rig',error)
+        source=world_light(doc%scene%lights%items(1),doc%frames)
+        call ut%test(ti)%check(name='Moving a named frame moves its emitter',group='studio_project_file', &
+            res=changed.and.source%position(3)==38,expected=.true.)
+        ti=ti+1
+        before=document_undo_stamp(doc)
+        call manage_parameter(doc,'set',driver,'','0 mm','length',unit_mm,changed,error)
+        call ut%test(ti)%check(name='Zero width rolls back both the parameter and source',group='studio_project_file', &
+            res=.not.changed.and.len(error)>0.and.document_undo_stamp(doc)==before.and.doc%scene%lights%items(1)%value%width==50, &
+            expected=.true.)
+        ti=ti+1
+        call manage_parameter(doc,'delete',driver,'','','',unit_mm,changed,error)
+        call ut%test(ti)%check(name='A light prevents deletion of a linked parameter',group='studio_project_file', &
+            res=.not.changed.and.len(error)>0.and.doc%patches%design%model%id('Span')==driver,expected=.true.)
+        ti=ti+1
+        call manage_parameter(doc,'rename',driver,'Extent','','',unit_mm,changed,error)
+        call ut%test(ti)%check(name='A rename updates every bound token',group='studio_project_file', &
+            res=changed.and.doc%scene%lights%items(1)%expression(17)=='Extent + Extent',expected=.true.)
+        ti=ti+1
+        before=document_undo_stamp(doc)
+        call manage_parameter(doc,'set',driver,'','30 mm','length',unit_mm,changed,error)
+        if(.not.changed)error stop error
+        call undo_document_edit(doc,undo)
+        call ut%test(ti)%check(name='One Undo restores the driving dimension and source',group='studio_project_file', &
+            res=undo%changed.and.document_undo_stamp(doc)==before.and.doc%scene%lights%items(1)%value%width==50,expected=.true.)
+        ti=ti+1
+        changed=redo_document_edit(doc,error)
+        call ut%test(ti)%check(name='Redo restores the evaluated width',group='studio_project_file', &
+            res=changed.and.doc%scene%lights%items(1)%value%width==60,expected=.true.)
+        ti=ti+1
+        changed=change_document_units(doc,unit_cm,unit_cm,error)
+        call ut%test(ti)%check(name='Linked light lengths follow the project unit',group='studio_project_file', &
+            res=changed.and.abs(doc%scene%lights%items(1)%value%width-6)<1e-10_rk,expected=.true.)
+        ti=ti+1
+        call undo_document_edit(doc,undo)
+        item=light_definition()
+        item%name='Spot'
+        item%value%kind=light_spot
+        item%frame=-1
+        item%expression(15)='Extent'
+        before=document_undo_stamp(doc)
+        changed=edit_light_source(doc,0,item,.false.,error)
+        call ut%test(ti)%check(name='A spot angle rejects a length before committing',group='studio_project_file', &
+            res=.not.changed.and.len(error)>0.and.document_undo_stamp(doc)==before,expected=.true.)
+        ti=ti+1
+        item%expression(15)='pi / 12 * 1 rad'
+        item%value%temperature=4200
+        changed=edit_light_source(doc,0,item,.false.,error)
+        if(.not.changed)error stop error
+        call save_project_document(doc,project,error,remember_path=.true.)
+        if(len(error)>0)error stop error
+        call open_project_document(loaded,project,error)
+        if(len(error)>0)error stop error
+        call ut%test(ti)%check(name='Save As restores named and camera lights, units and formulas',group='studio_project_file', &
+            res=same_lights(loaded%scene%lights,doc%scene%lights).and..not.document_has_changes(loaded).and. &
+            abs(loaded%scene%lights%items(2)%value%inner-15)<1e-10_rk.and.loaded%scene%lights%items(2)%value%camera,expected=.true.)
+        ti=ti+1
+        changed=edit_light_source(loaded,1,item,.true.,error)
+        call ut%test(ti)%check(name='Removing a source preserves other source IDs',group='studio_project_file', &
+            res=changed.and.light_id(loaded%scene%lights,'Spot')==2.and.document_has_changes(loaded),expected=.true.)
+        ti=ti+1
+        call undo_document_edit(loaded,undo)
+        call ut%test(ti)%check(name='Undo restores saved lighting without a dirty project',group='studio_project_file', &
+            res=undo%changed.and..not.document_has_changes(loaded),expected=.true.)
+        ti=ti+1
+        call reset_project_document(target,.false.)
+        target%model_unit=unit_cm
+        changed=merge_studio_document(target,loaded,error)
+        if(.not.changed)error stop error
+        if(light_count(target%scene%lights)/=2)error stop 'Expected both project lights after Undo and import.'
+        associate(panel=>target%scene%lights%items(1))
+            call ut%test(ti)%check(name='Project import resolves foreign frames and converts light dimensions',group='studio_project_file', &
+                res=panel%frame==0.and.all(panel%expression=='').and.abs(panel%value%width-6)<1e-10_rk.and. &
+                abs(panel%value%position(3)-3.8_rk)<1e-10_rk.and.target%scene%lights%items(2)%value%camera,expected=.true.)
+            ti=ti+1
+        end associate
+        call undo_document_edit(target,undo)
+        call ut%test(ti)%check(name='One Undo removes imported geometry and both sources',group='studio_project_file', &
+            res=undo%changed.and.light_count(target%scene%lights)==0,expected=.true.)
+        ti=ti+1
+        changed=redo_document_edit(target,error)
+        call ut%test(ti)%check(name='One Redo restores both imported sources',group='studio_project_file', &
+            res=changed.and.light_count(target%scene%lights)==2,expected=.true.)
+        ti=ti+1
+    end subroutine
 
     subroutine check_point_light(ut,ti,doc,project)
         use studio_textures, only: texture_count

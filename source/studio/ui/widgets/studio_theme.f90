@@ -15,7 +15,7 @@ module studio_theme
         generate_mesh_command, mesh_sizing_command, mesh_pick_command, &
         extract_section_command, extract_face_command, &
         mesh_only_command, mesh_shaded_command, mesh_edges_command, fit_scene_command, fit_selection_command, fit_around_panels_command, &
-        select_tool_command, orbit_tool_command, color_command, translucent_command, toggle_patch_visibility_command, interactive_quality_command, &
+        select_tool_command, orbit_tool_command, color_command, lighting_command, translucent_command, toggle_patch_visibility_command, interactive_quality_command, &
         physical_knots_command, project_duplicate_command, project_remove_command, project_rename_command, project_isolate_command, &
         project_show_all_command, scene_exit_isolation_command, clear_selection_command, measure_geometry_command, &
         undo_patch_command, redo_patch_command, toggle_assistant_command, toggle_inspector_command, reset_controls_command, reset_presentation_command, &
@@ -655,6 +655,7 @@ contains
         case(control_drag_base+4); description='Drag in the working XY plane at constant local Z.'
         case(world_grid_command); description='Show or hide the working grid.'
         case(orbit_tool_command); description='Drag to rotate the camera around the displayed scene.'
+        case(lighting_command); description='Edit project lights, exposure and display output.'
         case(color_command); description='Edit color, opacity, metallic and roughness for a patch or multipatch.'
         case(translucent_command); description='Toggle transparency to see geometry behind the selection.'
         case(toggle_patch_visibility_command); description='Show or hide the selected geometry in the scene.'

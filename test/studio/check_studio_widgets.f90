@@ -30,7 +30,7 @@ module forcad_test_studio_widgets
     use studio_canvas_construction, only: finish_canvas_construction, construction_click, construction_move, &
         construction_release, cancel_canvas_construction
     use studio_commands, only: studio_samples, viewport_shaded, viewport_wireframe, quality_presentation, quality_custom, &
-        color_command, find_command, multipatch_ribbon_tab, interface_guides_command, interface_issues_command, undo_patch_command, &
+        color_command, lighting_command, find_command, multipatch_ribbon_tab, interface_guides_command, interface_issues_command, undo_patch_command, &
         show_inspector_command, toggle_panel_command_base, toggle_inspector_command, canvas_command, deform_command, &
         primitive_command, redo_patch_command, extract_patch_command, extract_section_command, mirror_command, &
         linear_pattern_command, circular_pattern_command, fillet_command, chamfer_command, units_command, select_tool_command, &
@@ -1634,6 +1634,7 @@ contains
             call w%widgets%ribbon_tabs%setCurrentIndex(view_ribbon_tab)
             call w%window%resize(800,620)
             call QApplication_processEvents()
+            call edit_sources()
             top=w%columns%y()
             stamp=document_undo_stamp(w%document)
             revision=w%document%scene%catalog(3)%entries(box)%revision
@@ -1678,6 +1679,98 @@ contains
             call QApplication_processEvents()
         end subroutine
 
+        subroutine edit_sources()
+            use forcad_lights, only: light_spot,light_rectangle,light_disk
+            use studio_lights, only: light_count,light_id
+            type(QToolButton) :: button
+            integer(int64) :: before,revision
+            integer :: id
+            logical :: ok
+
+            call invoke_command(w,clear_selection_command)
+            before=document_undo_stamp(w%document)
+            revision=w%document%scene%catalog(3)%entries(box)%revision
+            call w%command_ribbon%findChild('studioLightingButton',button)
+            call button%click()
+            call QApplication_processEvents()
+            associate(m=>w%material,lights=>w%document%scene%lights)
+                call check('View lighting opens an empty source list without a selection or edit',m%lighting.and.m%pages(7)%isVisible().and. &
+                    m%source_add%isEnabled().and.light_count(lights)==0.and.document_undo_stamp(w%document)==before)
+                call m%source_kind%setCurrentText('Spot')
+                call m%source_add%click()
+                call QApplication_processEvents()
+                id=m%source_id
+                if(id<=0)error stop 'No light created'
+                call check('The source row fits 800 px and inserts one spot',w%window%width()==800.and. &
+                    m%source_name%x()+m%source_name%width()<=m%pages(7)%width().and.light_count(lights)==1.and. &
+                    lights%items(id)%value%kind==light_spot.and.document_undo_stamp(w%document)/=before)
+                call m%source_name%setText('Back light')
+                call key(m%source_name,Qt_Key_Return)
+                call m%source_group%setCurrentText('Frame')
+                call m%source_frame%setCurrentText('Camera')
+                call m%source_group%setCurrentText('Position')
+                call m%source_field(3)%setText('15')
+                call key(m%source_field(3),Qt_Key_Return)
+                call QApplication_processEvents()
+                call check('Source position follows the selected frame',light_id(lights,'Back light')==id.and. &
+                    lights%items(id)%frame==-1.and.lights%items(id)%value%position(3)==15.and. &
+                    m%source_field(3)%x()+m%source_field(3)%width()<=m%pages(7)%width())
+                call m%source_group%setCurrentText('Cone')
+                before=document_undo_stamp(w%document)
+                call m%source_field(2)%setText('91')
+                call key(m%source_field(2),Qt_Key_Return)
+                call check('Invalid spot cone restores the angle without an Undo',m%source_field(2)%text()=='30'.and. &
+                    document_undo_stamp(w%document)==before)
+                call m%source_group%setCurrentText('Intensity')
+                call m%source_field(1)%setText('=2*3')
+                call key(m%source_field(1),Qt_Key_Return)
+                call check('Spot intensity keeps the expression and candela unit',m%source_label(1)%text()=='cd'.and. &
+                    lights%items(id)%expression(14)=='2*3'.and.lights%items(id)%value%intensity==6)
+                call invoke_command(w,undo_patch_command)
+                ok=document_undo_stamp(w%document)==before.and.lights%items(id)%expression(14)==''
+                call invoke_command(w,redo_patch_command)
+                call check('Source expressions restore with one Undo and Redo',ok.and.m%source_field(1)%text()=='=2*3')
+                call m%source_group%setCurrentText('Kelvin')
+                call m%source_field(1)%setText('=3000+200')
+                call key(m%source_field(1),Qt_Key_Return)
+                before=document_undo_stamp(w%document)
+                call m%source_group%setCurrentText('Linear RGB')
+                call m%source_field(2)%setText('0.5')
+                call key(m%source_field(2),Qt_Key_Return)
+                ok=lights%items(id)%value%temperature==0.and.lights%items(id)%expression(13)==''.and. &
+                    lights%items(id)%value%color(2)==0.5_rk
+                call invoke_command(w,undo_patch_command)
+                call check('Editing RGB switches from Kelvin and Undo restores the formula',ok.and. &
+                    document_undo_stamp(w%document)==before.and.lights%items(id)%value%temperature==3200.and. &
+                    lights%items(id)%expression(13)=='3000+200'.and.lights%items(id)%value%color(2)==1)
+                call m%source_visible%click()
+                call m%source_add%click()
+                call m%source_kind%setCurrentText('Rectangle')
+                call m%source_group%setCurrentText('Size')
+                call m%source_field(1)%setText('4')
+                call key(m%source_field(1),Qt_Key_Return)
+                call check('A rectangle changes independently of a hidden spot',light_count(lights)==2.and. &
+                    .not.lights%items(id)%value%visible.and.lights%items(m%source_id)%value%kind==light_rectangle.and. &
+                    lights%items(m%source_id)%value%width==4.and.m%source_field(2)%isVisible())
+                call m%source_group%setCurrentText('Source')
+                call m%source_kind%setCurrentText('Disk')
+                call m%source_group%setCurrentText('Size')
+                call check('Disk uses diameter without a second extent',lights%items(m%source_id)%value%kind==light_disk.and. &
+                    m%source_field(1)%text()=='4'.and..not.m%source_field(2)%isVisible())
+                call m%source%setCurrentText('Back light')
+                call m%source_remove%click()
+                before=document_undo_stamp(w%document)
+                ok=light_count(lights)==1.and.light_id(lights,'Back light')==0
+                call m%source_remove%click()
+                ok=ok.and.light_count(lights)==0
+                call invoke_command(w,undo_patch_command)
+                call check('Removing the last light is reversible without resampling the solid',ok.and.light_count(lights)==1.and. &
+                    document_undo_stamp(w%document)==before.and.w%document%scene%catalog(3)%entries(box)%revision==revision)
+                call invoke_command(w,redo_patch_command)
+            end associate
+            call select_patch(box,3)
+        end subroutine
+
         subroutine edit_lighting()
             use forcad_raster, only: raster_light
             use studio_materials, only: same_light
@@ -1687,7 +1780,8 @@ contains
             before=document_undo_stamp(w%document)
             revision=w%document%scene%catalog(3)%entries(box)%revision
             associate(m=>w%material,light=>w%document%scene%light)
-                call m%mode%setCurrentText('Lighting')
+                call invoke_command(w,lighting_command)
+                call m%mode%setCurrentText('Key light')
                 call QApplication_processEvents()
                 call check('Project lighting uses the same compact strip',m%light(1)%isVisible().and.m%reset_light%isVisible().and. &
                     m%bar%height()<=w%tool_strip%height().and.m%bar%width()<=w%window%width())
@@ -1723,7 +1817,7 @@ contains
                 call QApplication_processEvents()
                 call check('Returning to CAD releases the linear frame',.not.allocated(w%radiance))
                 original=same_light(light,raster_light())
-                call m%mode%setCurrentIndex(0)
+                call invoke_command(w,color_command)
                 call check('Lighting reset leaves the assigned finish intact',original.and.m%field(3)%text()=='71')
             end associate
         end subroutine
@@ -1741,7 +1835,7 @@ contains
                 call QApplication_processEvents()
                 call check('Compact output controls start in CAD mode',m%display_output%isVisible().and. &
                     m%display_output%currentText()=='CAD'.and..not.m%light(9)%isEnabled().and.w%window%width()==800.and. &
-                    m%light(12)%x()+m%light(12)%width()<=m%pages(8)%width())
+                    m%light(12)%x()+m%light(12)%width()<=m%pages(9)%width())
                 call m%display_output%setCurrentText('HDR linear')
                 call check('HDR output is opt-in and keeps the point light',light%hdr.and.light%transfer==transfer_linear.and. &
                     light%point.and.light%range==20.and.m%light(9)%isEnabled().and.document_undo_stamp(w%document)/=before)
@@ -1755,6 +1849,16 @@ contains
                 reused=.false.
                 if(allocated(w%radiance))reused=w%radiance%reused
                 call check('White balance reuses the visible linear frame',reused)
+                call m%mode%setCurrentText('Sources')
+                call m%source_kind%setCurrentText('Directional')
+                call m%source_add%click()
+                call QApplication_processEvents()
+                call QApplication_processEvents()
+                reused=.true.
+                if(allocated(w%radiance))reused=w%radiance%reused
+                call check('Adding a project light invalidates cached HDR lighting',m%source_id>0.and..not.reused)
+                call m%source_remove%click()
+                call m%mode%setCurrentText('Output')
                 before=document_undo_stamp(w%document)
                 call m%light(12)%setText('0.45')
                 call key(m%light(12),Qt_Key_Return)
@@ -1767,7 +1871,7 @@ contains
                     m%light(12)%text()=='0'.and.light%white_balance(1)==1.5_rk)
                 call m%display_output%setCurrentText('CAD')
                 call m%display_output%setCurrentText('HDR sRGB')
-                call m%mode%setCurrentText('Lighting')
+                call m%mode%setCurrentText('Key light')
                 call m%light(1)%setText('-2')
                 call key(m%light(1),Qt_Key_Return)
                 call check('Exposure keeps HDR settings without touching geometry',light%hdr.and.light%transfer==transfer_srgb.and. &
@@ -1800,7 +1904,7 @@ contains
                 call check('Point light fits the same compact row with XYZ and range',light%point.and.w%window%width()==800.and. &
                     m%light(5)%isVisible().and.m%light(8)%isVisible().and..not.m%light(3)%isVisible().and. &
                     m%light(5)%intProperty('cursorPosition')==0.and.m%light(7)%intProperty('cursorPosition')==0.and. &
-                    m%reset_light%x()+m%reset_light%width()<=m%pages(3)%width().and.m%light(1)%text()=='-1.5')
+                    m%reset_light%x()+m%reset_light%width()<=m%pages(8)%width().and.m%light(1)%text()=='-1.5')
                 call invoke_command(w,undo_patch_command)
                 call check('One Undo restores camera lighting and angles',document_undo_stamp(w%document)==before.and. &
                     .not.light%point.and.m%light_type%currentText()=='Camera'.and.m%light(3)%text()=='90')
@@ -1852,7 +1956,7 @@ contains
                 revision=scene%catalog(3)%entries(box)%revision
                 call m%mode%setCurrentText('Texture')
                 call QApplication_processEvents()
-                call check('Texture controls fit the compact strip',m%pages(5)%isVisible().and.m%bar%width()<=800.and. &
+                call check('Texture controls fit the compact strip',m%pages(4)%isVisible().and.m%bar%width()<=800.and. &
                     w%window%width()==800.and.w%columns%y()==top.and..not.m%projection%isEnabled())
                 call import_workspace_texture(w,path)
                 if(associated(m%job))call m%import_image%click()
@@ -1875,7 +1979,7 @@ contains
                 call save_pending_texture(slot)
                 call check('A decoded image reaches the shared face material',texture_count(scene%textures)==1.and. &
                     m%texture%currentIndex()==1.and.scene%library%items(slot)%texture==1.and.m%projection%isEnabled().and. &
-                    m%texture%x()+m%texture%width()<m%import_image%x().and.m%wrap%x()+m%wrap%width()<=m%pages(5)%width())
+                    m%texture%x()+m%texture%width()<m%import_image%x().and.m%wrap%x()+m%wrap%width()<=m%pages(4)%width())
                 call texture_storage(scene%textures,raster,backup)
                 call check('Large imports finish the background backup without disabling future imports', &
                     m%import_image%isEnabled().and.raster>0.and.backup>0)
@@ -1898,7 +2002,7 @@ contains
                 call check('Projection and frame share the compact texture row and start in World', &
                     m%texture_frame%isVisible().and.m%texture_frame%isEnabled().and.m%texture_frame%currentText()=='World'.and. &
                     m%projection%x()+m%projection%width()<m%texture_frame%x().and.m%texture_frame%x()+m%texture_frame%width()<m%wrap%x().and. &
-                    m%wrap%x()+m%wrap%width()<=m%pages(5)%width().and.m%bar%width()<=800.and.w%window%width()==800)
+                    m%wrap%x()+m%wrap%width()<=m%pages(4)%width().and.m%bar%width()<=800.and.w%window%width()==800)
                 call m%texture_frame%setCurrentText('Tilted')
                 call m%wrap%setCurrentText('Clamp')
                 associate(mapping=>scene%library%items(slot)%mapping)
@@ -1907,7 +2011,7 @@ contains
                 end associate
                 call m%mode%setCurrentText('Mapping')
                 call QApplication_processEvents()
-                call check('Mapping fits a single compact strip',m%pages(6)%isVisible().and.m%bar%width()<=800.and. &
+                call check('Mapping fits a single compact strip',m%pages(5)%isVisible().and.m%bar%width()<=800.and. &
                     w%window%width()==800.and.w%columns%y()==top.and.m%mapping_label(1)%text()=='U (cm)'.and. &
                     m%mapping_label(2)%text()=='V (cm)')
                 before=document_undo_stamp(w%document)
@@ -1954,7 +2058,7 @@ contains
                 call QApplication_processEvents()
                 call check('A named material accepts a field without a prior image',scene%library%items(slot)%texture==0.and. &
                     m%formula%isVisible().and.m%formula%text()==''.and.w%window%width()==800.and. &
-                    m%formula%x()+m%formula%width()<=m%pages(7)%width())
+                    m%formula%x()+m%formula%width()<=m%pages(6)%width())
                 call m%formula%setText(formula)
                 call key(m%formula,Qt_Key_Return)
                 id=scene%library%items(slot)%texture
@@ -1993,9 +2097,9 @@ contains
                 call check('The compact editor assigns a volume field directly to a shared material',id>0.and. &
                     scene%library%items(slot)%mapping%projection==projection_uvw.and.m%mode%currentText()=='Field'.and. &
                     m%formula%text()=='(u+v+w)/3'.and.m%bar%width()<=800.and.w%window%width()==800.and. &
-                    m%formula%x()+m%formula%width()<=m%pages(7)%width())
+                    m%formula%x()+m%formula%width()<=m%pages(6)%width())
                 call m%mode%setCurrentText('Texture')
-                call check('UVW has no tile placement, wrapping or frame controls',m%mode%count()==7.and. &
+                call check('UVW has no tile placement, wrapping or frame controls',m%mode%count()==5.and. &
                     m%projection%currentText()=='Volume UVW'.and..not.m%projection%isEnabled().and. &
                     .not.m%texture_frame%isVisible().and..not.m%wrap%isVisible())
                 call m%mode%setCurrentText('Field')
@@ -2013,7 +2117,7 @@ contains
                 call m%field_space%setCurrentIndex(0)
                 call m%mode%setCurrentText('Texture')
                 call check('Returning to a tile restores the existing projection editor without resampling geometry', &
-                    m%mode%count()==8.and.m%projection%currentText()=='Surface UV'.and.m%projection%isEnabled().and. &
+                    m%mode%count()==6.and.m%projection%currentText()=='Surface UV'.and.m%projection%isEnabled().and. &
                     m%wrap%isVisible().and.scene%catalog(3)%entries(box)%revision==revision)
                 call m%texture%setCurrentIndex(0)
                 call m%mode%setCurrentIndex(1)
@@ -2053,7 +2157,7 @@ contains
                 call check('Spherical tiles span turns and pole-to-pole fractions in one row', &
                     scene%library%items(slot)%mapping%projection==projection_spherical.and.m%mapping_label(1)%text()=='U turns'.and. &
                     index(status_hint_text(m%mapping(2)),'pole to pole')>0.and.w%window%width()==800.and. &
-                    m%mapping(5)%x()+m%mapping(5)%width()<=m%pages(6)%width())
+                    m%mapping(5)%x()+m%mapping(5)%width()<=m%pages(5)%width())
                 saved=w%document%frames
                 named=f
                 named%origin(1)=12

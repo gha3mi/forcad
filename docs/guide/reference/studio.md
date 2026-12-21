@@ -86,7 +86,7 @@ Press **Enter** or leave a field to update the view. Camera changes stay in the 
 
 Select a patch or multipatch in **Scene** and choose **View → Material**. Click the color swatch or enter `#RRGGBB`. **Opacity** ranges from 0% (transparent) to 100% (opaque).
 
-For shaded surfaces and volumes, set **Metallic** from 0% (nonmetal) to 100% (metal). Lower **Roughness** for sharper highlights or raise it for softer reflections. When both fields show **Auto**, Studio uses its usual CAD shading unless [HDR output](#adjust-hdr-output) is enabled. Setting one uses 0% metallic or 50% roughness for the other until you edit it.
+For shaded surfaces and volumes, set **Metallic** from 0% (nonmetal) to 100% (metal). Lower **Roughness** for sharper highlights or raise it for softer reflections. With both fields set to **Auto**, CAD shading is active until a [project light](#adjust-project-lighting) contributes or [HDR output](#adjust-hdr-output) is enabled. Setting one uses 0% metallic or 50% roughness for the other until you edit it.
 
 Press **Enter** or leave a field to finish an edit. **Mixed** means that members have different values. Changing one field leaves the others alone. Each edit takes one **Undo**.
 
@@ -158,22 +158,44 @@ In **View → Material → Field**, select **Volume UVW** and enter `mix(u,v,w)`
 
 ### Adjust project lighting
 
-Select a shaded surface or volume and choose **View → Material → Lighting**. In **CAD** mode the settings affect surfaces and volumes with **Metallic** or **Roughness** set. In **HDR** mode they affect all shaded faces.
+Open **View → Lighting** with any project open. Lighting affects shaded surfaces and volumes. No geometry selection is required.
+
+1. In **Sources**, choose a type and click **+**. Give the light a unique name. To add another type, click **+** first, then change the new light’s type under **Source**.
+2. Select **Frame** and choose **World**, a named frame or **Camera**. Camera coordinates start at the target, with X right, Y down and Z toward the eye.
+3. Edit **Position**, **Direction** and **Intensity** as available. Direction points away from the light. Press **Enter** or leave the field to update the view.
+
+| Type | Intensity | Geometry |
+| --- | --- | --- |
+| Directional | Illuminance in lux (lx) | Parallel rays along **Direction** |
+| Point | Luminous intensity in candela (cd) | Light in all directions from **Position** |
+| Spot | Luminous intensity in candela (cd) | **Cone** angles are measured from the beam axis. Keep the inner angle at or below the outer angle and both below 90°. |
+| Rectangle | Luminance in cd/m² | Full width and height in **Size**. **Up axis** sets the vertical orientation. |
+| Disk | Luminance in cd/m² | Full diameter in **Size** |
+
+Distances use model units. Unitless projects treat one unit as one metre for lighting. Local sources use inverse-square falloff. Set **Cutoff** to limit their reach or enter zero for no limit.
+
+Set **Kelvin** to 1000–40000 K for a color temperature or zero to use **Linear RGB**. Editing an RGB value switches back to RGB. The eye button hides a source without losing its settings. The trash button removes it. **Undo** reverses one edit.
+
+To drive the width of a rectangle light, create a length parameter named `Span` in [Model → Parameters](../how-to/project-parameters.html). Under **Size**, enter `=2*Span` for the width. Editing `Span` now updates the light. Enter a number to replace the expression.
+
+### Adjust the key light
+
+**View → Lighting → Key light** adjusts the standard key alongside project lights.
 
 | Control | Effect |
 | --- | --- |
 | **EV** | Exposure from −8 to 8 stops. Each additional stop doubles the light before display conversion. |
-| **Key ×** | Main light intensity from 0 to 8. Zero leaves only ambient and fill light. |
+| **Key ×** | Main light intensity from 0 to 8. Zero turns off the key while keeping the fill and project lights. |
 | **Camera → Azimuth** | Horizontal angle from −180° to 180°. Zero faces the viewer. Positive angles move the light to the right. |
 | **Camera → Elevation** | Vertical angle from −90° to 90°. Positive angles raise the light. |
 
-**Camera** follows the view. Choose **Point** to keep the light fixed as the camera moves. Enter **X**, **Y** and **Z** in the working frame and **Range** in model units. At that distance the key light falls to half strength. **Reset** restores the original lighting and output settings without changing materials.
+**Camera** follows the view. Choose **Point** to keep the light fixed as the camera moves. Enter **X**, **Y** and **Z** in the working frame and **Range** in model units. At that distance the key light falls to half strength. **Reset** restores the key and output settings while keeping project lights and materials.
 
 ### Adjust HDR output
 
-Select a shaded surface or volume. In **View → Material → Output**, choose **HDR sRGB** for normal viewing or **HDR linear** to display values without the sRGB transfer curve. Both retain bright detail until the final display conversion.
+In **View → Lighting → Output**, choose **HDR sRGB** for normal viewing or **HDR linear** to display values without the sRGB transfer curve. Both retain bright detail until the final display conversion.
 
-- If highlights look washed out, lower **EV** on the **Lighting** page. Dropping one stop halves the light before compression.
+- If highlights look washed out, lower **EV** on the **Key light** page. Dropping one stop halves the light before compression.
 - To keep detail in bright regions, raise **Compress** from 0 (off) toward 1 (strongest).
 - Use **R ×**, **G ×** and **B ×** for white balance. Each gain ranges from 0 to 8. Leave all three at 1 for neutral color.
 

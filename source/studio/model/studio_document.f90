@@ -9,7 +9,7 @@ module studio_document
     use studio_dimensions, only: dimension_edit,apply_design_change,read_design_geometry,store_design_change,frame_key
     use studio_textures, only: prepare_textures
     use studio_scene, only: studio_scene_t,release_unused_textures,project_patch_exists,project_geometry_targets,scene_patch_appearance, &
-        studio_material_replay,clear_material_history,snapshot_scene_properties,restore_scene_properties,move_studio_scene
+        studio_material_replay,record_appearance,clear_material_history,snapshot_scene_properties,restore_scene_properties,move_studio_scene
     use studio_multipatch_collection, only: multipatch_collection,multipatch_undo_stamp,count_multipatches,multipatch_contains, &
         multipatch_replay,release_multipatch_replay,clear_multipatch_history,append_multipatch_definitions,truncate_multipatches, &
         erase_multipatch_definitions,insert_multipatch_definitions,move_multipatch_collection
@@ -17,11 +17,12 @@ module studio_document
     use studio_multipatch_stream, only: save_group_history,load_group_history
     use studio_coordinate_frames, only: frame_collection
     use studio_property_stream, only: studio_property_values,save_property_history,load_property_history,appearance_fields
+    use studio_lights, only: light_definition,light_set,light_slots,same_lights,light_count,resolve_lights
     use studio_materials, only: material_library,same_library,material_slots,same_light
     use studio_mesh, only: studio_mesh_t, move_studio_mesh
     use studio_project_mesh, only: write_session_mesh,read_session_mesh
     use studio_history_storage, only: empty_history_blob,history_blob,create_history_blob,open_history_blob,release_history_blob
-    use studio_units, only: unitless
+    use studio_units, only: unitless,valid_unit_id
     use studio_platform_files, only: last_path_separator
     implicit none(type, external)
     private
@@ -41,7 +42,7 @@ module studio_document
 
     type :: studio_merge_edit
         integer(int64) :: stamp=0_int64, patch_stamp=0_int64
-        integer :: assemblies=0,meshes=0,materials=0
+        integer :: assemblies=0,meshes=0,materials=0,lights=0
         character(:),allocatable :: operation
     end type studio_merge_edit
 
@@ -81,6 +82,7 @@ module studio_document
         type(frame_collection) :: frames
         type(material_library) :: library
         type(raster_light) :: light
+        type(light_set) :: lights
         type(saved_patch_state), allocatable :: patches(:)
         integer(int64), allocatable :: mesh_revisions(:)
         logical, allocatable :: mesh_visibility(:)
@@ -137,6 +139,7 @@ module studio_document
     public :: discard_stale_redo,can_restore_document_redo
     public :: record_document_merge,document_merge_undo_stamp,undo_document_merge,redo_document_merge
     public :: activate_working_frame,commit_working_frames,publish_changes
+    public :: edit_light_source,change_document_units
     public :: record_document_properties,document_properties_undo_stamp,undo_document_properties,redo_document_properties
     public :: stage_document_mesh_removal
     public :: commit_document_deletion,document_deletion_undo_stamp,undo_document_deletion,redo_document_deletion
@@ -470,15 +473,94 @@ contains
         if(ok)document%frames%active=index
     end function activate_working_frame
 
-    logical function record_document_properties(document,operation,patches,meshes,units,frames) result(saved)
+    ! The UI and Assistant validate exactly the same staged definition.
+    ! Deleting a slot never changes a surviving light's identity.
+    logical function edit_light_source(document,id,item,remove,error,validate_only) result(changed)
+        type(studio_document_t),intent(inout) :: document
+        integer,intent(in) :: id
+        type(light_definition),intent(in) :: item
+        logical,intent(in) :: remove
+        character(:),allocatable,intent(out) :: error
+        logical,optional,intent(in) :: validate_only
+        type(light_set) :: pending
+        type(studio_property_values) :: before
+        integer :: n
+
+        changed=.false.
+        n=light_slots(document%scene%lights)
+        error='Choose an existing project light.'
+        if(id<0.or.id>n.or.(id==0.and.remove))return
+        if(id>0)then
+            if(document%scene%lights%items(id)%name=='')return
+        end if
+        error='Enter a name for the light.'
+        if(.not.remove.and.item%name=='')return
+        if(id==0)then
+            allocate(pending%items(n+1))
+            if(n>0)pending%items(:n)=document%scene%lights%items
+            pending%items(n+1)=item
+        else
+            pending=document%scene%lights
+            if(remove)then
+                pending%items(id)=light_definition()
+            else
+                pending%items(id)=item
+            end if
+        end if
+        call resolve_lights(pending,document%patches%design,document%model_unit,document%frames,error)
+        if(len(error)>0)return
+        changed=.not.same_lights(document%scene%lights,pending)
+        if(.not.changed)return
+        if(present(validate_only))then
+            if(validate_only)return
+        end if
+        before%lights=document%scene%lights
+        changed=record_appearance(document%scene,document%patches,before)
+        if(.not.changed)then
+            error='Could not save the lighting edit for Undo.'
+            return
+        end if
+        call move_alloc(pending%items,document%scene%lights%items)
+    end function
+
+    logical function change_document_units(document,model_unit,display_unit,error) result(changed)
+        type(studio_document_t),intent(inout) :: document
+        integer,intent(in) :: model_unit,display_unit
+        character(:),allocatable,intent(out) :: error
+        type(light_set) :: pending
+        logical :: linked
+
+        changed=.false.
+        error='Choose valid project and display units.'
+        if(.not.valid_unit_id(model_unit).or..not.valid_unit_id(display_unit))return
+        error=''
+        if(document%model_unit==model_unit.and.document%display_unit==display_unit)return
+        linked=.false.
+        if(model_unit/=document%model_unit.and.light_count(document%scene%lights)>0)then
+            pending=document%scene%lights
+            call resolve_lights(pending,document%patches%design,model_unit,document%frames,error)
+            if(len(error)>0)return
+            linked=.not.same_lights(document%scene%lights,pending)
+        end if
+        changed=record_document_properties(document,'Project units',units=.true.,lights=linked)
+        if(.not.changed)then
+            error='Could not record the project units in the edit history.'
+            return
+        end if
+        document%model_unit=model_unit
+        document%display_unit=display_unit
+        if(linked)call move_alloc(pending%items,document%scene%lights%items)
+    end function
+
+    logical function record_document_properties(document,operation,patches,meshes,units,frames,lights) result(saved)
         type(studio_document_t), intent(inout) :: document
         character(*), intent(in) :: operation
         integer, intent(in), optional :: patches(:,:),meshes(:)
-        logical, intent(in), optional :: units,frames
+        logical, intent(in), optional :: units,frames,lights
         type(studio_properties_edit) :: edit
         type(studio_property_values) :: values
 
-        call collect_properties(document,values,patches,meshes,units,frames)
+        call collect_properties(document,values,patches,meshes,units,frames,lights)
         saved=save_property_history(values,edit%payload,document%project_directory)
         if(.not.saved)return
         edit%stamp=next_patch_revision()
@@ -487,13 +569,16 @@ contains
         call clear_document_redo(document)
     end function record_document_properties
 
-    subroutine collect_properties(document,values,patches,meshes,units,frames)
+    subroutine collect_properties(document,values,patches,meshes,units,frames,lights)
         type(studio_document_t), intent(in) :: document
         type(studio_property_values), intent(out) :: values
         integer, intent(in), optional :: patches(:,:),meshes(:)
-        logical, intent(in), optional :: units,frames
+        logical, intent(in), optional :: units,frames,lights
         integer :: i
 
+        if(present(lights))then
+            if(lights)values%lights=document%scene%lights
+        end if
         if(present(frames))then
             if(frames)values%frames=document%frames
         end if
@@ -572,12 +657,13 @@ contains
         if(.not.load_property_history(edit%payload,values))return
         if(any(values%meshes(1,:)<1).or.any(values%meshes(1,:)>document_mesh_count(document)))return
         call collect_properties(document,current,values%patches(:2,:),values%meshes(1,:),all(values%units>=0), &
-            allocated(values%frames))
+            allocated(values%frames),allocated(values%lights))
         message='Could not write the project property history.'
         if(.not.save_property_history(current,inverse%payload,document%project_directory))return
         inverse%stamp=edit%stamp
         inverse%operation=edit%operation
         if(allocated(values%frames))document%frames=values%frames
+        if(allocated(values%lights))call move_alloc(values%lights%items,document%scene%lights%items)
         if(all(values%units>=0))then
             document%model_unit=values%units(1)
             document%display_unit=values%units(2)
@@ -603,6 +689,7 @@ contains
             saved%frames=document%frames
             saved%library=document%scene%library
             saved%light=document%scene%light
+            saved%lights=document%scene%lights
             if(allocated(document%patches%design))saved%design_stamp=document%patches%design%state
             saved%units=[document%model_unit,document%display_unit]
             saved%multipatch_stamp=multipatch_undo_stamp(document%multipatches,document%patches)
@@ -635,6 +722,7 @@ contains
             end if
             if(.not.saved%frames%equivalent(document%frames))return
             if(.not.same_light(saved%light,document%scene%light))return
+            if(.not.same_lights(saved%lights,document%scene%lights))return
             if(.not.same_library(saved%library,document%scene%library))return
             if(any(saved%units/=[document%model_unit,document%display_unit]))return
             if(saved%multipatch_stamp/=multipatch_undo_stamp(document%multipatches,document%patches))return
@@ -695,6 +783,7 @@ contains
         edit%assemblies=assemblies
         edit%meshes=meshes
         edit%materials=material_slots(document%scene%library)
+        edit%lights=light_slots(document%scene%lights)
         edit%operation=operation
         call append_merge_edit(document,edit)
         call clear_document_redo(document)
@@ -746,7 +835,7 @@ contains
         type(studio_mesh_restore) :: staged
         type(studio_merge_edit) :: edit
         type(studio_property_values) :: imported
-        integer :: n,rank,group_count,mesh_count,i,slots
+        integer :: n,rank,group_count,mesh_count,i,slots,sources
         logical :: saved
 
         message=''
@@ -757,13 +846,21 @@ contains
         group_count=count_multipatches(document%multipatches)
         mesh_count=document_mesh_count(document)
         slots=material_slots(document%scene%library)
+        sources=light_slots(document%scene%lights)
+        if(sources<edit%lights)return
         if(group_count<edit%assemblies.or.mesh_count<edit%meshes.or.slots<edit%materials)return
         ! Only the definitions appended by this merge belong to its Redo entry.
         if(slots>edit%materials)then
             allocate(imported%library)
             imported%library%items=document%scene%library%items(edit%materials+1:)
+        end if
+        if(sources>edit%lights)then
+            allocate(imported%lights)
+            imported%lights%items=document%scene%lights%items(edit%lights+1:)
+        end if
+        if(allocated(imported%library).or.allocated(imported%lights))then
             if(.not.save_property_history(imported,replay%materials,document%project_directory))then
-                message='Could not record the imported materials for Redo.'
+                message='Could not record the imported appearance for Redo.'
                 return
             end if
         end if
@@ -781,6 +878,7 @@ contains
         call undo_single_patch(rank,message,catalog=document%patches,replay=replay%patches)
         if(len(message)>0.or.rank==0)return
         call truncate_multipatches(document%multipatches,edit%assemblies)
+        if(sources>edit%lights)document%scene%lights%items=document%scene%lights%items(:edit%lights)
         if(mesh_count>edit%meshes)call apply_document_mesh_edit(document,staged)
         if(slots>edit%materials)then
             document%scene%library%items=document%scene%library%items(:edit%materials)
@@ -804,9 +902,10 @@ contains
         changed=.false.
         message='Could not read the project import history.'
         if(material_slots(document%scene%library)/=replay%edit%materials)return
+        if(light_slots(document%scene%lights)/=replay%edit%lights)return
         if(replay%materials%recorded())then
             if(.not.load_property_history(replay%materials,imported))return
-            if(.not.allocated(imported%library))return
+            if(.not.allocated(imported%library).and..not.allocated(imported%lights))return
         end if
         if(replay%groups%recorded())then
             if(.not.load_group_history(replay%groups,definitions))return
@@ -832,6 +931,13 @@ contains
                 call move_alloc(imported%library%items,document%scene%library%items)
             else
                 document%scene%library%items=[document%scene%library%items,imported%library%items]
+            end if
+        end if
+        if(allocated(imported%lights))then
+            if(replay%edit%lights==0)then
+                call move_alloc(imported%lights%items,document%scene%lights%items)
+            else
+                document%scene%lights%items=[document%scene%lights%items,imported%lights%items]
             end if
         end if
         call append_merge_edit(document,replay%edit)

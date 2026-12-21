@@ -26,8 +26,9 @@ contains
         end associate
     end subroutine
 
-    subroutine write_project_design(unit,catalog,bindings,status)
+    subroutine write_project_design(unit,catalog,bindings,status,light_roots)
         integer,intent(in) :: unit
+        integer,intent(in) :: light_roots(:)
         type(studio_patch_catalog),optional,intent(in) :: catalog
         integer,allocatable,intent(out) :: bindings(:,:)
         integer,intent(out) :: status
@@ -37,6 +38,7 @@ contains
         model_unit=-1
         if(present(catalog))then
             call catalog%live_outputs(roots)
+            if(size(light_roots)>0)roots=[roots,light_roots]
             if(allocated(catalog%design))call include_parameters(catalog%design,roots)
             if(size(roots)>0)model_unit=catalog%design%unit
         end if
@@ -136,7 +138,8 @@ contains
 
     ! Copied features have private, prefixed frame definitions. A document
     ! frame must agree with the corresponding placement in the design.
-    logical function valid_design_frames(catalog,frames) result(ok)
+    logical function valid_design_frames(catalog,frames,light_roots) result(ok)
+        integer,intent(in) :: light_roots(:)
         type(studio_patch_catalog),intent(in) :: catalog
         type(frame_collection),intent(in) :: frames
         type(design_definition) :: info
@@ -149,6 +152,7 @@ contains
         ok=.false.
         associate(d=>catalog%design)
             roots=pack(d%handles,d%handles>0)
+            if(size(light_roots)>0)roots=[roots,light_roots]
             call include_parameters(d,roots)
             if(size(roots)==0)return
             call d%model%branch_ids(roots,ids,status)

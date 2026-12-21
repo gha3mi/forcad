@@ -133,6 +133,9 @@ contains
             if(result%contains('changed').and..not.result%boolValue('changed').and.name/='deform_selection')then
                 effect%summary='Unchanged'//sep//target
             end if
+        case('set_light_source')
+            effect%summary=words(args%stringValue('action'))//' light'//sep//result%stringValue('name')
+            if(.not.result%boolValue('changed'))effect%summary='Unchanged'//sep//result%stringValue('name')
         case('set_material')
             effect%summary=material_summary(s,args,effect,target,review=.false.)
             if(.not.result%boolValue('changed',.true.))effect%summary='Unchanged'//sep//target
@@ -151,6 +154,7 @@ contains
         type(selection_target_t) :: target
         integer :: id
 
+        if(name=='set_light_source')return
         if(name=='set_material')then
             select case(args%stringValue('action'))
             case('edit','bind','texture')
@@ -427,6 +431,25 @@ contains
         if(item%contains('warning'))text=text//line//item%stringValue('warning')
     end function
 
+    function source_summary(s,args) result(text)
+        use studio_lights,only: light_fields,light_slots
+        type(studio_t),intent(in) :: s
+        type(QJsonObject),intent(in) :: args
+        character(:),allocatable :: text
+        integer :: i,id
+
+        text=words(args%stringValue('action'))//' light'
+        id=args%intValue('id')
+        if(id>0.and.id<=light_slots(s%document%scene%lights))then
+            text=text//sep//trim(s%document%scene%lights%items(id)%name)
+        end if
+        text=text//field(args,'name')//field(args,'kind')//field(args,'visible')// &
+            field(args,'frame')//field(args,'camera_relative')
+        do i=1,size(light_fields)
+            if(args%contains(trim(light_fields(i))))text=text//field(args,trim(light_fields(i)))
+        end do
+    end function
+
     function material_summary(s,args,effect,target,review) result(text)
         type(studio_t),intent(in) :: s
         type(QJsonObject),intent(in) :: args
@@ -623,6 +646,8 @@ contains
             text='Copy '//target//arrow//requested//field(args,'offset','Offset XYZ ('//unit//')')
         case('set_visibility')
             text=merge('Show ','Hide ',args%boolValue('visible'))//target
+        case('set_light_source')
+            text=source_summary(s,args)
         case('set_material')
             text=material_summary(s,args,effect,target,review=.true.)
         case('edit_patch')

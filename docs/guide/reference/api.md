@@ -248,9 +248,62 @@ Reuse the image for each face. Set `face` to match the supplied grid, then pass 
 
 Omitting `face` selects face 5, the surface at `w = 0`. Keep the default scale, offset, rotation and frame. Pass `volume=.true.` to `valid_field_name`, `field_references` and `rewrite_field` for the same name rules.
 
-## Position a light
+## Position the key light
 
 Pass `raster_light(point=.true., position=xyz, range=r)` as the `light` argument of `shade_sample_grid` with metallic or roughness set. Use the same coordinates as the projected grid for `xyz` (screen X and Y, model depth Z), a positive distance in model units for `r`, and pixels per model unit for `scale`. The point light has half its initial strength at distance `r`.
+
+## Illuminate a surface with multiple lights
+
+This example lights a 100 mm square with two point sources. The default orthographic camera looks down the Z axis. Its screen Y axis points down, so a world Y of −100 mm projects to row 100. The printed RGB values are linear, before exposure and tone mapping.
+
+```fortran
+program light_a_grid
+    use iso_fortran_env, only: dp => real64
+    use forcad_lights, only: light_source, light_point, prepared_lights, prepare_lights
+    use forcad_raster, only: grid_lighting, shade_grid_colors
+    implicit none
+    type(light_source) :: lamp(2)
+    type(prepared_lights), target :: rig
+    type(grid_lighting) :: grid
+    real(dp) :: points(3,4)
+    real(dp), allocatable :: rgb(:,:)
+    logical :: ok
+
+    grid%scale = 1
+    grid%base = 180
+    grid%tint = 0
+    grid%amount = 0
+    grid%light%hdr = .true.
+    points = reshape(real([0,0,0, 100,0,0, 0,100,0, 100,100,0], dp), [3,4])
+    lamp(1)%kind = light_point
+    lamp(1)%position = [0,0,500]
+    lamp(1)%intensity = 2
+    lamp(1)%temperature = 3200
+    lamp(2) = lamp(1)
+    lamp(2)%position = [100,-100,500]
+    lamp(2)%temperature = 6500
+
+    call prepare_lights(lamp, grid%camera, 0.001_dp, rig, ok)
+    if (.not. ok) error stop "Invalid light"
+    grid%sources => rig
+    call shade_grid_colors(points, [2,2], grid, rgb)
+    print *, rgb(:,1)
+end program
+```
+
+Pass metres per model unit to `prepare_lights`. Reuse the prepared array for every grid with the same camera pose, sources and model units. Keep the target alive until the last grid is shaded. For positions relative to the camera target, set `camera=.true.`. Positive axes point right, down and toward the eye.
+
+| Source kind | Intensity | Geometry |
+| --- | --- | --- |
+| `light_directional` | Lux | Direction of emitted rays |
+| `light_point` | Candela | Position |
+| `light_spot` | Candela | Position, direction and inner and outer half angles in degrees |
+| `light_rectangle` | cd/m² | Center, direction, up vector, full width and height |
+| `light_disk` | cd/m² | Center, direction and diameter in `width` |
+
+These sources add to the existing key and fill. A positive `cutoff` fades local sources to zero at that radius. Zero keeps inverse-square falloff without a cutoff. A positive `temperature` uses a three-band approximation, neutral at 6500 K. Set it to zero to use linear RGB. Area lights sample four positions on the emitting face. This stage models direct lighting without cast shadows or indirect bounces.
+
+See [Adjust project lighting](studio.html#adjust-project-lighting) for named frames and parameter expressions in ForCAD Studio.
 
 ## Redisplay a bright surface
 

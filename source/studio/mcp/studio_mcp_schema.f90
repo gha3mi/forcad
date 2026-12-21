@@ -101,8 +101,10 @@ module studio_mcp_schema
 
     character(*), parameter :: tool_inspect_view = &
         '{"name":"inspect_view","description":"Read the exact camera, transform pivot, drawable viewport bounds, ribbon tab, panel '// &
-        'visibility, Scene search, lighting and display options. Pixel positions are relative to the canvas.",'// &
-        '"inputSchema":{"type":"object","properties":{},"required":[],"additionalProperties":false},'// &
+        'visibility, Scene search, lighting and display options. Read lighting.sources with zero-based light_offset and '// &
+        'light_limit (default 16). Pixel positions are relative to the canvas.",'// &
+        '"inputSchema":{"type":"object","properties":{"light_offset":{"type":"integer","minimum":0,"maximum":2147483647},'// &
+        '"light_limit":{"type":"integer","minimum":1,"maximum":128}},"required":[],"additionalProperties":false},'// &
         '"annotations":{"openWorldHint":false,"readOnlyHint":true}}'
 
     character(*), parameter :: tool_set_workspace = &
@@ -932,6 +934,34 @@ module studio_mcp_schema
 
 contains
 
+    function light_source_schema() result(schema)
+        use studio_lights,only: light_fields
+        character(:),allocatable :: schema
+        integer :: i
+
+        schema='{"name":"set_light_source","description":"Create, edit or remove one project light in one Undo step. '// &
+            'Inspect IDs with inspect_view. Create needs name and kind. Edit and remove need id. Supply numbers or '// &
+            'parameter expressions. Position x/y/z, width (disk diameter), height and cutoff use model units. '// &
+            'Cutoff 0 keeps inverse-square falloff unbounded. dx/dy/dz is the emitted direction. up_x/up_y/up_z orient '// &
+            'rectangles. Spot inner/outer are half angles in degrees. Use linear r/g/b or temperature in kelvin '// &
+            '(1000 to 40000, 0 selects RGB). Intensity in lux for directional, cd for point and spot, cd/m² for area. '// &
+            'Choose frame by name (World or a named frame) or camera_relative=true (right, down, toward viewer).",'// &
+            '"inputSchema":{"type":"object","required":["action"],"additionalProperties":false,"properties":{'// &
+            '"action":{"type":"string","enum":["create","edit","remove"]},'// &
+            '"id":{"type":"integer","minimum":1,"maximum":2147483647},'// &
+            '"name":{"type":"string","minLength":1,"maxLength":64},'// &
+            '"kind":{"type":"string","enum":["directional","point","spot","rectangle","disk"]},'// &
+            '"frame":{"type":"string","minLength":1},"camera_relative":{"type":"boolean"},"visible":{"type":"boolean"}'
+        do i=1,size(light_fields)
+            schema=schema//',"'//trim(light_fields(i))//'":{"oneOf":[{"type":"number"},'// &
+                '{"type":"string","minLength":1,"maxLength":256}],"description":"Use a number or a parameter expression."}'
+        end do
+        schema=schema//'},"not":{"required":["frame","camera_relative"]},"allOf":['// &
+            '{"if":{"properties":{"action":{"enum":["create"]}}},"then":{"required":["name","kind"],"not":{"required":["id"]}}},'// &
+            '{"if":{"properties":{"action":{"enum":["edit","remove"]}}},"then":{"required":["id"]}}]},'// &
+            '"annotations":{"openWorldHint":false}}'
+    end function
+
     function studio_mcp_catalog() result(catalog)
         use forcad_raster, only: max_raster_exposure,max_raster_intensity
         type(QJsonArray) :: catalog
@@ -975,6 +1005,7 @@ contains
         call add_tool(tool_set_material_prefix// &
             '"exposure":{"type":"number","minimum":'//number_text(-max_raster_exposure)//',"maximum":'//number_text(max_raster_exposure)//'},'// &
             '"intensity":{"type":"number","minimum":0,"maximum":'//number_text(max_raster_intensity)//'},'//tool_set_material_suffix)
+        call add_tool(light_source_schema())
         call add_tool(tool_set_visibility)
         call add_tool(tool_copy_patch)
         call add_tool(tool_rename_patch)

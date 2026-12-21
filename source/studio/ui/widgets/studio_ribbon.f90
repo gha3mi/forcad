@@ -10,8 +10,8 @@ module studio_ribbon
     use studio_commands, only: mirror_command,linear_pattern_command,circular_pattern_command
     use studio_theme, only: studio_tooltip,studio_ribbon_fill,build_opaque_panel
     use studio_workspace_widgets, only: studio_ribbon_controls,ribbon_item
-    use studio_icons, only: icon_lens
-    use studio_commands, only: camera_lens_command
+    use studio_icons, only: icon_lens,icon_light
+    use studio_commands, only: camera_lens_command,lighting_command
     use studio_quality_controls, only: build_quality_controls
     use studio_icons, only: icon_align_frames,icon_interfaces,icon_patch_colors,icon_interface_issues,icon_parameter_panels
     use studio_icons, only: icon_select,icon_clear_selection,icon_orbit,icon_control_points,icon_face_grid,icon_bounding_face
@@ -624,6 +624,7 @@ contains
             call ribbon_command(row,group,'Material','',color_command,37,'Material','studioObjectColorButton',column=column)
             call ribbon_command(row,group,'Translucent','',translucent_command,21,'Translucent','studioTranslucentButton',column=column)
             call ribbon_column(row,column)
+            call ribbon_command(row,group,'Lighting','',lighting_command,icon_light,'Lighting','studioLightingButton',column=column)
             call make_command(s%surface,'Show or hide selection','Ctrl+Shift+H',s,toggle_patch_visibility_command,31,controls%view_visibility_action)
             call ribbon_action(row,group,controls%view_visibility_action,'studioSelectionVisibilityButton','Show',column=column)
 

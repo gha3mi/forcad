@@ -1,13 +1,13 @@
 submodule(studio_ui) studio_ui_model_tools
     use forcad, only: coordinate_frame
-    use forcad_raster, only: raster_light,raster_mapping,projection_uv,projection_uvw,projection_lengths
+    use forcad_raster, only: raster_mapping,projection_uv,projection_uvw,projection_lengths
     use studio_textures, only: load_texture,texture_count,texture_dimensions,stage_texture_match, &
         verify_texture_match,backup_pending,compress_import
     use studio_construction, only: profile_dimension,selected_coordinate_frame
     use studio_viewport_deformation, only: close_deformation_controls
     use studio_mesh_section, only: section_grid,section_fixed
     use studio_document, only: document_mesh_valid,texture_placement_warning
-    use studio_scene, only: scene_patch_appearance,commit_studio_light,commit_studio_texture,release_unused_textures
+    use studio_scene, only: scene_patch_appearance,commit_studio_texture,release_unused_textures
     use studio_property_stream, only: appearance_fields
     use studio_materials, only: material_channels,material_slots,material_parameter,material_id
     use studio_boundary_operations, only: boundary_side_label
@@ -30,7 +30,6 @@ submodule(studio_ui) studio_ui_model_tools
     use studio_workspace_selection, only: selection_mesh_records
     use studio_workspace_widgets, only: set_menu_heading
     implicit none(type, external)
-    real(dp),parameter :: light_radians=acos(-1.0_dp)/180.0_dp
     character(*),parameter :: volume_label='Volume UVW',patch_label='Patch local',shared_label='Shared #'
     character(80),parameter :: projection_hints(projection_uv:projection_uvw)=[character(80):: &
         'Surface UV starts a new tile on each face.', &
@@ -1253,61 +1252,6 @@ contains
         call s%status%showMessage('Transformed '//name,3500)
     end procedure apply_geometry_transform
 
-    module procedure set_workspace_lighting
-        use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
-        type(raster_light) :: light
-        real(dp) :: scale
-
-        changed=.false.
-        error='Open a project to adjust lighting.'
-        if(s%home_active)return
-        light=s%document%scene%light
-        if(present(reset))then
-            if(reset)then
-                error='Reset lighting separately from setting light properties.'
-                if(present(exposure).or.present(intensity).or.present(direction).or.present(point).or. &
-                    present(position).or.present(range).or.present(hdr).or.present(white_balance).or. &
-                    present(compression).or.present(transfer))return
-                light=raster_light()
-            end if
-        end if
-        if(present(hdr))light%hdr=hdr
-        if(present(white_balance).or.present(compression).or.present(transfer))then
-            error='Enable HDR to adjust white balance, highlight compression or output transfer.'
-            if(.not.light%hdr)return
-            if(present(white_balance))light%white_balance=white_balance
-            if(present(compression))light%compression=compression
-            if(present(transfer))light%transfer=transfer
-        end if
-        if(present(point))light%point=point
-        error='Use a direction for camera lighting or a position and range for a point light.'
-        if(present(position).or.present(range))then
-            if(present(direction))return
-            if(present(point).and..not.light%point)return
-            light%point=.true.
-            if(present(position))light%position=position
-            if(present(range))light%range=range
-        end if
-        if(present(exposure))light%exposure=exposure
-        if(present(intensity))light%intensity=intensity
-        if(present(direction))then
-            if(present(point).and.light%point)return
-            light%point=.false.
-            error='Give a finite, nonzero direction toward the light.'
-            if(.not.all(ieee_is_finite(direction)))return
-            scale=maxval(abs(direction))
-            if(scale<=0)return
-            light%direction=direction/scale
-            light%direction=light%direction/norm2(light%direction)
-        end if
-        changed=commit_studio_light(s%document%scene,s%document%patches,light,error)
-        if(.not.changed)return
-        call refresh_edit_actions(s)
-        call sync_project_title(s)
-        call s%surface%update_display()
-        call s%status%showMessage('Updated project lighting',3500)
-    end procedure set_workspace_lighting
-
     module procedure set_workspace_material
         integer :: kind
         integer,allocatable :: variants(:)
@@ -1431,9 +1375,6 @@ contains
             outer=QHBoxLayout(m%bar)
             call tool_row(outer)
             m%mode=QComboBox()
-            call m%mode%setAccessibleName('Material editor page')
-            call m%mode%setFixedWidth(126)
-            call m%mode%addItems([character(8)::'Values','Library','Lighting','Output'])
             call m%mode%currentIndexChanged%connect(material_page_changed,s)
             call outer%addWidget(m%mode)
             do i=1,size(m%pages)
@@ -1511,7 +1452,7 @@ contains
             call row%addWidget(m%rename)
 
             call build_light_controls(s)
-            row=material_row(m%pages(4))
+            row=material_row(m%pages(3))
             call row%addWidget(QLabel('Property'))
             m%channel=QComboBox()
             call m%channel%setAccessibleName('Material property')
@@ -1528,7 +1469,7 @@ contains
             call m%link%clicked%connect(link_material,s)
             call row%addWidget(m%link)
             call build_texture_controls(s)
-            row=material_row(m%pages(7))
+            row=material_row(m%pages(6))
             m%field_space=QComboBox()
             call m%field_space%setAccessibleName('Field coordinates')
             call m%field_space%setFixedWidth(126)
@@ -1537,7 +1478,7 @@ contains
             call set_status_hint(m%field_space,'Tile UV maps an image. Volume UVW follows the patch and uses w = 0 on surfaces.')
             call m%field_space%currentIndexChanged%connect(field_space_changed,s)
             call row%addWidget(m%field_space)
-            m%formula=QLineEdit(parent=m%pages(7))
+            m%formula=QLineEdit(parent=m%pages(6))
             call m%formula%setAccessibleName('Grayscale texture expression')
             call m%formula%setPlaceholderText('Grayscale expression · result from 0 to 1')
             call set_status_hint(m%formula,'Use u, v and project Numbers. Volume UVW adds w. Clear to remove the field.')
@@ -1547,8 +1488,8 @@ contains
             call row%addWidget(m%formula)
             call outer%addStretch()
             dismiss=QPushButton('')
-            call dismiss%setAccessibleName('Close material editor')
-            call set_status_hint(dismiss,'Close material editor · Esc')
+            call dismiss%setAccessibleName('Close appearance editor')
+            call set_status_hint(dismiss,'Close appearance editor · Esc')
             call dismiss%clicked%connect(dismiss_material,s)
             call s%strip%add_exit(dismiss,exit_material)
             call tool_shortcuts(m%bar,s,dismiss_material)
@@ -1556,13 +1497,11 @@ contains
         end associate
     end procedure build_material_strip
 
-    function material_row(page) result(row)
-        type(QWidget),intent(in) :: page
-        type(QHBoxLayout) :: row
+    module procedure material_row
         row=QHBoxLayout(page)
         call row%setContentsMargins(0,0,0,0)
         call row%setSpacing(5)
-    end function
+    end procedure material_row
 
     subroutine build_texture_controls(s)
         use studio_tool_style, only: tool_field
@@ -1572,7 +1511,7 @@ contains
         integer :: i
 
         associate(m=>s%material)
-            row=material_row(m%pages(5))
+            row=material_row(m%pages(4))
             m%texture=QComboBox()
             call m%texture%setFixedWidth(156)
             call m%texture%setAccessibleName('Project image')
@@ -1607,12 +1546,12 @@ contains
             m%collect=QTimer(m%bar)
             call m%collect%timeout%connect(collect_texture,s)
 
-            row=material_row(m%pages(6))
+            row=material_row(m%pages(5))
             call row%setSpacing(4)
             do i=1,size(m%mapping)
                 m%mapping_label(i)=QLabel(trim(labels(i)))
                 call row%addWidget(m%mapping_label(i))
-                m%mapping(i)=QLineEdit(parent=m%pages(6))
+                m%mapping(i)=QLineEdit(parent=m%pages(5))
                 call m%mapping(i)%setAccessibleName('Texture · '//trim(labels(i)))
                 call tool_field(m%mapping(i))
                 call m%mapping(i)%setFixedWidth(60)
@@ -1656,12 +1595,10 @@ contains
     end subroutine
 
     ! A narrow editor must show the sign and leading digits after refresh.
-    subroutine show_material_value(editor,text)
-        type(QLineEdit),intent(inout) :: editor
-        character(*),intent(in) :: text
+    module procedure show_material_value
         call editor%setText(text)
         call editor%setProperty('cursorPosition',0)
-    end subroutine
+    end procedure show_material_value
 
     subroutine sync_texture_controls(s,page)
         type(studio_t),intent(inout) :: s
@@ -1674,7 +1611,7 @@ contains
 
         associate(m=>s%material,images=>s%document%scene%textures,frames=>s%document%frames)
             associate(item=>s%document%scene%library%items(m%linked))
-                if(page==5)then
+                if(page==4)then
                     call sync_tile_units(s,item%mapping%projection)
                     values=[item%mapping%scale,item%mapping%offset,item%mapping%rotation]
                     do i=1,size(values)
@@ -1771,7 +1708,7 @@ contains
         s=>callback_workspace(data)
         if(.not.associated(s))return
         associate(m=>s%material)
-            if(index<0.or.m%syncing.or.m%linked<=0.or.m%mode%currentIndex()/=4)return
+            if(index<0.or.m%syncing.or.m%linked<=0.or.m%mode%currentIndex()/=3)return
             if(.not.material_target_current(s))return
             associate(item=>s%document%scene%library%items(m%linked))
                 name=trim(item%name)
@@ -2067,234 +2004,6 @@ contains
         end associate
     end procedure finish_texture_import
 
-    subroutine build_light_controls(s)
-        use studio_tool_style, only: tool_field
-        type(studio_t),intent(inout),target :: s
-        character(*),parameter :: labels(*)=[character(12)::'EV','Key ×','Azimuth °','Elevation °','X','Y','Z','Range', &
-            'R ×','G ×','B ×','Compress']
-        character(*),parameter :: hints(*)=[character(96):: &
-            'Project exposure · −8 to 8 stops. Each added stop doubles the light before display.', &
-            'Key intensity · 0 to 8. This does not change the fill light.', &
-            'Key azimuth · −180° to 180°. Zero faces the viewer, positive angles move right.', &
-            'Key elevation · −90° to 90°. Positive angles move up.']
-        type(QHBoxLayout) :: row,output
-        integer :: i,page
-
-        associate(m=>s%material)
-            row=material_row(m%pages(3))
-            call row%setSpacing(3)
-            m%light_type=QComboBox()
-            call m%light_type%addItems([character(6)::'Camera','Point'])
-            call m%light_type%setFixedWidth(90)
-            call m%light_type%setAccessibleName('Key light type')
-            call set_status_hint(m%light_type,'Camera follows the view. Point keeps a fixed position in the model.')
-            call m%light_type%currentIndexChanged%connect(light_type_changed,s)
-            call row%addWidget(m%light_type)
-            output=material_row(m%pages(8))
-            m%display_output=QComboBox()
-            call m%display_output%addItems([character(10)::'CAD','HDR sRGB','HDR linear'])
-            call m%display_output%setFixedWidth(112)
-            call m%display_output%setAccessibleName('Project display output')
-            call set_status_hint(m%display_output,'CAD keeps standard shading. HDR retains bright detail for exposure adjustments.')
-            call m%display_output%currentIndexChanged%connect(display_output_changed,s)
-            call output%addWidget(m%display_output)
-            do i=1,size(m%light)
-                page=merge(3,8,i<=8)
-                m%light_label(i)=QLabel(trim(labels(i)))
-                m%light(i)=QLineEdit(parent=m%pages(page))
-                call m%light(i)%setAccessibleName('Project lighting · '//trim(labels(i)))
-                call tool_field(m%light(i))
-                call m%light(i)%setMinimumWidth(42)
-                call m%light(i)%setMaximumWidth(merge(54,80,i<=2.or.i>=9))
-                call m%light(i)%editingFinished%connect(finish_light_field,s)
-                if(i<=8)then
-                    call row%addWidget(m%light_label(i))
-                    call row%addWidget(m%light(i))
-                else
-                    call output%addWidget(m%light_label(i))
-                    call output%addWidget(m%light(i))
-                end if
-            end do
-            do i=9,11
-                call set_status_hint(m%light(i),'White balance · '//trim(labels(i))//' gain from 0 to 8. Use 1 for neutral.')
-            end do
-            call set_status_hint(m%light(12),'Highlight compression · 0 to 1. Increase to retain more bright detail.')
-            do i=1,size(hints)
-                call set_status_hint(m%light(i),trim(hints(i)))
-            end do
-            m%reset_light=QPushButton('')
-            call m%reset_light%setIcon(line_icon(icon_refresh))
-            call m%reset_light%setFixedWidth(28)
-            call m%reset_light%setAccessibleName('Reset project lighting')
-            call set_status_hint(m%reset_light,'Reset lighting and display output. Keep all material settings.')
-            call m%reset_light%clicked%connect(reset_light,s)
-            call row%addWidget(m%reset_light)
-        end associate
-    end subroutine
-
-    pure function light_angles(light) result(angles)
-        type(raster_light),intent(in) :: light
-        real(dp) :: angles(2),horizontal
-
-        associate(d=>light%direction)
-            horizontal=hypot(d(1),d(3))
-            angles(1)=0
-            if(horizontal>0)angles(1)=atan2(d(1),d(3))/light_radians
-            angles(2)=atan2(-d(2),horizontal)/light_radians
-        end associate
-    end function
-
-    subroutine sync_light_controls(s)
-        type(studio_t),intent(inout) :: s
-        real(dp) :: values(12)
-        character(:),allocatable :: text
-        integer :: i
-        logical :: visible
-
-        associate(m=>s%material,light=>s%document%scene%light,frames=>s%document%frames,unit=>s%document%model_unit)
-            call m%light_type%setCurrentIndex(merge(1,0,light%point))
-            call m%display_output%setCurrentIndex(merge(light%transfer,0,light%hdr))
-            values(1:2)=[light%exposure,light%intensity]
-            values(9:11)=light%white_balance
-            values(12)=light%compression
-            if(light%point)then
-                associate(frame=>frames%current())
-                    values(5:7)=frame%point_to_local(light%position)
-                end associate
-                values(8)=light%range
-                text=length_caption(frames%name_at(frames%active),unit)
-                do i=5,7
-                    call set_status_hint(m%light(i),'Point light · '//m%light_label(i)%text()//' in '//text//' · '//number_text(values(i)))
-                end do
-                call set_status_hint(m%light(8),length_caption('Distance to half intensity',unit))
-            else
-                values(3:4)=anint(100*light_angles(light))/100
-            end if
-            do i=1,size(values)
-                visible=i<=2.or.i>=9.or.((i>=5).eqv.light%point)
-                if(i>=9)call m%light(i)%setEnabled(light%hdr)
-                call m%light_label(i)%setVisible(visible)
-                call m%light(i)%setVisible(visible)
-                if(.not.visible)cycle
-                ! Transforming back from a tilted frame can expose round-off.
-                ! Only the display is shortened. Edits use the original coordinates.
-                if(i>=5.and.i<=7)then
-                    text=compact_scalar(values(i))
-                else
-                    text=number_text(values(i))
-                end if
-                if(text/=m%light_text(i))call show_material_value(m%light(i),text)
-                m%light_text(i)=text
-            end do
-        end associate
-    end subroutine
-
-    subroutine light_type_changed(index,data)
-        integer,intent(in) :: index
-        class(*),intent(inout),optional :: data
-        character(:),allocatable :: error
-        logical :: changed
-        type(studio_t),pointer :: s
-
-        s=>callback_workspace(data)
-        if(.not.associated(s))return
-        if(index<0.or.s%material%syncing.or..not.material_target_current(s))return
-        call set_workspace_lighting(s,changed,error,point=index==1)
-        if(len(error)>0)then
-            call sync_material_strip(s)
-            call s%status%showMessage(error,4000,warning=.true.)
-        end if
-    end subroutine
-
-    subroutine display_output_changed(index,data)
-        integer,intent(in) :: index
-        class(*),intent(inout),optional :: data
-        character(:),allocatable :: error
-        logical :: changed
-        type(studio_t),pointer :: s
-
-        s=>callback_workspace(data)
-        if(.not.associated(s))return
-        if(index<0.or.s%material%syncing.or..not.material_target_current(s))return
-        if(index==0)then
-            call set_workspace_lighting(s,changed,error,hdr=.false.)
-        else
-            call set_workspace_lighting(s,changed,error,hdr=.true.,transfer=index)
-        end if
-        if(len(error)>0)then
-            call sync_material_strip(s)
-            call s%status%showMessage(error,4000,warning=.true.)
-        end if
-    end subroutine
-
-    subroutine finish_light_field(data)
-        class(*),intent(inout),optional :: data
-        type(studio_t),pointer :: s
-        character(:),allocatable :: text,error
-        real(dp) :: value,angles(2),direction(3),local(3)
-        integer :: i
-        logical :: changed
-
-        s=>callback_workspace(data)
-        if(.not.associated(s))return
-        if(.not.material_target_current(s).or.s%material%syncing)return
-        associate(m=>s%material)
-            do i=1,size(m%light)
-                if(.not.m%light(i)%isVisible())cycle
-                text=trim(adjustl(m%light(i)%text()))
-                if(text/=m%light_text(i))exit
-            end do
-            if(i>size(m%light))return
-            error='Enter a finite number.'
-            if(parse_parameter_number(s%widgets%interval_validator,text,value))then
-                select case(i)
-                case(1)
-                    call set_workspace_lighting(s,changed,error,exposure=value)
-                case(2)
-                    call set_workspace_lighting(s,changed,error,intensity=value)
-                case(3:4)
-                    angles=light_angles(s%document%scene%light)
-                    angles(i-2)=value
-                    error='Use azimuth from −180° to 180° and elevation from −90° to 90°.'
-                    if(abs(angles(1))<=180.and.abs(angles(2))<=90)then
-                        angles=angles*light_radians
-                        direction=[sin(angles(1))*cos(angles(2)),-sin(angles(2)),cos(angles(1))*cos(angles(2))]
-                        call set_workspace_lighting(s,changed,error,direction=direction)
-                    end if
-                case(5:7)
-                    associate(frame=>s%document%frames%current())
-                        local=frame%point_to_local(s%document%scene%light%position)
-                        local(i-4)=value
-                        call set_workspace_lighting(s,changed,error,position=frame%point_to_world(local))
-                    end associate
-                case(8)
-                    call set_workspace_lighting(s,changed,error,range=value)
-                case(9:11)
-                    local=s%document%scene%light%white_balance
-                    local(i-8)=value
-                    call set_workspace_lighting(s,changed,error,white_balance=local)
-                case default
-                    call set_workspace_lighting(s,changed,error,compression=value)
-                end select
-            end if
-            call show_material_value(m%light(i),trim(m%light_text(i)))
-            if(len(error)>0)call s%status%showMessage(error,4000,warning=.true.)
-        end associate
-    end subroutine
-
-    subroutine reset_light(data)
-        class(*),intent(inout),optional :: data
-        type(studio_t),pointer :: s
-        character(:),allocatable :: error
-        logical :: changed
-
-        s=>callback_workspace(data)
-        if(.not.associated(s))return
-        if(.not.material_target_current(s))return
-        call set_workspace_lighting(s,changed,error,reset=.true.)
-        if(len(error)>0)call s%status%showMessage(error,4000,warning=.true.)
-    end subroutine
-
     subroutine material_page_changed(index,data)
         integer,intent(in) :: index
         class(*),intent(inout),optional :: data
@@ -2303,8 +2012,17 @@ contains
             if(index<0.or.s%material%syncing)return
             call sync_material_strip(s)
             if(.not.s%material%active)return
-            if(s%material%mode%currentText()=='Output')then
-                call s%status%showMessage('Select HDR for white balance and highlight compression. Adjust EV in Lighting.',5000)
+            if(s%material%lighting)then
+                select case(index)
+                case(0)
+                    call s%status%showMessage('Add a light or edit its properties using numbers and project parameters.',4500)
+                case(1)
+                    call s%status%showMessage('Adjust the key and exposure. Reset keeps the other lights.',4500)
+                case(2)
+                    call s%status%showMessage('Select HDR for white balance and highlight compression. Adjust EV in Key light.',5000)
+                case default
+                    return
+                end select
                 return
             end if
             if(s%material%mode%currentText()=='Field')then
@@ -2314,15 +2032,13 @@ contains
             select case(s%material%mode%currentIndex())
             case(1)
                 if(s%material%linked<=0)call s%status%showMessage('Create or assign a project material to edit textures and parameter links.',4500)
-            case(2)
-                call s%status%showMessage('Set Metallic or Roughness for CAD lighting. Choose HDR in Output to light all shaded faces.',4000)
-            case(4)
+            case(3)
                 if(s%material%projection%currentIndex()==projection_uvw)then
                     call s%status%showMessage(trim(projection_hints(projection_uvw)),4500)
                 else
                     call s%status%showMessage('Import or select an image. Adjust size, offset and rotation in Mapping.',4500)
                 end if
-            case(5)
+            case(4)
                 call s%status%showMessage('Enter positive tile sizes. Offsets are fractions of a tile.',4500)
             case default
                 return
@@ -2333,7 +2049,7 @@ contains
     logical function material_target_current(s) result(current)
         type(studio_t),intent(in) :: s
         current=.false.
-        if(.not.s%material%active.or.s%home_active.or.s%selected_mesh>0)return
+        if(.not.s%material%active.or.s%material%lighting.or.s%home_active.or.s%selected_mesh>0)return
         if(allocated(s%selection%items).and.s%selection%count()/=1)return
         if(s%material%document/=s%document%document_revision)return
         current=all(s%material%target==[s%entity_kind,selected_patch_id(s),s%selected_multipatch])
@@ -2350,8 +2066,7 @@ contains
             page=m%mode%currentIndex()
             ! Mapping is available only with an image. Keep the Field page active
             ! when the first expression is entered or the last one is cleared.
-            if(m%mode%currentText()=='Field')page=6
-            if(m%mode%currentText()=='Output')page=7
+            if(m%mode%currentText()=='Field')page=5
             title='Local values'
             if(id<0)title='Mixed links'
             if(side>0)title=trim(boundary_side_label(side))//' · Inherit'
@@ -2365,47 +2080,39 @@ contains
                 call set_status_hint(m%mode,title//' · Shared edits affect every assigned patch and face.')
             end if
             if(id>0)then
-                if(m%mode%count()==4)then
-                    call m%mode%insertItem(3,'Links')
-                    call m%mode%insertItem(4,'Texture')
-                    call m%mode%insertItem(5,'Field')
+                if(m%mode%count()==2)then
+                    call m%mode%addItems([character(7)::'Links','Texture','Field'])
                 end if
                 if(library%items(id)%texture>0.and.library%items(id)%mapping%projection/=projection_uvw)then
-                    if(m%mode%count()==7)call m%mode%insertItem(5,'Mapping')
-                else if(m%mode%count()==8)then
-                    call m%mode%removeItem(5)
-                    if(page==5)page=4
+                    if(m%mode%count()==5)call m%mode%insertItem(4,'Mapping')
+                else if(m%mode%count()==6)then
+                    call m%mode%removeItem(4)
+                    if(page==4)page=3
                 end if
             else
-                do while(m%mode%count()>4)
-                    call m%mode%removeItem(3)
+                do while(m%mode%count()>2)
+                    call m%mode%removeItem(2)
                 end do
             end if
-            if(kind==1.or.(id<=0.and.page>=3.and.page/=7))page=0
-            if(page/=5)m%mapping_text=''
-            call m%mode%setFixedWidth(merge(106,126,page==2.or.page>=4))
+            if(kind==1.or.(id<=0.and.page>=2))page=0
+            if(page/=4)m%mapping_text=''
+            call m%mode%setFixedWidth(merge(106,126,page>=3))
             call m%mode%setVisible(kind>1)
-            ! Output is always last. Field precedes it when a material is linked.
-            if(page==7)then
-                call m%mode%setCurrentText('Output')
-            else if(page==6)then
+            if(page==5)then
                 call m%mode%setCurrentText('Field')
             else
                 call m%mode%setCurrentIndex(page)
             end if
-            ! Let Qt measure the new labels before showing the page.
-            if(page==2.or.page==7)then
-                call sync_light_controls(s)
-            else if(page==6)then
+            if(page==5)then
                 ! An empty field may already have a coordinate choice waiting for the first formula.
-                if(library%items(id)%field/=''.or.m%formula_text/=''.or..not.m%pages(7)%isVisible())then
+                if(library%items(id)%field/=''.or.m%formula_text/=''.or..not.m%pages(6)%isVisible())then
                     call m%field_space%setCurrentIndex(merge(1,0,library%items(id)%mapping%projection==projection_uvw))
                 end if
-                if(m%formula_text/=library%items(id)%field.or..not.m%pages(7)%isVisible())then
+                if(m%formula_text/=library%items(id)%field.or..not.m%pages(6)%isVisible())then
                     m%formula_text=library%items(id)%field
                     call show_material_value(m%formula,trim(m%formula_text))
                 end if
-            else if(page>=4)then
+            else if(page>=3)then
                 call sync_texture_controls(s,page)
             end if
             do i=1,size(m%pages)
@@ -2431,7 +2138,7 @@ contains
                     call m%detach%setText('Detach')
                     call set_status_hint(m%detach,'Keep the color and finish locally. Detaching removes the texture.')
                 end if
-            else if(page==3)then
+            else if(page==2)then
                 call sync_material_parameters(s,library%items(id)%bindings(m%channel%currentIndex()+1))
             end if
         end associate
@@ -2473,6 +2180,17 @@ contains
             ! Invalidate permanently even if Redo or a later selection restores the same target.
             if(associated(m%job))then
                 if(.not.texture_target_current(s,m%job))m%cancelled=.true.
+            end if
+            if(m%lighting)then
+                m%active=.not.s%home_active.and.m%document==s%document%document_revision
+                if(m%active)then
+                    m%syncing=.true.
+                    call sync_lighting_page(s)
+                    m%syncing=.false.
+                else
+                    call sync_tool_row(s)
+                end if
+                return
             end if
             m%active=material_target_current(s)
             if(m%active)then
@@ -2534,9 +2252,23 @@ contains
         character(:),allocatable :: name,error
         logical :: changed
 
-        if(edit)then
+        if(command/=translucent_command)then
             s%material%syncing=.true.
-            call s%material%mode%setCurrentIndex(0)
+            associate(m=>s%material)
+                m%lighting=command==lighting_command
+                call m%mode%clear()
+                if(m%lighting)then
+                    call m%mode%setAccessibleName('Lighting page')
+                    call m%mode%addItems([character(9)::'Sources','Key light','Output'])
+                    call m%mode%setFixedWidth(106)
+                    call m%mode%show()
+                    call set_status_hint(m%mode,'Manage project lights, the key light and display output.')
+                    m%source_id=0
+                else
+                    call m%mode%setAccessibleName('Material editor page')
+                    call m%mode%addItems([character(7)::'Values','Library'])
+                end if
+            end associate
             call s%material%face%setCurrentIndex(0)
             call s%material%name%clear()
             call s%material%texture%clear()

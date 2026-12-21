@@ -18,6 +18,7 @@ module studio_mcp_view
     use studio_canvas_input, only: min_domain_zoom,max_domain_zoom,domain_pitch_limit
     use studio_domain_projection, only: cube_yaw,cube_pitch
     use studio_materials, only: material_id
+    use studio_lights,only: light_definition,light_fields,light_id,light_count,light_slots,light_values,set_light_values
     use studio_scene, only: project_patch_exists
     use studio_multipatch_collection, only: count_multipatches
     use studio_ui, only: active_length_unit,select_patch, select_project_mesh, select_multipatch_group, set_workspace_material, select_workspace_mesh_cell, &
@@ -45,6 +46,9 @@ module studio_mcp_view
     private
 
     public :: select_object, set_material, set_visibility, set_probe, select_mesh_cell
+    character(*),parameter :: source_kinds(*)=[character(11)::'directional','point','spot','rectangle','disk']
+    character(*),parameter :: intensity_units(*)=[character(6)::'lx','cd','cd','cd/m²','cd/m²']
+    public :: set_light_source
     public :: inspect_view, set_camera, set_parameter_view, set_mesh_view, set_workspace
     real(dp), parameter :: radians_per_degree=acos(-1.0_dp)/180.0_dp
     character(8), parameter :: mesh_modes(mesh_exterior:mesh_layer)=[character(8)::'exterior','lattice','layer']
@@ -314,12 +318,157 @@ contains
         call describe_lighting(s,result)
     end subroutine set_lighting
 
-    subroutine describe_lighting(s,result)
+    subroutine describe_source(s,id,description)
+        type(studio_t),intent(in) :: s
+        integer,intent(in) :: id
+        type(QJsonObject),intent(out) :: description
+        type(QJsonObject) :: expressions
+        real(dp) :: values(size(light_fields))
+        integer :: i
+
+        description=QJsonObject()
+        expressions=QJsonObject()
+        associate(item=>s%document%scene%lights%items(id))
+            call description%insert('id',id)
+            call description%insert('name',trim(item%name))
+            call description%insert('kind',trim(source_kinds(item%value%kind)))
+            call description%insert('intensity_unit',trim(intensity_units(item%value%kind)))
+            call description%insert('visible',item%value%visible)
+            if(item%frame<0)then
+                call description%insert('camera_relative',.true.)
+            else
+                call description%insert('frame',s%document%frames%name_at(item%frame))
+            end if
+            values=light_values(item)
+            do i=1,size(values)
+                call description%insert(trim(light_fields(i)),values(i))
+                if(item%expression(i)/='')call expressions%insert(trim(light_fields(i)),trim(item%expression(i)))
+            end do
+        end associate
+        if(.not.expressions%isEmpty())call description%insert('expressions',expressions)
+        call expressions%delete()
+    end subroutine
+
+    subroutine set_light_source(s,args,error,result)
+        use studio_ui,only: set_workspace_source
+        use studio_edit_history,only: document_undo_stamp
+        use, intrinsic :: iso_fortran_env,only: int64
+        type(studio_t),intent(inout) :: s
+        type(QJsonObject),intent(in) :: args
+        character(:),allocatable,intent(out) :: error
+        type(QJsonObject),optional,intent(inout) :: result
+        type(QJsonObject) :: source
+        type(light_definition) :: item
+        character(:),allocatable :: action,key,text
+        integer(int64) :: before
+        real(dp) :: values(size(light_fields))
+        integer :: id,i
+        logical :: remove
+
+        error='Open a project before editing a light.'
+        if(s%home_active)return
+        action=args%stringValue('action')
+        remove=action=='remove'
+        id=0
+        if(action=='create')then
+            error='Create a light with a unique name and kind. Omit id.'
+            if(args%contains('id').or..not.args%contains('name').or..not.args%contains('kind'))return
+        else
+            error='Choose an existing light id from inspect_view.'
+            id=bounded_integer(args,'id',1,light_slots(s%document%scene%lights))
+            if(id<1)return
+            item=s%document%scene%lights%items(id)
+            if(item%name=='')return
+            error='Use only action and id to remove a light.'
+            if(remove.and..not.only_fields(args,'|action|id|'))return
+            error='Specify at least one light property to edit.'
+            if(.not.remove.and.only_fields(args,'|action|id|'))return
+        end if
+        if(args%contains('name'))then
+            text=args%stringValue('name')
+            error='Choose a light name with 1 to 64 characters.'
+            if(len_trim(text)==0.or.len(text)>len(item%name))return
+            item%name=text
+        end if
+        if(args%contains('kind'))then
+            item%value%kind=findloc(source_kinds,args%stringValue('kind'),dim=1)
+        end if
+        if(args%contains('visible'))item%value%visible=args%boolValue('visible')
+        if(args%contains('camera_relative'))item%frame=merge(-1,0,args%boolValue('camera_relative'))
+        if(args%contains('frame'))then
+            error='Use either frame or camera_relative.'
+            if(args%contains('camera_relative'))return
+            error='Use World or a named frame returned by inspect.'
+            item%frame=s%document%frames%index_of(args%stringValue('frame'))
+            if(item%frame<0)return
+        end if
+        values=light_values(item)
+        if(args%contains('r').or.args%contains('g').or.args%contains('b'))then
+            error='Use linear RGB or temperature in a single edit.'
+            if(args%contains('temperature'))return
+            values(13)=0
+            item%expression(13)=''
+        end if
+        do i=1,size(values)
+            key=trim(light_fields(i))
+            if(.not.args%contains(key))cycle
+            if(args%valueType(key)==QJsonValue_String)then
+                text=args%stringValue(key)
+                error='Supply a nonempty expression up to 256 characters for '//key//'.'
+                if(len_trim(text)==0.or.len(text)>len(item%expression(i)))return
+                item%expression(i)=text
+            else
+                item%expression(i)=''
+                values(i)=args%doubleValue(key)
+            end if
+        end do
+        call set_light_values(item,values)
+        before=document_undo_stamp(s%document)
+        call set_workspace_source(s,id,item,remove,error,validate_only=.not.present(result))
+        if(.not.present(result).or.len(error)>0)return
+        call result%insert('changed',before/=document_undo_stamp(s%document))
+        if(id==0)id=light_id(s%document%scene%lights,item%name)
+        call result%insert('id',id)
+        call result%insert('name',trim(item%name))
+        if(remove.or.id<=0)return
+        call describe_source(s,id,source)
+        call result%insert('source',source)
+        call source%delete()
+    end subroutine
+
+    subroutine describe_lighting(s,result,offset,limit)
         type(studio_t),intent(in) :: s
         type(QJsonObject),intent(inout) :: result
-        type(QJsonObject) :: lighting
+        integer,optional,intent(in) :: offset,limit
+        type(QJsonObject) :: lighting,source
+        type(QJsonArray) :: page
+        integer :: i,skip,n,first,maximum
 
+        first=0
+        maximum=16
+        if(present(offset))first=offset
+        if(present(limit))maximum=limit
         lighting=QJsonObject()
+        page=QJsonArray()
+        associate(lights=>s%document%scene%lights)
+            n=light_count(lights)
+            skip=first
+            do i=1,light_slots(lights)
+                if(page%size()>=maximum)exit
+                if(lights%items(i)%name=='')cycle
+                if(skip>0)then
+                    skip=skip-1
+                    cycle
+                end if
+                call describe_source(s,i,source)
+                call page%append(source)
+                call source%delete()
+            end do
+            call lighting%insert('source_count',n)
+            call lighting%insert('sources',page)
+            if(first<n-page%size())call lighting%insert('next_offset',first+page%size())
+        end associate
+        call page%delete()
         associate(light=>s%document%scene%light)
             call lighting%insert('hdr',light%hdr)
             call insert_numbers(lighting,'white_balance',light%white_balance)
@@ -470,16 +619,18 @@ contains
 
         type(QJsonObject) :: pivot
         character(16),parameter :: modes(0:2)=[character(16)::'selection_center','frame_origin','custom']
-        integer :: unit
+        integer :: unit,offset,limit
 
-        error='Inspect view takes an empty object.'
-        if(.not.args%isEmpty())return
+        error='Use a nonnegative light_offset and a light_limit from 1 to 128.'
+        offset=bounded_integer(args,'light_offset',0,huge(0),fallback=0)
+        limit=bounded_integer(args,'light_limit',1,128,fallback=16)
+        if(offset<0.or.limit<1.or..not.only_fields(args,'|light_offset|light_limit|'))return
         error='Open a ForCAD Studio project before inspecting its view.'
         if(s%home_active.or.s%surface%isNull())return
         call describe_parameter_view(s,result)
         call describe_view(s,result)
         call describe_workspace(s,result)
-        call describe_lighting(s,result)
+        call describe_lighting(s,result,offset,limit)
         unit=active_length_unit(s)
         pivot=QJsonObject()
         call pivot%insert('mode',trim(modes(s%transform_pivot_mode)))

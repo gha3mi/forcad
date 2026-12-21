@@ -637,17 +637,16 @@ contains
     end subroutine
 
     module procedure set_workspace_units
-        character(*), parameter :: history_error='Could not record the project units in the edit history.'
+        use studio_document, only: change_document_units
+        character(:),allocatable :: reason
 
         if(present(error))error=''
         if(s%document%model_unit==model_unit.and.s%document%display_unit==display_unit)return
-        if(.not.record_document_properties(s%document,'Project units',units=.true.))then
-            if(present(error))error=history_error
-            call s%status%showMessage(history_error,5000,warning=.true.)
+        if(.not.change_document_units(s%document,model_unit,display_unit,reason))then
+            if(present(error))error=reason
+            call s%status%showMessage(reason,5000,warning=.true.)
             return
         end if
-        s%document%model_unit=model_unit
-        s%document%display_unit=display_unit
         call reset_transform_values(s)
         call refresh_inspector(s)
         call repaint_all(s)

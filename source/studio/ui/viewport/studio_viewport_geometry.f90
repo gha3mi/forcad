@@ -1,6 +1,10 @@
 module studio_viewport_geometry
     use forcad_camera, only: camera_visible,view_position,conservative_bounds=>projected_bounds
     use forcad_utils, only: quad_grid_offsets,coordinate_frame
+    use forcad_lights,only: light_source,prepared_lights,prepare_lights,same_source
+    use studio_display_cache,only: viewport_light_cache
+    use studio_lights,only: light_count,light_slots,world_light
+    use studio_units,only: display_length,unit_m
     use studio_scene, only: default_material_rgb,effective_material_id,texture_anchor_frame
     use studio_viewport_transform, only: transform_drag_matches
     use studio_textures, only: texture_exists
@@ -74,7 +78,51 @@ contains
         end do
     end subroutine mark_unmeshed_patches
 
-    subroutine paint_viewport_geometry(painter,s,camera,objects,parts,width,height,mesh_coverage,navigating,display_quads,stages,radiance)
+    subroutine prepare_view_lights(s,camera,cache)
+        type(studio_t),intent(in) :: s
+        type(viewport_camera),intent(in) :: camera
+        type(viewport_light_cache),intent(inout) :: cache
+        type(light_source) :: source
+        real(dp) :: metres
+        integer :: i,n,k
+        logical :: changed,ok
+
+        associate(lights=>s%document%scene%lights)
+            n=light_count(lights)
+            if(allocated(cache%inputs))then
+                if(size(cache%inputs)/=n)deallocate(cache%inputs)
+            end if
+            changed=.not.allocated(cache%inputs)
+            if(changed)allocate(cache%inputs(n))
+            k=0
+            do i=1,light_slots(lights)
+                if(lights%items(i)%name=='')cycle
+                k=k+1
+                source=world_light(lights%items(i),s%document%frames)
+                if(.not.changed)changed=.not.same_source(source,cache%inputs(k))
+                cache%inputs(k)=source
+            end do
+        end associate
+        if(.not.changed.and.cache%unit==s%document%model_unit.and.all(cache%center==camera%center) &
+            .and.all(cache%basis==camera%basis))return
+        ! Unitless models use one metre per coordinate for physical falloff.
+        metres=display_length(1.0_dp,s%document%model_unit,unit_m)
+        call prepare_lights(cache%inputs,camera,metres,cache%prepared,ok)
+        if(.not.ok)then
+            cache%unit=-1
+            return
+        end if
+        cache%unit=s%document%model_unit
+        cache%center=camera%center
+        cache%basis=camera%basis
+    end subroutine
+
+    subroutine paint_viewport_geometry(painter,s,camera,objects,parts,width,height,mesh_coverage,navigating, &
+            display_quads,stages,radiance,lights)
+        type(viewport_light_cache),optional,target,intent(inout) :: lights
+        type(viewport_light_cache),target :: local_lights
+        type(viewport_light_cache),pointer :: cache_lights
+        type(prepared_lights),pointer :: sources
         type(viewport_radiance_t),optional,intent(inout) :: radiance
         type(viewport_stages_t),optional,intent(inout) :: stages
         type(QPainter),intent(inout) :: painter
@@ -216,6 +264,13 @@ contains
         if(batch_count==0)then
             key%hdr=.false.
             capture=.false.
+        end if
+        nullify(sources)
+        if(batch_count>0.and.light_slots(s%document%scene%lights)>0)then
+            cache_lights=>local_lights
+            if(present(lights))cache_lights=>lights
+            call prepare_view_lights(s,camera,cache_lights)
+            if(cache_lights%prepared%count()>0)sources=>cache_lights%prepared
         end if
         if(mapped_faces>0)call bind_visible_textures()
         if(.not.light.and.batch_count>=64.and.grid_face_count>=parallel_face_count)call order_grid_faces()
@@ -481,7 +536,7 @@ contains
                         if(batch%opacity/=255)cycle
                         associate(b=>patch_bounds(batch%face,batch%object))
                             if(bounds_occluded(buffer,[b%lower,b%far],[b%upper,b%near],rows))cycle
-                            lighting=face_lighting(s,patch,batch%face,camera,key,associated(batch%texture))
+                            lighting=face_lighting(s,patch,batch%face,camera,key,sources,associated(batch%texture))
                             if(patch%kind==2)then
                                 call render_grid(buffer,patch%points,batch%width,rows,order,lighting, &
                                     texture=batch%texture,images=s%document%scene%textures%items,ticks=grid_ticks)
@@ -701,7 +756,7 @@ contains
                         end if
                         next=next+1
                         call projected_face_axes(patch,batch%face,axes,face_counts)
-                        lighting=face_lighting(s,patch,batch%face,camera,key,.true.)
+                        lighting=face_lighting(s,patch,batch%face,camera,key,sources,.true.)
                         call bind_texture(textures(next),finish%texture, &
                             finish%mapping,face_counts,patch%source_counts(axes),camera%center,camera%basis, &
                             camera%screen,camera%scale,lighting%amount*lighting%tint,face=merge(batch%face,5,patch%kind==3), &
@@ -737,7 +792,7 @@ contains
             associate(patch=>objects(patch_id),colors=>shading(face,patch_id))
                 colors%opacity=batches(index)%opacity
                 colors%batch=index
-                lighting=face_lighting(s,patch,face,camera,key,associated(batches(index)%texture))
+                lighting=face_lighting(s,patch,face,camera,key,sources,associated(batches(index)%texture))
                 if(key%hdr.and.lighting%amount>0)colors%overlay=lighting
                 call projected_face_axes(patch,face,axes,face_counts)
                 if(patch%kind==3)then
@@ -1084,7 +1139,8 @@ contains
         end do
     end subroutine append_face
 
-    function face_lighting(s,patch,side,camera,key,textured) result(lighting)
+    function face_lighting(s,patch,side,camera,key,sources,textured) result(lighting)
+        type(prepared_lights),pointer,intent(in) :: sources
         type(viewport_camera),intent(in) :: camera
         type(raster_light),intent(in) :: key
         logical,intent(in) :: textured
@@ -1109,7 +1165,7 @@ contains
             tint=hover_ink
             amount=0.12_dp
         end if
-        lighting=grid_lighting(camera%scale,base,tint,amount,0.01_dp*finish%metallic,0.01_dp*finish%roughness,key,camera)
+        lighting=grid_lighting(camera%scale,base,tint,amount,0.01_dp*finish%metallic,0.01_dp*finish%roughness,key,camera,sources)
     end function face_lighting
 
     subroutine draw_patch_lines(s,patch,bias,camera,suppressed_edges,buffer,rows,painter,bounds)

@@ -5,6 +5,8 @@ module studio_render
     use studio_display_refinement, only: connect_display_refinement,request_display_refinement,refined_frame_ready
     use studio_live_viewport, only: paint_live_viewport,paint_viewport_hud
     use studio_camera_controls,only: sync_camera_bar
+    use studio_display_cache,only: viewport_light_cache
+    use studio_lights,only: light_slots
     use studio_interface_display,only: interface_path
     use studio_viewport_camera, only: connect_viewport_zoom_quality,viewport_navigation_active,viewport_camera,prepare_camera
     use studio_viewport_selection, only: paint_viewport_selection
@@ -157,6 +159,7 @@ contains
         type(viewport_workload_t) :: workload
         type(viewport_stages_t),allocatable :: stages
         type(viewport_radiance_t),allocatable :: radiance
+        type(viewport_light_cache),allocatable,target :: lights
         integer(int64) :: started,finished,rate
         logical :: rebuild
 
@@ -195,8 +198,15 @@ contains
             if(frame_painter%isActive())then
                 call frame_painter%scale(scale,scale)
                 call backdrop(frame_painter,w,h,viewport=.true.)
+                call move_alloc(s%display_cache%lights,lights)
+                if(light_slots(s%document%scene%lights)>0)then
+                    if(.not.allocated(lights))allocate(lights)
+                else if(allocated(lights))then
+                    deallocate(lights)
+                end if
                 call paint_live_viewport(frame_painter,s,w,h,frame_camera=camera,paths=paths, &
-                    workload=workload,stages=stages,radiance=radiance)
+                    workload=workload,stages=stages,radiance=radiance,lights=lights)
+                call move_alloc(lights,s%display_cache%lights)
                 s%viewport_frame_camera=camera
                 if(allocated(radiance))then
                     if(radiance%valid)call move_alloc(radiance,s%radiance)

@@ -16,7 +16,7 @@ submodule(studio_operations) studio_operation_handlers
     use studio_mcp_transforms, only: transform_scene, transform_selection,handle_deformation_request
     use studio_mcp_geometry_edits, only: edit_patch, copy_patch, rename_patch, delete_existing, assemble_patches, mesh_selection
     use studio_mcp_mesh, only: preview_mesh,inspect_mesh_quality
-    use studio_mcp_view, only: select_object, set_material, set_visibility, set_probe, select_mesh_cell, inspect_view, set_camera, set_parameter_view, set_mesh_view, set_workspace
+    use studio_mcp_view, only: select_object, set_material, set_light_source, set_visibility, set_probe, select_mesh_cell, inspect_view, set_camera, set_parameter_view, set_mesh_view, set_workspace
     use studio_mcp_exchange, only: import_mcp_file, export_mcp_file, open_mcp_project, save_mcp_project, new_mcp_project, &
         list_mcp_project_tabs, switch_mcp_project_tab, close_mcp_project_tab
     use studio_mcp_selection, only: set_selection, select_region
@@ -27,6 +27,11 @@ submodule(studio_operations) studio_operation_handlers
     use studio_live_viewport, only: transform_dragging
     implicit none(type, external)
 contains
+
+    module procedure validate_light_change
+        ! Use the same command without a result to validate before approval.
+        call set_light_source(s,args,error)
+    end procedure
 
     module procedure prepare_operation
         type(QJsonObject) :: schema
@@ -270,6 +275,8 @@ contains
                     call build_curved_volume(s,arguments,result,error)
                 case('mesh')
                     call mesh_selection(s,arguments,result,error)
+                case('set_light_source')
+                    call set_light_source(s,arguments,error,result)
                 case('set_material')
                     call set_material(s,arguments,result,error)
                 case('set_visibility')

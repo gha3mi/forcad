@@ -96,7 +96,9 @@ contains
         call image%delete()
     end function save_viewport_image
 
-    subroutine paint_live_viewport(painter,s,width,height,frame_camera,paths,workload,stages,radiance)
+    subroutine paint_live_viewport(painter,s,width,height,frame_camera,paths,workload,stages,radiance,lights)
+        use studio_display_cache,only: viewport_light_cache
+        type(viewport_light_cache),optional,target,intent(inout) :: lights
         type(viewport_radiance_t),optional,intent(inout) :: radiance
         type(viewport_stages_t),optional,intent(out) :: stages
         type(viewport_workload_t),optional,intent(out) :: workload
@@ -190,7 +192,7 @@ contains
         if(s%mesh_view==mesh_layer)call paint_mesh_layer_guides(camera,painter,s,mesh_parts,navigating=navigating)
         if(present(stages))call system_clock(start)
         call paint_viewport_geometry(painter,s,camera,objects,mesh_parts,nint(width),nint(height),mesh_coverage,navigating, &
-            display_quads,stages,radiance)
+            display_quads,stages,radiance,lights)
         if(present(stages))call system_clock(split)
         if(present(workload))then
             workload%projected_points=patch_points

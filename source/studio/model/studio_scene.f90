@@ -9,6 +9,7 @@ module studio_scene
     use studio_single_patch, only: single_patch_scene, single_patch_count, single_patch_revision, read_single_patch_scene, &
         single_patch_available, next_patch_revision, usable_undo_stamp, studio_patch_catalog,patch_history_project
     use studio_single_patch, only: read_single_patch_controls,single_patch_controls
+    use studio_lights, only: light_set
     use studio_materials, only: studio_material,material_library,material_definition,material_id,material_slots, &
         append_material,resolve_definition,valid_material_name,material_channels,same_library,same_light,same_mapping, &
         generate_field,remap_field,clear_field
@@ -48,6 +49,7 @@ module studio_scene
         type(material_library) :: library
         type(texture_store) :: textures
         type(raster_light) :: light
+        type(light_set) :: lights
         type(studio_material_replay),allocatable,private :: materials(:)
         logical :: framed=.false.
         real(dp) :: center(3)=0.0_dp, span(2)=1.0_dp, radius=1.0_dp
@@ -61,7 +63,7 @@ module studio_scene
     public :: set_studio_material,get_studio_material,copy_studio_material,restore_patch_appearance
     public :: commit_studio_light,release_unused_textures
     public :: commit_studio_material,studio_material_undo_stamp,undo_studio_material,redo_studio_material,clear_material_history
-    public :: push_material_edit,stage_material_history,finish_material_history
+    public :: push_material_edit,stage_material_history,finish_material_history,record_appearance
     public :: snapshot_scene_properties,restore_scene_properties,move_studio_scene,scene_patch_appearance,scene_has_entry
 
 contains
@@ -75,6 +77,7 @@ contains
             call move_alloc(source%catalog(kind)%entries,destination%catalog(kind)%entries)
         end do
         call move_alloc(source%library%items,destination%library%items)
+        call move_alloc(source%lights%items,destination%lights%items)
         call move_textures(source%textures,destination%textures)
         call move_alloc(source%materials,destination%materials)
         destination%light=source%light
@@ -82,7 +85,7 @@ contains
         destination%center=source%center
         destination%span=source%span
         destination%radius=source%radius
-        source=studio_scene_t(library=material_library(),textures=texture_store(),light=raster_light())
+        source=studio_scene_t(library=material_library(),textures=texture_store(),light=raster_light(),lights=light_set())
     end subroutine move_studio_scene
 
     logical function project_patch_exists(include_templates,kind,variant,patches) result(present_in_project)
@@ -743,6 +746,7 @@ contains
             if(.not.load_property_history(edit%payload,target))return
             if(present(replay))then
                 if(allocated(target%light))current%light=scene%light
+                if(allocated(target%lights))current%lights=scene%lights
                 if(allocated(target%library))current%library=scene%library
                 if(size(target%patches,2)>0)current%patches=snapshot_scene_properties(scene,target%patches(:2,:))
                 if(.not.save_property_history(current,inverse%payload,patch_history_project(catalog)))return
@@ -781,6 +785,7 @@ contains
                 call release_unused_textures(scene)
             end if
             if(allocated(target%light))scene%light=target%light
+            if(allocated(target%lights))call move_alloc(target%lights%items,scene%lights%items)
             call restore_scene_properties(scene,target%patches,catalog)
         end associate
         if(staged%forward)then

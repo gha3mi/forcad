@@ -95,7 +95,7 @@ module studio_ui
         reduce_degree_command, add_patch_command, edit_knot_values_command, edit_interval_command, &
         new_multipatch_command, edit_multipatch_command, validate_multipatch_command, interface_guides_command,patch_colors_command,interface_issues_command, remove_multipatch_command, &
         insert_assembly_knot_command,elevate_assembly_degree_command, &
-        export_iges_command, color_command, translucent_command, transform_command, &
+        export_iges_command, color_command, lighting_command, translucent_command, transform_command, &
         snap_command, canvas_command, pick_mode_base, pick_controls_command, pick_multipatch_command, &
         clear_selection_command, export_vtk_command, export_fortran_command, &
         back_view_command, bottom_view_command, left_view_command, right_view_command, &
@@ -162,7 +162,7 @@ module studio_ui
     public :: show_workspace_copies
     public :: generate_workspace_mesh
     public :: selected_mesh_section_frame
-    public :: set_workspace_lighting,set_workspace_texture,import_workspace_texture
+    public :: set_workspace_lighting,set_workspace_source,set_workspace_texture,import_workspace_texture
     public :: set_workspace_material,select_workspace_mesh_cell,set_workspace_mesh_view,set_workspace_mesh_section,has_visible_meshes
     public :: set_patch_visibility,set_mesh_visibility,rename_project_patch,set_parameter_probe
     public :: apply_parameter_edit
@@ -1318,6 +1318,39 @@ module studio_ui
             character(:), allocatable, intent(out) :: error
         end subroutine select_workspace_mesh_cell
 
+        module subroutine set_workspace_source(s,id,item,remove,error,validate_only)
+            use studio_lights, only: light_definition
+            implicit none(type,external)
+            type(studio_t),intent(inout) :: s
+            integer,intent(in) :: id
+            type(light_definition),intent(in) :: item
+            logical,intent(in) :: remove
+            character(:),allocatable,intent(out) :: error
+            logical,intent(in),optional :: validate_only
+        end subroutine
+
+        module subroutine build_light_controls(s)
+            implicit none(type,external)
+            type(studio_t),intent(inout),target :: s
+        end subroutine
+
+        module subroutine sync_lighting_page(s)
+            implicit none(type,external)
+            type(studio_t),intent(inout) :: s
+        end subroutine
+
+        module function material_row(page) result(row)
+            implicit none(type,external)
+            type(QWidget),intent(in) :: page
+            type(QHBoxLayout) :: row
+        end function
+
+        module subroutine show_material_value(editor,text)
+            implicit none(type,external)
+            type(QLineEdit),intent(inout) :: editor
+            character(*),intent(in) :: text
+        end subroutine
+
         module subroutine build_material_strip(stack,parent,s)
             implicit none(type,external)
             type(QVBoxLayout),intent(inout) :: stack
@@ -1330,10 +1363,10 @@ module studio_ui
             type(studio_t),intent(inout) :: s
         end subroutine
 
-        module subroutine change_material(s,edit)
+        module subroutine change_material(s,command)
             implicit none(type,external)
             type(studio_t),intent(inout),target :: s
-            logical,intent(in) :: edit
+            integer,intent(in) :: command
         end subroutine
 
         module subroutine generate_workspace_mesh(s,requested_cells,mesh_id,failure,conforming,patch_cells,source_override,target_size,synchronize,prepared_sizing,issue)
