@@ -6,8 +6,9 @@ module forcad_test_raster
     public :: run_raster_tests
 contains
 
-    subroutine run_raster_tests(ut,ti)
+    subroutine run_raster_tests(ut,ti,output_dir)
         use forcad_raster, only: face_raster,raster_sample_counts,projected_face_hit,bounds_occluded,raster_order,prepare_raster_order
+        character(*),intent(in) :: output_dir
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
         type(face_raster) :: buffer,band
@@ -252,6 +253,9 @@ contains
         call check_point_light(ut,ti)
         call check_project_lights(ut,ti)
         call test_shadow_shading(ut,ti)
+        call check_environment(ut,ti)
+        call check_rgbe(ut,ti,output_dir//'panorama.hdr')
+        call check_sky_shading(ut,ti)
         call check_hdr_display(ut,ti)
         call check_hdr_raster(ut,ti)
         call check_perspective(ut,ti)
@@ -1687,5 +1691,202 @@ contains
             group='forcad_lights',res=ok.and..not.lamp%valid(),expected=.true.)
         ti=ti+1
     end subroutine test_shadow_shading
+
+    subroutine check_rgbe(ut,ti,path)
+        use, intrinsic :: iso_fortran_env, only: real32,int8
+        use forcad_rgbe, only: read_rgbe,valid_radiance
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        character(*),intent(in) :: path
+        character(*),parameter :: lf=achar(10),header='#?RADIANCE'//lf//'FORMAT=32-bit_rle_rgbe'//lf//lf
+        real(real32),allocatable :: pixels(:,:,:)
+        character(:),allocatable :: error
+        integer :: unit
+        logical :: ok
+
+        open(newunit=unit,file=path,status='replace',action='write',access='stream',form='unformatted')
+        write(unit)header//'-Y 1 +X 8'//lf, int([2,2,0,8,-120,-64,8,1,2,3,4,5,6,7,8,-120,0,-120,-126],int8)
+        close(unit)
+        call read_rgbe(path,pixels,error)
+        ok=len(error)==0.and.allocated(pixels)
+        if(ok)ok=valid_radiance(pixels).and.all(shape(pixels)==[3,8,1])
+        if(ok)ok=all(pixels(1,:,1)==192.5_real32/64).and.pixels(2,8,1)==8.5_real32/64
+        call ut%test(ti)%check(name='RGBE decodes mixed literal and repeated channels above display white', &
+            group='forcad_rgbe',res=ok,expected=.true.)
+        ti=ti+1
+        open(newunit=unit,file=path,status='replace',action='write',access='stream',form='unformatted')
+        write(unit)header//'+Y 1 -X 2'//achar(13)//lf,int([0,0,0,0,-64,0,0,-126],int8)
+        close(unit)
+        call read_rgbe(path,pixels,error)
+        ok=len(error)==0.and.allocated(pixels)
+        if(ok)ok=pixels(1,1,1)>3.and.all(pixels(:,2,1)==0)
+        call ut%test(ti)%check(name='Flat RGBE honors reversed scanlines and black pixels',group='forcad_rgbe', &
+            res=ok,expected=.true.)
+        ti=ti+1
+        open(newunit=unit,file=path,status='replace',action='write',access='stream',form='unformatted')
+        write(unit)header//'-Y 1 +X 8'//lf,int([2,2,0,8,8,1,2],int8)
+        close(unit)
+        call read_rgbe(path,pixels,error)
+        ok=len(error)>0.and..not.allocated(pixels)
+        open(newunit=unit,file=path,status='replace',action='write',access='stream',form='unformatted')
+        write(unit)header//'-Y 1 +X 8'//lf,int([2,2,0,8,-119,0],int8)
+        close(unit)
+        call read_rgbe(path,pixels,error)
+        ok=ok.and.len(error)>0.and..not.allocated(pixels)
+        open(newunit=unit,file=path,status='replace',action='write',access='stream',form='unformatted')
+        write(unit)header//'-Y 8192 +X 8192'//lf
+        close(unit)
+        call read_rgbe(path,pixels,error)
+        call ut%test(ti)%check(name='Truncated, overrun and oversized HDR images leave no partial pixels', &
+            group='forcad_rgbe',res=ok.and.len(error)>0.and..not.allocated(pixels),expected=.true.)
+        ti=ti+1
+        open(newunit=unit,file=path,status='old')
+        close(unit,status='delete')
+    end subroutine
+
+    subroutine check_sky_shading(ut,ti)
+        use forcad_environment, only: environment_cache,environment_settings,prepare_environment
+        use forcad_raster, only: grid_lighting,shade_grid_colors,environment_row
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(environment_cache),target :: sky
+        type(environment_settings) :: settings
+        type(grid_lighting) :: lighting
+        real(real64) :: grid(3,4)
+        real(real64),allocatable :: reference(:,:),colors(:,:)
+        integer(int32) :: row(4)
+        logical :: ok
+
+        grid(1,:)=[0,1,0,1]
+        grid(2,:)=[0,0,1,1]
+        grid(3,:)=0
+        lighting=grid_lighting(1.0_real64,[255,255,255]*1.0_real64,grid(:,1),0.0_real64)
+        lighting%light%hdr=.true.
+        call shade_grid_colors(grid,[2,2],lighting,reference)
+        settings%enabled=.true.
+        settings%background=.true.
+        settings%zenith=[2,0,0]
+        settings%ground=[0,0,1]
+        call prepare_environment(settings,sky,ok)
+        lighting%environment=>sky
+        call shade_grid_colors(grid,[2,2],lighting,colors)
+        call environment_row(sky,lighting%camera,lighting%light,1,row)
+        call ut%test(ti)%check(name='Orthographic sky looks down the camera axis and does not light a face by itself', &
+            group='forcad_environment',res=ok.and.all(colors==reference).and.all(row==int(z'ff0000ff',int32)),expected=.true.)
+        ti=ti+1
+        settings%background=.false.
+        settings%diffuse=.true.
+        call prepare_environment(settings,sky,ok)
+        call shade_grid_colors(grid,[2,2],lighting,colors)
+        call ut%test(ti)%check(name='Hidden sky can light a face from the opposite direction to the background', &
+            group='forcad_environment',res=ok.and.all(colors(1,:)>reference(1,:)).and.all(colors(3,:)==reference(3,:)), &
+            expected=.true.)
+        ti=ti+1
+        settings%diffuse=.false.
+        settings%specular=.true.
+        call prepare_environment(settings,sky,ok)
+        lighting%roughness=0
+        nullify(lighting%environment)
+        call shade_grid_colors(grid,[2,2],lighting,reference)
+        lighting%environment=>sky
+        call shade_grid_colors(grid,[2,2],lighting,colors)
+        call ut%test(ti)%check(name='Hidden sky can reflect with the material Fresnel response and no diffuse light', &
+            group='forcad_environment',res=ok.and.all(abs(colors(1,:)-reference(1,:)-0.08_real64)<1e-10_real64).and. &
+            all(colors(2:,:)==reference(2:,:)),expected=.true.)
+        ti=ti+1
+    end subroutine
+
+    subroutine check_environment(ut,ti)
+        use, intrinsic :: iso_fortran_env, only: real32,int64
+        use forcad_environment, only: environment_cache,environment_settings,prepare_environment
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(environment_cache) :: cache
+        type(environment_settings) :: settings
+        real(real64),parameter :: x(3)=[1,0,0],y(3)=[0,1,0],z(3)=[0,0,1],tol=1.0e-6_real64
+        real(real64) :: direct(3),rough(3),diffuse(3)
+        real(real32) :: pixels(3,128,64)
+        integer(int64) :: generation
+        logical :: ok,small_disc
+
+        settings%enabled=.true.
+        settings%zenith=[3,6,9]
+        call prepare_environment(settings,cache,ok)
+        call ut%test(ti)%check(name='Lambert sky integration preserves the zenith gradient',group='forcad_environment', &
+            res=ok.and.maxval(abs(cache%irradiance(z)-[2,4,6]))<tol.and.maxval(abs(cache%irradiance(-z)))<tol,expected=.true.)
+        ti=ti+1
+
+        settings%zenith=0
+        settings%sun=.true.
+        settings%direction=2*x
+        settings%diameter=0.5_real64
+        settings%sun_intensity=100000
+        settings%rotation=90
+        call prepare_environment(settings,cache,ok)
+        direct=cache%sky(y)
+        diffuse=cache%irradiance(y)
+        small_disc=ok.and.all(direct>99999).and.all(diffuse>1.90_real64).and.all(diffuse<1.91_real64).and. &
+            maxval(abs(cache%sky(x)))<tol.and.all(cache%irradiance(x)>0)
+        settings%diameter=180
+        call prepare_environment(settings,cache,ok)
+        call ut%test(ti)%check(name='A rotating solar disc retains energy across the horizon',group='forcad_environment', &
+            res=ok.and.small_disc.and.maxval(abs(cache%irradiance(x)-50000))<tol,expected=.true.)
+        ti=ti+1
+
+        settings%external_sun=.true.
+        call prepare_environment(settings,cache,ok)
+        call ut%test(ti)%check(name='Explicit sunlight keeps the visible disc without duplicate lighting', &
+            group='forcad_environment',res=ok.and.all(cache%sky(y)>99999).and.maxval(abs(cache%irradiance(y)))<tol.and. &
+            maxval(abs(cache%reflection(y,0.0_real64)))<tol,expected=.true.)
+        ti=ti+1
+
+        settings=environment_settings(enabled=.true.,intensity=2.0_real64)
+        pixels=4.0_real32
+        call prepare_environment(settings,cache,ok,pixels(:,:1,:1),1_int64)
+        call ut%test(ti)%check(name='Constant HDR radiance is preserved across roughness and poles',group='forcad_environment', &
+            res=ok.and.maxval(abs(cache%sky(-z)-8))<tol.and.maxval(abs(cache%irradiance(x)-8))<tol.and. &
+            maxval(abs(cache%reflection(z,0.35_real64)-8))<tol,expected=.true.)
+        ti=ti+1
+
+        pixels=0.0_real32
+        pixels(:,59:70,27:38)=20.0_real32
+        pixels(:,1,:)=2.0_real32
+        pixels(:,2:10,1)=3.0_real32
+        call prepare_environment(settings,cache,ok,pixels,2_int64)
+        generation=cache%generation
+        direct=cache%reflection(x,0.0_real64)
+        rough=cache%reflection(x,0.5_real64)
+        diffuse=cache%irradiance(x)
+        call ut%test(ti)%check(name='A bright lobe broadens with roughness and lights the facing hemisphere', &
+            group='forcad_environment',res=ok.and.all(direct>rough).and.all(rough>diffuse).and.all(diffuse>0).and. &
+            all(diffuse>cache%irradiance(-x)),expected=.true.)
+        ti=ti+1
+
+        call ut%test(ti)%check(name='Panorama wraps at the meridian and converges at the pole',group='forcad_environment', &
+            res=maxval(abs(cache%sky(-x+1.0e-10_real64*y)-cache%sky(-x-1.0e-10_real64*y)))<tol.and. &
+            maxval(abs(cache%sky(z+1.0e-10_real64*x)-cache%sky(z-1.0e-10_real64*x)))<tol,expected=.true.)
+        ti=ti+1
+
+        settings%rotation=90
+        settings%intensity=1
+        settings%background=.true.
+        call prepare_environment(settings,cache,ok,pixels,2_int64)
+        call ut%test(ti)%check(name='Rotation, gain and background visibility reuse filtered radiance', &
+            group='forcad_environment',res=ok.and.cache%generation==generation.and.maxval(abs(cache%sky(y)-direct/2))<tol.and. &
+            maxval(abs(cache%irradiance(y)-diffuse/2))<tol,expected=.true.)
+        ti=ti+1
+
+        pixels(1,1,1)=-1.0_real32
+        call prepare_environment(settings,cache,ok,pixels,3_int64)
+        call ut%test(ti)%check(name='Invalid replacement preserves the previous environment',group='forcad_environment', &
+            res=.not.ok.and.cache%generation==generation.and.cache%bytes()>0,expected=.true.)
+        ti=ti+1
+
+        settings%enabled=.false.
+        call prepare_environment(settings,cache,ok)
+        call ut%test(ti)%check(name='Disabling the environment releases all cached pixels',group='forcad_environment', &
+            res=ok.and.cache%bytes()==0,expected=.true.)
+        ti=ti+1
+    end subroutine check_environment
 
 end module forcad_test_raster

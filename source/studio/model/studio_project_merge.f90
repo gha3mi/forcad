@@ -2,7 +2,7 @@ module studio_project_merge
     use, intrinsic :: iso_c_binding, only: c_double
     use studio_forcad, only: rk, affine_transform_t, transform_patch
     use studio_document, only: studio_document_t, document_has_patch, document_mesh_count, document_mesh_valid, &
-        document_mesh_source_group, append_document_mesh, record_document_merge,record_document_properties
+        document_mesh_source_group, append_document_mesh, record_document_merge,commit_lights
     use studio_mesh, only: studio_mesh_t
     use studio_multipatch, only: multipatch_draft
     use studio_multipatch_collection, only: multipatch_collection, count_multipatches, restore_multipatch_definitions
@@ -11,7 +11,8 @@ module studio_project_merge
     use forcad, only: coordinate_frame
     use studio_scene, only: texture_anchor_frame
     use studio_textures, only: texture_exists,texture_count,copy_texture,truncate_textures
-    use studio_lights, only: light_set,light_count,import_lights
+    use studio_lights, only: light_set,light_count,import_lights,move_lights,uses_environment,environment_image, &
+        move_panorama,stamp_panorama
     use studio_materials, only: material_slots,import_materials,valid_links,scaled_mapping
     use studio_property_stream, only: appearance_fields
     use studio_selection, only: selection_target_t, selection_patch, selection_control, selection_assembly, selection_mesh
@@ -38,6 +39,7 @@ contains
         type(selection_target_t),allocatable,intent(out),optional :: added(:)
         type(merge_targets) :: targets
         type(light_set) :: lights
+        type(environment_image) :: image
         type(multipatch_collection) :: assemblies
         type(studio_mesh_t),allocatable :: meshes(:)
         integer,allocatable :: patch_ids(:,:),assembly_ids(:),texture_ids(:)
@@ -45,7 +47,8 @@ contains
         type(coordinate_frame),allocatable :: fixed(:)
         integer :: prior_assemblies,prior_meshes,i,rank
         real(c_double) :: scale
-        logical :: was_framed
+        logical :: was_framed,environment
+        integer :: status
         character(:),allocatable :: operation,detail
 
         merged=.false.
@@ -57,19 +60,36 @@ contains
         scale=display_length(1.0_c_double,source%model_unit,destination%model_unit)
         ! Import project lighting only for a whole file. Clipboard geometry
         ! must never replace or duplicate the lighting of the destination.
-        if(.not.present(selection).and.light_count(source%scene%lights)>0)then
+        environment=.not.present(selection).and.uses_environment(source%scene%lights).and. &
+            .not.uses_environment(destination%scene%lights)
+        if(.not.present(selection).and.(light_count(source%scene%lights)>0.or.environment))then
             lights=destination%scene%lights
             call import_lights(lights,source%scene%lights,source%frames,scale,destination%model_unit,message)
             if(len(message)>0)return
-            if(.not.any(targets%patches))then
-                merged=record_document_properties(destination,'Import lights',lights=.true.)
-                if(merged)then
-                    call move_alloc(lights%items,destination%scene%lights%items)
-                else
-                    message='Could not record the imported lights for Undo.'
+            if(environment)then
+                ! Transfer evaluated values. The receiving project may already
+                ! have unrelated parameters with exactly the same names.
+                lights%environment=source%scene%lights%environment
+                lights%environment%expression=''
+                if(source%scene%lights%asset/=0)then
+                    message='Cannot transfer the project panorama.'
+                    if(.not.allocated(source%scene%radiance%pixels))return
+                    allocate(image%pixels,source=source%scene%radiance%pixels,stat=status)
+                    if(status/=0)return
+                    if(destination%scene%radiance%last_id==huge(0))return
+                    call stamp_panorama(image,destination%scene%radiance%last_id+1)
+                    lights%asset=image%id
+                    if(lights%environment%image/=0)lights%environment%image=image%id
+                    message=''
                 end if
+            end if
+            if(.not.any(targets%patches))then
+                merged=commit_lights(destination,lights,message,image=image)
                 return
             end if
+        else if(.not.any(targets%patches))then
+            message='The destination already has an environment.'
+            return
         end if
         operation='Project import'
         if(present(selection))operation='Paste'
@@ -104,8 +124,9 @@ contains
             call append_document_mesh(destination,meshes(i))
         end do
         if(size(meshes)>0)destination%mesh_generation=destination%mesh_generation+1
-        call record_document_merge(destination,prior_assemblies,prior_meshes,operation)
-        if(allocated(lights%items))call move_alloc(lights%items,destination%scene%lights%items)
+        call record_document_merge(destination,prior_assemblies,prior_meshes,operation,environment)
+        if(allocated(lights%items))call move_lights(lights,destination%scene%lights)
+        if(environment)call move_panorama(image,destination%scene%radiance)
         was_framed=destination%scene%framed
         call refresh_studio_scene(destination%scene,catalog=destination%patches)
         call restore_transferred_appearance(destination,source,patch_ids,used,texture_ids,scale,fixed)
@@ -187,7 +208,8 @@ contains
             end associate
         end do
         message='There are no objects to transfer.'
-        if(any(targets%patches).or.(.not.present(selection).and.light_count(source%scene%lights)>0))message=''
+        if(any(targets%patches).or.(.not.present(selection).and. &
+            (light_count(source%scene%lights)>0.or.uses_environment(source%scene%lights))))message=''
     end subroutine collect_merge_targets
 
     subroutine stage_patches(patches,source,selected,scale,patch_ids,message,operation)

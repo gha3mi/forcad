@@ -1804,6 +1804,33 @@ contains
                 call check('Removing the last light is reversible without resampling the solid',ok.and.light_count(lights)==1.and. &
                     document_undo_stamp(w%document)==before.and.w%document%scene%catalog(3)%entries(box)%revision==revision)
                 call invoke_command(w,redo_patch_command)
+                before=document_undo_stamp(w%document)
+                call m%mode%setCurrentText('Environment')
+                call QApplication_processEvents()
+                call check('Environment controls fit the compact row and open without edits',m%pages(10)%isVisible().and. &
+                    m%sky_flags(4)%isVisible().and.m%sky_flags(4)%x()+m%sky_flags(4)%width()<=m%pages(10)%width().and. &
+                    document_undo_stamp(w%document)==before)
+                call m%sky_group%setCurrentText('Zenith')
+                call m%sky_field(3)%setText('=1/2')
+                call key(m%sky_field(3),Qt_Key_Return)
+                call check('Linear sky blue accepts a parameter expression',lights%environment%expression(6)=='1/2'.and. &
+                    abs(lights%environment%value%zenith(3)-0.5_rk)<1e-10_rk.and.m%sky_field(3)%text()=='=1/2')
+                call m%sky_group%setCurrentText('Sun disc')
+                call m%sky_field(1)%setText('181')
+                call key(m%sky_field(1),Qt_Key_Return)
+                call check('An invalid solar diameter restores its prior value',m%sky_field(1)%text()=='0'.and. &
+                    lights%environment%value%diameter==0)
+                call m%sky_group%setCurrentText('Contributions')
+                call m%sky_flags(3)%click()
+                call m%sky_flags(1)%click()
+                ok=lights%environment%value%enabled.and.lights%environment%value%diffuse.and. &
+                    .not.lights%environment%value%background.and..not.lights%environment%value%specular
+                call invoke_command(w,undo_patch_command)
+                ok=ok.and..not.m%sky_flags(1)%isChecked().and.m%sky_flags(3)%isChecked()
+                call invoke_command(w,undo_patch_command)
+                call invoke_command(w,undo_patch_command)
+                call check('Independent contributions undo one change at a time',ok.and. &
+                    document_undo_stamp(w%document)==before.and.lights%environment%expression(6)=='')
             end associate
             call select_patch(box,3)
         end subroutine

@@ -134,6 +134,11 @@ contains
                 effect%summary='Unchanged'//sep//target
             end if
         case('set_light_source')
+            if(args%stringValue('action')=='environment')then
+                effect%summary='Updated project environment'
+                if(.not.result%boolValue('changed'))effect%summary='Unchanged project environment'
+                return
+            end if
             effect%summary=words(args%stringValue('action'))//' light'//sep//result%stringValue('name')
             if(.not.result%boolValue('changed'))effect%summary='Unchanged'//sep//result%stringValue('name')
         case('set_material')
@@ -432,12 +437,20 @@ contains
     end function
 
     function source_summary(s,args) result(text)
-        use studio_lights,only: light_fields,light_slots
+        use studio_lights,only: light_fields,light_slots,environment_fields
         type(studio_t),intent(in) :: s
         type(QJsonObject),intent(in) :: args
         character(:),allocatable :: text
         integer :: i,id
 
+        if(args%stringValue('action')=='environment')then
+            text='Project environment'//field(args,'image')//field(args,'enabled')//field(args,'background')// &
+                field(args,'diffuse')//field(args,'specular')//field(args,'sun')//field(args,'external_sun')
+            do i=1,size(environment_fields)
+                if(args%contains(trim(environment_fields(i))))text=text//field(args,trim(environment_fields(i)))
+            end do
+            return
+        end if
         text=words(args%stringValue('action'))//' light'
         id=args%intValue('id')
         if(id>0.and.id<=light_slots(s%document%scene%lights))then

@@ -162,6 +162,7 @@ module studio_ui
     public :: show_workspace_copies
     public :: generate_workspace_mesh
     public :: selected_mesh_section_frame
+    public :: set_workspace_environment
     public :: set_workspace_lighting,set_workspace_source,set_workspace_texture,import_workspace_texture
     public :: set_workspace_material,select_workspace_mesh_cell,set_workspace_mesh_view,set_workspace_mesh_section,has_visible_meshes
     public :: set_patch_visibility,set_mesh_visibility,rename_project_patch,set_parameter_probe
@@ -1327,6 +1328,16 @@ module studio_ui
             logical,intent(in) :: remove
             character(:),allocatable,intent(out) :: error
             logical,intent(in),optional :: validate_only
+        end subroutine
+
+        module subroutine set_workspace_environment(s,item,error,validate_only,path,remove_image)
+            use studio_lights, only: environment_definition
+            implicit none(type,external)
+            type(studio_t),intent(inout) :: s
+            type(environment_definition),intent(in) :: item
+            character(:),allocatable,intent(out) :: error
+            logical,intent(in),optional :: validate_only,remove_image
+            character(*),intent(in),optional :: path
         end subroutine
 
         module subroutine build_light_controls(s)

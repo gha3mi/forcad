@@ -37,7 +37,8 @@ program studio_benchmark
     integer :: repeats,unit,width,height,status,patches(3),projection,stage_unit,source_count,area_samples
     integer(int64) :: rate,peak
     logical :: started,shadows,mesh_visible,field,patch_local,hdr,perspective
-    character(:),allocatable :: light
+    logical :: sky
+    character(:),allocatable :: light,panorama
 
     started=.false.
     call options()
@@ -62,6 +63,7 @@ program studio_benchmark
     if(len(error)>0)call fail(error)
     if(projection>=0.or.len(light)>0)call apply_finish()
     if(hdr)scene%document%scene%light%hdr=.true.
+    if(sky.or.len(panorama)>0)call add_environment()
     if(source_count>0)call add_sources()
     scene%interactive_quality=.false.
     scene%viewport_quality=quality_presentation
@@ -107,6 +109,8 @@ contains
         light=''
         repeats=3
         source_count=0
+        sky=.false.
+        panorama=''
         shadows=.false.
         area_samples=0
         csv=''
@@ -120,13 +124,14 @@ contains
                     '                 [--csv NEW_FILE] [--stages NEW_FILE] [--capture NEW_DIRECTORY]', &
                     '                 [--texture uv|planar|cylindrical|spherical|box|triplanar|uvw]', &
                     '                 [--field] [--patch-local] [--light camera|point] [--lights N] [--hdr] [--perspective]', &
-                    '                 [--shadows] [--area-samples 1..64]', &
+                    '                 [--shadows] [--area-samples 1..64] [--sky | --environment FILE.hdr]', &
                     'Defaults to Chess, both views, three measured passes after warm-up.', &
                     'Stage CSV reports wall times and separate band_* totals summed across concurrent workers.'
                 stop
             end if
-            if(key=='--shadows')then
-                shadows=.true.
+            if(key=='--shadows'.or.key=='--sky')then
+                if(key=='--sky')sky=.true.
+                if(key=='--shadows')shadows=.true.
                 i=i+1
                 cycle
             end if
@@ -142,6 +147,8 @@ contains
             value=argument(i+1)
             if(len(value)==0.or.index(value,'--')==1)error stop 'Missing option value'
             select case(key)
+            case('--environment')
+                panorama=value
             case('--project')
                 project=value
             case('--area-samples')
@@ -180,6 +187,7 @@ contains
             end select
             i=i+2
         end do
+        if(sky.and.len(panorama)>0)error stop 'Choose either --sky or --environment'
         if(shadows)source_count=max(source_count,1)
         if(projection==projection_uvw)field=.true.
         if(len(stages)>0.and.stages==csv)error stop 'Choose separate files for --stages and --csv'
@@ -272,6 +280,37 @@ contains
         end associate
     end subroutine apply_finish
 
+    subroutine add_environment()
+        use studio_lights,only: environment_definition
+        use studio_document,only: edit_environment
+        type(environment_definition) :: item
+        logical :: changed
+
+        associate(env=>item%value)
+            env%enabled=.true.
+            env%background=.true.
+            env%specular=.true.
+            env%diffuse=.true.
+            if(sky)then
+                env%horizon=[0.6_dp,0.8_dp,1.1_dp]
+                env%zenith=[0.05_dp,0.18_dp,0.6_dp]
+                env%ground=[0.04_dp,0.025_dp,0.02_dp]
+                env%rotation=15
+                env%sun=.true.
+                env%direction=[-1,2,1]
+                env%diameter=10
+                env%sun_intensity=12
+            end if
+        end associate
+        if(sky)then
+            changed=edit_environment(scene%document,item,error)
+        else
+            changed=edit_environment(scene%document,item,error,path=panorama)
+        end if
+        if(len(error)>0)call fail(error)
+        if(changed)call scene%surface%setProperty('studioSceneNeedsPaint',1)
+    end subroutine
+
     ! Scale the emitters with the model and hold their total power constant.
     ! Only this temporary document is modified. Installation is outside all timings.
     subroutine add_sources()
@@ -323,6 +362,8 @@ contains
         else if(source_count>0)then
             project_name=project_name//' [+'//integer_text(source_count)//' point sources]'
         end if
+        if(sky)project_name=project_name//' [sky]'
+        if(len(panorama)>0)project_name=project_name//' [panorama]'
         if(shadows)project_name=project_name//' [shadows]'
         if(perspective)project_name=project_name//' [perspective]'
         if(field)project_name=project_name//' [field]'
@@ -443,6 +484,13 @@ contains
             call QThread_msleep(5)
         end do
         if(scene%viewport_frame%isNull())call fail('No viewport frame')
+        if(sky.or.len(panorama)>0)then
+            if(.not.allocated(scene%display_cache%lights))call fail('No environment lighting')
+            associate(cache=>scene%display_cache%lights)
+                if(cache%sky_failed.or..not.allocated(cache%environment))call fail('Environment preparation failed')
+                if(len(panorama)>0.and.cache%environment%generation/=1)call fail('Panorama filter was rebuilt')
+            end associate
+        end if
         if(shadows)then
             if(.not.allocated(scene%display_cache%lights))call fail('No prepared lighting')
             associate(cache=>scene%display_cache%lights)

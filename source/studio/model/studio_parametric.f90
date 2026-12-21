@@ -6,7 +6,7 @@ module studio_parametric
         tube_shape,revolve_operation
     use studio_dimensions, only: resolve_fields,add_parameter,rename_parameter,delete_parameter,take_design_error
     use studio_document, only: studio_document_t,publish_changes
-    use studio_lights, only: light_set,driven_lights,same_lights,resolve_lights
+    use studio_lights, only: light_set,move_lights,driven_lights,same_lights,resolve_lights
     use studio_materials, only: material_library,material_slots,resolve_materials,material_is_driven
     use studio_textures, only: texture_count,truncate_textures
     use studio_scene, only: studio_material_replay,push_material_edit,release_unused_textures
@@ -286,7 +286,7 @@ contains
                 return
             end if
             if(materials)call move_alloc(pending%items,library%items)
-            if(allocated(before%lights))call move_alloc(sources%items,document%scene%lights%items)
+            if(allocated(before%lights))call move_lights(sources,document%scene%lights)
             if(linked.or.allocated(before%lights))then
                 previous%stamp=single_patch_undo_stamp(document%patches)
                 call push_material_edit(document%scene,previous)

@@ -102,7 +102,7 @@ module studio_mcp_schema
     character(*), parameter :: tool_inspect_view = &
         '{"name":"inspect_view","description":"Read the exact camera, transform pivot, drawable viewport bounds, ribbon tab, panel '// &
         'visibility, Scene search, lighting and display options. Read lighting.sources with zero-based light_offset and '// &
-        'light_limit (default 16). Pixel positions are relative to the canvas.",'// &
+        'light_limit (default 16). See lighting.environment for sky settings. Pixel positions are relative to the canvas.",'// &
         '"inputSchema":{"type":"object","properties":{"light_offset":{"type":"integer","minimum":0,"maximum":2147483647},'// &
         '"light_limit":{"type":"integer","minimum":1,"maximum":128}},"required":[],"additionalProperties":false},'// &
         '"annotations":{"openWorldHint":false,"readOnlyHint":true}}'
@@ -935,7 +935,7 @@ module studio_mcp_schema
 contains
 
     function light_source_schema() result(schema)
-        use studio_lights,only: light_fields,shadow_masks
+        use studio_lights,only: light_fields,shadow_masks,environment_fields
         character(:),allocatable :: schema,mask
         integer :: i
 
@@ -944,7 +944,7 @@ contains
             mask=mask//',"'//trim(shadow_masks(i))//'"'
         end do
         mask=mask//']}'
-        schema='{"name":"set_light_source","description":"Create, edit or remove one project light in one Undo step. '// &
+        schema='{"name":"set_light_source","description":"Edit one project light or the environment in one Undo. '// &
             'Inspect IDs with inspect_view. Create needs name and kind. Edit and remove need id. Supply numbers or '// &
             'parameter expressions. Position x/y/z, width (disk diameter), height and cutoff use model units. '// &
             'Cutoff 0 keeps inverse-square falloff unbounded. dx/dy/dz is the emitted direction. up_x/up_y/up_z orient '// &
@@ -952,9 +952,18 @@ contains
             '(1000 to 40000, 0 selects RGB). Intensity in lux for directional, cd for point and spot, cd/m² for area. '// &
             'Enable shadows per light. For area lights use samples for quality and size for softness. '// &
             'Select casters and receivers by object type. Tolerance is a model length (0 for automatic). '// &
-            'Choose frame by name (World or a named frame) or camera_relative=true (right, down, toward viewer).",'// &
+            'Choose frame by name (World or a named frame) or camera_relative=true (right, down, toward viewer). '// &
+            'For action environment omit id. Set enabled, background, diffuse and specular independently. '// &
+            'Use intensity for gain and rotation in degrees around world Z. Choose image 0 for procedural sky or '// &
+            'inspect_view lighting.environment.available_image for the imported panorama. For procedural sky set '// &
+            'horizon_r/g/b, zenith_r/g/b, ground_r/g/b as linear radiance. Sun uses sun=true, dx/dy/dz toward '// &
+            'the sun before rotation, diameter in degrees and sun_intensity. external_sun=true keeps the disc '// &
+            'visible without lighting when a separate source represents it.",'// &
             '"inputSchema":{"type":"object","required":["action"],"additionalProperties":false,"properties":{'// &
-            '"action":{"type":"string","enum":["create","edit","remove"]},'// &
+            '"action":{"type":"string","enum":["create","edit","remove","environment"]},'// &
+            '"enabled":{"type":"boolean"},"background":{"type":"boolean"},"diffuse":{"type":"boolean"},'// &
+            '"specular":{"type":"boolean"},"sun":{"type":"boolean"},"external_sun":{"type":"boolean"},'// &
+            '"image":{"type":"integer","minimum":0,"maximum":2147483647},'// &
             '"id":{"type":"integer","minimum":1,"maximum":2147483647},'// &
             '"name":{"type":"string","minLength":1,"maxLength":64},'// &
             '"kind":{"type":"string","enum":["directional","point","spot","rectangle","disk"]},'// &
@@ -964,6 +973,11 @@ contains
         do i=1,size(light_fields)
             schema=schema//',"'//trim(light_fields(i))//'":{"oneOf":[{"type":"number"},'// &
                 '{"type":"string","minLength":1,"maxLength":256}],"description":"Use a number or a parameter expression."}'
+        end do
+        do i=1,size(environment_fields)
+            if(any(environment_fields(i)==light_fields))cycle
+            schema=schema//',"'//trim(environment_fields(i))//'":{"oneOf":[{"type":"number"},'// &
+                '{"type":"string","minLength":1,"maxLength":256}]}'
         end do
         schema=schema//'},"not":{"required":["frame","camera_relative"]},"allOf":['// &
             '{"if":{"properties":{"action":{"enum":["create"]}}},"then":{"required":["name","kind"],"not":{"required":["id"]}}},'// &

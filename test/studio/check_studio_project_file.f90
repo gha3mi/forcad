@@ -251,7 +251,161 @@ contains
             ti=ti+1
         end associate
         call check_light_sources(ut,ti,project)
+        call check_environment(ut,ti,project)
     end subroutine run_studio_project_file_tests
+
+    subroutine check_environment(ut,ti,project)
+        use, intrinsic :: iso_fortran_env, only: int8,int64,real32
+        use studio_lights, only: environment_definition,same_lights,uses_environment,light_definition
+        use studio_document, only: edit_environment,edit_light_source
+        use studio_project_merge, only: merge_studio_document
+        use studio_edit_history, only: document_undo_stamp,undo_document_edit,redo_document_edit,document_undo_result_t
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        character(*),intent(in) :: project
+        type(studio_document_t) :: doc,loaded,target
+        type(document_undo_result_t) :: undo
+        type(environment_definition) :: sky
+        type(light_definition) :: lamp
+        integer(int64) :: before,revision
+        integer :: driver,rank,id,unit,version,bytes,pos
+        character(len('ForCAD Studio project')) :: signature
+        character(:),allocatable :: error,path,records
+        character(24) :: samples
+        logical :: changed
+
+        call reset_project_document(doc,.false.)
+        doc%model_unit=unit_mm
+        call construct_studio_primitive(box_shape,'Subject',[0.0_rk,0.0_rk,0.0_rk], &
+            [2.0_rk,3.0_rk,4.0_rk],rank,id,error,doc%patches)
+        if(len(error)>0)error stop error
+        driver=0
+        call manage_parameter(doc,'create',driver,'Span','25 mm','length',unit_mm,changed,error)
+        if(.not.changed)error stop error
+        before=document_undo_stamp(doc)
+        sky%value%enabled=.true.
+        sky%value%background=.true.
+        sky%value%specular=.true.
+        sky%value%sun=.true.
+        sky%value%external_sun=.true.
+        sky%value%zenith=[1,2,3]
+        sky%expression(13)='pi / 12 * 1 rad'
+        sky%expression(15)='Span / (5 mm)'
+        changed=edit_environment(doc,sky,error,validate_only=.true.)
+        call ut%test(ti)%check(name='Sky validation leaves a new project without an environment',group='studio_project_file', &
+            res=changed.and..not.uses_environment(doc%scene%lights).and.document_undo_stamp(doc)==before,expected=.true.)
+        ti=ti+1
+        changed=edit_environment(doc,sky,error)
+        if(.not.changed)error stop error
+        associate(v=>doc%scene%lights%environment%value)
+            call ut%test(ti)%check(name='Sky expressions resolve angle and dimensionless quantities',group='studio_project_file', &
+                res=abs(v%diameter-15)<1e-10_rk.and.abs(v%intensity-5)<1e-10_rk,expected=.true.)
+            ti=ti+1
+        end associate
+        before=document_undo_stamp(doc)
+        sky%expression(16)='Span'
+        changed=edit_environment(doc,sky,error)
+        call ut%test(ti)%check(name='A length cannot drive sky rotation',group='studio_project_file', &
+            res=.not.changed.and.index(error,'rotation')>0.and.document_undo_stamp(doc)==before,expected=.true.)
+        ti=ti+1
+        call manage_parameter(doc,'rename',driver,'Extent','','',unit_mm,changed,error)
+        call ut%test(ti)%check(name='Parameter rename updates sky references',group='studio_project_file', &
+            res=changed.and.doc%scene%lights%environment%expression(15)=='Extent / (5 mm)',expected=.true.)
+        ti=ti+1
+        before=document_undo_stamp(doc)
+        call manage_parameter(doc,'set',driver,'','30 mm','length',unit_mm,changed,error)
+        if(.not.changed)error stop error
+        changed=abs(doc%scene%lights%environment%value%intensity-6)<1e-10_rk
+        call undo_document_edit(doc,undo)
+        call ut%test(ti)%check(name='One Undo restores the parameter and sky intensity',group='studio_project_file', &
+            res=changed.and.undo%changed.and.document_undo_stamp(doc)==before.and. &
+            abs(doc%scene%lights%environment%value%intensity-5)<1e-10_rk,expected=.true.)
+        ti=ti+1
+        path=project//'.hdr'
+        open(newunit=unit,file=path,status='replace',form='unformatted',access='stream')
+        write(unit)'#?RADIANCE',new_line(' '),'# private marker',new_line(' '),'FORMAT=32-bit_rle_rgbe', &
+            new_line(' '),new_line(' '),'-Y 1 +X 2',new_line(' '),int([96,64,32,-125,32,64,96,-124],int8)
+        close(unit)
+        sky=doc%scene%lights%environment
+        changed=edit_environment(doc,sky,error,path=path)
+        if(.not.changed)error stop error
+        open(newunit=unit,file=path,status='old')
+        close(unit,status='delete')
+        associate(image=>doc%scene%radiance)
+            revision=image%revision
+            call ut%test(ti)%check(name='Panorama samples retain values above display white',group='studio_project_file', &
+                res=image%id>0.and.image%id==doc%scene%lights%environment%image.and.maxval(image%pixels)>1,expected=.true.)
+            ti=ti+1
+        end associate
+        sky=doc%scene%lights%environment
+        sky%value%rotation=37
+        changed=edit_environment(doc,sky,error)
+        if(.not.changed)error stop error
+        lamp%name='Panel'
+        changed=edit_light_source(doc,0,lamp,.false.,error)
+        call ut%test(ti)%check(name='Rotation and new lights reuse the panorama',group='studio_project_file', &
+            res=changed.and.revision==doc%scene%radiance%revision.and.doc%scene%lights%environment%value%rotation==37, &
+            expected=.true.)
+        ti=ti+1
+        before=document_undo_stamp(doc)
+        changed=edit_environment(doc,sky,error,path=path)
+        call ut%test(ti)%check(name='Failed import leaves the panorama and Undo history intact',group='studio_project_file', &
+            res=.not.changed.and.len(error)>0.and.document_undo_stamp(doc)==before.and.revision==doc%scene%radiance%revision, &
+            expected=.true.)
+        ti=ti+1
+        call save_project_document(doc,project,error,remember_path=.true.)
+        if(len(error)>0)error stop error
+        call open_project_document(loaded,project,error)
+        if(len(error)>0)error stop error
+        open(newunit=unit,file=project,status='old',access='stream',form='unformatted',action='readwrite')
+        read(unit) signature,version
+        inquire(unit,size=bytes)
+        allocate(character(bytes)::records)
+        read(unit,pos=1)records
+        samples=transfer(doc%scene%radiance%pixels,samples)
+        pos=index(records,samples)
+        if(pos==0)error stop 'Expected embedded linear panorama samples'
+        call ut%test(ti)%check(name='Format 16 embeds one panorama without its path or metadata',group='studio_project_file', &
+            res=version==16.and.index(records,path)==0.and.index(records,'private marker')==0.and. &
+            index(records,samples,back=.true.)==pos,expected=.true.)
+        ti=ti+1
+        call ut%test(ti)%check(name='Reopening restores the environment without the source file',group='studio_project_file', &
+            res=same_lights(loaded%scene%lights,doc%scene%lights).and..not.document_has_changes(loaded).and. &
+            all(loaded%scene%radiance%pixels==doc%scene%radiance%pixels),expected=.true.)
+        ti=ti+1
+        write(unit,pos=pos)-1.0_real32
+        close(unit)
+        revision=loaded%scene%radiance%revision
+        call open_project_document(loaded,project,error)
+        call ut%test(ti)%check(name='Negative HDR samples cannot replace the active scene',group='studio_project_file', &
+            res=len(error)>0.and.revision==loaded%scene%radiance%revision,expected=.true.)
+        ti=ti+1
+        changed=edit_environment(loaded,sky,error,remove_image=.true.)
+        if(.not.changed.or.allocated(loaded%scene%radiance%pixels))error stop 'Expected a removed panorama'
+        call undo_document_edit(loaded,undo)
+        call ut%test(ti)%check(name='Undo restores a removed panorama and saved state',group='studio_project_file', &
+            res=undo%changed.and..not.document_has_changes(loaded).and. &
+            all(loaded%scene%radiance%pixels==doc%scene%radiance%pixels),expected=.true.)
+        ti=ti+1
+        call reset_project_document(target,.false.)
+        changed=merge_studio_document(target,loaded,error)
+        if(.not.changed)error stop error
+        call ut%test(ti)%check(name='Project import transfers evaluated sky and linear pixels',group='studio_project_file', &
+            res=all(target%scene%lights%environment%expression=='').and. &
+            all(target%scene%radiance%pixels==doc%scene%radiance%pixels),expected=.true.)
+        ti=ti+1
+        call undo_document_edit(target,undo)
+        if(.not.undo%changed.or.uses_environment(target%scene%lights))error stop 'Expected environment Undo'
+        changed=redo_document_edit(target,error)
+        call ut%test(ti)%check(name='One Redo restores imported geometry and panorama',group='studio_project_file', &
+            res=changed.and.all(target%scene%radiance%pixels==doc%scene%radiance%pixels),expected=.true.)
+        ti=ti+1
+        revision=target%scene%radiance%revision
+        changed=merge_studio_document(target,loaded,error)
+        call ut%test(ti)%check(name='Import preserves an existing destination environment',group='studio_project_file', &
+            res=changed.and.revision==target%scene%radiance%revision,expected=.true.)
+        ti=ti+1
+    end subroutine
 
     subroutine check_light_sources(ut,ti,project)
         use, intrinsic :: iso_fortran_env, only: int64

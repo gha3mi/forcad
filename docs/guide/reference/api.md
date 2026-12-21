@@ -333,6 +333,57 @@ A successful `build` takes ownership of the array. Keep `scene` alive while shad
 
 See [Adjust project lighting](studio.html#adjust-project-lighting) for named frames and parameter expressions in ForCAD Studio.
 
+## Sample the environment
+
+The [Studio environment](studio.html#light-the-model-with-a-sky) uses world directions. The positive Z axis points up. This example compares the visible sky, the diffuse contribution and a reflection at 40% roughness. All three return linear RGB before exposure.
+
+```fortran
+program sample_sky
+    use iso_fortran_env, only: dp => real64
+    use forcad_environment, only: environment_cache, environment_settings, prepare_environment
+    implicit none
+    type(environment_settings) :: sky
+    type(environment_cache), target :: cache
+    real(dp), parameter :: up(3) = [0.0_dp,0.0_dp,1.0_dp]
+    logical :: ok
+
+    sky%enabled = .true.
+    sky%background = .true.
+    sky%diffuse = .true.
+    sky%specular = .true.
+    sky%horizon = [0.7_dp,0.8_dp,1.0_dp]
+    sky%zenith = [0.1_dp,0.3_dp,1.5_dp]
+    sky%ground = 0.1_dp
+    call prepare_environment(sky, cache, ok)
+    if (.not. ok) error stop "Invalid sky"
+    print *, cache%sky(up)
+    print *, cache%irradiance(up)
+    print *, cache%reflection(up, 0.4_dp)
+end program sample_sky
+```
+
+Supply unit vectors. The diffuse lookup returns irradiance divided by π. The reflection lookup takes the reflected viewing direction and roughness from 0 to 1. The lookups always return the field. The independent switches control which parts appear in the rendered image. Set `grid%environment => cache` in [the lighting example](#illuminate-a-surface-with-multiple-lights) and keep the cache alive while shading.
+
+To use a latitude–longitude [Radiance RGBE](https://radsite.lbl.gov/radiance/refer/Notes/picture_format.html) image, add these imports and declarations to the example.
+
+```fortran
+use iso_fortran_env, only: real32, int64
+use forcad_rgbe, only: read_rgbe
+! Place these declarations after implicit none.
+real(real32), allocatable :: pixels(:,:,:)
+character(:), allocatable :: error
+```
+
+Replace the call to `prepare_environment` with
+
+```fortran
+call read_rgbe("scene.hdr", pixels, error)
+if (len(error) > 0) error stop error
+call prepare_environment(sky, cache, ok, pixels, revision=1_int64)
+```
+
+The array has shape `(3, width, height)` in linear RGB. North is at the top. The central meridian is +X and longitude increases toward +Y. Use a unique revision for each image, including edits to the same array. Keep that revision when changing intensity or rotation to reuse filtered levels. Omitting it rebuilds the filters on every call. The working map is limited to 2048 × 1024. The project keeps the imported pixels at their original resolution.
+
 ## Redisplay a bright surface
 
 With `hdr=.true.`, `render_grid` accepts scene-linear `colors` instead of 0–255 display codes. A linear intensity of 1 represents reference white. Values above 1 survive texture filtering, blending and antialiasing. When using `lighting=`, set `lighting%light` to the same light as `display=` and supply the material base color in sRGB as usual.

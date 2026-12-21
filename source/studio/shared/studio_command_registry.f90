@@ -102,7 +102,7 @@ module studio_command_registry
         integer :: id
         character(64) :: key, label
         character(32) :: route
-        character(112) :: keywords=''
+        character(160) :: keywords=''
         character(18) :: shortcut=''
         integer :: min_dimension=0
         character(24) :: op=''
@@ -278,7 +278,8 @@ module studio_command_registry
         command_entry(color_command, 'display.color', 'Material', 'set_material', &
             'object appearance metallic roughness opacity rgb texture mapping', glyph=37), &
         command_entry(lighting_command, 'display.lighting', 'Lighting', 'set_light_source', &
-            'directional point spot rectangle disk exposure key hdr output color temperature white balance compression', glyph=icon_light), &
+            'directional point spot rectangle disk exposure key hdr output color temperature white balance compression '// &
+            'sky sun environment panorama reflection shadows', glyph=icon_light), &
         command_entry(translucent_command, 'display.translucency', 'Translucent', edit_action, 'material color opaque transparent', glyph=icon_translucent), &
         command_entry(project_isolate_command, 'display.isolate', 'Isolate selection', view_action, 'hide other objects visibility scene', glyph=icon_isolate), &
         command_entry(project_show_all_command, 'display.show-all', 'Show all objects', edit_action, 'reveal unhide geometry and meshes visibility scene', caption='Show all', glyph=31), &

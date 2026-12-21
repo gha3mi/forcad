@@ -20,6 +20,8 @@ To frame a screenshot, try “Switch to [perspective](../reference/studio.html#s
 
 To [cast shadows](../reference/studio.html#cast-shadows-from-a-project-light), try “Enable shadows on Panel with 8 samples. Let volumes cast shadows on surfaces and meshes.” Check the light name and both object groups before approval. Increase the panel size for softer edges or the sample count for smoother edges.
 
+After [importing an HDR panorama](../reference/studio.html#light-the-model-with-a-sky), try “Use the imported environment for diffuse light and reflections. Keep the workspace background and rotate the sky by 30°.” The Assistant selects the project image by ID. Inspection omits file paths and pixels, but screenshots can show the panorama.
+
 The key light is separate. Try “Place the point key at (10, 20, 50) mm in the working frame with a half-intensity range of 40 mm.” To include every shaded face and retain detail in bright areas, try “Enable [HDR sRGB](../reference/studio.html#adjust-hdr-output), set exposure to −1 stop and highlight compression to 0.4.”
 
 For a mirror or pattern, ask for a preview of the selected patches or assemblies. For example, “Preview six positions around this edge, including the original.” Check the axis, angle between positions and number of new objects before applying. One Undo removes all copies.

@@ -4,7 +4,8 @@ submodule(studio_ui) studio_ui_lighting
     use forcad_raster, only: raster_light
     use studio_scene, only: commit_studio_light
     use studio_lights, only: light_definition,light_slots,light_id,light_values,set_light_values,light_fields
-    use studio_document, only: edit_light_source
+    use studio_lights, only: environment_definition,environment_fields,environment_values,set_environment_values
+    use studio_document, only: edit_light_source,edit_environment
     use studio_tool_style, only: tool_field
     use studio_icons, only: icon_delete
     implicit none(type,external)
@@ -81,6 +82,7 @@ contains
 
         associate(m=>s%material)
             call build_sources(s)
+            call build_environment(s)
             row=material_row(m%pages(8))
             call row%setSpacing(3)
             m%light_type=QComboBox()
@@ -326,6 +328,8 @@ contains
             page=7+m%mode%currentIndex()
             if(page==7)then
                 call sync_sources(s)
+            else if(page==10)then
+                call sync_environment(s)
             else
                 call sync_light_controls(s)
             end if
@@ -334,6 +338,267 @@ contains
             end do
         end associate
     end procedure sync_lighting_page
+
+    module procedure set_workspace_environment
+        logical :: changed
+
+        error='Open a project to edit its environment.'
+        if(s%home_active)return
+        changed=edit_environment(s%document,item,error,validate_only,path,remove_image)
+        if(present(validate_only))then
+            if(validate_only)return
+        end if
+        if(.not.changed)return
+        call refresh_edit_actions(s)
+        call sync_project_title(s)
+        call s%surface%update()
+        call s%status%showMessage('Updated project environment',3500)
+    end procedure set_workspace_environment
+
+    subroutine build_environment(s)
+        type(studio_t),intent(inout),target :: s
+        character(*),parameter :: names(*)=[character(12)::'Enabled','Background','Diffuse','Specular','Sun','External sun']
+        character(*),parameter :: hints(*)=[character(110):: &
+            'Enable the project environment. Select at least one contribution and supply sky colors or a map.', &
+            'Show the environment behind geometry.', &
+            'Illuminate surfaces with diffuse sky light.', &
+            'Reflect the environment according to material roughness.', &
+            'Add a sun disc to the procedural sky. Set its direction, diameter and radiance.', &
+            'Keep the sun visible but omit its lighting when a separate source represents the sun.']
+        type(QHBoxLayout) :: row
+        integer :: i
+
+        associate(m=>s%material)
+            row=material_row(m%pages(10))
+            call row%setSpacing(4)
+            m%sky_group=QComboBox()
+            call m%sky_group%setAccessibleName('Environment properties')
+            call m%sky_group%setFixedWidth(134)
+            call m%sky_group%currentIndexChanged%connect(source_group_changed,s)
+            call row%addWidget(m%sky_group)
+            do i=1,size(names)
+                m%sky_flags(i)=QCheckBox(trim(names(i)),m%pages(10))
+                call set_status_hint(m%sky_flags(i),trim(hints(i)))
+                call m%sky_flags(i)%clicked%connect(environment_changed,s)
+                call row%addWidget(m%sky_flags(i))
+            end do
+            m%sky_map=QComboBox()
+            call m%sky_map%setFixedWidth(136)
+            call m%sky_map%setAccessibleName('Sky source')
+            call m%sky_map%addItem('Procedural')
+            call m%sky_map%currentIndexChanged%connect(environment_map_changed,s)
+            call row%addWidget(m%sky_map)
+            m%sky_import=QPushButton('Import HDR…')
+            call set_status_hint(m%sky_import,'Replace the project panorama with a local latitude–longitude Radiance HDR file.')
+            call m%sky_import%clicked%connect(import_environment,s)
+            call row%addWidget(m%sky_import)
+            m%sky_remove=QPushButton('')
+            call m%sky_remove%setAccessibleName('Remove HDR map')
+            call m%sky_remove%setIcon(line_icon(icon_delete))
+            call set_status_hint(m%sky_remove,'Remove the project panorama and return to the procedural sky.')
+            call m%sky_remove%clicked%connect(remove_environment_map,s)
+            call row%addWidget(m%sky_remove)
+            do i=1,size(m%sky_field)
+                m%sky_label(i)=QLabel('')
+                call row%addWidget(m%sky_label(i))
+                m%sky_field(i)=QLineEdit(parent=m%pages(10))
+                call tool_field(m%sky_field(i))
+                call m%sky_field(i)%setFixedWidth(82)
+                call m%sky_field(i)%editingFinished%connect(environment_changed,s)
+                call row%addWidget(m%sky_field(i))
+            end do
+        end associate
+    end subroutine
+
+    subroutine sync_environment(s)
+        type(studio_t),intent(inout) :: s
+        character(*),parameter :: groups(*)=[character(13)::'Contributions','Map','Gain & angle','Horizon','Zenith','Ground', &
+            'Sun','Sun direction','Sun disc']
+        character(*),parameter :: labels(*)=[character(12)::'R','G','B','R','G','B','R','G','B','X','Y','Z', &
+            'Diameter °','Radiance','Gain','Rotation °']
+        character(:),allocatable :: text,hint
+        integer :: i,slot,n,group,first
+        real(dp) :: values(size(environment_fields))
+        logical :: flags(6),stored
+
+        associate(m=>s%material,item=>s%document%scene%lights%environment)
+            stored=s%document%scene%lights%asset>0
+            if(stored.and.m%sky_map%count()==1)call m%sky_map%addItem('HDR image')
+            if(.not.stored.and.m%sky_map%count()>1)call m%sky_map%removeItem(1)
+            call m%sky_map%setCurrentIndex(merge(1,0,item%image>0))
+            n=merge(3,size(groups),item%image>0)
+            if(m%sky_group%count()/=n)then
+                group=max(0,min(m%sky_group%currentIndex(),n-1))
+                call m%sky_group%clear()
+                call m%sky_group%addItems(groups(:n))
+                call m%sky_group%setCurrentIndex(group)
+            end if
+            group=m%sky_group%currentIndex()+1
+            associate(sky=>item%value)
+                flags=[sky%enabled,sky%background,sky%diffuse,sky%specular,sky%sun,sky%external_sun]
+            end associate
+            do i=1,size(flags)
+                call m%sky_flags(i)%setChecked(flags(i))
+                call m%sky_flags(i)%setVisible(i==1.or.(group==1.and.i<=4).or.(group==7.and.i>=5))
+            end do
+            call m%sky_map%setVisible(group==2)
+            call m%sky_import%setVisible(group==2)
+            call m%sky_remove%setVisible(group==2.and.stored)
+            m%sky_slots=0
+            select case(group)
+            case(3)
+                m%sky_slots=[15,16,0]
+                hint='Nonnegative radiance multiplier and counterclockwise rotation about world Z in degrees.'
+            case(4:6)
+                first=1+3*(group-4)
+                m%sky_slots=[first,first+1,first+2]
+                hint='Linear RGB radiance, zero or greater.'
+            case(8)
+                m%sky_slots=[10,11,12]
+                hint='Nonzero world direction toward the sun before rotation.'
+            case(9)
+                m%sky_slots=[13,14,0]
+                hint='Angular diameter from 0 to 180 degrees and nonnegative sun radiance.'
+            case default
+                hint='Choose a map or set procedural sky colors.'
+            end select
+            call set_status_hint(m%sky_group,hint)
+            values=environment_values(item)
+            do i=1,size(m%sky_slots)
+                slot=m%sky_slots(i)
+                call m%sky_label(i)%setVisible(slot>0)
+                call m%sky_field(i)%setVisible(slot>0)
+                if(slot==0)cycle
+                text=number_text(values(slot))
+                call set_status_hint(m%sky_field(i),hint//' '//trim(labels(slot))//' = '//text//' · Enter a value or expression.')
+                if(item%expression(slot)/='')text='='//trim(item%expression(slot))
+                call m%sky_label(i)%setText(trim(labels(slot)))
+                call m%sky_field(i)%setAccessibleName(trim(groups(group))//' · '//trim(labels(slot)))
+                if(m%sky_text(i)/=text)call show_material_value(m%sky_field(i),text)
+                m%sky_text(i)=text
+            end do
+        end associate
+    end subroutine
+
+    subroutine environment_changed(data)
+        class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
+        type(environment_definition) :: item
+        character(:),allocatable :: text,error
+        real(dp) :: values(size(environment_fields))
+        integer :: i,slot
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        if(.not.lighting_current(s))return
+        item=s%document%scene%lights%environment
+        associate(m=>s%material,sky=>item%value)
+            sky%enabled=m%sky_flags(1)%isChecked()
+            sky%background=m%sky_flags(2)%isChecked()
+            sky%diffuse=m%sky_flags(3)%isChecked()
+            sky%specular=m%sky_flags(4)%isChecked()
+            sky%sun=m%sky_flags(5)%isChecked()
+            sky%external_sun=m%sky_flags(6)%isChecked()
+            values=environment_values(item)
+            do i=1,size(m%sky_field)
+                slot=m%sky_slots(i)
+                if(slot==0)cycle
+                text=trim(adjustl(m%sky_field(i)%text()))
+                if(text==m%sky_text(i))cycle
+                if(.not.lighting_number(s,text,values(slot),item%expression(slot)))then
+                    call show_material_value(m%sky_field(i),trim(m%sky_text(i)))
+                    return
+                end if
+            end do
+            call set_environment_values(item,values)
+            call set_workspace_environment(s,item,error)
+            if(len(error)>0)then
+                call sync_material_strip(s)
+                call s%status%showMessage(error,4500,warning=.true.)
+            end if
+            do i=1,size(m%sky_field)
+                if(m%sky_slots(i)>0)call show_material_value(m%sky_field(i),trim(m%sky_text(i)))
+            end do
+        end associate
+    end subroutine
+
+    subroutine environment_map_changed(index,data)
+        integer,intent(in) :: index
+        class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
+        type(environment_definition) :: item
+        character(:),allocatable :: error
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        if(index<0.or..not.lighting_current(s))return
+        item=s%document%scene%lights%environment
+        item%image=merge(s%document%scene%lights%asset,0,index==1)
+        call set_workspace_environment(s,item,error)
+        if(len(error)>0)then
+            call sync_material_strip(s)
+            call s%status%showMessage(error,4500,warning=.true.)
+        end if
+    end subroutine
+
+    subroutine import_environment(data)
+        use studio_edit_history,only: document_undo_stamp
+        use, intrinsic :: iso_fortran_env,only: int64
+        class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
+        type(environment_definition) :: item
+        character(:),allocatable :: path,error
+        integer(int64) :: document,stamp
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        if(.not.lighting_current(s))return
+        document=s%document%document_revision
+        stamp=document_undo_stamp(s%document)
+        path=QFileDialog_getOpenFileName('Import environment',filter='Radiance RGBE (*.hdr *.HDR)',parent=s%window)
+        if(len_trim(path)==0.or..not.lighting_current(s))return
+        if(document/=s%document%document_revision.or.stamp/=document_undo_stamp(s%document))return
+        item=s%document%scene%lights%environment
+        call set_workspace_environment(s,item,error,path=path)
+        if(len(error)>0)call s%status%showMessage(error,4500,warning=.true.)
+    end subroutine
+
+    subroutine remove_environment_map(data)
+        class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
+        type(environment_definition) :: item
+        character(:),allocatable :: error
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        if(.not.lighting_current(s))return
+        item=s%document%scene%lights%environment
+        item%image=0
+        call set_workspace_environment(s,item,error,remove_image=.true.)
+        if(len(error)>0)call s%status%showMessage(error,4500,warning=.true.)
+    end subroutine
+
+    logical function lighting_number(s,text,value,expression) result(valid)
+        type(studio_t),intent(inout) :: s
+        character(:),allocatable,intent(inout) :: text
+        real(dp),intent(inout) :: value
+        character(256),intent(out) :: expression
+        real(dp) :: parsed
+
+        valid=.true.
+        if(parse_parameter_number(s%widgets%interval_validator,text,parsed))then
+            value=parsed
+            expression=''
+        else
+            if(index(text,'=')==1)text=trim(adjustl(text(2:)))
+            valid=len(text)>0.and.len(text)<=len(expression)
+            if(.not.valid)then
+                call s%status%showMessage('Enter a number or an expression of up to 256 characters.',4500,warning=.true.)
+                return
+            end if
+            expression=text
+        end if
+    end function
 
     subroutine build_sources(s)
         type(studio_t),intent(inout),target :: s
@@ -803,7 +1068,7 @@ contains
         type(light_definition) :: item
         character(:),allocatable :: text
         integer :: i,id,slot
-        real(dp) :: values(size(light_fields)),value
+        real(dp) :: values(size(light_fields))
 
         s=>callback_workspace(data)
         if(.not.associated(s))return
@@ -820,20 +1085,12 @@ contains
             slot=m%source_slots(i)
             if(slot==0)return
             item=s%document%scene%lights%items(id)
-            if(parse_parameter_number(s%widgets%interval_validator,text,value))then
-                values=light_values(item)
-                values(slot)=value
-                call set_light_values(item,values)
-                item%expression(slot)=''
-            else
-                if(index(text,'=')==1)text=trim(adjustl(text(2:)))
-                if(len(text)==0.or.len(text)>len(item%expression))then
-                    call s%status%showMessage('Enter a number or an expression of up to 256 characters.',4500,warning=.true.)
-                    call show_material_value(m%source_field(i),trim(m%source_text(i)))
-                    return
-                end if
-                item%expression(slot)=text
+            values=light_values(item)
+            if(.not.lighting_number(s,text,values(slot),item%expression(slot)))then
+                call show_material_value(m%source_field(i),trim(m%source_text(i)))
+                return
             end if
+            call set_light_values(item,values)
             if(slot>=10.and.slot<=12)then
                 item%value%temperature=0
                 item%expression(13)=''

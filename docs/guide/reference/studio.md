@@ -86,7 +86,7 @@ Press **Enter** or leave a field to update the view. Camera changes stay in the 
 
 Select a patch or multipatch in **Scene** and choose **View → Material**. Click the color swatch or enter `#RRGGBB`. **Opacity** ranges from 0% (transparent) to 100% (opaque).
 
-For shaded surfaces and volumes, set **Metallic** from 0% (nonmetal) to 100% (metal). Lower **Roughness** for sharper highlights or raise it for softer reflections. With both fields set to **Auto**, CAD shading is active until a [project light](#adjust-project-lighting) contributes or [HDR output](#adjust-hdr-output) is enabled. Setting one uses 0% metallic or 50% roughness for the other until you edit it.
+For shaded surfaces and volumes, set **Metallic** from 0% (nonmetal) to 100% (metal). Lower **Roughness** for sharper highlights or raise it for softer reflections. With both fields set to **Auto**, CAD shading is active until a [project light](#adjust-project-lighting) or [environment](#light-the-model-with-a-sky) contributes or [HDR output](#adjust-hdr-output) is enabled. Setting one uses 0% metallic or 50% roughness for the other until you edit it.
 
 Press **Enter** or leave a field to finish an edit. **Mixed** means that members have different values. Changing one field leaves the others alone. Each edit takes one **Undo**.
 
@@ -187,6 +187,22 @@ In **View → Lighting → Sources**, select a light, choose **Shadows** and che
 - Leave **Tolerance** at zero for automatic handling of surface precision. A positive offset in model units ignores very close intersections. Too large a value can separate shadows from their objects. Use an expression such as `=Span/100000` to scale the offset with the model.
 
 Shadows use the model’s display quads, including objects outside the view. Mesh shading samples the center of each filled cell face. Mesh lines and selection marks keep their colors. The visibility index has a 512 MiB budget including temporary faces for updates. If the scene exceeds it, Studio shows a warning and draws without shadows. Hide objects or reduce display detail to try again.
+
+### Light the model with a sky
+
+Open **View → Lighting → Environment**. The project starts with the environment off and zero sky radiance.
+
+1. For a procedural sky, set **Horizon**, **Zenith** and **Ground** in linear RGB. Values can exceed 1. For a panorama, use **Map → Import HDR…** to select a latitude–longitude Radiance RGBE file (`.hdr`). Each project stores one map. Switching back to **Procedural** keeps it available.
+2. In **Contributions**, check **Enabled** and choose any combination of **Background** (visible sky), **Diffuse** (sky illumination) and **Specular** (reflections softened by material roughness). Leave **Background** off to keep the workspace backdrop. Reflections show the environment only.
+3. In **Gain & angle**, adjust brightness or rotate the sky counterclockwise about world +Z. Enter a number or a parameter expression such as `=2*Gain`. A single Undo restores the previous edit.
+
+Use [perspective](#set-the-camera-lens) to see the panorama. In orthographic view, parallel rays sample a single sky direction across the background.
+
+For a procedural sun, check **Sun**, set **Sun direction** toward the sun in world coordinates before rotation, then set **Sun disc** diameter in degrees and radiance. Check **External sun** if a separate source already provides sunlight. The disc stays visible without lighting the scene twice.
+
+HDR files must use `FORMAT=32-bit_rle_rgbe` with Y then X resolution. Limits are 64 MiB per file, 8,192 pixels per axis and 8,388,608 pixels in total. The map replaces the procedural sky and sun. Importing another map replaces the previous one. **Remove HDR map** deletes it from the project.
+
+Saving a project embeds the decoded HDR pixels without the source path or header metadata. A whole-project import brings in the evaluated sky and its panorama only when the destination has no environment. Copying individual objects leaves the destination lighting unchanged.
 
 ### Adjust the key light
 

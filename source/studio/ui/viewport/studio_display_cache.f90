@@ -2,6 +2,7 @@ module studio_display_cache
     use, intrinsic :: iso_c_binding, only: c_double
     use, intrinsic :: iso_fortran_env, only: int64
     use qt, only: QThread,QTimer
+    use forcad_environment, only: environment_cache
     use forcad_lights, only: prepared_lights,light_source
     use forcad_visibility, only: visibility_index
     use studio_selection, only: selection_set_t
@@ -71,6 +72,8 @@ module studio_display_cache
 
     ! Project lights are prepared once for a camera pose, never inside a raster band.
     type,public :: viewport_light_cache
+        type(environment_cache),allocatable :: environment
+        logical :: sky_failed=.false.
         type(viewport_shadow_cache),allocatable :: shadows
         logical :: limited=.false.
         type(light_source),allocatable :: inputs(:)

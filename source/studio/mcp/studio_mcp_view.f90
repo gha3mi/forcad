@@ -18,6 +18,7 @@ module studio_mcp_view
     use studio_canvas_input, only: min_domain_zoom,max_domain_zoom,domain_pitch_limit
     use studio_domain_projection, only: cube_yaw,cube_pitch
     use studio_materials, only: material_id
+    use studio_lights,only: environment_definition,environment_fields,environment_values,set_environment_values
     use studio_lights,only: light_definition,light_fields,shadow_masks,light_id,light_count,light_slots,light_values,set_light_values
     use studio_scene, only: project_patch_exists
     use studio_multipatch_collection, only: count_multipatches
@@ -353,6 +354,104 @@ contains
         call expressions%delete()
     end subroutine
 
+    subroutine describe_environment(s,result)
+        type(studio_t),intent(in) :: s
+        type(QJsonObject),intent(inout) :: result
+        type(QJsonObject) :: sky,expressions
+        real(dp) :: values(size(environment_fields))
+        integer :: i
+
+        sky=QJsonObject()
+        expressions=QJsonObject()
+        associate(item=>s%document%scene%lights%environment)
+            call sky%insert('enabled',item%value%enabled)
+            call sky%insert('background',item%value%background)
+            call sky%insert('diffuse',item%value%diffuse)
+            call sky%insert('specular',item%value%specular)
+            call sky%insert('sun',item%value%sun)
+            call sky%insert('external_sun',item%value%external_sun)
+            call sky%insert('image',item%image)
+            call sky%insert('available_image',s%document%scene%lights%asset)
+            values=environment_values(item)
+            do i=1,size(values)
+                call sky%insert(trim(environment_fields(i)),values(i))
+                if(item%expression(i)/='')call expressions%insert(trim(environment_fields(i)),trim(item%expression(i)))
+            end do
+        end associate
+        if(.not.expressions%isEmpty())call sky%insert('expressions',expressions)
+        call expressions%delete()
+        call result%insert('environment',sky)
+        call sky%delete()
+    end subroutine
+
+    subroutine read_lighting_fields(args,fields,values,expressions,error)
+        type(QJsonObject),intent(in) :: args
+        character(*),intent(in) :: fields(:)
+        real(dp),intent(inout) :: values(:)
+        character(256),intent(inout) :: expressions(:)
+        character(:),allocatable,intent(out) :: error
+        character(:),allocatable :: key,text
+        integer :: i
+
+        do i=1,size(fields)
+            key=trim(fields(i))
+            if(.not.args%contains(key))cycle
+            if(args%valueType(key)==QJsonValue_String)then
+                text=args%stringValue(key)
+                error='Supply a nonempty expression up to 256 characters for '//key//'.'
+                if(len_trim(text)==0.or.len(text)>len(expressions(i)))return
+                expressions(i)=text
+            else
+                expressions(i)=''
+                values(i)=args%doubleValue(key)
+            end if
+        end do
+        error=''
+    end subroutine
+
+    subroutine set_environment(s,args,error,result)
+        use studio_ui,only: set_workspace_environment
+        use studio_edit_history,only: document_undo_stamp
+        use, intrinsic :: iso_fortran_env,only: int64
+        type(studio_t),intent(inout) :: s
+        type(QJsonObject),intent(in) :: args
+        character(:),allocatable,intent(out) :: error
+        type(QJsonObject),optional,intent(inout) :: result
+        type(environment_definition) :: item
+        character(:),allocatable :: allowed
+        integer(int64) :: before
+        real(dp) :: values(size(environment_fields))
+        integer :: i
+
+        allowed='|action|enabled|background|diffuse|specular|sun|external_sun|image|'
+        do i=1,size(environment_fields)
+            allowed=allowed//trim(environment_fields(i))//'|'
+        end do
+        error='Specify one or more environment properties without individual light fields.'
+        if(only_fields(args,'|action|').or..not.only_fields(args,allowed))return
+        item=s%document%scene%lights%environment
+        if(args%contains('image'))then
+            item%image=bounded_integer(args,'image',0,huge(0))
+            error='Use image 0 for a procedural sky or the available_image ID from inspect_view.'
+            if(item%image<0.or.(item%image/=0.and.item%image/=s%document%scene%lights%asset))return
+        end if
+        if(args%contains('enabled'))item%value%enabled=args%boolValue('enabled')
+        if(args%contains('background'))item%value%background=args%boolValue('background')
+        if(args%contains('diffuse'))item%value%diffuse=args%boolValue('diffuse')
+        if(args%contains('specular'))item%value%specular=args%boolValue('specular')
+        if(args%contains('sun'))item%value%sun=args%boolValue('sun')
+        if(args%contains('external_sun'))item%value%external_sun=args%boolValue('external_sun')
+        values=environment_values(item)
+        call read_lighting_fields(args,environment_fields,values,item%expression,error)
+        if(len(error)>0)return
+        call set_environment_values(item,values)
+        before=document_undo_stamp(s%document)
+        call set_workspace_environment(s,item,error,validate_only=.not.present(result))
+        if(.not.present(result).or.len(error)>0)return
+        call result%insert('changed',before/=document_undo_stamp(s%document))
+        call describe_environment(s,result)
+    end subroutine
+
     subroutine set_light_source(s,args,error,result)
         use studio_ui,only: set_workspace_source
         use studio_edit_history,only: document_undo_stamp
@@ -363,7 +462,7 @@ contains
         type(QJsonObject),optional,intent(inout) :: result
         type(QJsonObject) :: source
         type(light_definition) :: item
-        character(:),allocatable :: action,key,text
+        character(:),allocatable :: action,allowed,text
         integer(int64) :: before
         real(dp) :: values(size(light_fields))
         integer :: id,i
@@ -372,6 +471,16 @@ contains
         error='Open a project before editing a light.'
         if(s%home_active)return
         action=args%stringValue('action')
+        if(action=='environment')then
+            call set_environment(s,args,error,result)
+            return
+        end if
+        allowed='|action|id|name|kind|visible|shadows|samples|casters|receivers|camera_relative|frame|'
+        do i=1,size(light_fields)
+            allowed=allowed//trim(light_fields(i))//'|'
+        end do
+        error='Use action environment to change the sky separately from individual lights.'
+        if(.not.only_fields(args,allowed))return
         remove=action=='remove'
         id=0
         if(action=='create')then
@@ -417,19 +526,8 @@ contains
             values(13)=0
             item%expression(13)=''
         end if
-        do i=1,size(values)
-            key=trim(light_fields(i))
-            if(.not.args%contains(key))cycle
-            if(args%valueType(key)==QJsonValue_String)then
-                text=args%stringValue(key)
-                error='Supply a nonempty expression up to 256 characters for '//key//'.'
-                if(len_trim(text)==0.or.len(text)>len(item%expression(i)))return
-                item%expression(i)=text
-            else
-                item%expression(i)=''
-                values(i)=args%doubleValue(key)
-            end if
-        end do
+        call read_lighting_fields(args,light_fields,values,item%expression,error)
+        if(len(error)>0)return
         call set_light_values(item,values)
         before=document_undo_stamp(s%document)
         call set_workspace_source(s,id,item,remove,error,validate_only=.not.present(result))
@@ -457,6 +555,7 @@ contains
         if(present(offset))first=offset
         if(present(limit))maximum=limit
         lighting=QJsonObject()
+        call describe_environment(s,lighting)
         page=QJsonArray()
         associate(lights=>s%document%scene%lights)
             n=light_count(lights)

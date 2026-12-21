@@ -161,7 +161,7 @@ contains
         type(viewport_radiance_t),allocatable :: radiance
         type(viewport_light_cache),allocatable,target :: lights
         integer(int64) :: started,finished,rate
-        logical :: rebuild,limited
+        logical :: rebuild,limited,sky_failed
 
         scale=s%surface%devicePixelRatio()
         pixels=nint([w,h]*scale)
@@ -199,16 +199,24 @@ contains
                 call frame_painter%scale(scale,scale)
                 call backdrop(frame_painter,w,h,viewport=.true.)
                 call move_alloc(s%display_cache%lights,lights)
-                if(light_slots(s%document%scene%lights)>0)then
+                if(light_slots(s%document%scene%lights)>0.or.s%document%scene%lights%environment%value%enabled)then
                     if(.not.allocated(lights))allocate(lights)
                 else if(allocated(lights))then
                     deallocate(lights)
                 end if
                 limited=.false.
-                if(allocated(lights))limited=lights%limited
+                sky_failed=.false.
+                if(allocated(lights))then
+                    limited=lights%limited
+                    sky_failed=lights%sky_failed
+                end if
                 call paint_live_viewport(frame_painter,s,w,h,frame_camera=camera,paths=paths, &
                     workload=workload,stages=stages,radiance=radiance,lights=lights)
                 if(allocated(lights))then
+                    if(lights%sky_failed.and..not.sky_failed)then
+                        call s%status%showMessage('Could not display the environment. Check the HDR image and available memory.', &
+                            6000,warning=.true.)
+                    end if
                     if(lights%limited.and..not.limited)then
                         call s%status%showMessage('Shadow index exceeds available memory. Hide objects or reduce detail.', &
                             6000,warning=.true.)
@@ -269,6 +277,7 @@ contains
             bytes=s%display_cache%grid_bytes
             if(allocated(s%display_cache%lights))then
                 associate(cache=>s%display_cache%lights)
+                    if(allocated(cache%environment))bytes=bytes+cache%environment%bytes()
                     if(allocated(cache%shadows))bytes=bytes+cache%shadows%index%bytes()
                 end associate
             end if

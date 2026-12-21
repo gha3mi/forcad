@@ -5,7 +5,7 @@ module studio_property_stream
     use studio_history_storage, only: history_blob,create_history_blob,open_history_blob,release_history_blob
     use studio_project_stream, only: remaining_file_units,integer_units
     use studio_units, only: valid_unit_id
-    use studio_lights, only: light_set,read_lights,write_lights
+    use studio_lights, only: light_set,read_lights,write_lights,environment_image,read_environment,write_environment
     use studio_materials, only: material_library,read_materials,write_materials,read_light,write_light,display_version, &
         read_material_maps,write_material_maps
     implicit none(type, external)
@@ -20,16 +20,18 @@ module studio_property_stream
         type(material_library),allocatable :: library
         type(raster_light),allocatable :: light
         type(light_set),allocatable :: lights
+        type(environment_image),allocatable :: radiance
         integer :: units(2)=-1
         integer, allocatable :: patches(:,:),meshes(:,:)
     end type studio_property_values
 
 contains
 
-    logical function save_property_history(values,blob,project) result(saved)
+    logical function save_property_history(values,blob,project,image) result(saved)
         type(studio_property_values), intent(in) :: values
         type(history_blob), intent(out) :: blob
         character(*), intent(in), optional :: project
+        type(environment_image),intent(in),optional :: image
         integer :: unit,status,closed,np,nm
 
         np=0
@@ -47,7 +49,11 @@ contains
             if(status==0)call write_material_maps(unit,values%library,status,version=12)
         end if
         if(status==0.and.allocated(values%light))call write_light(unit,values%light,status,display_version)
-        if(status==0.and.allocated(values%lights))call write_lights(unit,values%lights,status,.true.)
+        if(status==0.and.allocated(values%lights))then
+            call write_lights(unit,values%lights,status,.true.)
+            if(status==0)write(unit,iostat=status)present(image)
+            if(status==0)call write_environment(unit,values%lights,status,image)
+        end if
         if(status==0.and.allocated(values%frames))call write_frames(unit,values%frames,status)
         close(unit,iostat=closed)
         saved=status==0.and.closed==0
@@ -59,7 +65,7 @@ contains
         type(studio_property_values), intent(out) :: values
         integer :: unit,status,closed,np,nm
 
-        logical :: has_library,has_light,has_lights
+        logical :: has_library,has_light,has_lights,has_image
 
         call open_history_blob(blob,unit,status)
         loaded=.false.
@@ -91,6 +97,11 @@ contains
             if(has_lights)then
                 allocate(values%lights)
                 call read_lights(unit,values%lights,status,.true.)
+                if(status==0)read(unit,iostat=status)has_image
+                if(status==0)then
+                    if(has_image)allocate(values%radiance)
+                    call read_environment(unit,values%lights,status,values%radiance)
+                end if
             end if
         end if
         if(status==0.and.remaining_file_units(unit)>0)then

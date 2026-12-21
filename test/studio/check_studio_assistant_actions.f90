@@ -271,6 +271,40 @@ contains
             call activate_command(w,undo_patch_command)
             call check('One Undo per source edit restores the exact starting state',valid.and. &
                 document_undo_stamp(w%document)==before.and.light_count(w%document%scene%lights)==0)
+            call submit(prefix//'{"action":"environment","image":42}}')
+            call receive()
+            call check('An unavailable panorama is rejected before approval',.not.result%boolValue('ok').and. &
+                document_undo_stamp(w%document)==before)
+            call result%delete()
+            call submit(prefix//'{"action":"environment","enabled":true,"background":true,"specular":true,"image":0,'// &
+                '"sun":true,"external_sun":true,"diameter":0.5,"sun_intensity":100,"zenith_b":"1/2","rotation":25}}')
+            call wait_for_review()
+            call check('Review shows sky parameters before approval',index(review,'environment')>0.and. &
+                index(review,'1/2')>0.and.document_undo_stamp(w%document)==before)
+            call decide_studio_mcp_approval(.true.)
+            call receive()
+            source=result%objectValue('environment')
+            expressions=source%objectValue('expressions')
+            call check('Assistant returns evaluated sky settings and links',result%boolValue('ok').and. &
+                result%boolValue('changed').and.expressions%stringValue('zenith_b')=='1/2'.and. &
+                abs(source%doubleValue('zenith_b')-0.5_rk)<1e-10_rk.and.source%boolValue('external_sun'))
+            call expressions%delete()
+            call source%delete()
+            call result%delete()
+            args=object('{}')
+            call execute_operation(w,'inspect_view',args,result)
+            report=result%objectValue('lighting')
+            source=report%objectValue('environment')
+            call check('Environment inspection separates background and lighting without file data', &
+                source%boolValue('background').and.source%boolValue('specular').and..not.source%boolValue('diffuse').and. &
+                source%contains('available_image').and..not.source%contains('path').and..not.source%contains('pixels'))
+            call source%delete()
+            call report%delete()
+            call result%delete()
+            call args%delete()
+            call activate_command(w,undo_patch_command)
+            call check('One Undo restores all environment controls',document_undo_stamp(w%document)==before.and. &
+                .not.w%document%scene%lights%environment%value%enabled)
         end subroutine
 
         subroutine lens_operations()

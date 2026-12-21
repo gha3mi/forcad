@@ -1,4 +1,5 @@
 module forcad_raster
+    use forcad_environment, only: environment_cache
     use forcad_visibility, only: visibility_index,projected_quad,quad_map,cross2,quad_point
     use forcad_lights, only: prepared_lights,light_directional,light_spot,light_rectangle,light_disk
     use forcad_texture, only: raster_texture,raster_mapping,move_texture,texture_binding,bind_texture, &
@@ -7,7 +8,8 @@ module forcad_raster
         projection_uv,projection_planar,projection_cylindrical,projection_spherical,projection_box,projection_triplanar, &
         projection_uvw,valid_uvw_extent,patch_texture_frame
     use forcad_utils, only: quad_grid_offsets
-    use forcad_camera, only: viewport_camera,default_camera,view_position,projection_weight,camera_visible,projected_bounds, &
+    use forcad_camera, only: viewport_camera,default_camera,view_position,projection_weight,camera_visible, &
+        camera_ray,projected_bounds, &
         clip_projected_segment,clip_projected_polygon,projected_fraction
     use, intrinsic :: iso_fortran_env, only: int8,int32,int64,real32,dp=>real64
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
@@ -18,7 +20,7 @@ module forcad_raster
     public :: projection_name,projection_code,projection_lengths,projection_uv,projection_planar,projection_cylindrical, &
         projection_spherical,projection_box,projection_triplanar,projection_uvw,valid_uvw_extent,patch_texture_frame
     public :: bounds_occluded, shade_grid_colors, prepare_raster_order
-    public :: display_input,display_color,display_row
+    public :: display_input,display_color,display_row,environment_row
     public :: mesh_shadow_color,projected_face_light,shade_sample_grid,render_grid
     public :: quad_may_cover_sample, projected_face_hit
 
@@ -55,6 +57,7 @@ module forcad_raster
         type(prepared_lights),pointer :: sources=>null() !! Shared, immutable for the duration of a frame.
         type(visibility_index),pointer :: visibility=>null()
         integer :: receiver=2 !! Same kind as a visibility_quad.
+        type(environment_cache),pointer :: environment=>null()
     end type grid_lighting
 
     interface shade_grid_colors
@@ -63,7 +66,8 @@ module forcad_raster
 
     ! Quantities shared by every vertex of a constant material.
     type :: surface_response
-        logical :: active,point,shadows
+        logical :: active,point,shadows,sky_light
+        real(dp) :: roughness
         real(dp) :: direction(3),halfway(3),ambient(3),key_diffuse(3),fill_diffuse(3)
         real(dp) :: key_reflection(3),fill_reflection(3),alpha2,k,gain
         real(dp) :: source_diffuse(3),source_reflection(3)
@@ -320,6 +324,36 @@ contains
         channels=encode_display(apply_gain(rgb,output),output%compression,output%transfer)
     end function
 
+    pure subroutine environment_row(environment,camera,light,y,pixels)
+        !! Background rays leave the model's coverage, depth and picking buffers untouched.
+        type(environment_cache),intent(in) :: environment
+        type(viewport_camera),intent(in) :: camera
+        type(raster_light),intent(in) :: light
+        integer,intent(in) :: y
+        integer(int32),intent(out) :: pixels(:)
+        type(display_transform) :: output
+        real(dp) :: origin(3),toward_eye(3),ray(3),rgb(3)
+        integer :: x
+
+        output=display_parameters(light)
+        if(.not.light%hdr)then
+            output%gain=2.0_dp**light%exposure
+            output%compression=1
+            output%transfer=transfer_srgb
+        end if
+        call camera_ray(camera,[0.5_dp,y-0.5_dp],origin,toward_eye)
+        do x=1,size(pixels)
+            ray=-toward_eye/norm2(toward_eye)
+            rgb=apply_gain(environment%sky(ray),output)
+            pixels(x)=packed_rgba(nint(encode_display(rgb,output%compression,output%transfer)),255)
+            if(camera%distance<=0)then
+                pixels(2:)=pixels(1)
+                return
+            end if
+            toward_eye=toward_eye-camera%basis(1,:)/(camera%scale*camera%distance)
+        end do
+    end subroutine
+
     function shade_sample_grid(points,counts,scale,base,tint,amount,metallic,roughness,light,camera) result(rgb)
         real(dp),contiguous,intent(in) :: points(:,:)
         real(dp),intent(in) :: scale,base(3),tint(3),amount
@@ -390,6 +424,13 @@ contains
         real(dp) :: metallic,roughness,base(3),f0(3),diffuse(3)
 
         surface%active=lighting%metallic>=0.0_dp.or.lighting%roughness>=0.0_dp.or.lighting%light%hdr
+        surface%sky_light=.false.
+        if(associated(lighting%environment))then
+            associate(sky=>lighting%environment%settings)
+                surface%sky_light=sky%enabled.and.(sky%diffuse.or.sky%specular)
+            end associate
+            if(surface%sky_light)surface%active=.true.
+        end if
         surface%count=0
         surface%shadows=.false.
         if(associated(lighting%sources))then
@@ -415,7 +456,8 @@ contains
 
         f0=0.04_dp*(1-metallic)+metallic*base
         diffuse=(1-metallic)*base
-        if(surface%count>0)then
+        if(surface%count>0.or.surface%sky_light)then
+            surface%roughness=roughness
             surface%source_diffuse=(1-f0)*diffuse
             surface%source_reflection=f0
         end if
@@ -599,6 +641,28 @@ contains
         color=linear_to_srgb(srgb_to_linear(rgb)*project_light(surface,view,center,lighting,view))
     end function
 
+    pure function environment_light(surface,normal,lighting,toward_eye) result(rgb)
+        type(surface_response),intent(in) :: surface
+        real(dp),intent(in) :: normal(3),toward_eye(3)
+        type(grid_lighting),intent(in) :: lighting
+        real(dp) :: rgb(3),world(3),reflectance(3),nv
+
+        rgb=0
+        associate(sky=>lighting%environment,basis=>lighting%camera%basis)
+            if(sky%settings%diffuse)then
+                world=matmul(transpose(basis),normal)
+                rgb=surface%source_diffuse*sky%irradiance(world)
+            end if
+            if(sky%settings%specular)then
+                nv=max(0.0_dp,min(1.0_dp,dot_product(normal,toward_eye)))
+                world=matmul(transpose(basis),2*nv*normal-toward_eye)
+                reflectance=surface%source_reflection
+                reflectance=reflectance+max(0.0_dp,1-surface%roughness-reflectance)*(1-nv)**5
+                rgb=rgb+reflectance*sky%reflection(world,surface%roughness)
+            end if
+        end associate
+    end function
+
     pure function surface_color(surface,normal,vertex,lighting,toward_eye) result(rgb)
         real(dp),intent(in) :: toward_eye(3)
         type(surface_response),intent(in) :: surface
@@ -621,6 +685,7 @@ contains
         end if
         rgb=surface%ambient+key+0.325_dp*fill
         if(surface%count>0)rgb=rgb+project_light(surface,normal,vertex,lighting,toward_eye)
+        if(surface%sky_light)rgb=rgb+environment_light(surface,normal,lighting,toward_eye)
         if(.not.lighting%light%hdr)rgb=encode_display(surface%gain*rgb,1.0_dp,transfer_srgb)
     end function surface_color
 

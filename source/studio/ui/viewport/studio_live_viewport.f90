@@ -1,5 +1,10 @@
 ! Project the session's native patch samples into one Qt viewport.
 module studio_live_viewport
+    use forcad_environment, only: prepare_environment
+    use forcad_raster, only: environment_row
+    use studio_viewport_depth, only: viewport_image_t
+    use studio_display_cache,only: viewport_light_cache
+    use studio_viewport_camera, only: viewport_thread_count
     use forcad_camera, only: camera_visible,clip_projected_segment,clip_projected_polygon,camera_ray
     use, intrinsic :: iso_fortran_env, only: int64
     use forcad_utils, only: quad_grid_offsets
@@ -97,8 +102,9 @@ contains
     end function save_viewport_image
 
     subroutine paint_live_viewport(painter,s,width,height,frame_camera,paths,workload,stages,radiance,lights)
-        use studio_display_cache,only: viewport_light_cache
         type(viewport_light_cache),optional,target,intent(inout) :: lights
+        type(viewport_light_cache),target :: local_lights
+        type(viewport_light_cache),pointer :: cache
         type(viewport_radiance_t),optional,intent(inout) :: radiance
         type(viewport_stages_t),optional,intent(out) :: stages
         type(viewport_workload_t),optional,intent(out) :: workload
@@ -120,6 +126,14 @@ contains
         if(present(frame_camera))frame_camera=0.0_dp
         if(.not.prepare_camera(s,camera,empty))return
         if(present(frame_camera))frame_camera=[camera%screen,camera%scale]
+        cache=>local_lights
+        if(present(lights))cache=>lights
+        if(s%document%scene%lights%environment%value%enabled)then
+            call paint_environment(painter,s,camera,nint([width,height]),cache)
+        else
+            if(allocated(cache%environment))deallocate(cache%environment)
+            cache%sky_failed=.false.
+        end if
         if(empty.and..not.allocated(s%tool%grid%points))then
             if(s%world_grid)then
                 call painter%save()
@@ -192,7 +206,7 @@ contains
         if(s%mesh_view==mesh_layer)call paint_mesh_layer_guides(camera,painter,s,mesh_parts,navigating=navigating)
         if(present(stages))call system_clock(start)
         call paint_viewport_geometry(painter,s,camera,objects,mesh_parts,nint(width),nint(height),mesh_coverage,navigating, &
-            display_quads,stages,radiance,lights)
+            display_quads,stages,radiance,cache)
         if(present(stages))call system_clock(split)
         if(present(workload))then
             workload%projected_points=patch_points
@@ -260,6 +274,44 @@ contains
             end if
         end subroutine
     end subroutine paint_live_viewport
+
+    subroutine paint_environment(painter,s,camera,extent,cache)
+        type(QPainter),intent(inout) :: painter
+        type(studio_t),intent(in) :: s
+        type(viewport_camera),intent(in) :: camera
+        integer,intent(in) :: extent(2)
+        type(viewport_light_cache),intent(inout) :: cache
+        type(viewport_image_t) :: frame
+        integer :: row
+        logical :: ok
+
+        cache%sky_failed=.true.
+        if(.not.allocated(cache%environment))allocate(cache%environment)
+        associate(sky=>s%document%scene%lights%environment,image=>s%document%scene%radiance)
+            if(sky%image==0)then
+                call prepare_environment(sky%value,cache%environment,ok)
+            else
+                if(image%id/=sky%image.or..not.allocated(image%pixels))return
+                call prepare_environment(sky%value,cache%environment,ok,image%pixels,image%revision)
+            end if
+            if(.not.ok)return
+            cache%sky_failed=.false.
+            if(.not.sky%value%background.or.any(extent<1))return
+        end associate
+        call frame%create(extent)
+        if(associated(frame%pixels))then
+            !$omp parallel do default(none) schedule(static) shared(cache,camera,s,frame,extent) &
+            !$omp if(camera%distance>0.and.product(extent)>65536) num_threads(viewport_thread_count(8))
+            do row=1,extent(2)
+                call environment_row(cache%environment,camera,s%document%scene%light,row,frame%pixels(:extent(1),row))
+            end do
+            !$omp end parallel do
+            call frame%draw(painter,[0,0],extent,1)
+        else
+            cache%sky_failed=.true.
+        end if
+        call frame%release()
+    end subroutine
 
     subroutine paint_probe_marker(painter,s,camera)
         type(QPainter),intent(inout) :: painter

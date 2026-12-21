@@ -2020,6 +2020,8 @@ contains
                     call s%status%showMessage('Adjust the key and exposure. Reset keeps the other lights.',4500)
                 case(2)
                     call s%status%showMessage('Select HDR for white balance and highlight compression. Adjust EV in Key light.',5000)
+                case(3)
+                    call s%status%showMessage('Set sky colors or import an HDR map. Enable the environment and select its contributions.',5000)
                 case default
                     return
                 end select
@@ -2259,10 +2261,10 @@ contains
                 call m%mode%clear()
                 if(m%lighting)then
                     call m%mode%setAccessibleName('Lighting page')
-                    call m%mode%addItems([character(9)::'Sources','Key light','Output'])
-                    call m%mode%setFixedWidth(106)
+                    call m%mode%addItems([character(11)::'Sources','Key light','Output','Environment'])
+                    call m%mode%setFixedWidth(132)
                     call m%mode%show()
-                    call set_status_hint(m%mode,'Manage project lights, the key light and display output.')
+                    call set_status_hint(m%mode,'Manage project lights, the key light, output and environment.')
                     m%source_id=0
                 else
                     call m%mode%setAccessibleName('Material editor page')

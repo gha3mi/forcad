@@ -148,7 +148,14 @@ module studio_state
     end type
 
     type :: material_controls
-        type(QWidget) :: bar,pages(9)
+        type(QWidget) :: bar,pages(10)
+        type(QComboBox) :: sky_group,sky_map
+        type(QPushButton) :: sky_import,sky_remove
+        type(QCheckBox) :: sky_flags(6)
+        type(QLabel) :: sky_label(3)
+        type(QLineEdit) :: sky_field(3)
+        integer :: sky_slots(3)=0
+        character(257) :: sky_text(3)=''
         logical :: lighting=.false.
         type(QComboBox) :: source,source_kind,source_group,source_frame,source_mask
         type(QCheckBox) :: source_shadows

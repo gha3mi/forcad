@@ -17,7 +17,9 @@ module studio_document
     use studio_multipatch_stream, only: save_group_history,load_group_history
     use studio_coordinate_frames, only: frame_collection
     use studio_property_stream, only: studio_property_values,save_property_history,load_property_history,appearance_fields
-    use studio_lights, only: light_definition,light_set,light_slots,same_lights,light_count,resolve_lights
+    use studio_lights, only: light_definition,light_set,light_slots,same_lights,driven_lights,resolve_lights, &
+        environment_definition,environment_image,move_lights,stamp_panorama,move_panorama
+    use forcad_rgbe, only: read_rgbe
     use studio_materials, only: material_library,same_library,material_slots,same_light
     use studio_mesh, only: studio_mesh_t, move_studio_mesh
     use studio_project_mesh, only: write_session_mesh,read_session_mesh
@@ -43,6 +45,7 @@ module studio_document
     type :: studio_merge_edit
         integer(int64) :: stamp=0_int64, patch_stamp=0_int64
         integer :: assemblies=0,meshes=0,materials=0,lights=0
+        logical :: environment=.false.
         character(:),allocatable :: operation
     end type studio_merge_edit
 
@@ -139,7 +142,7 @@ module studio_document
     public :: discard_stale_redo,can_restore_document_redo
     public :: record_document_merge,document_merge_undo_stamp,undo_document_merge,redo_document_merge
     public :: activate_working_frame,commit_working_frames,publish_changes
-    public :: edit_light_source,change_document_units
+    public :: edit_light_source,edit_environment,commit_lights,change_document_units
     public :: record_document_properties,document_properties_undo_stamp,undo_document_properties,redo_document_properties
     public :: stage_document_mesh_removal
     public :: commit_document_deletion,document_deletion_undo_stamp,undo_document_deletion,redo_document_deletion
@@ -483,7 +486,6 @@ contains
         character(:),allocatable,intent(out) :: error
         logical,optional,intent(in) :: validate_only
         type(light_set) :: pending
-        type(studio_property_values) :: before
         integer :: n
 
         changed=.false.
@@ -496,6 +498,8 @@ contains
         error='Enter a name for the light.'
         if(.not.remove.and.item%name=='')return
         if(id==0)then
+            pending%environment=document%scene%lights%environment
+            pending%asset=document%scene%lights%asset
             allocate(pending%items(n+1))
             if(n>0)pending%items(:n)=document%scene%lights%items
             pending%items(n+1)=item
@@ -507,6 +511,53 @@ contains
                 pending%items(id)=item
             end if
         end if
+        changed=commit_lights(document,pending,error,validate_only)
+    end function
+
+    ! Only a local user import supplies a path. Automation selects the
+    ! project image by ID, never by file name. Keep the prior sky on error.
+    logical function edit_environment(document,item,error,validate_only,path,remove_image) result(changed)
+        type(studio_document_t),intent(inout) :: document
+        type(environment_definition),intent(in) :: item
+        character(:),allocatable,intent(out) :: error
+        logical,optional,intent(in) :: validate_only,remove_image
+        character(*),optional,intent(in) :: path
+        type(light_set) :: pending
+        type(environment_image) :: image
+        logical :: remove
+
+        changed=.false.
+        remove=.false.
+        if(present(remove_image))remove=remove_image
+        pending=document%scene%lights
+        pending%environment=item
+        if(present(path))then
+            error='Choose either Import or Remove for the panorama.'
+            if(remove)return
+            call read_rgbe(path,image%pixels,error)
+            if(len(error)>0)return
+            error='No project image ID is available.'
+            if(document%scene%radiance%last_id==huge(0))return
+            call stamp_panorama(image,document%scene%radiance%last_id+1)
+            pending%asset=image%id
+            pending%environment%image=image%id
+        else if(remove)then
+            pending%asset=0
+            pending%environment%image=0
+        end if
+        changed=commit_lights(document,pending,error,validate_only,image)
+    end function
+
+    logical function commit_lights(document,pending,error,validate_only,image) result(changed)
+        type(studio_document_t),intent(inout) :: document
+        type(light_set),intent(inout) :: pending
+        character(:),allocatable,intent(out) :: error
+        logical,optional,intent(in) :: validate_only
+        type(environment_image),optional,intent(inout) :: image
+        type(studio_property_values) :: before
+        logical :: replace
+
+        changed=.false.
         call resolve_lights(pending,document%patches%design,document%model_unit,document%frames,error)
         if(len(error)>0)return
         changed=.not.same_lights(document%scene%lights,pending)
@@ -515,12 +566,22 @@ contains
             if(validate_only)return
         end if
         before%lights=document%scene%lights
-        changed=record_appearance(document%scene,document%patches,before)
+        replace=pending%asset/=document%scene%radiance%id
+        if(replace)then
+            changed=.false.
+            error='An environment image is missing.'
+            if(.not.present(image))return
+            if(image%id/=pending%asset)return
+            error=''
+        end if
+        changed=record_appearance(document%scene,document%patches,before,replace)
         if(.not.changed)then
             error='Could not save the lighting edit for Undo.'
             return
         end if
-        call move_alloc(pending%items,document%scene%lights%items)
+        call move_lights(pending,document%scene%lights)
+        if(replace)call move_panorama(image,document%scene%radiance)
+        call clear_document_redo(document)
     end function
 
     logical function change_document_units(document,model_unit,display_unit,error) result(changed)
@@ -536,7 +597,7 @@ contains
         error=''
         if(document%model_unit==model_unit.and.document%display_unit==display_unit)return
         linked=.false.
-        if(model_unit/=document%model_unit.and.light_count(document%scene%lights)>0)then
+        if(model_unit/=document%model_unit.and.driven_lights(document%scene%lights))then
             pending=document%scene%lights
             call resolve_lights(pending,document%patches%design,model_unit,document%frames,error)
             if(len(error)>0)return
@@ -549,7 +610,7 @@ contains
         end if
         document%model_unit=model_unit
         document%display_unit=display_unit
-        if(linked)call move_alloc(pending%items,document%scene%lights%items)
+        if(linked)call move_lights(pending,document%scene%lights)
     end function
 
     logical function record_document_properties(document,operation,patches,meshes,units,frames,lights) result(saved)
@@ -663,7 +724,7 @@ contains
         inverse%stamp=edit%stamp
         inverse%operation=edit%operation
         if(allocated(values%frames))document%frames=values%frames
-        if(allocated(values%lights))call move_alloc(values%lights%items,document%scene%lights%items)
+        if(allocated(values%lights))call move_lights(values%lights,document%scene%lights)
         if(all(values%units>=0))then
             document%model_unit=values%units(1)
             document%display_unit=values%units(2)
@@ -772,12 +833,14 @@ contains
         end if
     end function document_display_name
 
-    subroutine record_document_merge(document,assemblies,meshes,operation)
+    subroutine record_document_merge(document,assemblies,meshes,operation,environment)
         type(studio_document_t), intent(inout) :: document
         integer, intent(in) :: assemblies,meshes
         character(*), intent(in) :: operation
+        logical,optional,intent(in) :: environment
         type(studio_merge_edit) :: edit
 
+        if(present(environment))edit%environment=environment
         edit%stamp=next_patch_revision()
         edit%patch_stamp=single_patch_undo_stamp(document%patches)
         edit%assemblies=assemblies
@@ -854,12 +917,21 @@ contains
             allocate(imported%library)
             imported%library%items=document%scene%library%items(edit%materials+1:)
         end if
-        if(sources>edit%lights)then
+        if(sources>edit%lights.or.edit%environment)then
             allocate(imported%lights)
-            imported%lights%items=document%scene%lights%items(edit%lights+1:)
+            if(sources>edit%lights)imported%lights%items=document%scene%lights%items(edit%lights+1:)
+            if(edit%environment)then
+                imported%lights%environment=document%scene%lights%environment
+                imported%lights%asset=document%scene%lights%asset
+            end if
         end if
         if(allocated(imported%library).or.allocated(imported%lights))then
-            if(.not.save_property_history(imported,replay%materials,document%project_directory))then
+            if(edit%environment)then
+                saved=save_property_history(imported,replay%materials,document%project_directory,document%scene%radiance)
+            else
+                saved=save_property_history(imported,replay%materials,document%project_directory)
+            end if
+            if(.not.saved)then
                 message='Could not record the imported appearance for Redo.'
                 return
             end if
@@ -879,6 +951,13 @@ contains
         if(len(message)>0.or.rank==0)return
         call truncate_multipatches(document%multipatches,edit%assemblies)
         if(sources>edit%lights)document%scene%lights%items=document%scene%lights%items(:edit%lights)
+        if(edit%environment)then
+            document%scene%lights%environment=environment_definition()
+            document%scene%lights%asset=0
+            document%scene%radiance%id=0
+            document%scene%radiance%revision=0
+            if(allocated(document%scene%radiance%pixels))deallocate(document%scene%radiance%pixels)
+        end if
         if(mesh_count>edit%meshes)call apply_document_mesh_edit(document,staged)
         if(slots>edit%materials)then
             document%scene%library%items=document%scene%library%items(:edit%materials)
@@ -907,6 +986,7 @@ contains
             if(.not.load_property_history(replay%materials,imported))return
             if(.not.allocated(imported%library).and..not.allocated(imported%lights))return
         end if
+        if(replay%edit%environment.and..not.allocated(imported%radiance))return
         if(replay%groups%recorded())then
             if(.not.load_group_history(replay%groups,definitions))return
         end if
@@ -934,6 +1014,11 @@ contains
             end if
         end if
         if(allocated(imported%lights))then
+            if(replay%edit%environment)then
+                document%scene%lights%environment=imported%lights%environment
+                document%scene%lights%asset=imported%lights%asset
+                call move_panorama(imported%radiance,document%scene%radiance)
+            end if
             if(replay%edit%lights==0)then
                 call move_alloc(imported%lights%items,document%scene%lights%items)
             else

@@ -4,6 +4,7 @@ module studio_viewport_geometry
     use forcad_lights,only: light_source,prepared_lights,prepare_lights,same_source
     use studio_display_cache,only: viewport_light_cache
     use studio_visibility, only: prepare_visibility
+    use forcad_environment, only: environment_cache
     use forcad_visibility, only: visibility_index
     use forcad_raster, only: mesh_shadow_color
     use studio_lights,only: light_count,light_slots,world_light
@@ -127,6 +128,7 @@ contains
         type(viewport_light_cache),pointer :: cache_lights
         type(prepared_lights),pointer :: sources
         type(visibility_index),pointer :: visibility
+        type(environment_cache),pointer :: environment
         type(grid_lighting) :: mesh_light
         logical :: shadow_ready,shade_mesh
         type(viewport_radiance_t),optional,intent(inout) :: radiance
@@ -164,7 +166,14 @@ contains
         logical,allocatable :: selected_mesh(:)
         logical,allocatable :: coverage(:,:)
 
-        nullify(sources,visibility)
+        nullify(sources,visibility,environment)
+        if(present(lights))then
+            if(allocated(lights%environment).and..not.lights%sky_failed)environment=>lights%environment
+            if(light_slots(s%document%scene%lights)==0)then
+                if(allocated(lights%shadows))deallocate(lights%shadows)
+                lights%limited=.false.
+            end if
+        end if
         shade_mesh=.false.
         if(light_slots(s%document%scene%lights)>0)then
             cache_lights=>local_lights
@@ -566,7 +575,7 @@ contains
                         if(batch%opacity/=255)cycle
                         associate(b=>patch_bounds(batch%face,batch%object))
                             if(bounds_occluded(buffer,[b%lower,b%far],[b%upper,b%near],rows))cycle
-                            lighting=face_lighting(s,patch,batch%face,camera,key,sources,visibility,associated(batch%texture))
+                            lighting=face_lighting(s,patch,batch%face,camera,key,sources,visibility,environment,associated(batch%texture))
                             if(patch%kind==2)then
                                 call render_grid(buffer,patch%points,batch%width,rows,order,lighting, &
                                     texture=batch%texture,images=s%document%scene%textures%items,ticks=grid_ticks)
@@ -786,7 +795,7 @@ contains
                         end if
                         next=next+1
                         call projected_face_axes(patch,batch%face,axes,face_counts)
-                        lighting=face_lighting(s,patch,batch%face,camera,key,sources,visibility,.true.)
+                        lighting=face_lighting(s,patch,batch%face,camera,key,sources,visibility,environment,.true.)
                         call bind_texture(textures(next),finish%texture, &
                             finish%mapping,face_counts,patch%source_counts(axes),camera%center,camera%basis, &
                             camera%screen,camera%scale,lighting%amount*lighting%tint,face=merge(batch%face,5,patch%kind==3), &
@@ -822,7 +831,7 @@ contains
             associate(patch=>objects(patch_id),colors=>shading(face,patch_id))
                 colors%opacity=batches(index)%opacity
                 colors%batch=index
-                lighting=face_lighting(s,patch,face,camera,key,sources,visibility,associated(batches(index)%texture))
+                lighting=face_lighting(s,patch,face,camera,key,sources,visibility,environment,associated(batches(index)%texture))
                 if(key%hdr.and.lighting%amount>0)colors%overlay=lighting
                 call projected_face_axes(patch,face,axes,face_counts)
                 if(patch%kind==3)then
@@ -1172,9 +1181,10 @@ contains
         end do
     end subroutine append_face
 
-    function face_lighting(s,patch,side,camera,key,sources,visibility,textured) result(lighting)
+    function face_lighting(s,patch,side,camera,key,sources,visibility,environment,textured) result(lighting)
         type(prepared_lights),pointer,intent(in) :: sources
         type(visibility_index),pointer,intent(in) :: visibility
+        type(environment_cache),pointer,intent(in) :: environment
         type(viewport_camera),intent(in) :: camera
         type(raster_light),intent(in) :: key
         logical,intent(in) :: textured
@@ -1200,7 +1210,7 @@ contains
             amount=0.12_dp
         end if
         lighting=grid_lighting(camera%scale,base,tint,amount,0.01_dp*finish%metallic,0.01_dp*finish%roughness, &
-            key,camera,sources,visibility,patch%kind)
+            key,camera,sources,visibility,patch%kind,environment)
     end function face_lighting
 
     subroutine draw_patch_lines(s,patch,bias,camera,suppressed_edges,buffer,rows,painter,bounds)

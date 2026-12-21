@@ -20,7 +20,7 @@ program check_core
 
     implicit none
 
-    integer, parameter :: ntests = 2302
+    integer, parameter :: ntests = 2317
     type(unit_tests) :: ut
     integer :: ti, status
     integer(int64) :: stamp
@@ -40,7 +40,7 @@ program check_core
     call run_facade_tests(ut, ti)
     call run_model_tests(ut, ti)
     call run_camera_tests(ut, ti)
-    call run_raster_tests(ut, ti)
+    call run_raster_tests(ut, ti, export_directory)
     call run_field_tests(ut, ti)
     call run_nurbs_construction_tests(ut, ti)
     call run_kinds_tests(ut, ti)
