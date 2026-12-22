@@ -36,7 +36,7 @@ module studio_canvas_input
     private
     public :: select_control_at_pointer,finish_live_control_drag
 
-    public :: connect_canvas_input, zoom_domain_view, reset_domain_view, cancel_area_drag
+    public :: connect_canvas_input, zoom_domain_view, reset_domain_view, cancel_area_drag,clear_viewport_hover
     public :: min_domain_zoom, max_domain_zoom, domain_pitch_limit
     public :: control_move_handler, control_selection_handler, selection_handler, transform_handler, viewport_context_handler
     public :: region_selection_handler, change_shared_selection, picking_shared_controls
@@ -187,19 +187,19 @@ contains
             if(hit)call commit_transform(s,linear,offset,pivot)
             return
         end if
-        if(s%mesh_tool%active.and.event%button()==Qt_LeftButton)then
+        if(s%display%meshes.and.s%mesh_tool%active.and.event%button()==Qt_LeftButton)then
             if(press_mesh_sizing_handle(s,event%x(),event%y()))return
         end if
         if(event%button()==Qt_LeftButton.and.join_interaction(s).and.pointer_selection_mode(event%modifiers())==selection_replace)then
             if(click_interface(s,event%x(),event%y()))return
         end if
         call clear_viewport_hover(s)
-        if(s%tool%command/=0.and.event%button()==Qt_LeftButton)then
+        if(s%display%geometry.and.s%tool%command/=0.and.event%button()==Qt_LeftButton)then
             call s%surface%setFocus()
             call construction_click(s,event%x(),event%y())
             return
         end if
-        if(allocated(s%deformation%draft).and.event%button()==Qt_LeftButton)then
+        if(s%display%geometry.and.allocated(s%deformation%draft).and.event%button()==Qt_LeftButton)then
             call s%surface%setFocus()
             call press_lattice(s,event%x(),event%y())
             return
@@ -217,7 +217,7 @@ contains
             call begin_area_drag(s,event%x(),event%y())
             return
         end if
-        if((s%mesh_pick.or.s%mesh_only).and.s%canvas_gesture%pointer_button==Qt_LeftButton)return
+        if(.not.picking_geometry(s).and.s%canvas_gesture%pointer_button==Qt_LeftButton)return
         if(s%transform_mode>0.and.s%canvas_gesture%pointer_button==Qt_LeftButton)then
             if(associated(commit_transform))then
                 hit=begin_transform_drag(s,event%x(),event%y())
@@ -244,11 +244,11 @@ contains
         real(dp) :: dx,dy
         s=>callback_workspace(data)
         if(.not.associated(s))return
-        if(s%tool%command/=0.and..not.s%dragging)then
+        if(s%display%geometry.and.s%tool%command/=0.and..not.s%dragging)then
             call construction_move(s,event%x(),event%y())
             return
         end if
-        if(allocated(s%deformation%draft).and..not.s%dragging)then
+        if(s%display%geometry.and.allocated(s%deformation%draft).and..not.s%dragging)then
             if(s%deformation%drag)call drag_lattice(s,event%x(),event%y())
             return
         end if
@@ -360,7 +360,7 @@ contains
         type(studio_t),intent(in) :: s
 
         enabled=s%join_view%mode/=0.and.s%join_view%group>0.and.s%join_view%group==s%selected_multipatch.and. &
-            .not.(s%mesh_pick.or.s%mesh_only.or.s%mesh_tool%active.or.allocated(s%deformation%draft)).and. &
+            picking_geometry(s).and..not.s%mesh_tool%active.and..not.allocated(s%deformation%draft).and. &
             s%area_selection_tool==area_click.and.s%tool%command==0.and.s%transform_mode==0.and. &
             any(s%feature_pick_mode==[pick_automatic,pick_multipatch])
     end function
@@ -422,7 +422,7 @@ contains
             if(join_interaction(s))join_hit=interface_hit(s,x,y)
             if(join_hit/=0)then
                 target=0
-            else if(s%mesh_pick.or.s%mesh_only)then
+            else if(.not.picking_geometry(s))then
                 call pick_mesh_cell(s,x,y,mesh_target(1),mesh_target(2),mesh_target(3),face)
             else if(s%transform_mode==0.and.picking_controls(s).and.multipatch_control_scope(s))then
                 shared_point=pick_shared_control(s,x,y)
@@ -452,11 +452,11 @@ contains
         character(:),allocatable :: selection,compact
         s=>callback_workspace(data)
         if(.not.associated(s))return
-        if(s%tool%command/=0.and.event%button()==Qt_LeftButton)then
+        if(s%display%geometry.and.s%tool%command/=0.and.event%button()==Qt_LeftButton)then
             call construction_release(s,event%x(),event%y())
             return
         end if
-        if(allocated(s%deformation%draft).and.event%button()==Qt_LeftButton)then
+        if(s%display%geometry.and.allocated(s%deformation%draft).and.event%button()==Qt_LeftButton)then
             call finish_lattice_drag(s,event%x(),event%y())
             return
         end if
@@ -485,7 +485,7 @@ contains
             end if
             return
         end if
-        if(allocated(s%deformation%draft))return
+        if(s%display%geometry.and.allocated(s%deformation%draft))return
         if(event%button()==Qt_RightButton.and..not.s%canvas_gesture%pointer_displaced.and.associated(open_viewport_context))then
             if(hypot(event%x()-s%last_x,event%y()-s%last_y)<orbit_drag_threshold)then
                 if(workspace_view_hit(s,event%x(),event%y()))call open_viewport_context(s,event%x(),event%y())
@@ -499,7 +499,7 @@ contains
             if(picking_controls(s))then
                 if(select_control_at_pointer(s,event%x(),event%y(),mode))return
             end if
-            if(s%feature_pick_mode==pick_control_points.and..not.(s%mesh_pick.or.s%mesh_only))then
+            if(s%feature_pick_mode==pick_control_points.and.picking_geometry(s))then
                 if(mode==selection_replace)then
                     if(multipatch_control_scope(s))then
                         call change_shared_selection(s,[integer ::],selection_replace)
@@ -569,7 +569,7 @@ contains
 
         item=selection_target_t()
         if(present(feature))feature=0
-        if(s%mesh_pick.or.s%mesh_only)then
+        if(.not.picking_geometry(s))then
             call pick_mesh_cell(s,x,y,mesh,part,cell,face)
             if(mesh<=0)return
             item=selection_target_t(selection_mesh,mesh)
@@ -592,9 +592,9 @@ contains
         type(selection_target_t) :: item
         s=>callback_workspace(data)
         if(.not.associated(s))return
-        if(allocated(s%deformation%draft))return
+        if(s%display%geometry.and.allocated(s%deformation%draft))return
         if(event%button()==Qt_RightButton)return
-        if(event%button()==Qt_LeftButton.and.s%tool%command/=0)return
+        if(s%display%geometry.and.event%button()==Qt_LeftButton.and.s%tool%command/=0)return
         if(shifted_middle_button(event))then
             call surface_press(event,data)
             return
@@ -605,7 +605,7 @@ contains
             return
         end if
         if(.not.workspace_view_hit(s,event%x(),event%y()))return
-        if(s%mesh_tool%active.and.event%button()==Qt_LeftButton)then
+        if(s%display%meshes.and.s%mesh_tool%active.and.event%button()==Qt_LeftButton)then
             if(press_mesh_sizing_handle(s,event%x(),event%y()))return
         end if
         if(picking_controls(s).and.event%button()==Qt_LeftButton)then
@@ -620,7 +620,7 @@ contains
         end if
         if(event%button()==Qt_LeftButton.and.associated(open_inspector))then
             if(pointer_selection_mode(event%modifiers())/=selection_replace)return
-            if(s%feature_pick_mode/=pick_control_points.or.s%mesh_pick.or.s%mesh_only)then
+            if(s%feature_pick_mode/=pick_control_points.or..not.picking_geometry(s))then
                 call pick_viewport_item(s,event%x(),event%y(),item)
                 if(item%id>0)then
                     if(.not.s%selection%contains(item).and.associated(notify_selection))call notify_selection(s,item,selection_replace)
@@ -810,17 +810,23 @@ contains
         call s%workspace%update()
     end subroutine cancel_area_drag
 
+    logical function picking_geometry(s) result(enabled)
+        type(studio_t),intent(in) :: s
+
+        enabled=s%display%geometry.and..not.s%mesh_pick
+    end function picking_geometry
+
     logical function picking_controls(s) result(enabled)
         type(studio_t), intent(in) :: s
 
-        enabled=s%layers(4).and..not.(s%mesh_only.or.s%mesh_pick).and. &
+        enabled=s%layers(4).and.picking_geometry(s).and. &
             ((s%surface_tool==1.and.s%feature_pick_mode==pick_automatic).or.s%feature_pick_mode==pick_control_points)
     end function picking_controls
 
     logical function picking_shared_controls(s) result(enabled)
         type(studio_t),intent(in) :: s
 
-        enabled=s%feature_pick_mode==pick_control_points.and.multipatch_control_scope(s).and..not.(s%mesh_pick.or.s%mesh_only)
+        enabled=s%feature_pick_mode==pick_control_points.and.multipatch_control_scope(s).and.picking_geometry(s)
     end function picking_shared_controls
 
     logical function select_control_at_pointer(s,x,y,mode,drag) result(hit)

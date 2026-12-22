@@ -44,7 +44,7 @@ contains
         ! draw handles or hit-test invisible geometry.
         needs_handles=.true.
         if(present(numeric))needs_handles=.not.numeric
-        if(s%selected_mesh>0.or.(s%mesh_only.and.needs_handles))return
+        if(s%selected_mesh>0.or.(.not.s%display%geometry.and.needs_handles))return
         id=s%selected_multipatch
         if(id==0)then
             if(.not.s%live_scene%valid)return
@@ -442,7 +442,7 @@ contains
         integer :: mode
 
         hint=''
-        if(s%mesh_only)return
+        if(.not.s%display%geometry)return
         mode=s%transform_mode
         if(mode<1.or.mode>3)return
         if(.not.transform_drag_matches(s))then

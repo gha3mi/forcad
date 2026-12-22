@@ -223,7 +223,7 @@ contains
 
         ready=.false.
         if(present(empty))empty=.false.
-        if(s%mesh_only.and.s%document%scene%framed.and..not.allocated(s%construction))then
+        if(.not.s%display%geometry.and.s%document%scene%framed)then
             if(.not.any([(mesh_drawable(s,id),id=1,studio_mesh_count(s))]))then
                 if(.not.present(empty))return
                 empty=.true.
@@ -243,7 +243,7 @@ contains
             span=s%document%scene%span
         else
             if(.not.visible_mesh_bounds(s,lower,upper))then
-                if(allocated(s%construction))then
+                if(s%display%geometry.and.allocated(s%construction))then
                     lower=s%construction%lower
                     upper=s%construction%upper
                 else
@@ -400,7 +400,7 @@ contains
                 end select
             end associate
         end do
-        if(s%mesh_only)then
+        if(.not.s%display%geometry)then
             mesh_ids=selection_mesh_records(s,fitting)
             do index=1,size(mesh_ids)
                 id=mesh_ids(index)
@@ -578,7 +578,7 @@ contains
             if(fit_workspace_selection(s,isolated_scene=.true.))call s%surface%update()
             return
         end if
-        if(s%mesh_only)then
+        if(.not.s%display%geometry)then
             if(visible_mesh_bounds(s,lower,upper))call fit_viewport_bounds(s,lower,upper,.true.)
             return
         end if
@@ -940,7 +940,7 @@ contains
             if(fit_workspace_selection(s,isolated_scene=.true.))call s%surface%update()
             return
         end if
-        if(s%mesh_only)then
+        if(.not.s%display%geometry)then
             if(visible_mesh_bounds(s,lower,upper))call fit_viewport_bounds(s,lower,upper,.false.)
             return
         end if

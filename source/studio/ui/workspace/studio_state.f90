@@ -13,7 +13,7 @@ module studio_state
     use studio_coordinate_frames, only: frame_collection
     use qt_core, only: qt_slot
     use qt, only: QCompleter,QSpinBox,QComboBox,QCheckBox,QLineEdit,QRegularExpressionValidator
-    use studio_document_tabs, only: studio_document_tabs_t
+    use studio_document_tabs, only: studio_document_tabs_t,viewport_display_t
     use studio_display_sampling_policy, only: quality_settings_t
     use studio_display_cache, only: viewport_display_cache
     use studio_commands, only: viewport_layer_count, default_viewport_layers, &
@@ -582,7 +582,8 @@ module studio_state
         type(interface_display) :: join_view
         type(interface_path),allocatable :: interface_paths(:)
         type(interface_bar), allocatable :: join_bar
-        logical :: mesh_pick=.false., mesh_only=.false.
+        type(viewport_display_t) :: display
+        logical :: mesh_pick=.false.
         logical :: mesh_shaded=.true.
         integer :: mesh_view=mesh_exterior, mesh_layer_axis=3, mesh_layer_index=1
         type(mesh_section_settings) :: section
@@ -629,19 +630,25 @@ contains
         integer, intent(in) :: kind,variant
 
         drawn=.false.
-        if(s%mesh_only)return
+        if(.not.s%display%geometry)return
         if(.not.scene_has_entry(s%document%scene,kind,variant))return
         if(.not.studio_scene_is_visible(s%document%scene,kind,variant,s%document%patches))return
         if(.not.s%document%scene%catalog(kind)%entries(variant)%patch%valid)return
         drawn=s%isolation%count()==0.or.s%isolation%contains(selection_target_t(selection_patch,variant,kind))
     end function scene_patch_drawn
 
-    logical function scene_mesh_drawn(s,id) result(drawn)
+    logical function scene_mesh_drawn(s,id,meshes) result(drawn)
         type(studio_t), intent(in) :: s
         integer, intent(in) :: id
+        logical, optional, intent(in) :: meshes
         integer :: i
 
         drawn=.false.
+        if(present(meshes))then
+            if(.not.meshes)return
+        else if(.not.s%display%meshes)then
+            return
+        end if
         if(id<1.or.id>studio_mesh_count(s))return
         if(.not.s%document%meshes(id)%visible)return
         if(.not.studio_mesh_valid(s,id))return
@@ -668,7 +675,7 @@ contains
         integer :: i
 
         n=0
-        if(s%mesh_only)return
+        if(.not.s%display%geometry)return
         if(s%isolation%count()==0)then
             n=studio_scene_count(s%document%scene)
             return
@@ -798,7 +805,7 @@ contains
         s%canvas_gesture=canvas_gesture_t()
         s%area_selection_tool=area_click
         call clear_mesh_selection(s)
-        s%mesh_only=.false.
+        s%display=viewport_display_t()
         s%join_view=interface_display()
         if(allocated(s%interface_paths))deallocate(s%interface_paths)
         s%mesh_shaded=.true.
@@ -939,7 +946,7 @@ contains
                 call ribbon%lens_bar%setVisible(ribbon%lens_open)
             end if
         end associate
-        if(active==0.and.s%join_view%selected>0.and.s%join_view%group==s%selected_multipatch.and..not.s%mesh_only)then
+        if(active==0.and.s%join_view%selected>0.and.s%join_view%group==s%selected_multipatch.and.s%display%geometry)then
             active=exit_join
             glyph=icon_interfaces
         end if

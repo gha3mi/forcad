@@ -47,7 +47,7 @@ contains
         region%camera=camera
         if(.not.region%path%isEmpty())then
             n=0
-            if(s%mesh_pick.or.s%mesh_only)then
+            if(s%mesh_pick.or..not.s%display%geometry)then
                 call collect_meshes(s,camera,region,targets)
             else if(s%feature_pick_mode==pick_control_points)then
                 if(multipatch_control_scope(s))then

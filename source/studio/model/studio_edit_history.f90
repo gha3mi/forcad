@@ -22,7 +22,7 @@ module studio_edit_history
     type, public :: document_undo_result_t
         integer :: source=0,patch_kind=0,patch_axis=0,assembly_id=0,mesh_id=0
         integer :: removed_mesh_id=0
-        logical :: changed=.false.,undid_construction=.false.,mesh_only=.false.
+        logical :: changed=.false.,undid_construction=.false.
         character(:), allocatable :: operation,message
     end type document_undo_result_t
 
@@ -226,7 +226,7 @@ contains
         end if
         select case(undone%source)
         case(undo_mesh)
-            call undo_document_mesh_edit(document,undone%changed,undone%mesh_id,undone%mesh_only,undone%message,replay%meshes)
+            call undo_document_mesh_edit(document,undone%changed,undone%mesh_id,undone%message,replay%meshes)
         case(undo_material)
             call undo_studio_material(document%scene,document%patches,replay%material)
             if(replay%material%stamp==0)undone%message='Could not undo the appearance edit.'
@@ -261,7 +261,7 @@ contains
         case(undo_project_merge)
             call undo_document_merge(document,undone%message,replay%merge)
         case(undo_deletion)
-            call undo_document_deletion(document,undone%mesh_only,undone%message,replay%deletion)
+            call undo_document_deletion(document,undone%message,replay%deletion)
         case(undo_properties)
             call undo_document_properties(document,replay%properties,undone%changed,undone%message)
         case default

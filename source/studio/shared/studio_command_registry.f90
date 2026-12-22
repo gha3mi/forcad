@@ -23,7 +23,7 @@ module studio_command_registry
         camera_lens_command, lighting_command, &
         isometric_view_command, knots_u_command, knots_v_command, knots_w_command, &
         lasso_selection_command, left_view_command, linear_pattern_command, loft_command, &
-        measure_geometry_command, mesh_edges_command, mesh_only_command, mesh_patch_counts_command, &
+        measure_geometry_command, mesh_edges_command, geometry_display_command,meshes_display_command,render_display_command, mesh_patch_counts_command, &
         mesh_pick_command, mesh_shaded_command, mesh_target_size_command, mirror_command, &
         new_multipatch_command, new_project_command, mesh_sizing_command, open_project_command, &
         orbit_tool_command, parameter_grid_command, parameter_lines_layer, paste_geometry_command, &
@@ -89,7 +89,7 @@ module studio_command_registry
         logical :: can_copy=.false., can_paste=.false.
         logical :: has_multipatch=.false., can_create_multipatch=.false., can_edit_assembly_controls=.false.
         logical :: has_mesh=.false., has_mesh_targets=.false., has_selected_mesh=.false., has_visible_mesh=.false.
-        logical :: has_shaded_mesh=.false., mesh_only=.false.
+        logical :: has_shaded_mesh=.false., show_geometry=.true.
         logical :: can_edit=.false., can_remove_knot=.false., can_reduce_degree=.false.
         logical :: can_restructure_patch=.false., can_undo=.false., can_redo=.false.
         logical :: can_sweep=.false., can_loft=.false., can_fill(2)=.false.
@@ -227,10 +227,12 @@ module studio_command_registry
         command_entry(validate_multipatch_command, 'multipatch.validate', 'Check interfaces', view_action, 'verify connection interface continuity diagnostics', glyph=icon_interface_check), &
         command_entry(remove_multipatch_command, 'multipatch.dissolve', 'Dissolve multipatch', 'delete', 'delete assembly group', glyph=36), &
         command_entry(mesh_sizing_command, 'mesh.sizing', 'Generate mesh', 'mesh', 'remesh regenerate structured sizing cell counts target size', glyph=icon_generate_mesh), &
-        command_entry(mesh_edges_command, 'mesh.toggle-visibility', 'Show or hide selected meshes', edit_action, 'visibility generated mesh cells viewport', caption='Show meshes', glyph=31), &
+        command_entry(mesh_edges_command, 'mesh.toggle-visibility', 'Show or hide selected meshes', edit_action, 'visibility generated mesh cells viewport', caption='Selected meshes', glyph=31), &
         command_entry(export_mesh_command, 'mesh.export', 'Export mesh (VTK)', 'export_file', 'save generated structured cells connectivity', glyph=icon_export, extension='.vtk'), &
         command_entry(mesh_pick_command, 'mesh.pick', 'Pick mesh cells', view_action, 'select line quadrilateral hexahedron cell viewport', caption='Mesh cells', glyph=icon_mesh_pick, switch=.true.), &
-        command_entry(mesh_only_command, 'mesh.only', 'Meshes only', view_action, 'hide CAD geometry display mesh viewport filter', glyph=icon_mesh, switch=.true.), &
+        command_entry(geometry_display_command, 'view.geometry', 'Geometry', view_action, 'show hide CAD patches guides', glyph=24, switch=.true.), &
+        command_entry(meshes_display_command, 'view.meshes', 'Meshes', view_action, 'show hide generated meshes', glyph=icon_mesh, switch=.true.), &
+        command_entry(render_display_command, 'view.render', 'Render', view_action, 'materials textures lights shadows reflections', glyph=icon_light, switch=.true.), &
         command_entry(mesh_shaded_command, 'mesh.shaded', 'Filled mesh faces', view_action, 'shade solid faces wireframe mesh display appearance', glyph=icon_mesh_shaded, switch=.true.), &
         command_entry(scene_select_mesh_source_command, 'mesh.select-source', 'Select mesh source', view_action, 'locate original geometry in scene browser', glyph=icon_scene_reference), &
         command_entry(generate_mesh_command, 'mesh.generate', 'Generate mesh with current sizing', 'mesh', glyph=icon_generate_mesh), &
@@ -493,7 +495,7 @@ contains
         case(select_volume_command)
             enabled=state%has_volume
         case(fit_scene_command,fit_around_panels_command)
-            enabled=(state%has_visible_geometry.and..not.state%mesh_only).or.state%has_visible_mesh
+            enabled=(state%has_visible_geometry.and.state%show_geometry).or.state%has_visible_mesh
         case(fit_selection_command)
             enabled=state%can_fit_selection
         case(scene_reveal_command)
@@ -555,7 +557,7 @@ contains
         case(project_show_all_command)
             enabled=geometry.or.state%has_mesh
         case(physical_knots_command)
-            enabled=state%has_visible_geometry.and..not.state%mesh_only
+            enabled=state%has_visible_geometry.and.state%show_geometry
         case(reset_probe_command,basis_u_command:basis_w_command,knots_u_command:knots_w_command, &
              show_knots_command,show_basis_command)
             enabled=patch
@@ -568,7 +570,7 @@ contains
         case(insert_assembly_knot_command,elevate_assembly_degree_command)
             enabled=state%can_edit_assembly_controls
         case(pick_multipatch_command)
-            enabled=.not.state%mesh_only
+            enabled=state%show_geometry
         case(basis_du_command:basis_dw_command,insert_knot_command,elevate_degree_command,edit_interval_command,refine_command)
             enabled=patch
         case(remove_knot_command,edit_knot_values_command)
@@ -594,7 +596,7 @@ contains
         case(edit_multipatch_command,remove_multipatch_command,validate_multipatch_command)
             enabled=state%has_multipatch
         case(interface_guides_command,patch_colors_command,interface_issues_command)
-            enabled=state%has_multipatch.and..not.state%mesh_only
+            enabled=state%has_multipatch.and.state%show_geometry
         case(generate_mesh_command,mesh_sizing_command,mesh_target_size_command)
             enabled=state%can_mesh
         case(mesh_patch_counts_command)
@@ -603,8 +605,6 @@ contains
             enabled=state%has_mesh_targets
         case(mesh_pick_command)
             enabled=state%has_visible_mesh
-        case(mesh_only_command)
-            enabled=state%has_visible_mesh.or.state%mesh_only
         case(mesh_shaded_command)
             enabled=state%has_shaded_mesh
         case default

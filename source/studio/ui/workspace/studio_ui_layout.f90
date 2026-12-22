@@ -332,7 +332,8 @@ contains
             end select
         end if
         if(s%isolation%count()>0)guidance='Isolated · Exit isolation to restore visibility'
-        if(s%mesh_only)guidance='Meshes only · Select a visible mesh'
+        if(.not.s%display%geometry)guidance='Select a visible mesh'
+        if(.not.(s%display%geometry.or.s%display%meshes))guidance='Show geometry or meshes'
         if(s%mesh_pick)guidance='Select a visible mesh cell'
         select case(s%area_selection_tool)
         case(area_box)
@@ -976,14 +977,14 @@ contains
         do i=1,size(s%widgets%area_selection_actions)
             call s%widgets%area_selection_actions(i)%setChecked(s%area_selection_tool==i)
         end do
-        picks_mesh=s%mesh_pick.or.s%mesh_only
+        picks_mesh=s%mesh_pick.or..not.s%display%geometry
         do i=1,size(s%widgets%pick_actions)
-            call s%widgets%pick_actions(i)%setEnabled(.not.s%mesh_only)
+            call s%widgets%pick_actions(i)%setEnabled(s%display%geometry)
             call s%widgets%pick_actions(i)%setChecked(.not.picks_mesh.and.i-1==s%feature_pick_mode)
         end do
         call s%widgets%ribbon%mesh_pick_action%setChecked(s%mesh_pick)
         target=s%widgets%pick_actions(s%feature_pick_mode+1)%text()
-        if(s%mesh_only)target='Meshes'
+        if(.not.s%display%geometry)target='Meshes'
         if(s%mesh_pick.and.s%area_selection_tool==area_click)target='Mesh cells'
         if(picks_mesh.and.s%area_selection_tool/=area_click)target='Meshes'
         method='Click'
@@ -1404,6 +1405,8 @@ contains
         type(QWidget)::frame
         type(QVBoxLayout)::controls_layout,stack
         type(QHBoxLayout)::tools_row
+        integer,parameter :: switches(*)=[geometry_display_command,meshes_display_command,render_display_command]
+        integer :: i
 
         controls_layout=QVBoxLayout(s%viewport_aperture)
         call controls_layout%setContentsMargins(0,0,0,0)
@@ -1424,6 +1427,22 @@ contains
         call add_viewer_divider(tools_row,frame)
         call build_viewport_display_menu(tools_row,frame,s)
         call build_viewport_visibility_menu(tools_row,frame,s)
+        call add_viewer_divider(tools_row,frame)
+        do i=1,size(switches)
+            associate(button=>s%widgets%viewport_switch(i),visual=>command_visual(switches(i),'',0))
+                button=QPushButton('',frame)
+                call button%setObjectName('studioViewport'//visual%caption)
+                call button%setProperty('viewerTool',.true.)
+                call button%setAccessibleName(visual%caption)
+                call button%setIcon(line_icon(visual%glyph))
+                call button%setIconSize(16,16)
+                call button%setFixedSize(viewer_button_width,viewer_button_height)
+                call button%setCheckable(.true.)
+                call set_status_hint(button,studio_command_tooltip(switches(i),visual%caption))
+                call connect_button(button,s,switches(i))
+                call tools_row%addWidget(button)
+            end associate
+        end do
         s%widgets%leave_canvas_button=QPushButton('',frame)
         call s%widgets%leave_canvas_button%setObjectName('studioExitCanvasOnly')
         call s%widgets%leave_canvas_button%setIcon(line_icon(icon_exit_canvas))
@@ -1501,8 +1520,6 @@ contains
         call menu_action(menu,s,project_isolate_command,s%widgets%viewport_isolate_action)
         call s%widgets%viewport_isolate_action%setObjectName('studioViewportIsolateSelection')
         call menu%addAction(s%widgets%viewport_show_all_action)
-        call menu%addSeparator()
-        call menu%addAction(s%widgets%ribbon%mesh_only_action)
     end subroutine build_viewport_visibility_menu
 
     subroutine on_viewport_visibility(data)
@@ -1514,7 +1531,7 @@ contains
         if(s%isolation%count()>0)then
             call s%widgets%viewport_exit_isolation_action%trigger()
         else
-            call s%widgets%viewport_visibility%setChecked(s%mesh_only)
+            call s%widgets%viewport_visibility%setChecked(.false.)
             call s%widgets%viewport_visibility%showMenu()
         end if
     end subroutine on_viewport_visibility
@@ -1809,7 +1826,7 @@ contains
         type(selection_target_t) :: target
         integer :: kind,id,element,number,mesh,part,cell,face,point
 
-        if(s%mesh_pick.or.s%mesh_only)then
+        if(s%mesh_pick.or..not.s%display%geometry)then
             call pick_mesh_cell(s,x,y,mesh,part,cell,face)
             if(mesh>0)then
                 target=selection_target_t(selection_mesh,mesh)

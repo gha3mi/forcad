@@ -123,6 +123,7 @@ contains
     logical function scene_rays(s) result(enabled)
         type(studio_t),intent(in) :: s
         enabled=.false.
+        if(.not.s%display%render.or..not.s%display%geometry)return
         if(.not.allocated(s%document%scene%library%items))return
         associate(items=>s%document%scene%library%items)
             enabled=any(items%detail%reflection>0.or.items%detail%transmission>0)
@@ -184,14 +185,14 @@ contains
         nullify(sources,visibility,environment,tracer)
         cache_lights=>local_lights
         if(present(lights))cache_lights=>lights
-        if(allocated(cache_lights%environment).and..not.cache_lights%sky_failed)environment=>cache_lights%environment
+        if(s%display%render.and.allocated(cache_lights%environment).and..not.cache_lights%sky_failed)environment=>cache_lights%environment
         if(allocated(cache_lights%visibility_warning))deallocate(cache_lights%visibility_warning)
         cache_lights%unsupported_boundary=.false.
         shade_mesh=.false.
         shadows=.false.
         trace=.false.
         last_anchor=0
-        if(light_slots(s%document%scene%lights)>0)then
+        if(s%display%render.and.light_slots(s%document%scene%lights)>0)then
             call prepare_view_lights(s,camera,cache_lights)
             if(cache_lights%prepared%count()>0)sources=>cache_lights%prepared
             shadows=cache_lights%prepared%receivers/=0
@@ -200,7 +201,8 @@ contains
         if(size(objects)+size(parts)==0)return
         motion=.false.
         if(present(navigating))motion=navigating
-        key=s%document%scene%light
+        key=raster_light()
+        if(s%display%render)key=s%document%scene%light
         capture=.false.
         if(present(radiance))then
             capture=key%hdr.and..not.motion.and.s%viewport_style/=viewport_wireframe
@@ -246,7 +248,7 @@ contains
         if(any(objects%kind==2))call index_smooth_joins(s,smooth_edges)
         capacity=0
         mapped_alpha=.false.
-        if(allocated(s%document%scene%library%items))then
+        if(s%display%render.and.allocated(s%document%scene%library%items))then
             mapped_alpha=any(s%document%scene%library%items%detail%channel(3)>0)
         end if
 
@@ -657,6 +659,8 @@ contains
                 end do
             end if
             do group=grids+1,batch_count
+                ! Overlay edges share the CAD depth buffer without repainting its faces.
+                if(parts(group-grids)%overlay)cycle
                 if(present(rows))then
                     if(outside_band(batches(group),rows,0.0_dp))cycle
                 end if
@@ -749,7 +753,7 @@ contains
             associate(piece=>parts(part))
                 highlighted=allocated(selection(part)%selected).or. &
                     all(s%canvas_gesture%viewport_mesh_hover(:2)==[piece%mesh,piece%part])
-                if(motion.and..not.highlighted)return
+                if(motion.and..not.(highlighted.or.piece%overlay))return
                 if(.not.(highlighted.or.light))then
                     if(paint_shared_mesh_edges(buffer,piece,quads(first:last),edge_uses,rows))return
                 end if
@@ -759,14 +763,19 @@ contains
             end associate
         end subroutine paint_mesh_edges
 
-        pure subroutine mesh_edge_style(piece,ink,width)
+        pure subroutine mesh_edge_style(piece,ink,width,offset)
             type(projected_mesh_part),intent(in) :: piece
             real(dp),intent(out) :: ink(3),width
-            logical :: colored
+            real(dp),optional,intent(out) :: offset
+            logical :: dark_ink
 
-            colored=piece%source_rgb(1)>=0
-            ink=merge(edge_ink,mesh_ink,colored)
-            width=merge(0.65_dp,0.85_dp,colored)
+            dark_ink=piece%source_rgb(1)>=0
+            ! Contrast the grid with the underlying material's luma.
+            if(piece%overlay)dark_ink=dot_product(piece%source_rgb,[299,587,114])>=120000
+            ! Mesh chords and the sampled CAD skin differ slightly on bends.
+            if(present(offset))offset=merge(2.5_dp/camera%scale,bias,piece%overlay)
+            ink=merge(edge_ink,mesh_ink,dark_ink)
+            width=merge(0.65_dp,0.85_dp,dark_ink)
         end subroutine
 
         logical function paint_shared_mesh_edges(buffer,piece,faces,edge_uses,rows) result(painted)
@@ -776,7 +785,7 @@ contains
             type(projected_mesh_part),intent(in) :: piece
             type(screen_quad),intent(in) :: faces(:)
             integer :: strides(3),dim,nodes,axis,node,index,edge,first,last,status
-            real(dp) :: ink(3),thickness
+            real(dp) :: ink(3),thickness,offset
 
             painted=.false.
             dim=s%document%meshes(piece%mesh)%kind
@@ -800,8 +809,8 @@ contains
                     edge_uses(axis,node)=min(4_int8,edge_uses(axis,node)+1_int8)
                 end do
             end do
-            call mesh_edge_style(piece,ink,thickness)
-            call buffer%grid_edges(piece%points,edge_uses(:,:nodes),strides(:dim),ink,shared_mesh_opacity,thickness,bias,rows)
+            call mesh_edge_style(piece,ink,thickness,offset)
+            call buffer%grid_edges(piece%points,edge_uses(:,:nodes),strides(:dim),ink,shared_mesh_opacity,thickness,offset,rows)
             painted=.true.
         end function paint_shared_mesh_edges
 
@@ -810,7 +819,7 @@ contains
             integer,intent(in) :: face
 
             id=0
-            if(patch%diagnostic.or..not.allocated(s%document%scene%library%items))return
+            if(.not.s%display%render.or.patch%diagnostic.or..not.allocated(s%document%scene%library%items))return
             id=effective_material_id(s%document%scene,patch%kind,patch%variant,face)
         end function face_material
 
@@ -1161,20 +1170,20 @@ contains
             type(viewport_depth_t),intent(inout) :: buffer
             integer,optional,intent(in) :: rows(2)
             type(screen_quad),intent(in) :: quad
-            real(dp) :: points(3,4),line_rgb(3),thickness
+            real(dp) :: points(3,4),line_rgb(3),thickness,offset
             integer :: step,next
             logical :: picked,hovered
 
             associate(piece=>parts(quad%mesh_part))
                 picked=cell_selected(quad%mesh_part,quad%mesh_cell)
                 hovered=all(s%canvas_gesture%viewport_mesh_hover==[piece%mesh,piece%part,quad%mesh_cell])
-                if(motion.and..not.(picked.or.hovered))return
+                if(motion.and..not.(picked.or.hovered.or.piece%overlay))return
                 points=piece%points(:,quad%vertices)
             end associate
             if(light.and..not.(hovered.or.picked).and.quad%mesh_cell>0)then
                 if(maxval(maxval(points(:2,:),dim=2)-minval(points(:2,:),dim=2))<=3.0_dp*pixel_step)return
             end if
-            call mesh_edge_style(parts(quad%mesh_part),line_rgb,thickness)
+            call mesh_edge_style(parts(quad%mesh_part),line_rgb,thickness,offset)
             if(hovered)then
                 line_rgb=hover_ink
                 thickness=1.5_dp
@@ -1185,7 +1194,7 @@ contains
             end if
             do step=1,4
                 next=mod(step,4)+1
-                call buffer%line(points(:,step),points(:,next),line_rgb,merge(245,180,picked),thickness,bias,rows)
+                call buffer%line(points(:,step),points(:,next),line_rgb,merge(245,180,picked),thickness,offset,rows)
             end do
         end subroutine paint_mesh_quad_edges
 
@@ -1426,6 +1435,10 @@ contains
 
         finish=patch%material
         if(allocated(patch%faces))finish=patch%faces(side)
+        if(.not.s%display%render)then
+            finish%metallic=-1
+            finish%roughness=-1
+        end if
         base=real(default_material_rgb(:,patch%kind),dp)
         if(textured)base=255
         if(all(finish%rgb>=0))base=real(finish%rgb,dp)

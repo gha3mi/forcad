@@ -122,13 +122,13 @@ contains
             ti=ti+1
             stamp=document_undo_stamp(doc)
             changed=commit_working_frames(doc,next,'Unchanged frame')
-            call commit_document_deletion(doc,reshape([2,face],[2,1]),[integer::],[integer::],.false.,error)
+            call commit_document_deletion(doc,reshape([2,face],[2,1]),[integer::],[integer::],error)
             call ut%test(ti)%check(name='No-op frame and rejected source removal preserve history',group=group, &
                 res=changed.and.index(error,'Detach')>0.and.document_undo_stamp(doc)==stamp.and.c%patch_available(2,face),expected=.true.)
             ti=ti+1
             call c%detach_feature(3,solid,error)
             if(len(error)>0)error stop error
-            call commit_document_deletion(doc,reshape([2,face],[2,1]),[integer::],[integer::],.false.,error)
+            call commit_document_deletion(doc,reshape([2,face],[2,1]),[integer::],[integer::],error)
             call ut%test(ti)%check(name='Detached solid survives removal of its source',group=group, &
                 res=len(error)==0.and.c%linked_feature(3,solid)==0.and..not.c%patch_available(2,face),expected=.true.)
             ti=ti+1
@@ -137,7 +137,7 @@ contains
             call ut%test(ti)%check(name='Undo deletion and detach restores both links',group=group, &
                 res=document_undo_stamp(doc)==stamp.and.c%linked_feature(3,solid)>0.and.c%linked_feature(2,face)>0,expected=.true.)
             ti=ti+1
-            call commit_document_deletion(doc,reshape([2,face,3,solid],[2,2]),[integer::],[integer::],.false.,error)
+            call commit_document_deletion(doc,reshape([2,face,3,solid],[2,2]),[integer::],[integer::],error)
             if(len(error)>0)error stop error
             call undo_document_edit(doc,undo)
             changed=redo_document_edit(doc,error)

@@ -12,7 +12,7 @@ module studio_viewport_mesh
     use studio_edit_history,only: document_undo_stamp
     use studio_selection, only: selection_mesh
     use studio_workspace_selection, only: mesh_in_selection, mesh_cell_in_selection
-    use studio_state, only: studio_t, dp, studio_mesh_count, mesh_exterior, mesh_lattice, mesh_layer, viewport_wireframe
+    use studio_state, only: studio_t, dp, studio_mesh_count, scene_patch_drawn, mesh_exterior, mesh_lattice, mesh_layer, viewport_wireframe
     use studio_mesh, only: studio_mesh_part
     use studio_multipatch_collection, only: multipatch_contains
     use studio_viewport_camera, only: viewport_camera, prepare_camera, workspace_view_hit, mesh_drawable, mesh_volume_limits, &
@@ -35,7 +35,7 @@ module studio_viewport_mesh
     real(dp),parameter :: step_width=24.0_dp,half_height=13.0_dp
     character(*),parameter :: directions='UVW'
     character(7),parameter :: axis_colors(3)=['#8ce0db','#a2c7fb','#eda9da']
-    public :: mesh_covered_patches,mesh_world_points
+    public :: mesh_covered_patches,mesh_world_points,mesh_overlays_patch,mesh_exposes_interior
     public :: paint_mesh_details, pick_mesh_cell, add_mesh_faces, mesh_face_color, mesh_section_face, mesh_section_color
 
     real(dp), parameter :: mesh_line_pick_radius=7.0_dp, straight_grid_tolerance=1.0e-8_dp, straight_preview_tolerance=0.6_dp
@@ -44,6 +44,7 @@ module studio_viewport_mesh
         real(dp), allocatable :: points(:,:)
         type(mesh_section_face), allocatable :: section_faces(:)
         integer :: mesh, part, counts(3), lower(3), upper(3), source_rgb(3)=-1
+        logical :: overlay=.false.
     end type projected_mesh_part
 
 contains
@@ -211,6 +212,10 @@ contains
 
         type(coordinate_frame) :: frame
 
+        if(.not.s%display%meshes)then
+            allocate(parts(0))
+            return
+        end if
         call mesh_section_position(s,frame,section_axis,section_coordinate)
         section_front=.false.
         if(section_axis>0)then
@@ -265,6 +270,7 @@ contains
                 call mesh_volume_limits(s,counts,lower,upper)
                 projected%mesh=id
                 projected%part=part
+                projected%overlay=mesh_overlays_patch(s,mesh%kind,piece%variant)
                 projected%counts=counts
                 projected%lower=lower
                 projected%upper=upper
@@ -380,15 +386,32 @@ contains
         axis=direction
     end subroutine mesh_section_position
 
+    ! Only interior inspection needs to remove the source volume's skin.
+    logical function mesh_exposes_interior(s,kind) result(interior)
+        type(studio_t),intent(in) :: s
+        integer,intent(in) :: kind
+
+        interior=s%display%meshes.and.kind==3.and.(s%mesh_view/=mesh_exterior.or.s%section%mode/=0)
+    end function mesh_exposes_interior
+
+    ! A visible CAD patch supplies the face, including its material. A mesh
+    ! with a hidden source still has its own faces, even in a mixed assembly.
+    logical function mesh_overlays_patch(s,kind,variant) result(overlay)
+        type(studio_t),intent(in) :: s
+        integer,intent(in) :: kind,variant
+
+        overlay=.false.
+        if(kind<2.or.mesh_exposes_interior(s,kind))return
+        overlay=scene_patch_drawn(s,kind,variant)
+    end function mesh_overlays_patch
+
     logical function mesh_replaces_patch_fill(s,kind,variant) result(replaces)
         type(studio_t), intent(in) :: s
         integer, intent(in) :: kind,variant
         integer :: id
 
         replaces=.false.
-        if(kind==1)return
-        if(kind==2.and..not.s%mesh_shaded)return
-        if(kind==3.and..not.s%mesh_shaded.and.s%mesh_view==mesh_exterior.and.s%section%mode==0)return
+        if(.not.mesh_exposes_interior(s,kind))return
         do id=1,studio_mesh_count(s)
             if(s%document%meshes(id)%kind/=kind)cycle
             if(.not.mesh_drawable(s,id))cycle
@@ -410,12 +433,11 @@ contains
             end if
         end do
         allocate(covered(maximum,3),source=.false.)
+        if(.not.mesh_exposes_interior(s,3))return
         do id=1,studio_mesh_count(s)
             associate(mesh=>s%document%meshes(id))
                 kind=mesh%kind
-                if(kind<2.or.kind>3)cycle
-                if(kind==2.and..not.s%mesh_shaded)cycle
-                if(kind==3.and..not.s%mesh_shaded.and.s%mesh_view==mesh_exterior.and.s%section%mode==0)cycle
+                if(kind/=3)cycle
                 if(.not.mesh_drawable(s,id))cycle
                 do part=1,size(mesh%parts)
                     variant=mesh%parts(part)%variant
@@ -812,6 +834,7 @@ contains
 
         mesh_id=0; part=0; cell=0; face=0
         if(present(view_depth))view_depth=-huge(1.0_dp)
+        if(.not.s%display%meshes)return
         require_opaque=.false.
         if(present(opaque_only))require_opaque=opaque_only
         if(require_opaque.and.(.not.s%mesh_shaded.or.s%viewport_style==viewport_wireframe))return
@@ -826,7 +849,7 @@ contains
             id=parts(k)%mesh
             p=parts(k)%part
             kind=s%document%meshes(id)%kind
-            if(require_opaque.and.kind==1)cycle
+            if(require_opaque.and.(kind==1.or.parts(k)%overlay))cycle
             radius=merge(mesh_line_pick_radius,0.0_dp,kind==1)
             associate(points=>parts(k)%points,counts=>parts(k)%counts,lower=>parts(k)%lower,upper=>parts(k)%upper)
                 if(camera%distance<=0.or.camera_visible(camera,maxval(points(3,:))))then

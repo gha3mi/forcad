@@ -114,7 +114,7 @@ contains
         use studio_assistant,only: studio_assistant_is_visible
         use studio_commands,only: geometry_edges_command,interactive_quality_command,world_grid_command,physical_knots_command, &
             shaded_layer_command,wireframe_layer_command,control_net_layer_command,viewport_layer_base,viewport_layer_count, &
-            mesh_shaded_command,mesh_only_command,mesh_pick_command,interface_guides_command,interface_issues_command, &
+            mesh_shaded_command,geometry_display_command,meshes_display_command,render_display_command,mesh_pick_command,interface_guides_command,interface_issues_command, &
             patch_colors_command,parameter_grid_command,basis_support_command,basis_legend_command,basis_probe_command, &
             canvas_command,fullscreen_command,toggle_panel_command_base,toggle_assistant_command
         type(studio_t),intent(in) :: s
@@ -137,8 +137,12 @@ contains
             enabled=s%layers(id-viewport_layer_base+1)
         case(mesh_shaded_command)
             enabled=s%mesh_shaded
-        case(mesh_only_command)
-            enabled=s%mesh_only
+        case(geometry_display_command)
+            enabled=s%display%geometry
+        case(meshes_display_command)
+            enabled=s%display%meshes
+        case(render_display_command)
+            enabled=s%display%render
         case(mesh_pick_command)
             enabled=s%mesh_pick
         case(interface_guides_command)

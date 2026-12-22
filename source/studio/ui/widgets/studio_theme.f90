@@ -14,7 +14,7 @@ module studio_theme
         validate_multipatch_command, interface_guides_command,patch_colors_command,interface_issues_command, remove_multipatch_command, insert_assembly_knot_command,elevate_assembly_degree_command, &
         generate_mesh_command, mesh_sizing_command, mesh_pick_command, &
         extract_section_command, extract_face_command, &
-        mesh_only_command, mesh_shaded_command, mesh_edges_command, fit_scene_command, fit_selection_command, fit_around_panels_command, &
+        geometry_display_command,meshes_display_command,render_display_command, mesh_shaded_command, mesh_edges_command, fit_scene_command, fit_selection_command, fit_around_panels_command, &
         select_tool_command, orbit_tool_command, color_command, lighting_command, translucent_command, toggle_patch_visibility_command, interactive_quality_command, &
         physical_knots_command, project_duplicate_command, project_remove_command, project_rename_command, project_isolate_command, &
         project_show_all_command, scene_exit_isolation_command, clear_selection_command, measure_geometry_command, &
@@ -622,8 +622,10 @@ contains
         case(extract_section_command); description='Create an exact native section at a literal U, V, or W value.'
         case(extract_face_command); description='Create an editable surface from a selected volume boundary.'
         case(mesh_pick_command); description='Select individual cells in visible meshes. Press Esc to clear the selection.'
-        case(mesh_only_command); description='Hide geometry temporarily and show only visible meshes.'
-        case(mesh_shaded_command); description='Switch between filled mesh faces and wireframe.'
+        case(geometry_display_command); description='Show or hide geometry and its guides.'
+        case(meshes_display_command); description='Show or hide generated meshes. Individual visibility settings are retained.'
+        case(render_display_command); description='Use project materials, textures and lighting. Switch off for simple shading.'
+        case(mesh_shaded_command); description='Fill mesh faces where the source geometry is hidden or sectioned.'
         case(mesh_edges_command); description='Show or hide meshes that belong to the selection.'
         case(interactive_quality_command); description='Use a lighter preview during orbit, pan and zoom, then restore the selected viewport quality.'
         case(clean_display_command); description='Show the shaded scene with CAD control guides turned off.'

@@ -171,7 +171,7 @@ contains
         error=''
         changed=.false.
         awaiting_jet=.false.
-        if(s%join_bar%updating.or.s%mesh_only)return
+        if(s%join_bar%updating.or..not.s%display%geometry)return
         id=s%selected_multipatch
         index=s%join_view%selected
         if(id<=0.or.id/=s%join_view%group.or.index<=0.or.id>count_multipatches(s%document%multipatches))return

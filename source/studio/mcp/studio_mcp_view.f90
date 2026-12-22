@@ -31,7 +31,7 @@ module studio_mcp_view
         physical_knots_command, world_grid_command, basis_functions_command, basis_derivative_command, &
         basis_legend_command, basis_probe_command, project_ribbon_tab, create_ribbon_tab, model_ribbon_tab, &
         patch_ribbon_tab, multipatch_ribbon_tab, mesh_ribbon_tab, view_ribbon_tab, interactive_quality_command, &
-        mesh_pick_command, mesh_shaded_command, mesh_only_command, select_tool_command, orbit_tool_command, &
+        mesh_pick_command, mesh_shaded_command, geometry_display_command,meshes_display_command,render_display_command, select_tool_command, orbit_tool_command, &
         box_selection_command, lasso_selection_command, pick_mode_base, pick_controls_command, pick_multipatch_command, &
         snap_off_command, snap_vertex_command, snap_closest_command,snap_grid_command,control_drag_base, show_knots_command, domain_probe_command, domain_select_command
     use studio_mcp_arguments, only: insert_numbers,only_fields,bounded_integer,optional_boolean,number_arg, &
@@ -62,7 +62,7 @@ module studio_mcp_view
     integer, parameter :: panel_ids(*)=[1,8,5,6]
     character(15), parameter :: inspector_names(*)=[character(15)::'selection_probe','diagnostics']
     character(15), parameter :: display_names(*)=[character(15)::'shaded','wireframe','control_net','control_points', &
-        'parameter_lines','knot_boundaries','ground_grid','interactive','mesh_shading','mesh_only','mesh_picking','edges']
+        'parameter_lines','knot_boundaries','ground_grid','interactive','mesh_shading','geometry','mesh_picking','edges','meshes','render']
     character(12), parameter :: display_styles(*)=[character(12)::'shaded','wireframe','shaded_edges','fast_shaded']
     integer, parameter :: display_commands(*)=[viewport_style_commands,shaded_edges_display_command,fast_shaded_display_command]
     character(12), parameter :: quality_keys(*)=[character(12)::'fast','balanced','fine','presentation','custom']
@@ -77,7 +77,8 @@ module studio_mcp_view
     integer, parameter :: pick_commands(*)=[pick_mode_base,pick_mode_base+1,pick_mode_base+2,pick_mode_base+3, &
         pick_controls_command,pick_multipatch_command]
     integer, parameter :: snap_commands(*)=[snap_off_command,snap_vertex_command,snap_closest_command,snap_grid_command]
-    integer, parameter :: display_mesh_shading=9,display_mesh_only=10,display_mesh_picking=11,display_edges=12
+    integer, parameter :: display_mesh_shading=9,display_geometry=10,display_mesh_picking=11,display_edges=12, &
+        display_meshes=13,display_render=14
     character(16), parameter :: domain_names(*)=[character(16)::'grid','knots','elements','basis_support','selected_element']
     character(10), parameter :: basis_names(*)=[character(10)::'derivative','legend','probe']
     character(12), parameter :: scene_filters(*)=[character(12)::'all','geometry','multipatches','meshes','hidden', &
@@ -1077,7 +1078,7 @@ contains
         type(workspace_toggle) :: panels(size(panel_names)), display(size(display_names)), domain(size(domain_names)), &
             basis(size(basis_names)), inspector(size(inspector_names))
         type(QTabWidget) :: tabs
-        logical :: canvas, show_panels, mesh_only, customize
+        logical :: canvas, show_panels, geometry, meshes, customize
         type(quality_settings_t) :: options
         integer :: i, tab, filter, axis, style, quality, viewport, selection, pick, snap, parameter_tool,constraint
         integer :: plane
@@ -1194,19 +1195,21 @@ contains
                 if(.not.has_interior_knots(s,merge(axis,s%knot_axis,axis>0)))return
             end if
         end if
-        mesh_only=s%mesh_only
-        if(display(display_mesh_only)%specified)mesh_only=display(display_mesh_only)%value
-        error='Show geometry alongside meshes before changing knot boundaries.'
-        if(mesh_only.and.needs_toggle(display(6),s%physical_knots))return
-        error='Show a mesh before changing mesh display or picking.'
-        if(mesh_only.and..not.s%mesh_only.or.needs_toggle(display(display_mesh_picking),s%mesh_pick))then
-            if(.not.has_visible_meshes(s))return
-        end if
-        error='Show a current surface or volume mesh before changing its shading.'
-        if(needs_toggle(display(display_mesh_shading),s%mesh_shaded).and..not.has_visible_meshes(s,2))return
-        error='Mesh cell picking uses Select and Click mode.'
+        geometry=s%display%geometry
+        meshes=s%display%meshes
+        if(display(display_geometry)%specified)geometry=display(display_geometry)%value
+        if(display(display_meshes)%specified)meshes=display(display_meshes)%value
+        error='Show geometry before changing knot boundaries.'
+        if(.not.geometry.and.needs_toggle(display(6),s%physical_knots))return
         if(display(display_mesh_picking)%specified.and.display(display_mesh_picking)%value)then
+            error='Show a mesh before enabling cell picking.'
+            if(.not.has_visible_meshes(s,meshes=meshes))return
+            error='Mesh cell picking uses Select and Click mode.'
             if(viewport==2.or.selection>1)return
+        end if
+        if(needs_toggle(display(display_mesh_shading),s%mesh_shaded))then
+            error='Show a current surface or volume mesh before changing its shading.'
+            if(.not.has_visible_meshes(s,2,meshes))return
         end if
 
         if(canvas.neqv.s%canvas_only)call invoke_command(s,canvas_command)
@@ -1230,7 +1233,9 @@ contains
         else if(quality>0)then
             call set_viewport_quality(s,quality)
         end if
-        if(needs_toggle(display(display_mesh_only),s%mesh_only))call invoke_command(s,mesh_only_command)
+        if(geometry.neqv.s%display%geometry)call invoke_command(s,geometry_display_command)
+        if(meshes.neqv.s%display%meshes)call invoke_command(s,meshes_display_command)
+        if(needs_toggle(display(display_render),s%display%render))call invoke_command(s,render_display_command)
         if(pick>0)then
             if(pick-1/=s%feature_pick_mode.or.s%mesh_pick.or.s%surface_tool/=1)call invoke_command(s,pick_commands(pick))
         end if
@@ -1405,7 +1410,8 @@ contains
         call insert_workspace_toggles(workspace,'inspector',inspector_names, &
             [(s%inspector%headers(i)%isChecked(),i=1,size(inspector_names))])
         call insert_workspace_toggles(workspace,'display',display_names, &
-            [s%layers,s%physical_knots,s%world_grid,s%interactive_quality,s%mesh_shaded,s%mesh_only,s%mesh_pick,s%geometry_edges])
+            [s%layers,s%physical_knots,s%world_grid,s%interactive_quality,s%mesh_shaded,s%display%geometry,s%mesh_pick, &
+             s%geometry_edges,s%display%meshes,s%display%render])
         call insert_workspace_toggles(workspace,'domain',domain_names,s%domain_layers)
         call insert_workspace_toggles(workspace,'basis',basis_names,[s%basis_derivative,s%basis_legend,s%basis_probe_guide])
         call result%insert('workspace',workspace)
@@ -1476,7 +1482,9 @@ contains
         call view%insert('width',s%surface%width())
         call view%insert('height',s%surface%height())
         call view%insert('canvas_only',s%canvas_only)
-        call view%insert('mesh_only',s%mesh_only)
+        call view%insert('geometry',s%display%geometry)
+        call view%insert('meshes',s%display%meshes)
+        call view%insert('render',s%display%render)
         call view%insert('mesh_view',trim(mesh_modes(s%mesh_view)))
         call view%insert('mesh_layer_axis',axes(s%mesh_layer_axis:s%mesh_layer_axis))
         call view%insert('mesh_layer_index',s%mesh_layer_index)

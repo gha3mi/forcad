@@ -14,6 +14,7 @@ module studio_live_viewport
     use studio_viewport_interfaces,only: paint_interfaces,paint_interface_focus
     use studio_interface_display,only: interface_path,patch_color
     use studio_document,only: document_has_patch
+    use studio_scene,only: get_studio_material
     use studio_canvas_features,only: paint_feature_handles
     use forcad, only: coordinate_frame
     use qt, only: QLinearGradient,QPainter_TextAntialiasing,QPainter_SmoothPixmapTransform, &
@@ -68,7 +69,7 @@ contains
         real(dp) :: depth
 
         call pick_sample_mesh_cell(s,x,y,mesh,part,cell,face,view_depth=depth)
-        if(mesh<=0.or.s%mesh_only)return
+        if(mesh<=0.or..not.s%display%geometry)return
         if(opaque_patch_depth(s,x,y)<=depth)return
         mesh=0; part=0; cell=0; face=0
     end subroutine pick_mesh_cell
@@ -178,7 +179,7 @@ contains
         real(dp), allocatable :: controls(:,:),slice(:,:)
         real(dp) :: marker(3)
         integer(int64) :: patch_points,display_quads,start,split,finish
-        integer :: counts(3), dimension, point, object, side
+        integer :: counts(3), dimension, point, object, side,opacity
         logical,allocatable :: show_guides(:),mesh_coverage(:,:),mesh_sources_selected(:,:)
         logical :: active_visible,preview,navigating,empty
 
@@ -187,13 +188,13 @@ contains
         if(present(frame_camera))frame_camera=[camera%screen,camera%scale]
         cache=>local_lights
         if(present(lights))cache=>lights
-        if(s%document%scene%lights%environment%value%enabled)then
+        if(s%display%render.and.s%document%scene%lights%environment%value%enabled)then
             call paint_environment(painter,s,camera,nint([width,height]),cache)
         else
             if(allocated(cache%environment))deallocate(cache%environment)
             cache%sky_failed=.false.
         end if
-        if(empty.and..not.allocated(s%tool%grid%points))then
+        if(empty.and..not.(s%display%geometry.and.allocated(s%tool%grid%points)))then
             if(s%world_grid)then
                 call painter%save()
                 call paint_ground_grid(painter,s,camera,width)
@@ -204,6 +205,14 @@ contains
         preview=transform_drag_matches(s)
         if(present(stages))call system_clock(start)
         call project_visible_meshes(s,camera,preview,mesh_parts,clip=[0.0_dp,0.0_dp,width,height])
+        if(s%mesh_shaded.and.s%display%geometry)then
+            do object=1,size(mesh_parts)
+                associate(part=>mesh_parts(object),mesh=>s%document%meshes(mesh_parts(object)%mesh))
+                    if(.not.part%overlay)cycle
+                    call get_studio_material(s%document%scene,mesh%kind,mesh%parts(part%part)%variant,part%source_rgb,opacity)
+                end associate
+            end do
+        end if
         navigating=dense_mesh_navigation(s,mesh_parts)
         call mesh_covered_patches(s,mesh_coverage)
         if(present(stages))call system_clock(split)
@@ -277,9 +286,9 @@ contains
         do object=1,size(objects)
             if(show_guides(object))call paint_scene_lines(camera,painter,s,objects(object))
         end do
-        if(s%physical_knots.and..not.s%mesh_only)call paint_physical_knot_grid(painter,s,camera,objects,preview,show_guides)
+        if(s%physical_knots.and.s%display%geometry)call paint_physical_knot_grid(painter,s,camera,objects,preview,show_guides)
         call paint_mesh_details(camera,painter,s,mesh_parts,navigating=navigating,source_selected=mesh_sources_selected)
-        if(.not.s%mesh_only.and.s%selected_multipatch>0)call paint_interfaces(camera,painter,s,objects,show_guides,paths)
+        if(s%display%geometry.and.s%selected_multipatch>0)call paint_interfaces(camera,painter,s,objects,show_guides,paths)
         if(allocated(s%refinement_preview_patches))call paint_refinement_preview(camera,painter,s,objects,show_guides)
         call painter%restore()
 
@@ -287,7 +296,7 @@ contains
             call project_points(s,camera,slice,s%live_slice,preview)
             call paint_slice(camera,painter,s,slice,[counts(1),counts(2),1])
         end if
-        if(any(s%layers(3:4)).and..not.s%mesh_only)then
+        if(any(s%layers(3:4)).and.s%display%geometry)then
             call paint_control_guides(painter,s,camera,[0.0_dp,0.0_dp,width,height],preview,mesh_coverage,controls)
         end if
         if (allocated(controls).and.s%layers(4).and.s%surface_tool==1) then
@@ -459,24 +468,24 @@ contains
         bounds=workspace_view_bounds(s)
         call painter%save()
         if(prepare_camera(s,camera))then
-            if(allocated(s%construction).and.s%tool%command==0)then
+            if(s%display%geometry.and.allocated(s%construction).and.s%tool%command==0)then
                 if(s%construction%stamp==document_undo_stamp(s%document))call paint_construction(painter,s,camera,s%construction)
             end if
-            if(s%tool%stamp==document_undo_stamp(s%document).and.s%tool%document==s%document%document_revision)then
+            if(s%display%geometry.and.s%tool%stamp==document_undo_stamp(s%document).and.s%tool%document==s%document%document_revision)then
                 if(allocated(s%tool%feature_draft))call paint_construction(painter,s,camera,s%tool%feature_draft)
                 call paint_feature_handles(painter,s,camera)
             end if
             call paint_triad(painter,camera,bounds,s%document%frames%active/=0)
             call paint_working_frame(painter,s,camera)
-            call paint_probe_marker(painter,s,camera)
+            if(s%display%geometry)call paint_probe_marker(painter,s,camera)
             call paint_assistant_focus(painter,s,camera)
-            if(annotation_visible(s))call paint_measurement_annotation(painter,s,camera,s%annotation)
-            if(s%mesh_tool%active)call paint_mesh_sizing_handles(painter,s,camera)
-            if(ruler_current(s))call paint_extraction(painter,s,camera)
-            call paint_profile_handle(painter,s,camera)
+            if(s%display%geometry.and.annotation_visible(s))call paint_measurement_annotation(painter,s,camera,s%annotation)
+            if(s%display%meshes.and.s%mesh_tool%active)call paint_mesh_sizing_handles(painter,s,camera)
+            if(s%display%geometry.and.ruler_current(s))call paint_extraction(painter,s,camera)
+            if(s%display%geometry)call paint_profile_handle(painter,s,camera)
             axis=s%control_constraint
             if(s%control_dragging)axis=s%control_drag%constraint
-            if(axis>0.and.s%layers(4).and..not.allocated(s%deformation%draft))then
+            if(s%display%geometry.and.axis>0.and.s%layers(4).and..not.allocated(s%deformation%draft))then
                 if(viewport_control_position(s,s%selected_control,position))then
                     frame=s%document%frames%current()
                     if(s%control_dragging)then
@@ -501,14 +510,15 @@ contains
                     exit ranks
                 end do
             end do ranks
-            if(s%mesh_only)empty_title='No visible meshes'
+            if(.not.s%display%geometry)empty_title='No visible meshes'
+            if(.not.(s%display%geometry.or.s%display%meshes))empty_title='Geometry and meshes are hidden'
             call painter%setPen(QPen(QColor('#c3d6e1')))
             call painter%setFont(QFont(family='Noto Sans',pointSize=13.0_dp,bold=.true.))
             call painter%drawText(bounds(1),0.5_dp*(bounds(2)+bounds(4))-15.0_dp,bounds(3)-bounds(1),30.0_dp, &
                 Qt_AlignCenter,empty_title)
         end if
         call painter%restore()
-        call paint_interface_focus(painter,s)
+        if(s%display%geometry)call paint_interface_focus(painter,s)
     end subroutine paint_viewport_hud
 
     subroutine paint_profile_handle(painter,s,camera)

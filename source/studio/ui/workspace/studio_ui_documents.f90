@@ -265,7 +265,7 @@ contains
                 view%axis=s%knot_axis
                 view%derivative=s%basis_derivative
                 view%feature=s%viewport_feature
-                view%mesh_only=s%mesh_only
+                view%display=s%display
                 view%mesh_pick=s%mesh_pick
                 view%mesh_shaded=s%mesh_shaded
                 view%mesh_display=[s%mesh_view,s%mesh_layer_axis,s%mesh_layer_index]
@@ -352,7 +352,7 @@ contains
         s%w=view%probe(3)
         s%knot_axis=view%axis
         s%basis_derivative=view%derivative
-        s%mesh_only=view%mesh_only
+        s%display=view%display
         s%mesh_pick=view%mesh_pick
         s%mesh_shaded=view%mesh_shaded
         s%mesh_view=view%mesh_display(1)
@@ -629,7 +629,6 @@ contains
         s%live_scene%valid=.false.
         s%selected_multipatch=0
         call clear_mesh_selection(s)
-        if(s%mesh_only.and..not.has_visible_meshes(s))s%mesh_only=.false.
         call rebuild_project_tree(s)
         call pick_document_selection(s)
         call sync_controls(s)

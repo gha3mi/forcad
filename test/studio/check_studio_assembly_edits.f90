@@ -109,7 +109,7 @@ contains
         call check_face_inheritance()
 
         selected = [selection_target_t(category=selection_assembly,id=first),selection_target_t(category=selection_assembly,id=second)]
-        call delete_document_selection(document,selected,.false.,removed,error)
+        call delete_document_selection(document,selected,removed,error)
         call check_error()
         call check('Both unmeshed assemblies must be deleted', &
             removed==2 .and. count_multipatches(document%multipatches)==0)
@@ -163,7 +163,7 @@ contains
         call check_source(reopened,1,first,'Renamed')
         call check_source(reopened,2,second,'Second')
         source = read_document_mesh_source(reopened,kind,0,0,1)
-        call generate_document_mesh(reopened,source,[3,3,3],.true.,1,.false.,publication,error)
+        call generate_document_mesh(reopened,source,[3,3,3],.true.,1,publication,error)
         call check_error()
         call check('Remesh must replace only the renamed assembly mesh', publication%remeshed .and. size(reopened%meshes)==2)
         call check_working_frames()
@@ -321,7 +321,7 @@ contains
             call open_project_document(state%document,path,error)
             call check_error()
             target=read_document_mesh_source(state%document,kind,0,first,0)
-            call generate_document_mesh(state%document,target,[3,3,3],.true.,0,.false.,generated,error)
+            call generate_document_mesh(state%document,target,[3,3,3],.true.,0,generated,error)
             call check_error()
             args=QJsonObject()
             result=QJsonObject()
@@ -337,7 +337,7 @@ contains
             ticket=result%stringValue('finding_revision')
             call check('Quality report revision', len(ticket)>0 .and. ticket==mesh_finding_revision(state,generated%id))
             prior_mesh=generated%id
-            call generate_document_mesh(state%document,target,[4,4,4],.true.,prior_mesh,.false.,generated,error)
+            call generate_document_mesh(state%document,target,[4,4,4],.true.,prior_mesh,generated,error)
             call check_error()
             call check('Remeshing clears the previous quality finding', ticket/=mesh_finding_revision(state,generated%id))
             call args%delete()
@@ -481,7 +481,7 @@ contains
             call check_error()
             call attach_shared_texture(project,a,b)
             source_=read_document_mesh_source(project,3,0,group_id,0)
-            call generate_document_mesh(project,source_,[2,2,2],.true.,0,.false.,mesh,error)
+            call generate_document_mesh(project,source_,[2,2,2],.true.,0,mesh,error)
             call check_error()
             mesh_id=mesh%id
             call check('Expected a conforming two-volume mesh', document_mesh_valid(project,mesh_id) .and. mesh%cells==16)
@@ -506,7 +506,7 @@ contains
             call check('Redo split must invalidate the previous mesh', redone .and. .not.document_mesh_valid(project,mesh_id))
             source_=read_document_mesh_source(project,3,0,0,mesh_id)
             call check('Remeshing should resolve all propagated children', size(source_%members)==4)
-            call generate_document_mesh(project,source_,[2,2,2],.true.,0,.false.,mesh,error)
+            call generate_document_mesh(project,source_,[2,2,2],.true.,0,mesh,error)
             call check_error()
             call check('A four-volume split must replace its linked mesh in place', &
                 mesh%id==mesh_id .and. document_mesh_count(project)==1 .and. mesh%cells==32 .and. &
@@ -524,7 +524,7 @@ contains
             edited=document_undo_stamp(project)
             call prepare_mesh_updates(project,.true.,batch)
             call run_mesh_updates(batch)
-            call publish_mesh_updates(project,batch,0,.false.,updated,error)
+            call publish_mesh_updates(project,batch,0,updated,error)
             call check_error()
             call check('A split rebuilds the four-member welded mesh in the original history step', &
                 size(updated)==1.and.document_mesh_valid(project,mesh_id).and.document_undo_stamp(project)==edited.and. &
@@ -1055,7 +1055,7 @@ contains
             call check('The extension connects to the selected assembly', &
                 added==count+1 .and. size(state%document%multipatches%groups(first)%definition%members)==3)
             target=read_document_mesh_source(state%document,3,0,first,0)
-            call generate_document_mesh(state%document,target,[2,2,2],.true.,0,.false.,generated,error)
+            call generate_document_mesh(state%document,target,[2,2,2],.true.,0,generated,error)
             call check_error()
             associate(mesh=>state%document%meshes(generated%id))
                 call check('Conforming extension mesh', allocated(mesh%connected_points) .and. size(mesh%parts)==3)
@@ -1555,12 +1555,12 @@ contains
 
             target=read_document_mesh_source(studio%document,3,0,first,0)
             counts=reshape([2,2,3,2,5,3],[3,2])
-            call generate_document_mesh(studio%document,target,[2,2,3],.true.,0,.false.,built,error,counts, &
+            call generate_document_mesh(studio%document,target,[2,2,3],.true.,0,built,error,counts, &
                 synchronize=.false.,diagnostic=issue)
             call check('Rejected sizing leaves the assembly and history intact', &
                 issue%get_code()==1502.and.error==issue%get_message().and.document_mesh_count(studio%document)==0.and. &
                 interface_preview_revision(studio)==revision)
-            call generate_document_mesh(studio%document,target,[2,2,3],.true.,0,.false.,built,error,counts, &
+            call generate_document_mesh(studio%document,target,[2,2,3],.true.,0,built,error,counts, &
                 synchronize=.true.,diagnostic=issue)
             call check_error()
             associate(mesh=>studio%document%meshes(built%id))
@@ -2752,7 +2752,7 @@ contains
             integer, intent(in) :: id
 
             source = read_document_mesh_source(document,kind,0,id,0)
-            call generate_document_mesh(document,source,[2,2,2],.true.,0,.false.,publication,error)
+            call generate_document_mesh(document,source,[2,2,2],.true.,0,publication,error)
             call check_error()
         end subroutine mesh_group
 

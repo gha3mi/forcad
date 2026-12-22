@@ -56,6 +56,16 @@ The [Chess tutorial](../tutorials/explore-studio.html#inspect-a-volume-patch) sh
 
 ## Display the model
 
+The three buttons at the right of the viewport toolbar work independently in each project tab.
+
+| Button | What it controls |
+| --- | --- |
+| **Geometry** | Shows curves, surfaces, volumes and their guides. Turn it off to inspect a mesh on its own. |
+| **Meshes** | Overlays mesh lines on visible geometry. Turn **Geometry** off to see the mesh alone. **Mesh → Fill faces** controls shading for standalone meshes and section cuts. |
+| **Render** | Uses project materials, textures, lighting and ray effects. Turn it off for faster navigation with basic shading and object colors. |
+
+New tabs start with **Geometry** on. Generating a mesh turns **Meshes** on. The buttons preserve individual eye settings in Scene and leave Undo history unchanged.
+
 Under **View → Presets**, choose **Controls** to show the control lattice on selected geometry or **Clean** to hide construction guides. The viewport toolbar also offers both presets under **Display**. Turn on **Knot lines** to see knot boundaries on the physical patch.
 
 | To see | Control |

@@ -62,7 +62,7 @@ contains
             call create_design_patch(s%document%patches,box(i),'Box',error)
             if(len(error)>0)error stop error
             source=read_document_mesh_source(s%document,3,id,0,0)
-            call generate_document_mesh(s%document,source,[2,1,1],.false.,0,.false.,publication,error, &
+            call generate_document_mesh(s%document,source,[2,1,1],.false.,0,publication,error, &
                 target_size=merge(10.0_rk,0.0_rk,i==1))
             if(len(error)>0)error stop error
         end do
@@ -76,6 +76,8 @@ contains
         call frame_workspace_scene(s)
         call picking()
         call select_box()
+        call check('The hidden mesh layer cannot be picked',pick_cell(2)==0)
+        call s%widgets%viewport_switch(2)%click()
         call check('Original mesh picks its second cell',pick_cell(2)==2)
         s%lens%perspective=.true.
         call check('Perspective picking keeps the exact off-axis hex cell',pick_cell(2)==2)
@@ -132,14 +134,14 @@ contains
         call run_mesh_updates(batch)
         generation=s%document%mesh_generation
         s%document%document_revision=s%document%document_revision+1
-        call publish_mesh_updates(s%document,batch,0,.false.,ids,error)
+        call publish_mesh_updates(s%document,batch,0,ids,error)
         call check('Another document rejects a completed mesh job',len(error)>0.and.size(ids)==0.and. &
             s%document%mesh_generation==generation)
         call prepare_mesh_updates(s%document,.false.,batch)
         call run_mesh_updates(batch)
         call resize_boxes('80')
         edited=document_undo_stamp(s%document)
-        call publish_mesh_updates(s%document,batch,0,.false.,ids,error)
+        call publish_mesh_updates(s%document,batch,0,ids,error)
         call check('An intervening edit rejects stale results without history',len(error)>0.and.size(ids)==0.and. &
             document_undo_stamp(s%document)==edited.and.s%document%mesh_generation==generation)
         ! A failed source must neither replace cells nor create an edit.
@@ -148,7 +150,7 @@ contains
             batch%jobs(i)%error='Unavailable sizing'
         end do
         call run_mesh_updates(batch)
-        call publish_mesh_updates(s%document,batch,0,.false.,ids,error)
+        call publish_mesh_updates(s%document,batch,0,ids,error)
         call check('Failed jobs leave stale sources and history intact',len(error)>0.and.size(ids)==0.and. &
             document_undo_stamp(s%document)==edited.and.s%document%mesh_generation==generation.and. &
             .not.document_mesh_valid(s%document,1))
@@ -156,7 +158,7 @@ contains
         batch%jobs(2)%estimate_target=.true.
         batch%jobs(2)%sample%mesh%target_size=tiny(1.0_rk)
         call run_mesh_updates(batch)
-        call publish_mesh_updates(s%document,batch,0,.false.,ids,error,diagnostic)
+        call publish_mesh_updates(s%document,batch,0,ids,error,diagnostic)
         call check('A background sizing failure retains the name and original index limit', &
             diagnostic%get_code()==1501.and.diagnostic%get_location()=='resolve_mesh_cells'.and. &
             error==s%document%meshes(2)%name//' · '//trim(diagnostic%get_message()))

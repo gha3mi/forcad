@@ -43,7 +43,7 @@ module studio_ui
         icon_delete,icon_extract_section,icon_extract_face,icon_generate_mesh,icon_mesh_pick, &
         icon_bounding_face,icon_bounding_edge,icon_bounding_vertex
     use studio_render, only: connect_canvases, domain_knot_fraction, domain_knot_point, reset_domain_view, zoom_domain_view
-    use studio_canvas_input, only: cancel_area_drag
+    use studio_canvas_input, only: cancel_area_drag,clear_viewport_hover
     use studio_preferences, only: clear_preferences
     use studio_workspace_preferences, only: save_preferences
     use studio_commands, only: snap_grid_command,grid_spacing_command,control_drag_base,control_drag_names,vertex_snap,closest_snap,grid_snap
@@ -87,7 +87,7 @@ module studio_ui
         extract_patch_command, reverse_patch_command, snap_off_command, snap_vertex_command, &
         snap_closest_command, generate_mesh_command, mesh_sizing_command, mesh_patch_counts_command, mesh_target_size_command, &
         mesh_edges_command, export_mesh_command, &
-        mesh_pick_command, mesh_only_command, physical_knots_command, mesh_shaded_command, &
+        mesh_pick_command, geometry_display_command,meshes_display_command,render_display_command, physical_knots_command, mesh_shaded_command, &
         home_command, new_project_command, open_project_command, &
         save_project_command, save_as_command, units_command, edit_controls_command, &
         import_project_command, copy_geometry_command, paste_geometry_command, close_project_tab_command, &
@@ -1122,10 +1122,11 @@ module studio_ui
             character(:), allocatable, intent(out) :: error
         end subroutine set_workspace_mesh_section
 
-        module logical function has_visible_meshes(s,minimum_rank) result(shown)
+        module logical function has_visible_meshes(s,minimum_rank,meshes) result(shown)
             implicit none(type, external)
             type(studio_t), intent(in) :: s
             integer, intent(in), optional :: minimum_rank
+            logical, intent(in), optional :: meshes
         end function has_visible_meshes
 
         module subroutine sync_selection_filter(s)

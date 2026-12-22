@@ -87,7 +87,7 @@ contains
         call s%widgets%ribbon%assembly_connect_action%setEnabled(can_connect)
         can_refine=.false.
         if(has_group)can_refine=allocated(s%document%multipatches%groups(s%selected_multipatch)%native)
-        call sync_interface_display(s,has_group.and..not.s%mesh_only)
+        call sync_interface_display(s,has_group.and.s%display%geometry)
         do i=1,size(s%widgets%ribbon%assembly_refine_actions)
             call s%widgets%ribbon%assembly_refine_actions(i)%setEnabled(can_refine)
         end do
@@ -141,7 +141,7 @@ contains
         integer :: id
         integer, allocatable :: mesh_ids(:)
         type(mesh_source_t) :: source
-        character(:),allocatable :: detail,build_caption,pick_hint,visibility_hint,only_hint
+        character(:),allocatable :: detail,build_caption,pick_hint,visibility_hint
         logical :: available,current,shown,can_pick,one_selected
 
         call sync_mesh_updates(s)
@@ -172,7 +172,7 @@ contains
         call s%widgets%ribbon%mesh_generate_action%setIconText(build_caption)
         call s%widgets%ribbon%mesh_generate_action%setText(build_caption)
         call set_status_hint(s%widgets%ribbon%mesh_generate_action,studio_tooltip(build_caption,detail))
-        call set_status_hint(s%widgets%ribbon%mesh_edges_action,studio_tooltip('Show meshes',visibility_hint))
+        call set_status_hint(s%widgets%ribbon%mesh_edges_action,studio_tooltip('Selected meshes',visibility_hint))
         call s%widgets%ribbon%mesh_edges_action%setEnabled(size(mesh_ids)>0)
         call s%widgets%ribbon%mesh_edges_action%setChecked(shown)
         call s%widgets%ribbon%mesh_export_action%setEnabled(current)
@@ -182,15 +182,14 @@ contains
         if(s%mesh_pick)pick_hint='Click a cell to inspect it. Turn off Pick cells to select whole objects.'
         call set_status_hint(s%widgets%ribbon%mesh_pick_action,studio_tooltip('Pick cells',pick_hint))
         call sync_selection_filter(s)
-        call s%widgets%ribbon%mesh_only_action%setEnabled(can_pick.or.s%mesh_only)
-        call s%widgets%ribbon%mesh_only_action%setChecked(s%mesh_only)
-        only_hint='Show a mesh in the current view first.'
-        if(can_pick)only_hint='Show all visible meshes without CAD geometry.'
-        if(s%mesh_only)only_hint='Return to the geometry and mesh view.'
-        call set_status_hint(s%widgets%ribbon%mesh_only_action,studio_tooltip('Meshes only',only_hint))
+        if(.not.s%widgets%viewport_switch(1)%isNull())then
+            call s%widgets%viewport_switch(1)%setChecked(s%display%geometry)
+            call s%widgets%viewport_switch(2)%setChecked(s%display%meshes)
+            call s%widgets%viewport_switch(3)%setChecked(s%display%render)
+        end if
         call s%widgets%ribbon%mesh_shaded_action%setEnabled(has_visible_meshes(s,2))
         call s%widgets%ribbon%mesh_shaded_action%setChecked(s%mesh_shaded)
-        call s%widgets%ribbon%physical_knot_action%setEnabled(.not.s%mesh_only)
+        call s%widgets%ribbon%physical_knot_action%setEnabled(s%display%geometry)
         call s%widgets%ribbon%physical_knot_action%setChecked(s%physical_knots)
         call sync_volume_mesh_controls(s)
         if(s%mesh_tool%active)call update_mesh_handle_patch(s)
@@ -563,7 +562,7 @@ contains
         if(present(minimum_rank))rank=minimum_rank
         do id=1,studio_mesh_count(s)
             if(s%document%meshes(id)%kind<rank)cycle
-            if(.not.scene_mesh_drawn(s,id))cycle
+            if(.not.scene_mesh_drawn(s,id,meshes))cycle
             shown=.true.
             return
         end do
@@ -765,11 +764,10 @@ contains
 
         call cancel_transform_drag(s)
         s%transform_mode=0
-        s%mesh_only=.false.
         s%mesh_pick=.false.
         if(mesh_id>0)then
             call rebuild_project_tree(s)
-            s%mesh_only=.true.
+            s%display%meshes=.true.
             call select_project_mesh(s,mesh_id)
             call s%workspace%findChild('studioRibbonTabs',tabs)
             call tabs%setCurrentIndex(mesh_ribbon_tab)
@@ -867,7 +865,7 @@ contains
         context%has_selected_mesh=studio_mesh_valid(s,s%selected_mesh)
         context%has_visible_mesh=has_visible_meshes(s)
         context%has_shaded_mesh=has_visible_meshes(s,2)
-        context%mesh_only=s%mesh_only
+        context%show_geometry=s%display%geometry
         context%can_edit=context%has_shape.and..not.context%has_multipatch
         if(context%has_multipatch)then
             context%can_edit_assembly_controls=allocated(s%document%multipatches%groups(s%selected_multipatch)%native)
@@ -915,7 +913,6 @@ contains
         call refresh_studio_scene(s%document%scene,catalog=s%document%patches)
         if(.not.has_visible_meshes(s))then
             s%mesh_pick=.false.
-            s%mesh_only=.false.
         end if
         call refresh_inspector(s)
         call refresh_knot_table(s)
@@ -2750,7 +2747,7 @@ contains
         end if
         if(.not.allocated(cells))allocate(cells(0))
         if(present(patch_cells))member_counts=patch_cells
-        call generate_document_mesh(s%document,source,cells,connected,s%selected_mesh,s%mesh_only,published,error,member_counts, &
+        call generate_document_mesh(s%document,source,cells,connected,s%selected_mesh,published,error,member_counts, &
             sizing%target_size,sizing%synchronize,diagnostic)
         if(len(error)>0)then
             if(present(failure))failure=error
@@ -2770,6 +2767,7 @@ contains
         type(mesh_publication_t),intent(in) :: published
         integer :: i
         character(:),allocatable :: caption
+        s%display%meshes=.true.
         caption='Generated '
         if(published%remeshed)then
             caption='Remeshed · '
@@ -2979,7 +2977,7 @@ contains
                 call q%collect%stop()
                 discard=q%cancelled.or.s%home_active.or.s%mesh_tool%active.or. &
                     any(q%job%revisions/=mesh_update_revisions(s%document))
-                if(.not.discard)call publish_mesh_updates(s%document,q%job,s%selected_mesh,s%mesh_only,updated,error,diagnostic)
+                if(.not.discard)call publish_mesh_updates(s%document,q%job,s%selected_mesh,updated,error,diagnostic)
                 deallocate(q%job)
                 if(discard)then
                     call r%update_meshes%setEnabled(size(stale_mesh_ids(s%document))>0)
@@ -3592,7 +3590,7 @@ contains
                     source=t%source
                     if(len(error)==0.and.t%physical%isChecked())t%target_cells=t%job%sample%resolution(:source%kind,:)-1
                     if(len(error)==0)then
-                        call publish_document_mesh(s%document,source,t%job%sample%mesh,s%selected_mesh,s%mesh_only,published,error,t%job%diagnostic)
+                        call publish_document_mesh(s%document,source,t%job%sample%mesh,s%selected_mesh,published,error,t%job%diagnostic)
                         if(len(error)==0)then
                             t%source%mesh_id=published%id
                             t%stamp=document_undo_stamp(s%document)
@@ -3701,7 +3699,6 @@ contains
         if(present(error))error=message
         if(len(message)>0)call s%status%showMessage(message,5000,warning=.true.)
         if(.not.changed)return
-        if(.not.has_visible_meshes(s))s%mesh_only=.false.
         call sync_project_meshes(s)
         if(.not.has_visible_meshes(s))s%mesh_pick=.false.
         call sync_patch_visibility_button(s)

@@ -34,7 +34,6 @@ module studio_document
     type, public :: studio_mesh_edit
         integer(int64) :: stamp=0_int64
         integer :: selection=0
-        logical :: mesh_only=.false.
         integer, allocatable :: prior_ids(:),published_ids(:)
         type(history_blob) :: payload=empty_history_blob
     end type studio_mesh_edit
@@ -69,7 +68,6 @@ module studio_document
         integer, allocatable :: groups(:)
         type(history_blob) :: definitions=empty_history_blob
         type(studio_mesh_edit) :: meshes=studio_mesh_edit()
-        logical :: mesh_only=.false.
     end type studio_deletion_edit
 
     type :: studio_deletion_replay
@@ -1062,10 +1060,9 @@ contains
         changed=.true.
     end subroutine redo_document_merge
 
-    subroutine commit_document_deletion(document,patches,groups,meshes,mesh_only,error)
+    subroutine commit_document_deletion(document,patches,groups,meshes,error)
         type(studio_document_t), intent(inout) :: document
         integer, intent(in) :: patches(:,:),groups(:),meshes(:)
-        logical, intent(in) :: mesh_only
         character(:), allocatable, intent(out) :: error
         type(studio_deletion_edit) :: edit
         type(studio_mesh_restore) :: removal
@@ -1074,7 +1071,6 @@ contains
         logical :: saved
 
         edit%groups=groups
-        edit%mesh_only=mesh_only
         if(size(groups)>0)then
             allocate(definitions(size(groups)))
             do i=1,size(groups)
@@ -1135,9 +1131,8 @@ contains
         end associate
     end function document_deletion_undo_stamp
 
-    subroutine undo_document_deletion(document,mesh_only,message,replay)
+    subroutine undo_document_deletion(document,message,replay)
         type(studio_document_t), intent(inout) :: document
-        logical, intent(out) :: mesh_only
         character(:), allocatable, intent(out) :: message
         type(studio_deletion_replay), intent(out) :: replay
         type(studio_deletion_edit) :: edit
@@ -1146,7 +1141,6 @@ contains
         integer :: n,rank
         logical :: saved
 
-        mesh_only=.false.
         message='Could not read the deletion history.'
         if(document_deletion_undo_stamp(document)==0_int64)return
         n=size(document%deletion_history)
@@ -1168,7 +1162,6 @@ contains
         if(allocated(edit%meshes%prior_ids))call apply_document_mesh_edit(document,staged)
         document%deletion_history=document%deletion_history(:n-1)
         replay%edit=edit
-        mesh_only=edit%mesh_only
         message='Deleted objects restored'
     end subroutine undo_document_deletion
 
@@ -1241,10 +1234,9 @@ contains
         call move_alloc(retained,document%meshes)
     end subroutine remove_document_mesh
 
-    subroutine record_document_mesh_edit(document,prior_ids,published_id,selection,mesh_only,saved)
+    subroutine record_document_mesh_edit(document,prior_ids,published_id,selection,saved)
         type(studio_document_t), intent(inout) :: document
         integer, intent(in) :: prior_ids(:),published_id,selection
-        logical, intent(in) :: mesh_only
         logical, intent(out), optional :: saved
         type(studio_mesh_edit) :: edit
         logical :: recorded
@@ -1254,18 +1246,16 @@ contains
         if(.not.recorded)return
         edit%stamp=next_patch_revision()
         edit%selection=selection
-        edit%mesh_only=mesh_only
         call push_mesh_edit(document,edit)
         call clear_document_redo(document)
     end subroutine record_document_mesh_edit
 
     ! A rebuild replaces the same slots. Automatic updates share the parent
     ! geometry stamp. An explicit Update is one independent mesh edit.
-    subroutine record_mesh_updates(document,ids,parent,selection,mesh_only,saved)
+    subroutine record_mesh_updates(document,ids,parent,selection,saved)
         type(studio_document_t),intent(inout) :: document
         integer,intent(in) :: ids(:),selection
         integer(int64),intent(in) :: parent
-        logical,intent(in) :: mesh_only
         logical,intent(out) :: saved
         type(studio_mesh_edit) :: edit
 
@@ -1274,7 +1264,6 @@ contains
         edit%stamp=parent
         if(parent==0)edit%stamp=next_patch_revision()
         edit%selection=selection
-        edit%mesh_only=mesh_only
         call push_mesh_edit(document,edit)
         call clear_document_redo(document)
     end subroutine
@@ -1485,7 +1474,6 @@ contains
         if(.not.changed)return
         inverse%stamp=edit%stamp
         inverse%selection=edit%selection
-        inverse%mesh_only=edit%mesh_only
         call apply_document_mesh_edit(document,staged)
         message=''
     end subroutine swap_document_mesh_edit
@@ -1522,11 +1510,10 @@ contains
         stamp=usable_undo_stamp(document%mesh_history(document%mesh_undo_count)%stamp,catalog=document%patches)
     end function document_mesh_undo_stamp
 
-    subroutine undo_document_mesh_edit(document,changed,selection,mesh_only,message,inverse)
+    subroutine undo_document_mesh_edit(document,changed,selection,message,inverse)
         type(studio_document_t), intent(inout) :: document
         logical, intent(out) :: changed
         integer, intent(out) :: selection
-        logical, intent(out) :: mesh_only
         character(:), allocatable, intent(out) :: message
         type(studio_mesh_edit), intent(out), optional :: inverse
         type(studio_mesh_edit) :: edit
@@ -1535,7 +1522,6 @@ contains
 
         changed=.false.
         selection=0
-        mesh_only=.false.
         message=''
         if(document_mesh_undo_stamp(document)==0_int64)return
         index=document%mesh_undo_count
@@ -1553,7 +1539,6 @@ contains
         end if
 
         selection=edit%selection
-        mesh_only=edit%mesh_only
         if(size(edit%published_ids)==0)then
             message='Mesh deletion undone'
             if(selection==0)selection=edit%prior_ids(1)

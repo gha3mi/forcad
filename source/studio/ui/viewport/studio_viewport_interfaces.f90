@@ -70,7 +70,7 @@ contains
 
     logical function active(s)
         type(studio_t),intent(in) :: s
-        active=s%selected_multipatch>0.and.s%join_view%group==s%selected_multipatch.and..not.s%mesh_only.and. &
+        active=s%selected_multipatch>0.and.s%join_view%group==s%selected_multipatch.and.s%display%geometry.and. &
             s%join_view%mode/=0.and.allocated(s%join_view%category).and.s%selected_multipatch<=count_multipatches(s%document%multipatches)
     end function
 
@@ -87,7 +87,7 @@ contains
         logical :: enabled
 
         id=s%selected_multipatch
-        if(id<=0.or.id>count_multipatches(s%document%multipatches).or.s%mesh_only)return
+        if(id<=0.or.id>count_multipatches(s%document%multipatches).or..not.s%display%geometry)return
         enabled=active(s)
         associate(group=>s%document%multipatches%groups(id),view=>s%join_view)
             if(.not.enabled.and.group%validation%valid)return

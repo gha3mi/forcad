@@ -910,8 +910,8 @@ contains
         visible_meshes=count([(scene_mesh_drawn(s,i),i=1,studio_mesh_count(s))])
         patches=integer_text(visible_patches)//trim(merge(' patch  ',' patches',visible_patches==1))
         meshes=integer_text(visible_meshes)//trim(merge(' mesh  ',' meshes',visible_meshes==1))
-        if(s%mesh_only)then
-            summary='Meshes only · '//meshes
+        if(.not.s%display%geometry)then
+            summary=meshes//' visible'
         else if(visible_meshes>0)then
             summary=patches//' · '//meshes//' visible'
         else

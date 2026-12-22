@@ -15,7 +15,7 @@ module studio_display_refinement
     use studio_forcad, only: rk,sample_display_grid
     use studio_viewport_camera, only: viewport_thread_count,viewport_camera,prepare_camera,viewport_zoom_active,viewport_box_visible
     use forcad_camera, only: projection_weight
-    use studio_viewport_mesh, only: mesh_covered_patches
+    use studio_viewport_mesh, only: mesh_covered_patches,mesh_exposes_interior
     implicit none(type,external)
     private
 
@@ -130,7 +130,7 @@ contains
     logical function refinement_available(s) result(available)
         type(studio_t),intent(in) :: s
 
-        available=.not.(s%home_active.or.s%mesh_only.or.s%viewport_quality==quality_fast)
+        available=s%display%geometry.and..not.s%home_active.and.s%viewport_quality/=quality_fast
         if(s%viewport_quality==quality_custom)available=available.and.s%custom_quality%adaptive
         if(s%viewport_quality==quality_balanced)available=available.and.s%zoom>minimum_adaptive_zoom.and.s%viewport_style/=viewport_wireframe
     end function refinement_available
@@ -160,7 +160,8 @@ contains
         incoming%projection=[camera%center,camera%screen,camera%scale, &
             reshape(camera%basis,[9]),camera%distance,camera%near]
         incoming%clip=[0.0_dp,0.0_dp,real(s%surface%width(),dp),real(s%surface%height(),dp)]
-        incoming%mesh_options=[s%mesh_view,s%section%mode,merge(1,0,s%mesh_shaded)]
+        ! Exterior grid overlays reuse the settled CAD sampling.
+        incoming%mesh_interior=mesh_exposes_interior(s,3)
         incoming%quality=s%viewport_quality
         if(s%viewport_quality==quality_custom)incoming%tolerance=s%custom_quality%tolerance
         incoming%visible_count=studio_scene_count(s%document%scene)
@@ -168,7 +169,7 @@ contains
         associate(cache=>s%display_cache,view=>s%display_cache%view)
             changed=view%quality/=incoming%quality.or.view%tolerance/=incoming%tolerance.or. &
                 any(view%revisions/=incoming%revisions).or.any(view%projection/=incoming%projection).or. &
-                any(view%clip/=incoming%clip).or.any(view%mesh_options/=incoming%mesh_options).or. &
+                any(view%clip/=incoming%clip).or.(view%mesh_interior.neqv.incoming%mesh_interior).or. &
                 view%visible_count/=incoming%visible_count.or.view%isolation%count()/=s%isolation%count()
             if(.not.changed)then
                 do index=1,s%isolation%count()

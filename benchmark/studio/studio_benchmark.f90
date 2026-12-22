@@ -39,7 +39,7 @@ program studio_benchmark
     integer :: repeats,unit,width,height,status,patches(3),projection,stage_unit,source_count,area_samples
     integer(int64) :: rate,peak
     logical :: started,shadows,mesh_visible,field,patch_local,hdr,perspective
-    logical :: sky,detail,closed
+    logical :: sky,detail,closed,render,meshes
     integer :: reflection,transmission,ray_depth
     character(:),allocatable :: light,panorama
 
@@ -68,6 +68,9 @@ program studio_benchmark
     if(hdr)scene%document%scene%light%hdr=.true.
     if(sky.or.len(panorama)>0)call add_environment()
     if(source_count>0)call add_sources()
+    scene%display%meshes=meshes
+    scene%display%render=render.or.hdr.or.sky.or.len(panorama)>0.or.projection>=0.or.len(light)>0.or. &
+        source_count>0.or.reflection+transmission>0
     scene%interactive_quality=.false.
     scene%viewport_quality=quality_presentation
     scene%viewport_style=viewport_shaded
@@ -123,13 +126,21 @@ contains
         area_samples=0
         csv=''
         stages=''
+        render=.false.
+        meshes=.false.
         capture=''
         i=1
         do while(i<=command_argument_count())
             key=argument(i)
+            if(key=='--render'.or.key=='--meshes')then
+                if(key=='--render')render=.true.
+                if(key=='--meshes')meshes=.true.
+                i=i+1
+                cycle
+            end if
             if(key=='--help')then
                 print '(a)', 'studio_benchmark [--project FILE] [--case all|fit|close] [--repeat N]', &
-                    '                 [--csv NEW_FILE] [--stages NEW_FILE] [--capture NEW_DIRECTORY]', &
+                    '                 [--csv NEW_FILE] [--stages NEW_FILE] [--capture NEW_DIRECTORY] [--render] [--meshes]', &
                     '                 [--texture uv|planar|cylindrical|spherical|box|triplanar|uvw]', &
                     '                 [--detail] [--field] [--patch-local] [--light camera|point] [--lights N] [--hdr] [--perspective]', &
                     '                 [--reflection 1..100] [--transmission 1..100] [--closed] [--ray-depth 1..8]', &
@@ -407,7 +418,8 @@ contains
         if(field)project_name=project_name//' [field]'
         if(patch_local)project_name=project_name//' [patch local]'
         if(len(light)>0)project_name=project_name//' ['//light//' light]'
-        if(scene%document%scene%light%hdr)project_name=project_name//' [HDR]'
+        if(scene%display%render)project_name=project_name//' [Render]'
+        if(scene%display%render.and.scene%document%scene%light%hdr)project_name=project_name//' [HDR]'
         mesh_visible=has_visible_meshes(scene)
         patches=0
         do kind=1,size(patches)

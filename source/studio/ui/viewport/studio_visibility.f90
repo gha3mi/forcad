@@ -15,7 +15,7 @@ module studio_visibility
     use studio_viewport_transform, only: transform_drag_matches
     use studio_viewport_primitives, only: preview_transform
     use studio_viewport_camera, only: mesh_drawable,mesh_volume_limits,viewport_thread_count
-    use studio_viewport_mesh, only: mesh_covered_patches,mesh_section_position,mesh_world_points
+    use studio_viewport_mesh, only: mesh_covered_patches,mesh_section_position,mesh_world_points,mesh_overlays_patch
     use studio_mesh_section, only: mesh_section_face,build_mesh_section,mesh_boundary_cells,mesh_hex_faces
     implicit none(type,external)
     private
@@ -25,7 +25,7 @@ module studio_visibility
     integer,parameter :: background_faces=250000
 
     type :: mesh_block
-        integer :: id,part,lower(3),upper(3)
+        integer :: id=0,part,lower(3),upper(3)
         logical :: moving
         type(mesh_section_face),allocatable :: faces(:)
     end type
@@ -118,7 +118,7 @@ contains
         !$omp end parallel do
         deallocate(offset)
         do i=1,size(blocks)
-            call add_mesh(s,blocks(i),quads,used)
+            if(blocks(i)%id/=0)call add_mesh(s,blocks(i),quads,used)
         end do
         if(used/=total)then
             call reject('The ray face count does not match the visible geometry.')
@@ -170,7 +170,7 @@ contains
         type(studio_t),intent(in) :: s
         logical,intent(in) :: moving
         type(visibility_sources),intent(out) :: sources
-        integer :: id,kind,n,side
+        integer :: id,kind,n,side,part
         integer,allocatable :: edits(:,:)
         logical,allocatable :: covered(:,:)
         type(studio_material) :: material
@@ -179,9 +179,18 @@ contains
         sources%document=s%document%document_revision
         sources%live=moving
         allocate(sources%meshes(studio_mesh_count(s)),source=.false.)
-        if(s%mesh_shaded)then
+        if(s%display%meshes.and.s%mesh_shaded)then
             do id=1,size(sources%meshes)
-                if(s%document%meshes(id)%kind>1)sources%meshes(id)=mesh_drawable(s,id)
+                associate(mesh=>s%document%meshes(id))
+                    if(mesh%kind<2)cycle
+                    if(.not.mesh_drawable(s,id))cycle
+                    ! An edge overlay alone must not invalidate the CAD ray index.
+                    do part=1,size(mesh%parts)
+                        if(mesh_overlays_patch(s,mesh%kind,mesh%parts(part)%variant))cycle
+                        sources%meshes(id)=.true.
+                        exit
+                    end do
+                end associate
             end do
         end if
         if(any(sources%meshes))then
@@ -199,7 +208,7 @@ contains
         end if
 
         n=1
-        if(.not.s%mesh_only)then
+        if(s%display%geometry)then
             do kind=2,3
                 if(allocated(s%document%scene%catalog(kind)%entries))n=n+size(s%document%scene%catalog(kind)%entries)
             end do
@@ -248,7 +257,7 @@ contains
                 end do
             end do
         end if
-        if(allocated(s%tool%grid%points).and.s%tool%kind>=2)then
+        if(s%display%geometry.and.allocated(s%tool%grid%points).and.s%tool%kind>=2)then
             sources%live=.true.
             sources%count=sources%count+1
             associate(p=>sources%patches(sources%count))
@@ -413,6 +422,7 @@ contains
             do part=1,size(s%document%meshes(id)%parts)
                 n=n+1
                 associate(b=>blocks(n),mesh=>s%document%meshes(id),piece=>s%document%meshes(id)%parts(part))
+                    if(mesh_overlays_patch(s,mesh%kind,piece%variant))cycle
                     b%id=id
                     b%part=part
                     b%moving=.false.

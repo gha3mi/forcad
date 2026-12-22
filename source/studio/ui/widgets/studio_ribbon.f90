@@ -31,7 +31,7 @@ module studio_ribbon
         toggle_patch_inspection_command, &
         insert_knot_command,remove_knot_command,edit_knot_values_command,edit_interval_command,elevate_degree_command, &
         reduce_degree_command,mesh_sizing_command,mesh_edges_command, &
-        mesh_pick_command,mesh_shaded_command,mesh_only_command,export_mesh_command,fit_scene_command,fit_selection_command, &
+        mesh_pick_command,mesh_shaded_command,export_mesh_command,fit_scene_command,fit_selection_command, &
         fit_around_panels_command,color_command,translucent_command,toggle_patch_visibility_command,restore_layout_command,clean_display_command, &
         viewport_layer_base,viewport_layer_count,parameter_lines_layer,world_grid_command, &
         viewport_style_count,viewport_style_commands,viewport_style_names,viewport_shaded,geometry_edges_command,viewport_wireframe, &
@@ -473,13 +473,10 @@ contains
 
             call ribbon_group(groups,'Display',group,row,priority=3)
             call ribbon_column(row,column)
-            call ribbon_command(row,group,'Meshes only','',mesh_only_command,icon_mesh, &
-                'Meshes only','studioMeshOnlyButton',controls%mesh_only_action,column=column)
-            call ribbon_command(row,group,'Show or hide meshes for the selection','',mesh_edges_command,31,'Show meshes', &
+            call ribbon_command(row,group,'Show or hide meshes for the selection','',mesh_edges_command,31,'Selected meshes', &
                 'studioMeshVisibilityButton',controls%mesh_edges_action,column=column)
             call ribbon_command(row,group,'Shade mesh faces','',mesh_shaded_command,icon_mesh_shaded, &
-                'Fill faces','studioMeshShadedButton',controls%mesh_shaded_action)
-            call controls%mesh_only_action%setCheckable(.true.)
+                'Fill faces','studioMeshShadedButton',controls%mesh_shaded_action,column=column)
             call controls%mesh_shaded_action%setCheckable(.true.)
             call controls%mesh_edges_action%setCheckable(.true.)
             call controls%mesh_edges_action%setObjectName('studioMeshVisibilityAction')

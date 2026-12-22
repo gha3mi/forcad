@@ -1,4 +1,5 @@
 submodule(studio_ui) studio_ui_project
+    use studio_document_tabs, only: viewport_display_t
     use studio_viewport_deformation, only: close_deformation_controls
     use studio_display_refinement, only: finish_display_refinement,prepare_viewport_capture
     use studio_document, only: set_document_project_directory
@@ -112,7 +113,7 @@ contains
         if(allocated(s%isolation_mesh_names))deallocate(s%isolation_mesh_names)
         s%selected_multipatch=0
         call clear_mesh_selection(s)
-        s%mesh_only=.false.
+        s%display=viewport_display_t()
         s%mesh_pick=.false.
         s%mesh_shaded=.true.
         s%mesh_view=mesh_exterior; s%mesh_layer_axis=3; s%mesh_layer_index=1
@@ -828,7 +829,7 @@ contains
         total=targets%count()
         visible_count=count([(scene_target_visible(s,targets%items(i)),i=1,total)])
         can_fit=any([(scene_target_drawn(s,targets%items(i)),i=1,total)])
-        if(s%mesh_only.and..not.can_fit)then
+        if(.not.s%display%geometry.and..not.can_fit)then
             mesh_ids=selection_mesh_records(s)
             can_fit=any([(scene_mesh_drawn(s,mesh_ids(i)),i=1,size(mesh_ids))])
         end if
@@ -863,7 +864,7 @@ contains
             end if
         end associate
         if(.not.s%widgets%viewport_visibility%isNull())then
-            call s%widgets%viewport_visibility%setChecked(isolated.or.s%mesh_only)
+            call s%widgets%viewport_visibility%setChecked(isolated)
             call s%widgets%viewport_hide_action%setEnabled(visible_count>0)
             call s%widgets%viewport_isolate_action%setEnabled(visible_count>0)
             call s%widgets%viewport_exit_isolation_action%setProperty('visible',isolated)
@@ -886,8 +887,7 @@ contains
                 call set_status_hint(s%widgets%viewport_visibility,'Exit isolation · Restore visibility before isolation')
                 call s%widgets%viewport_visibility%setAccessibleName('Exit isolation')
             else
-                label='Visibility · Hide or isolate objects, show all, or show meshes only'
-                if(s%mesh_only)label='Visibility · Meshes only is active'
+                label='Visibility · Hide or isolate objects, or show all'
                 call set_status_hint(s%widgets%viewport_visibility,label)
                 call s%widgets%viewport_visibility%setAccessibleName(label)
             end if
@@ -1626,7 +1626,7 @@ contains
 
     module procedure delete_project_selection
 
-        call delete_document_selection(s%document,targets,s%mesh_only,removed,error)
+        call delete_document_selection(s%document,targets,removed,error)
         if(len(error)>0)return
         call refresh_project_merge_view(s)
         call s%status%showMessage('Deleted '//integer_text(removed)//' objects · Ctrl+Z to restore',5000)
@@ -1644,7 +1644,6 @@ contains
 
         call delete_document_patch(s%document,kind,variant,name,error)
         if(len(error)>0)return
-        if(.not.has_visible_meshes(s))s%mesh_only=.false.
         call clamp_mesh_layer(s)
         if(s%entity_kind==kind.and.s%live_scene%variant==variant)then
             do i=single_patch_count(kind,catalog=s%document%patches),1,-1
@@ -1671,7 +1670,6 @@ contains
         if(len(error)>0)return
         if(s%selected_multipatch==id)s%selected_multipatch=0
         if(s%selected_multipatch>id)s%selected_multipatch=s%selected_multipatch-1
-        if(.not.has_visible_meshes(s))s%mesh_only=.false.
         call clamp_mesh_layer(s)
         call rebuild_project_tree(s)
         if(s%selected_mesh>0)then
@@ -1689,10 +1687,9 @@ contains
         logical :: was_selected
 
         was_selected=s%selected_mesh==id
-        call delete_document_mesh(s%document,id,s%selected_mesh,s%mesh_only,removed,error)
+        call delete_document_mesh(s%document,id,s%selected_mesh,removed,error)
         if(len(error)>0)return
         call adjust_mesh_selection_after_removal(s,id)
-        if(.not.has_visible_meshes(s))s%mesh_only=.false.
         call clamp_mesh_layer(s)
         call rebuild_project_tree(s)
         if(s%selected_mesh>0)then
@@ -1716,7 +1713,6 @@ contains
         integer,intent(in) :: selection
         character(*),intent(in) :: message
 
-        if(.not.has_visible_meshes(s))s%mesh_only=.false.
         call clamp_mesh_layer(s)
         call rebuild_project_tree(s)
         if(selection>0)then
@@ -1748,7 +1744,6 @@ contains
         call close_deformation_controls(s)
         select case(undone%source)
         case(undo_mesh)
-            s%mesh_only=undone%mesh_only
             call clear_mesh_selection(s)
             call refresh_restored_mesh(s,undone%mesh_id,undone%message)
         case(undo_material)
@@ -1757,9 +1752,6 @@ contains
             call s%status%showMessage('Appearance restored',3500)
         case(undo_assembly)
             if(undone%removed_mesh_id>0)call adjust_mesh_selection_after_removal(s,undone%removed_mesh_id)
-            if(undone%undid_construction.and.s%mesh_only)then
-                if(.not.has_visible_meshes(s))s%mesh_only=.false.
-            end if
             s%selected_multipatch=undone%assembly_id
             call rebuild_project_tree(s)
             if(undone%assembly_id>0)then
@@ -1771,7 +1763,6 @@ contains
         case(undo_patch)
             call refresh_restored_patch(s,undone)
         case(undo_deletion)
-            s%mesh_only=undone%mesh_only
             call refresh_project_merge_view(s)
             call s%status%showMessage(undone%message,4500)
         case(undo_project_merge)
@@ -1821,7 +1812,6 @@ contains
         call forget_workspace_selection(s)
         s%live_scene%valid=.false.
         call refresh_studio_scene(s%document%scene,catalog=s%document%patches)
-        if(s%mesh_only.and..not.has_visible_meshes(s))s%mesh_only=.false.
         call rebuild_project_tree(s)
         if(assembly>0.and.assembly<=count_multipatches(s%document%multipatches))then
             call select_multipatch_group(s,assembly,reveal=.false.)
@@ -2076,7 +2066,6 @@ contains
         if(.not.accepted)return
         call s%isolation%clear()
         if(allocated(s%isolation_mesh_names))deallocate(s%isolation_mesh_names)
-        s%mesh_only=.false.
         call sync_scene_visibility(s)
     end procedure update_project_visibility
 
@@ -2238,7 +2227,6 @@ contains
         type(studio_t), intent(inout) :: s
 
         if(.not.has_visible_meshes(s))then
-            s%mesh_only=.false.
             s%mesh_pick=.false.
         end if
         if(.not.scene_mesh_drawn(s,s%selected_mesh))s%mesh_cell=0

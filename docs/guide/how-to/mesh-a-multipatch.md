@@ -27,7 +27,7 @@ For a first assembly with known counts, [build a two-patch block and refine its 
 
 ## Replace an existing mesh
 
-In the bundled **Chess** project, filter Scene for **White Rook** and select the **a1** assembly. Remesh at a **Size** of **1.5** with **Match counts** and **Share nodes** enabled. Then select its mesh under **Meshes**, open **Remesh** again, and set **Cells** to **3 × 3 × 3**. Enable the mesh’s eye and **Mesh → Meshes only** to see the new grid.
+In the bundled **Chess** project, filter Scene for **White Rook** and select the **a1** assembly. Remesh at a **Size** of **1.5** with **Match counts** and **Share nodes** enabled. Then select its mesh under **Meshes**, open **Remesh** again, and set **Cells** to **3 × 3 × 3**. Keep the mesh’s eye open in Scene. In the viewport toolbar, turn **Meshes** on and **Geometry** off to inspect the grid.
 
 <div class="doc-gallery">
   <figure class="doc-figure">

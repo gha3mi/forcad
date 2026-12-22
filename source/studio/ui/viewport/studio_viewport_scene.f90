@@ -113,7 +113,7 @@ contains
         if(present(covered).or.present(source_selected))call build_patch_selection(s,selection)
         if(present(source_selected))source_selected=selection%patch.or.selection%member
         edit_kind=0
-        if(rendering.and..not.s%mesh_only)then
+        if(rendering.and.s%display%geometry)then
             if(allocated(s%deformation%draft))then
                 associate(d=>s%deformation%draft)
                     if(d%samples_current)then
@@ -141,7 +141,7 @@ contains
         allocate(targets(2,scene_drawn_patch_count(s)))
         allocate(screen_spans(size(targets,2)))
         n=0
-        if(.not.s%mesh_only)then
+        if(s%display%geometry)then
             do kind=1,size(s%document%scene%catalog)
                 if(.not.allocated(s%document%scene%catalog(kind)%entries))cycle
                 do variant=1,size(s%document%scene%catalog(kind)%entries)
@@ -182,7 +182,7 @@ contains
             end do
         end if
         point_count=0_int64
-        allocate(objects(n+merge(1,0,rendering.and.allocated(s%tool%grid%points))))
+        allocate(objects(n+merge(1,0,rendering.and.s%display%geometry.and.allocated(s%tool%grid%points))))
         if(size(objects)>n)then
             associate(object=>objects(n+1),grid=>s%tool%grid)
                 object%variant=0
@@ -426,7 +426,7 @@ contains
         integer :: kind,id
 
         available=.false.
-        if(s%mesh_only)return
+        if(.not.s%display%geometry)return
         call build_patch_selection(s,selection)
         do kind=1,size(s%document%scene%catalog)
             if(.not.allocated(s%document%scene%catalog(kind)%entries))cycle
@@ -456,7 +456,7 @@ contains
         logical :: moving,focused,with_preview,shared
         real(dp) :: displacement(3)
 
-        if(s%mesh_only.or..not.any(s%layers(3:4)))then
+        if(.not.s%display%geometry.or..not.any(s%layers(3:4)))then
             allocate(patches(0))
             return
         end if
@@ -997,7 +997,7 @@ contains
         integer :: i
 
         point=0
-        if(s%mesh_only.or..not.s%layers(4).or..not.active_patch_visible(s).or..not.has_controls(s))return
+        if(.not.s%display%geometry.or..not.s%layers(4).or..not.active_patch_visible(s).or..not.has_controls(s))return
         width=real(s%surface%width(),dp)
         height=real(s%surface%height(),dp)
         if(.not.in_drawable_view(width,height,x,y))return
@@ -1031,7 +1031,7 @@ contains
         logical :: focused
 
         kind=0; id=0; point=0
-        if(s%mesh_only.or..not.s%layers(4).or.multipatch_control_scope(s))return
+        if(.not.s%display%geometry.or..not.s%layers(4).or.multipatch_control_scope(s))return
         width=real(s%surface%width(),dp)
         height=real(s%surface%height(),dp)
         if(.not.in_drawable_view(width,height,x,y))return
@@ -1073,7 +1073,7 @@ contains
         integer :: i
 
         point=0
-        if(s%mesh_only.or..not.s%layers(4).or..not.s%shared_controls%valid)return
+        if(.not.s%display%geometry.or..not.s%layers(4).or..not.s%shared_controls%valid)return
         if(.not.multipatch_control_scope(s))return
         width=real(s%surface%width(),dp)
         height=real(s%surface%height(),dp)
@@ -1105,7 +1105,7 @@ contains
         real(dp) :: origin(3)
 
         hit=.false.
-        if(s%mesh_only)return
+        if(.not.s%display%geometry)return
         s%control_dragging=.false.
         s%control_fields%editing=.false.
         s%control_snapped=.false.
@@ -1181,7 +1181,7 @@ contains
         integer,allocatable :: points(:)
         matches=.false.
         associate(drag=>s%control_drag)
-            if(s%selected_control/=drag%point.or.s%mesh_only)return
+            if(s%selected_control/=drag%point.or..not.s%display%geometry)return
             if(merge(s%selected_multipatch,0,multipatch_control_scope(s))/=drag%assembly)return
             if(drag%assembly==0.and.(drag%patch/=s%live_scene%variant.or.drag%kind/=s%entity_kind))return
             if(any(geometry_stamps(s)/=drag%stamps))return
@@ -1492,7 +1492,7 @@ contains
         kind=0; variant=0
         if(present(element))element=0
         if(present(number))number=0
-        if(s%mesh_only)return
+        if(.not.s%display%geometry)return
         wants_feature=present(element).or.present(number)
         mode=pick_automatic
         if(wants_feature.and.s%feature_pick_mode>=pick_face.and.s%feature_pick_mode<=pick_vertex)mode=s%feature_pick_mode
@@ -1610,7 +1610,7 @@ contains
         integer :: i,side
 
         depth=-huge(1.0_dp)
-        if(s%mesh_only.or.s%viewport_style==viewport_wireframe)return
+        if(.not.s%display%geometry.or.s%viewport_style==viewport_wireframe)return
         if(.not.prepare_camera(s,camera))return
         call project_scene(s,camera,objects,clip=cursor_clip(x,y),highlights=.false.)
         do i=1,size(objects)

@@ -132,7 +132,7 @@ module studio_mcp_schema
         '"display":{"type":"object","properties":{"edges":{"type":"boolean","description":"Boundary overlay in Shaded mode"},"shaded":{"type":"boolean"},"wireframe":{"type":"boolean"},'// &
         '"control_net":{"type":"boolean"},"control_points":{"type":"boolean"},"parameter_lines":{"type":"boolean"},'// &
         '"knot_boundaries":{"type":"boolean"},"ground_grid":{"type":"boolean"},"interactive":{"type":"boolean"},'// &
-        '"mesh_shading":{"type":"boolean"},"mesh_only":{"type":"boolean"},"mesh_picking":{"type":"boolean"}},"required":[],'// &
+        '"mesh_shading":{"type":"boolean"},"geometry":{"type":"boolean"},"meshes":{"type":"boolean"},"render":{"type":"boolean"},"mesh_picking":{"type":"boolean"}},"required":[],'// &
         '"additionalProperties":false},"domain":{"type":"object","properties":{"grid":{"type":"boolean"},'// &
         '"knots":{"type":"boolean"},"elements":{"type":"boolean"},"basis_support":{"type":"boolean"},'// &
         '"selected_element":{"type":"boolean"}},"required":[],"additionalProperties":false},'// &

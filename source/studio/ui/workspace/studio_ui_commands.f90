@@ -44,6 +44,7 @@ contains
         if(action=='Show mesh'.or.action=='Inspect')then
             if(targets(1)%category/=selection_mesh)return
             if(.not.studio_mesh_valid(s,targets(1)%id))return
+            if(.not.s%display%meshes)call invoke_command(s,meshes_display_command)
             if(.not.s%document%meshes(targets(1)%id)%visible)then
                 call set_mesh_visibility(s,targets(1)%id,.true.,changed)
                 if(.not.changed)return
@@ -52,7 +53,7 @@ contains
         call apply_workspace_selection_batch(s,targets,selection_replace)
         select case(action)
         case('Show joins')
-            if(s%mesh_only)call invoke_command(s,mesh_only_command)
+            if(.not.s%display%geometry)call invoke_command(s,geometry_display_command)
             if(s%join_view%mode/=show_continuity)call invoke_command(s,interface_guides_command)
         case('Inspect')
             if(.not.s%mesh_pick)call invoke_command(s,mesh_pick_command)
@@ -140,6 +141,7 @@ contains
             case(isometric_view_command,front_view_command,top_view_command,back_view_command,bottom_view_command,left_view_command,right_view_command, &
                  frame_normal_command,fit_scene_command,fit_around_panels_command,fit_selection_command,zoom_in_command,zoom_out_command, &
                  snap_command,snap_off_command:snap_closest_command,snap_grid_command,grid_spacing_command,world_grid_command, &
+                 geometry_display_command,meshes_display_command,render_display_command, &
                  viewport_layer_base:viewport_layer_base+viewport_layer_count-1)
                 continue
             case default
@@ -320,28 +322,34 @@ contains
             call s%surface%update()
             return
         case(physical_knots_command)
-            if(s%mesh_only)return
+            if(.not.s%display%geometry)return
             s%physical_knots=.not.s%physical_knots
             call s%widgets%ribbon%physical_knot_action%setChecked(s%physical_knots)
             call s%surface%update()
             return
-        case(mesh_only_command)
-            if(.not.s%mesh_only.and..not.has_visible_meshes(s))then
-                call s%status%showMessage('Show a mesh in the current view to use Meshes only',3500)
-                return
+        case(geometry_display_command,meshes_display_command,render_display_command)
+            select case(command)
+            case(geometry_display_command)
+                s%display%geometry=.not.s%display%geometry
+                if(.not.s%display%geometry)then
+                    if(s%transform_mode>0)call on_transform_exit(s)
+                    call cancel_transform_drag(s)
+                    s%control_dragging=.false.
+                    s%control_snapped=.false.
+                    s%viewport_feature=0
+                end if
+            case(meshes_display_command)
+                s%display%meshes=.not.s%display%meshes
+                if(.not.s%display%meshes)s%mesh_pick=.false.
+            case default
+                s%display%render=.not.s%display%render
+            end select
+            if(command/=render_display_command)then
+                call clear_viewport_hover(s)
+                call cancel_area_drag(s)
+                call sync_patch_visibility_button(s)
+                call refresh_workspace_status(s)
             end if
-            s%mesh_only=.not.s%mesh_only
-            if(s%mesh_only)then
-                if(s%transform_mode>0)call on_transform_exit(s)
-                call cancel_transform_drag(s)
-                s%control_dragging=.false.
-                s%control_snapped=.false.
-                s%viewport_feature=0
-                call s%status%showMessage('Meshes only',3500)
-            else
-                call s%status%showMessage('CAD geometry and meshes',3500)
-            end if
-            call sync_patch_visibility_button(s)
             call refresh_edit_actions(s)
             call s%surface%update()
             return
@@ -461,7 +469,7 @@ contains
             call fit_around_panels(s)
             call s%status%showMessage('Scene fitted around panels',2500)
         case(fit_selection_command)
-            if(s%isolation%count()>0.or.s%mesh_only.or.s%lens%perspective.or.s%lens%distance>0)then
+            if(s%isolation%count()>0.or..not.s%display%geometry.or.s%lens%perspective.or.s%lens%distance>0)then
                 focused=primary_workspace_target(s)
                 if(allocated(s%selection%items))then
                     changed=fit_workspace_selection(s)
@@ -669,7 +677,7 @@ contains
             if(s%selected_multipatch>0)call run_multipatch_editor(s,s%selected_multipatch)
             return
         case(interface_guides_command,patch_colors_command,interface_issues_command)
-            if(s%selected_multipatch==0.or.s%mesh_only)return
+            if(s%selected_multipatch==0.or..not.s%display%geometry)return
             associate(view=>s%join_view)
                 if(command==patch_colors_command)then
                     view%colors=.not.view%colors
@@ -696,7 +704,7 @@ contains
             if(i==0)return
             call refresh_multipatch(s%document%multipatches,i,.true.,catalog=s%document%patches)
             s%join_view%group=0
-            call sync_interface_display(s,.not.s%mesh_only)
+            call sync_interface_display(s,s%display%geometry)
             call refresh_multipatch_card(s)
             call refresh_workspace_status(s)
             call sync_studio_assistant(s)

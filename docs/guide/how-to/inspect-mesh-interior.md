@@ -2,7 +2,7 @@ title: Inspect a layer of volume mesh cells
 category: Meshing
 
 1. Select a volume mesh under **Scene → Meshes**. If its eye is crossed out, click the eye to show it.
-2. On the **Mesh** tab, close the sizing controls with **Esc** if they are open. Enable **Meshes only** and choose **Cell layer**.
+2. On the **Mesh** tab, close the sizing controls with **Esc** if they are open. Choose **Cell layer**. In the viewport toolbar, turn **Meshes** on and **Geometry** off to see just the mesh.
 3. Beside **Layer** below the ribbon, choose **U**, **V** or **W**. Enter a layer number. In wider windows you can also drag the slider.
 4. Enable **Pick cells** and click a cell. The status bar identifies its cell, patch, and face.
 
@@ -13,7 +13,7 @@ category: Meshing
 <figcaption>White Rook at W layer 3 of 6. Each patch contributes a layer along its own W direction. The magenta cell is on the middle ring.</figcaption>
 </figure>
 
-Choose **Exterior** to restore the outside faces or **Full lattice** to see interior edges. Turn off **Meshes only** to show the geometry again.
+Choose **Exterior** to restore the outside faces or **Full lattice** to see interior edges. Turn on **Geometry** to show the geometry again.
 
 ## Cut the mesh with a plane
 

@@ -74,7 +74,7 @@ contains
         error='Use replace to select shared controls in another assembly.'
         if(mode/=selection_replace.and.s%selected_multipatch/=group)return
         error='Show CAD geometry before selecting shared controls.'
-        if(s%mesh_only)return
+        if(.not.s%display%geometry)return
         call read_document_multipatch_controls(s%document,group,controls)
         error='A shared control ID is unavailable. Inspect the assembly controls for their exact identifiers.'
         if(.not.controls%valid)return

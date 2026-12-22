@@ -143,12 +143,11 @@ contains
 
     ! Validate all successful results before saving history or replacing a
     ! single slot. Failed sources remain stale and cannot be drawn or picked.
-    subroutine publish_mesh_updates(document,batch,selection,mesh_only,updated,error,diagnostic)
+    subroutine publish_mesh_updates(document,batch,selection,updated,error,diagnostic)
         type(debug),optional,intent(out) :: diagnostic
         type(studio_document_t),intent(inout) :: document
         type(mesh_update_batch),intent(inout) :: batch
         integer,intent(in) :: selection
-        logical,intent(in) :: mesh_only
         integer,allocatable,intent(out) :: updated(:)
         character(:),allocatable,intent(out) :: error
         integer :: i,id,j,n
@@ -180,7 +179,7 @@ contains
         error=''
         if(present(diagnostic))call diagnostic%reset()
         if(n>0)then
-            call record_mesh_updates(document,ids(:n),batch%parent,selection,mesh_only,saved)
+            call record_mesh_updates(document,ids(:n),batch%parent,selection,saved)
             if(.not.saved)then
                 call mesh_history_failure(error,diagnostic)
                 return

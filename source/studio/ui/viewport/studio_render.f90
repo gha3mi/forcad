@@ -119,7 +119,7 @@ contains
             call painter%setRenderHint(QPainter_TextAntialiasing)
             call paint_viewport_hud(painter,s)
             call paint_viewport_selection(painter,s)
-            if(allocated(s%deformation%draft))call paint_lattice(painter,s)
+            if(s%display%geometry.and.allocated(s%deformation%draft))call paint_lattice(painter,s)
             call paint_studio_ai_cursor(painter,s,4)
         end select
     end subroutine paint_surface
@@ -158,7 +158,7 @@ contains
             if(s%widgets%ribbon%lens_open)call sync_camera_bar(s)
             s%viewport_frame_is_preview=viewport_navigation_active(s)
             ! Every ordinary scene update and every refined grid invalidates the resolved light.
-            if(s%document%scene%light%hdr.and..not.s%viewport_frame_is_preview)then
+            if(s%display%render.and.s%document%scene%light%hdr.and..not.s%viewport_frame_is_preview)then
                 call move_alloc(s%radiance,radiance)
                 if(.not.allocated(radiance))allocate(radiance)
                 radiance%reused=.false.
@@ -176,8 +176,8 @@ contains
                 call frame_painter%scale(scale,scale)
                 call backdrop(frame_painter,w,h,viewport=.true.)
                 call move_alloc(s%display_cache%lights,lights)
-                if(light_slots(s%document%scene%lights)>0.or.s%document%scene%lights%environment%value%enabled.or. &
-                    scene_rays(s))then
+                if(s%display%render.and.(light_slots(s%document%scene%lights)>0.or.s%document%scene%lights%environment%value%enabled.or. &
+                    scene_rays(s)))then
                     if(.not.allocated(lights))allocate(lights)
                 else if(allocated(lights))then
                     deallocate(lights)

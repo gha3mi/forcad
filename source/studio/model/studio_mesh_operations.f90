@@ -271,13 +271,12 @@ contains
         end if
     end function mesh_target_fits_memory
 
-    subroutine generate_document_mesh(document,source,cell_counts,conforming,selected_mesh,mesh_only,published,error,patch_cells, &
+    subroutine generate_document_mesh(document,source,cell_counts,conforming,selected_mesh,published,error,patch_cells, &
         target_size,synchronize,diagnostic)
         type(studio_document_t), intent(inout) :: document
         type(mesh_source_t), intent(in) :: source
         integer, intent(in) :: cell_counts(:),selected_mesh
         type(debug), optional, intent(out) :: diagnostic
-        logical, intent(in) :: mesh_only
         logical, intent(in), optional :: conforming,synchronize
         real(c_double), intent(in), optional :: target_size
         type(mesh_publication_t), intent(out) :: published
@@ -290,7 +289,7 @@ contains
             call sample_document_mesh(job)
             error=job%error
         end if
-        if(len(error)==0)call publish_document_mesh(document,source,job%sample%mesh,selected_mesh,mesh_only,published,error,job%diagnostic)
+        if(len(error)==0)call publish_document_mesh(document,source,job%sample%mesh,selected_mesh,published,error,job%diagnostic)
         if(present(diagnostic))diagnostic=job%diagnostic
     end subroutine generate_document_mesh
 
@@ -420,13 +419,12 @@ contains
         if(present(diagnostic))diagnostic=issue
     end subroutine
 
-    subroutine publish_document_mesh(document,source,candidate,selected_mesh,mesh_only,published,error,diagnostic)
+    subroutine publish_document_mesh(document,source,candidate,selected_mesh,published,error,diagnostic)
         type(debug),optional,intent(out) :: diagnostic
         type(studio_document_t),intent(inout) :: document
         type(mesh_source_t),intent(in) :: source
         type(studio_mesh_t),intent(inout) :: candidate
         integer,intent(in) :: selected_mesh
-        logical,intent(in) :: mesh_only
         type(mesh_publication_t),intent(inout) :: published
         character(:),allocatable,intent(out) :: error
         logical :: saved
@@ -434,12 +432,12 @@ contains
         error=''
         published%cells=candidate%elements
         if(source%mesh_id>0)then
-            call replace_document_mesh(document,source,candidate,selected_mesh,mesh_only,published,error,diagnostic)
+            call replace_document_mesh(document,source,candidate,selected_mesh,published,error,diagnostic)
             if(len(error)>0)return
         else
             candidate%name=next_mesh_name(document,source%name)
             published%id=document_mesh_count(document)+1
-            call record_document_mesh_edit(document,[integer::],published%id,selected_mesh,mesh_only,saved)
+            call record_document_mesh_edit(document,[integer::],published%id,selected_mesh,saved)
             if(.not.saved)then
                 call mesh_history_failure(error,diagnostic)
                 return
@@ -449,13 +447,12 @@ contains
         document%mesh_generation=document%mesh_generation+1
     end subroutine publish_document_mesh
 
-    subroutine replace_document_mesh(document,source,candidate,selected_mesh,mesh_only,published,error,diagnostic)
+    subroutine replace_document_mesh(document,source,candidate,selected_mesh,published,error,diagnostic)
         type(debug),optional,intent(out) :: diagnostic
         type(studio_document_t), intent(inout) :: document
         type(mesh_source_t), intent(in) :: source
         type(studio_mesh_t), intent(inout) :: candidate
         integer, intent(in) :: selected_mesh
-        logical, intent(in) :: mesh_only
         type(mesh_publication_t), intent(inout) :: published
         character(:), allocatable, intent(out) :: error
         integer, allocatable :: prior_ids(:)
@@ -472,7 +469,7 @@ contains
         published%remeshed=.true.
         published%id=id-count(prior_ids<id)
         published%removed_ids=pack(prior_ids,prior_ids/=id)
-        call record_document_mesh_edit(document,prior_ids,published%id,selected_mesh,mesh_only,saved)
+        call record_document_mesh_edit(document,prior_ids,published%id,selected_mesh,saved)
         if(.not.saved)then
             call mesh_history_failure(error,diagnostic)
             return

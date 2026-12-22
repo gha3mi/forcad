@@ -274,7 +274,7 @@ contains
             map=s%shared_controls%map
             revisions=s%shared_controls%revisions
         end if
-        if(id>0.and..not.s%mesh_only.and.(s%layers(4).or.s%feature_pick_mode==pick_control_points))then
+        if(id>0.and.s%display%geometry.and.(s%layers(4).or.s%feature_pick_mode==pick_control_points))then
             call read_document_multipatch_controls(s%document,id,s%shared_controls)
         else
             s%shared_controls=multipatch_controls_t()

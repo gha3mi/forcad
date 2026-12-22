@@ -12,7 +12,13 @@ module studio_document_tabs
     private
     public :: studio_document_tabs_t,studio_document_tab_t,studio_document_view_t
 
+    ! Per-tab visibility filters leave the document and its edit history untouched.
+    type, public :: viewport_display_t
+        logical :: geometry=.true.,meshes=.false.,render=.false.
+    end type viewport_display_t
+
     type :: studio_document_view_t
+        type(viewport_display_t) :: display
         type(selection_set_t) :: selection,isolation
         type(qt_string),allocatable :: isolated_meshes(:)
         type(mesh_section_settings) :: section
@@ -22,7 +28,7 @@ module studio_document_tabs
         logical :: working_views=.false.
         real(dp) :: camera(5)=0.0_dp,domain(5)=0.0_dp,probe(3)=0.0_dp
         integer :: ribbon=0,rank=2,axis=1,mesh_display(3)=0,feature(4)=0
-        logical :: mesh_only=.false.,mesh_pick=.false.,mesh_shaded=.true.,physical_knots=.false.,derivative=.false.
+        logical :: mesh_pick=.false.,mesh_shaded=.true.,physical_knots=.false.,derivative=.false.
     end type studio_document_view_t
 
     type :: studio_document_tab_t

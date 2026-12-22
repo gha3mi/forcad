@@ -1634,6 +1634,7 @@ contains
             call w%widgets%ribbon_tabs%setCurrentIndex(view_ribbon_tab)
             call w%window%resize(800,620)
             call QApplication_processEvents()
+            call w%widgets%viewport_switch(3)%click()
             call edit_sources()
             top=w%columns%y()
             stamp=document_undo_stamp(w%document)
@@ -1761,6 +1762,13 @@ contains
                 call check('Enabling shadows builds the shared index for the visible model',ok)
                 if(.not.ok)error stop 'Missing shadow index'
                 call check_shadow_worker()
+                call w%widgets%viewport_switch(3)%click()
+                call QApplication_processEvents()
+                ok=.not.w%display%render.and..not.allocated(w%display_cache%lights).and..not.allocated(w%radiance)
+                call w%widgets%viewport_switch(3)%click()
+                call QApplication_processEvents()
+                call check('Render releases the lighting cache and restores the active lighting editor', &
+                    ok.and.w%display%render.and.allocated(w%display_cache%lights).and.m%bar%isVisible())
                 call check_viewport_capture()
                 call m%source_shadows%click()
                 call QApplication_processEvents()
@@ -2884,9 +2892,10 @@ contains
             ok=ok.and.w%window%width()==640.and.w%viewport_aperture%width()>=230
             ok=ok.and.w%panels(8)%isVisible().and..not.w%panels(1)%isVisible()
             call check('Half-screen workspace makes room for the Inspector',ok.and.w%widgets%ribbon_tabs%tabText(model_ribbon_tab)=='')
-            call check('The six viewport controls fit on one row beside the Inspector', &
+            call check('The viewport controls fit on one row beside the Inspector', &
                 w%viewport_controls%width()<=w%viewport_aperture%width().and.w%widgets%viewport_pick%y()==w%widgets%viewport_visibility%y().and. &
-                w%widgets%viewport_visibility%isVisible().and.w%viewport_controls%height()<=36)
+                w%widgets%viewport_visibility%isVisible().and.w%viewport_controls%height()<=36.and. &
+                w%widgets%viewport_switch(3)%isVisible().and.w%widgets%viewport_switch(3)%y()==w%widgets%viewport_pick%y())
             call w%window%findChild('studioViewportPerformance',performance)
             call w%status%setPerformance(65,15.4_c_double,123.5_c_double)
             call check('The narrowest window keeps all three viewport metrics',performance%isVisible().and. &
@@ -4368,7 +4377,7 @@ contains
         type(QImage) :: image
         type(QColor) :: pixel
         character(:),allocatable :: error
-        integer :: i,alpha(2),reflection(2),layer_alpha(3)
+        integer :: i,alpha(0:2),reflection(2),layer_alpha(3)
         integer(int64) :: quads,layer_quads
 
         call initialize_state(s)
@@ -4404,7 +4413,8 @@ contains
             p%points(2,:)=[2,2,14,14]
             p%points(3,:)=1
             image=QImage(16,16)
-            do i=1,2
+            do i=0,2
+                s%display%render=i>0
                 scene%light%hdr=i==2
                 call image%fill(QColor(0,0,0,0))
                 painter=QPainter(image)
@@ -4459,8 +4469,8 @@ contains
         call ut%test(ti)%check(name='Navigation keeps the opacity of sparse translucent faces around an opaque grid', &
             group='studio_widgets',res=all(layer_alpha==[64,255,192]).and.layer_quads==3,expected=.true.)
         ti=ti+1
-        call ut%test(ti)%check(name='A red data channel modulates a fully opaque face once in CAD and HDR', &
-            group='studio_widgets',res=all(alpha==128).and.quads==1,expected=.true.)
+        call ut%test(ti)%check(name='Render enables the mapped opacity once in both standard and HDR lighting', &
+            group='studio_widgets',res=alpha(0)==255.and.all(alpha(1:)==128).and.quads==1,expected=.true.)
         ti=ti+1
         call ut%test(ti)%check(name='A live surface appears in a mirror without a shadow light and moves out of the ray', &
             group='studio_widgets',res=reflection(1)>0.and.reflection(2)==0,expected=.true.)
@@ -5053,6 +5063,11 @@ contains
         real(rk) :: x,y,point(3)
         integer :: kind,id,copy,mesh,part,cell,face
         logical :: ok
+        type(QImage) :: image
+        type(QPainter) :: painter
+        type(QColor) :: fill(3),edge(3)
+        real(rk) :: u,v
+        integer :: mode
         call initialize_state(state)
         call reset_project_document(state%document,.false.)
         call set_document_project_directory(state%document,directory)
@@ -5065,10 +5080,11 @@ contains
         if(len(error)>0)error stop error
 
         source=read_document_mesh_source(state%document,3,id,0,0)
-        call generate_document_mesh(state%document,source,[2,2,2],.false.,0,.false.,published,error)
+        call generate_document_mesh(state%document,source,[2,2,2],.false.,0,published,error)
         if(len(error)>0)error stop error
         state%surface%QtfWidget=QtfWidget()
         call state%surface%resize(800,600)
+        state%display%meshes=.true.
         state%section%mode=3
         state%section%exact=.true.
         state%section%distance=0.75_rk
@@ -5098,6 +5114,26 @@ contains
         ok=ok.and.kind==3.and.copy==id
         call ut%test(ti)%check(name='An orbited local XZ view picks the original patch and exact hex',group='studio_widgets',res=ok,expected=.true.)
         ti=ti+1
+        ! Compare a cell interior and its shared edge in all three views.
+        call live_viewport_point(state,f%point_to_world([1.0_rk,0.0_rk,0.5_rk]),u,v)
+        image=QImage(800,600)
+        do mode=1,3
+            state%display%geometry=btest(mode,0)
+            state%display%meshes=btest(mode,1)
+            call image%fill(QColor(0,0,0))
+            painter=QPainter(image)
+            call paint_live_viewport(painter,state,800.0_rk,600.0_rk)
+            call painter%end()
+            fill(mode)=image%pixelColor(floor(x),floor(y))
+            edge(mode)=image%pixelColor(floor(u),floor(v))
+        end do
+        call image%delete()
+        ok=all([fill(3)%r,fill(3)%g,fill(3)%b]==[fill(1)%r,fill(1)%g,fill(1)%b]).and. &
+            any([fill(3)%r,fill(3)%g,fill(3)%b]/=[fill(2)%r,fill(2)%g,fill(2)%b]).and. &
+            any([edge(3)%r,edge(3)%g,edge(3)%b]/=[edge(1)%r,edge(1)%g,edge(1)%b])
+        call ut%test(ti)%check(name='Mesh edges overlay the original shaded volume without replacing its faces', &
+            group='studio_widgets',res=ok,expected=.true.)
+        ti=ti+1
         call state%surface%delete()
     end subroutine check_tilted_mesh_cut
 
@@ -5110,7 +5146,7 @@ contains
         type(multipatch_draft) :: group
         type(mesh_source_t) :: source
         type(mesh_publication_t) :: mesh
-        type(QJsonObject) :: result,camera
+        type(QJsonObject) :: result,camera,args,display
         type(QJsonArray) :: values
         type(selection_target_t),allocatable :: targets(:)
         character(:),allocatable :: error
@@ -5137,9 +5173,31 @@ contains
         call save_multipatch(s%document%multipatches,g,group,error,s%document%patches)
         if(len(error)>0)error stop error
         source=read_document_mesh_source(s%document,kind,id,g,0)
-        call generate_document_mesh(s%document,source,[2,2,2],.true.,0,.false.,mesh,error)
+        call generate_document_mesh(s%document,source,[2,2,2],.true.,0,mesh,error)
         if(len(error)>0)error stop error
-        s%mesh_only=.true.
+        stamp=document_undo_stamp(s%document)
+        associate(button=>s%widgets%viewport_switch)
+            call check('A new viewport starts with geometry and simple shading', &
+                button(1)%isChecked().and..not.button(2)%isChecked().and..not.button(3)%isChecked())
+            args=QJsonObject()
+            display=QJsonObject()
+            result=QJsonObject()
+            call display%insert('meshes',.true.)
+            call display%insert('render',.true.)
+            call args%insert('display',display)
+            call set_workspace(s,args,result,error)
+            call check('Assistant layer controls match all three viewport buttons',len(error)==0.and. &
+                s%display%geometry.and.s%display%meshes.and.s%display%render.and. &
+                button(1)%isChecked().and.button(2)%isChecked().and.button(3)%isChecked())
+            call result%delete()
+            call display%delete()
+            call args%delete()
+            call button(1)%click()
+            call button(3)%click()
+            call check('Mesh inspection preserves the mesh eye and edit history', &
+                .not.s%display%geometry.and.s%display%meshes.and..not.s%display%render.and. &
+                s%document%meshes(mesh%id)%visible.and.document_undo_stamp(s%document)==stamp)
+        end associate
         call s%surface%resize(960,720)
         call set_camera_reference(s,.true.)
         call frame_workspace_scene(s)
@@ -5228,6 +5286,15 @@ contains
             exact=exact.and.len(error)==0.and.picked==mesh%id.and.part==1+side.and.cell==2-side.and.face==2-side
         end do
         call check('A cut on the common face picks only the retained member and its native face',exact)
+        call s%widgets%viewport_switch(2)%click()
+        call pick_mesh_cell(s,x,y,picked,part,cell,face)
+        call collect_viewport_region(s,box,area_box,targets)
+        ok=picked==0.and.size(targets)==0.and.s%document%meshes(mesh%id)%visible
+        call s%widgets%viewport_switch(2)%click()
+        call s%widgets%viewport_switch(3)%click()
+        call pick_mesh_cell(s,x,y,picked,part,cell,face)
+        call check('Hidden layers cannot be picked and Render restores the exact cell and face', &
+            ok.and.picked==mesh%id.and.part==2.and.cell==1.and.face==1)
         s%document%meshes(mesh%id)%visible=.false.
         call request('{"section_axis":"off"}')
         call check('Clear a hidden mesh cut without adding an Undo step',len(error)==0.and.s%section%mode==0.and.document_undo_stamp(s%document)==stamp)

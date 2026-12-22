@@ -239,14 +239,20 @@ contains
         tab=state%project_tabs%active
         basis=camera_projection(state)
         if(tab<1)error stop 'Expected an open Studio project tab'
+        call check_studio_tool(state,'set_workspace','{"display":{"geometry":false,"meshes":true,"render":true}}',result)
+        call result%delete()
         call QApplication_processEvents()
         if(state%zoom/=2.or.state%pan_x/=12.or.state%pan_y/=-9)error stop 'Pending panel layout changed the camera'
         call open_project_tab(state,path,error)
         if(len(error)>0)error stop error
         if(state%working_views.or.state%grid_plane/=1)error stop 'New project inherited working views'
+        if(.not.state%display%geometry.or.state%display%meshes.or.state%display%render)error stop 'New tab inherited display switches'
         call activate_project_tab(state,tab)
         if(any(basis/=camera_projection(state)).or.state%grid_plane/=2.or..not.state%working_views)error stop 'Tab lost view orientation'
         if(state%zoom/=2.or.state%pan_x/=12.or.state%pan_y/=-9)error stop 'Tab lost viewport zoom or pan'
+        if(state%display%geometry.or..not.state%display%meshes.or..not.state%display%render)error stop 'Tab lost display switches'
+        call check_studio_tool(state,'set_workspace','{"display":{"geometry":true,"meshes":false,"render":false}}',result)
+        call result%delete()
         call check_studio_tool(state,'set_camera','{"preset":"top","reference":"world"}',result)
         camera=result%objectValue('camera')
         call check_result_xyz(camera,'screen_right',world%axes(:,1))

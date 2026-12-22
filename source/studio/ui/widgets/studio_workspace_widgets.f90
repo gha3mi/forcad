@@ -43,7 +43,7 @@ module studio_workspace_widgets
         type(QAction) :: patch_colors_action,interface_issues_action
         type(QAction) :: assembly_refine_actions(2)
         type(QAction) :: mesh_generate_action,mesh_edges_action,mesh_export_action,mesh_pick_action
-        type(QAction) :: mesh_only_action,mesh_shaded_action,physical_knot_action
+        type(QAction) :: mesh_shaded_action,physical_knot_action
         type(QToolButton) :: volume_mesh_modes(3)
         type(QWidget) :: volume_mesh_controls
         type(QAction) :: transform_tools(3),pattern_tools(3),deform
@@ -130,7 +130,7 @@ module studio_workspace_widgets
         type(QAction) :: fullscreen_action
         logical :: restore_maximized=.false., window_restore_icon=.false.
         type(QPushButton) :: resume_button
-        type(QPushButton) :: leave_canvas_button
+        type(QPushButton) :: leave_canvas_button,viewport_switch(3)
         type(QLabel) :: project_caption
         type(QToolButton) :: find_command_button
         type(QTabWidget) :: ribbon_tabs
