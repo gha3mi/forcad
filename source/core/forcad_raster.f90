@@ -137,6 +137,9 @@ module forcad_raster
     type, public :: face_raster
         private
         logical,public :: unsupported_boundary=.false.
+        ! Hints are local to the current raster band. Lights sharing a slot
+        ! can only cause an extra test, never a shared visibility result.
+        integer :: blocker(8)=0
         real(dp),allocatable :: depth(:,:,:)
         integer(int32),allocatable :: colors(:,:,:)
         real(real32),allocatable :: radiance(:,:,:,:)
@@ -650,14 +653,16 @@ contains
         end associate
     end function point_key
 
-    pure function project_light(surface,normal,position,lighting,toward_eye,indices,receiver) result(sum_rgb)
+    pure subroutine project_light(surface,normal,position,lighting,toward_eye,indices,receiver,sum_rgb,blocker)
+        real(dp),intent(out) :: sum_rgb(3)
+        integer,optional,intent(inout) :: blocker(:)
         integer,intent(in) :: receiver
         integer,optional,intent(in) :: indices(:)
         !! Irradiance-weighted GGX contribution, before exposure and tone mapping.
         type(surface_terms),intent(in) :: surface
         type(grid_lighting),intent(in) :: lighting
         real(dp),intent(in) :: normal(3),position(3),toward_eye(3)
-        real(dp) :: sum_rgb(3),p(3),ray(3),distance2,cosine,attenuation,t,world(3),limit,weight,total
+        real(dp) :: p(3),ray(3),distance2,cosine,attenuation,t,world(3),limit,weight,total
         logical :: mesh,blocked
         integer :: i,j,k
 
@@ -707,8 +712,15 @@ contains
                     end if
                     blocked=.false.
                     if(surface%shadows)then
-                        if(btest(light%receivers,receiver-2))blocked=lighting%visibility%blocked(world, &
-                            matmul(transpose(lighting%camera%basis),ray),limit,light%casters,light%tolerance)
+                        if(btest(light%receivers,receiver-2))then
+                            if(present(blocker))then
+                                call lighting%visibility%trace_shadow(world,matmul(transpose(lighting%camera%basis),ray), &
+                                    limit,light%casters,light%tolerance,blocked,blocker(1+mod(j-1,size(blocker))))
+                            else
+                                blocked=lighting%visibility%blocked(world,matmul(transpose(lighting%camera%basis),ray), &
+                                    limit,light%casters,light%tolerance)
+                            end if
+                        end if
                     end if
                     if(mesh)then
                         ! Mesh fills are display ink. Preserve their hue and the ambient
@@ -725,7 +737,7 @@ contains
             end associate
         end do
         if(mesh)sum_rgb=1-sum_rgb/(3+total)
-    end function
+    end subroutine
 
     pure function mesh_shadow_color(points,rgb,lighting) result(color)
         !! Modulate the existing flat display color at a cell or section centroid.
@@ -748,7 +760,8 @@ contains
             end if
         end do
         center=center/size(points,2)
-        color=linear_to_srgb(srgb_to_linear(rgb)*project_light(surface%surface_terms,view,center,lighting,view,surface%indices,4))
+        call project_light(surface%surface_terms,view,center,lighting,view,surface%indices,4,color)
+        color=linear_to_srgb(srgb_to_linear(rgb)*color)
     end function
 
     pure function environment_light(surface,normal,lighting,toward_eye) result(rgb)
@@ -778,7 +791,9 @@ contains
         end associate
     end function
 
-    pure function surface_color(surface,normal,vertex,lighting,toward_eye,indices,emission,ray_kind) result(rgb)
+    pure subroutine surface_color(surface,normal,vertex,lighting,toward_eye,rgb,indices,emission,ray_kind,blocker)
+        real(dp),intent(out) :: rgb(3)
+        integer,optional,intent(inout) :: blocker(:)
         ! Secondary hits use their own caster mask and stay in linear radiance.
         integer,optional,intent(in) :: ray_kind
         integer :: receiver
@@ -788,7 +803,7 @@ contains
         type(surface_terms),intent(in) :: surface
         real(dp),intent(in) :: normal(3),vertex(3)
         type(grid_lighting),intent(in) :: lighting
-        real(dp) :: rgb(3),key(3),fill(3)
+        real(dp) :: key(3),fill(3),direct(3)
 
         if(surface%point)then
             key=point_key(surface,normal,vertex,lighting,toward_eye)
@@ -807,12 +822,13 @@ contains
         if(surface%count>0)then
             receiver=lighting%receiver
             if(present(ray_kind))receiver=ray_kind
-            rgb=rgb+project_light(surface,normal,vertex,lighting,toward_eye,indices,receiver)
+            call project_light(surface,normal,vertex,lighting,toward_eye,indices,receiver,direct,blocker)
+            rgb=rgb+direct
         end if
         if(surface%sky_light)rgb=rgb+environment_light(surface,normal,lighting,toward_eye)
         if(present(emission))rgb=rgb+emission
         if(.not.present(ray_kind).and..not.lighting%light%hdr)rgb=encode_display(surface%gain*rgb,1.0_dp,transfer_srgb)
-    end function surface_color
+    end subroutine surface_color
 
     pure function lit_vertex(points,vertex,column,width,lighting,surface,normals) result(rgb)
         logical,intent(in) :: normals
@@ -865,7 +881,7 @@ contains
             return
         end if
         if(surface%active)then
-            color=surface_color(surface%surface_terms,normal,position,lighting,toward_eye,surface%indices)
+            call surface_color(surface%surface_terms,normal,position,lighting,toward_eye,color,surface%indices)
         else
             light=0.56_dp+0.40_dp*max(0.0_dp,dot_product(normal,main_light))+0.13_dp*max(0.0_dp,dot_product(normal,fill_light))
             gloss=24.0_dp*max(0.0_dp,dot_product(normal,h))**16
@@ -1042,7 +1058,7 @@ contains
             p=matmul(cam%basis,world-cam%center)
             if(cam%distance==0)p(:2)=cam%screen+cam%scale*p(:2)
             terms%tangent=matmul(cam%basis,terms%tangent)
-            rgb=surface_color(terms,matmul(cam%basis,normal),p,light,-matmul(cam%basis,ray),ray_kind=hit%kind)
+            call surface_color(terms,matmul(cam%basis,normal),p,light,-matmul(cam%basis,ray),rgb,ray_kind=hit%kind)
         end associate
         if(hit%ambiguous.and.detail%transmission>0.and.detail%boundary==1)then
             unsupported=.true.
@@ -1108,7 +1124,9 @@ contains
         end if
     end function
 
-    pure subroutine shade_fragment(shading,uv,projected,surface,lighting,frame,pattern,texels,data,rgb,opacity,images,unsupported)
+    pure subroutine shade_fragment(shading,uv,projected,surface,lighting,frame,pattern,texels,data,rgb,opacity, &
+            images,unsupported,blocker)
+        integer,intent(inout) :: blocker(:)
         type(raster_texture),optional,intent(in) :: images(:)
         logical,intent(inout) :: unsupported
         real(dp) :: origin(3),ray(3),axis(3),limit
@@ -1151,7 +1169,8 @@ contains
             sample%base=sample%base*albedo
             call set_reflectance(sample,lighting%light,.true.,lighting%detail%specular)
             if(lighting%detail%rays().and.associated(lighting%scene).and.associated(lighting%visibility))then
-                rgb=surface_color(sample,normal,position,lighting,toward_eye,surface%indices,ray_kind=lighting%receiver)
+                call surface_color(sample,normal,position,lighting,toward_eye,rgb,surface%indices, &
+                    ray_kind=lighting%receiver,blocker=blocker)
                 origin=unproject_vertex(lighting%camera,projected)
                 ray=-matmul(transpose(lighting%camera%basis),toward_eye)
                 axis=matmul(transpose(lighting%camera%basis),normal)
@@ -1168,10 +1187,10 @@ contains
                 rgb=rgb+emission
                 if(.not.lighting%light%hdr)rgb=encode_display(sample%gain*rgb,1.0_dp,transfer_srgb)
             else
-                rgb=surface_color(sample,normal,position,lighting,toward_eye,surface%indices,emission)
+                call surface_color(sample,normal,position,lighting,toward_eye,rgb,surface%indices,emission,blocker=blocker)
             end if
         else
-            rgb=surface_color(surface%surface_terms,normal,position,lighting,toward_eye,surface%indices)
+            call surface_color(surface%surface_terms,normal,position,lighting,toward_eye,rgb,surface%indices,blocker=blocker)
         end if
         if(.not.lighting%light%hdr)rgb=(1-lighting%amount)*rgb+lighting%amount*lighting%tint
     end subroutine shade_fragment
@@ -1581,6 +1600,12 @@ contains
         end if
     contains
         subroutine paint_cell()
+            ! The coverage pass records only depth, cell and sample. Compute
+            ! vertex normals once, when resolving the surviving samples.
+            if(defer)then
+                call fill_quad(self,pos,lower,upper,first,last,255,[0.0_dp,0.0_dp,0.0_dp],overlay,order=order)
+                return
+            end if
             if(present(lighting))then
                 if(present(ticks))call system_clock(lit_start)
                 do k=1,4
@@ -1600,9 +1625,7 @@ contains
                 rgb=colors(:,vertices)
             end if
             if(.not.resolve.and..not.all(ieee_is_finite(rgb)))return
-            if(defer)then
-                call fill_quad(self,pos,lower,upper,first,last,255,rgb(:,1),overlay,order=order)
-            else if(present(texture).and.present(images))then
+            if(present(texture).and.present(images))then
                 call textured_fill(self,pos,lower,upper,first,last,255,rgb,texture,images,quad,base,overlay,order, &
                     lighting,surface)
             else
@@ -2038,7 +2061,7 @@ contains
                 smooth=.not.uniform_display_color(colors)
             end if
         end if
-        if(.not.smooth)fragment=fragment_color(rgb,alpha)
+        if(.not.smooth.and..not.recording)fragment=fragment_color(rgb,alpha)
         perspective=self%camera%distance>0
         crossing=.false.
         if(perspective)then
@@ -2196,7 +2219,7 @@ contains
 
         subroutine illuminate()
             call shade_fragment(shading,uv,[self%origin+xy*self%pixel_step,depth],surface,lighting, &
-                frame,pattern,texels,data,illumination,opacity,images,self%unsupported_boundary)
+                frame,pattern,texels,data,illumination,opacity,images,self%unsupported_boundary,self%blocker)
         end subroutine illuminate
     end subroutine fill_quad
 

@@ -536,8 +536,8 @@ contains
         real(real64),parameter :: zero=0,one=1,half=0.5_real64,thin=1.0e-9_real64
         real(real64),parameter :: up(3)=[zero,zero,one],far=huge(one)
         real(real64) :: origin(3),ray(3)
-        logical :: ok,valid
-        integer :: i
+        logical :: ok,valid,blocked
+        integer :: i,leaf,first_leaf
 
         allocate(faces(1))
         faces(1)%xyz(1,:)=[0,4,0,0]
@@ -597,8 +597,31 @@ contains
             group='forcad_visibility',res=ok.and.scene%blocked(origin,ray,far,7,zero),expected=.true.)
         ti=ti+1
 
+        leaf=0
+        origin=[half,half,zero]
+        call scene%trace_shadow(origin,up,far,1,zero,blocked,leaf)
+        first_leaf=leaf
+        ok=blocked.and.leaf>0
+        call scene%trace_shadow(origin,up,one,1,zero,blocked,leaf)
+        ok=ok.and..not.blocked
+        call scene%trace_shadow(origin,up,far,2,zero,blocked,leaf)
+        ok=ok.and..not.blocked
+        origin(1)=19+half
+        call scene%trace_shadow(origin,up,far,1,zero,blocked,leaf)
+        call ut%test(ti)%check(name='Shadow hints recheck distance and masks and fall back across the tree', &
+            group='forcad_visibility',res=ok.and.blocked.and.leaf/=first_leaf,expected=.true.)
+        ti=ti+1
+
+        origin=[one+half,half,one-thin]
+        leaf=huge(leaf)
+        call scene%trace_shadow(origin,up,far,7,zero,blocked,leaf)
+        ok=blocked.and.leaf>0.and.leaf<huge(leaf)
         next(2)%xyz(1,:)=next(2)%xyz(1,:)+1.0e6_real64
         call scene%refit(next,valid)
+        call scene%trace_shadow(origin,up,far,7,zero,blocked,leaf)
+        call ut%test(ti)%check(name='Invalid and pre-refit hints cannot produce stale shadows', &
+            group='forcad_visibility',res=valid.and.ok.and..not.blocked,expected=.true.)
+        ti=ti+1
         ok=valid.and..not.scene%blocked(origin,up,far,7,zero)
         origin=[1.0e6_real64+1+half,half,2*one]
         call scene%nearest(origin,-up,far,7,zero,hit)

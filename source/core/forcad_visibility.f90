@@ -48,6 +48,7 @@ module forcad_visibility
         procedure :: bytes => index_bytes
         procedure :: nearest => nearest_hit
         procedure :: blocked => is_blocked
+        procedure :: trace_shadow
     end type
 
     type :: projected_quad
@@ -547,6 +548,17 @@ contains
         call traverse(self,origin,ray,limit,mask,tolerance,blocked)
     end function
 
+    pure subroutine trace_shadow(self,origin,ray,limit,mask,tolerance,blocked,leaf)
+        !! Recheck the last blocker for nearby shadow rays. Start with leaf zero.
+        !! A miss always falls back to the entire tree.
+        class(visibility_index),intent(in) :: self
+        real(dp),intent(in) :: origin(3),ray(3),limit,tolerance
+        integer,intent(in) :: mask
+        logical,intent(out) :: blocked
+        integer,intent(inout) :: leaf
+        call traverse(self,origin,ray,limit,mask,tolerance,blocked,leaf=leaf)
+    end subroutine
+
     pure subroutine nearest_hit(self,origin,ray,limit,mask,tolerance,hit)
         !! Return the closest positive intersection, including its native UV.
         !! Mask bits 0, 1 and 2 admit surfaces, volumes and meshes respectively.
@@ -610,12 +622,13 @@ contains
         finish=hit%distance+min(limit-hit%distance,tie)
     end subroutine
 
-    pure subroutine traverse(self,origin,ray,limit,mask,tolerance,blocked,hit)
+    pure subroutine traverse(self,origin,ray,limit,mask,tolerance,blocked,hit,leaf)
         class(visibility_index),intent(in) :: self
         real(dp),intent(in) :: origin(3),ray(3),limit,tolerance
         integer,intent(in) :: mask
         logical,intent(out) :: blocked
         type(visibility_hit),optional,intent(out) :: hit
+        integer,optional,intent(inout) :: leaf
         ! At most 30 distinct interleaved bits, then balanced splits of tied keys.
         integer :: stack(30+bit_size(0)),n,i,j,k,x,y,z
         real(dp) :: inverse(3),start,finish,a,b,tol,roundoff,depth,uv(2),p(3,4),scale
@@ -654,6 +667,14 @@ contains
 
         n=1
         stack(1)=1
+        ! Only an any-hit query can return early. A hint is never trusted
+        ! as a result, even if it came from this ray index before a refit.
+        if(present(leaf).and..not.present(hit))then
+            if(leaf>self%used/2.and.leaf<=self%used.and.self%used>1)then
+                n=2
+                stack(n)=leaf
+            end if
+        end if
         search: do while(n>0)
             i=stack(n)
             n=n-1
@@ -709,7 +730,10 @@ contains
                             call quad_point(quad_map(p),[0.0_dp,0.0_dp],uv,depth,found,.false.,-tol)
                             if(.not.found.or.-depth>=finish)cycle
                             blocked=.true.
-                            if(.not.present(hit))return
+                            if(.not.present(hit))then
+                                if(present(leaf))leaf=i
+                                return
+                            end if
                             call record_hit(q,ray,uv,-depth,roundoff,limit,hit,finish)
                         end associate
                     end do

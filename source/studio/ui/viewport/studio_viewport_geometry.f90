@@ -171,7 +171,8 @@ contains
         integer :: batch_count,mesh_group,mesh_count,group,mapped_faces
         integer :: axes(2),face_counts(2),opacity
         integer :: capacity,used,transparent_count,object,part,side,primitive,counts(3),lower(2),upper(2),pixel_step
-        integer :: threads,bands,band,band_height,extent(2)
+        integer :: threads,bands,band,band_height,extent(2),job
+        integer,allocatable :: band_order(:)
         integer :: samples,last_curve
         logical :: failed,has_sections,capture,parallel,mapped_alpha
         real(dp) :: bias,mesh_spacing,patch_y(2,size(objects))
@@ -422,8 +423,12 @@ contains
                 if(capture)call reserve_radiance(radiance)
                 if(transparent_count>0)call index_transparent_faces()
                 if(present(stages))allocate(band_ticks(size(stages%bands),bands))
-                !$omp parallel do default(none) schedule(dynamic,1) num_threads(threads) shared(bands,band_height,extent) reduction(.or.:failed,unsupported)
-                do band=1,bands
+                if(threads>1.and.associated(visibility).and.batch_count>0)call order_bands()
+                !$omp parallel do default(none) schedule(dynamic,1) num_threads(threads) shared(bands,band_height,extent,band_order) &
+                !$omp private(band) reduction(.or.:failed,unsupported)
+                do job=1,bands
+                    band=job
+                    if(allocated(band_order))band=band_order(job)
                     call paint_band(failed,unsupported,band,[(band-1)*band_height+1,min(band*band_height,extent(2))])
                 end do
                 !$omp end parallel do
@@ -500,6 +505,28 @@ contains
             cache%display_quads=display_quads
             capture=.true.
         end subroutine reserve_radiance
+
+        subroutine order_bands()
+            ! Start dense bands first. Count the projected faces that span
+            ! each band without touching their samples or changing draw order.
+            integer :: first,last,i
+            real(dp) :: cost(bands+1),height_px
+            height_px=real(band_height,dp)*pixel_step
+            allocate(band_order(bands))
+            cost=0
+            do i=1,batch_count
+                if(batches(i)%ymin>batches(i)%ymax)cycle
+                first=1+int(max(0.0_dp,min(real(bands-1,dp),(batches(i)%ymin-lower(2))/height_px)))
+                last=1+int(max(0.0_dp,min(real(bands-1,dp),(batches(i)%ymax-lower(2))/height_px)))
+                cost(first)=cost(first)-1
+                cost(last+1)=cost(last+1)+1
+            end do
+            do i=1,bands
+                band_order(i)=i
+                cost(i+1)=cost(i+1)+cost(i)
+            end do
+            call sort_depth_indices(cost,band_order,1,bands)
+        end subroutine
 
         subroutine finish_raster()
             call system_clock(raster_end)
