@@ -1576,12 +1576,13 @@ contains
         end subroutine
 
         subroutine camera_controls()
+            use studio_progressive, only: output_active,output_state,save_output
             type(viewport_camera) :: fitted
             logical :: ready
             type(QToolButton) :: button
             integer(int64) :: stamp
-            integer :: top
-
+            integer :: top,attempt
+            logical :: render
             stamp=document_undo_stamp(w%document)
             call w%widgets%ribbon_tabs%setCurrentIndex(view_ribbon_tab)
             call w%window%resize(800,620)
@@ -1615,6 +1616,41 @@ contains
                 call check('Fit all restores the scene target and retains the perspective lens',ready.and.fitted%distance>0.and. &
                     norm2(fitted%center-w%document%scene%center)<tol.and.abs(w%lens%focal-18)<tol)
                 call c%projection%setCurrentText('Orthographic')
+                render=w%display%render
+                w%display%render=.true.
+                call c%lens_page%setCurrentText('Output')
+                call c%lens_field(1)%setText('1')
+                call key(c%lens_field(1),Qt_Key_Return)
+                call c%lens_field(2)%setText('0')
+                call key(c%lens_field(2),Qt_Key_Return)
+                call c%lens_field(3)%setText('0')
+                call key(c%lens_field(3),Qt_Key_Return)
+                call QApplication_processEvents()
+                call check('Compact output settings reject invalid scale',w%output_settings%samples==1.and. &
+                    w%output_settings%bounces==0.and.w%output_settings%scale==1.and. &
+                    c%trace_button%x()+c%trace_button%width()<=c%lens_bar%width())
+                call c%trace_button%click()
+                do attempt=1,2000
+                    call QApplication_processEvents()
+                    if(.not.output_active(w).or.output_state(w)=='finished')exit
+                    call QThread_msleep(5)
+                end do
+                ready=output_state(w)=='finished'
+                if(ready)ready=save_output(w,directory//'still.png',128)
+                if(ready)ready=save_output(w,directory//'still.hdr',linear=.true.)
+                call check('Trace produces a still without editing the model',ready.and.document_undo_stamp(w%document)==stamp)
+                call w%surface%update_display()
+                call QApplication_processEvents()
+                call check('Display changes retain the accumulated linear output',output_state(w)=='finished')
+                call w%surface%update()
+                call QApplication_processEvents()
+                call check('A scene repaint discards stale output',.not.output_active(w))
+                call c%trace_button%click()
+                ready=output_active(w)
+                call c%trace_button%click()
+                call check('Stop releases a pending render and its timer',ready.and..not.output_active(w).and..not.w%output_timer%isActive())
+                w%display%render=render
+                call c%lens_page%setCurrentIndex(0)
                 call c%quality_button%click()
                 call QApplication_processEvents()
                 call check('Quality replaces the camera strip without a document edit', &

@@ -161,7 +161,8 @@ contains
         integer,allocatable :: smooth_edges(:),transparent(:)
         type(face_batch),allocatable :: batches(:)
         type(texture_binding),allocatable,target :: textures(:)
-        type(ray_scene),target :: scene
+        type(ray_scene),target :: local_scene
+        type(ray_scene),pointer :: scene
         type(ray_scene),pointer :: tracer
         type(shared_placement),allocatable :: shared(:)
         type(shared_placement) :: local
@@ -183,6 +184,7 @@ contains
         logical,allocatable :: coverage(:,:)
 
         nullify(sources,visibility,environment,tracer)
+        scene=>local_scene
         cache_lights=>local_lights
         if(present(lights))cache_lights=>lights
         if(s%display%render.and.allocated(cache_lights%environment).and..not.cache_lights%sky_failed)environment=>cache_lights%environment
@@ -278,12 +280,28 @@ contains
             capture=.false.
         end if
         ! The same world index serves shadows, reflections and solid exits.
+        if(allocated(cache_lights%output))trace=.true.
         if(shadows.or.trace)then
             if(.not.allocated(cache_lights%shadows))allocate(cache_lights%shadows)
             call prepare_visibility(s,cache_lights%shadows,shadow_ready,cache_lights%visibility_warning, &
                 background=cache_lights%background)
             if(shadow_ready)then
                 visibility=>cache_lights%shadows%index
+                if(allocated(cache_lights%output))then
+                    associate(job=>cache_lights%output)
+                        if(allocated(job%scene))deallocate(job%scene)
+                        allocate(job%scene)
+                        scene=>cache_lights%output%scene
+                        job%camera=camera
+                        job%key=s%document%scene%light
+                        ! Include finishes outside the camera. They may illuminate visible faces.
+                        if(allocated(local_scene%details))then
+                            call move_alloc(local_scene%details,scene%details)
+                        else if(allocated(s%document%scene%library%items))then
+                            scene%details=s%document%scene%library%items%detail
+                        end if
+                    end associate
+                end if
                 if(trace)call prepare_ray_scene(shadow_ready)
                 if(trace.and.shadow_ready)tracer=>scene
             end if

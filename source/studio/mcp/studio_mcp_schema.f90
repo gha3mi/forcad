@@ -151,7 +151,14 @@ module studio_mcp_schema
         '{"name":"set_camera","description":"Set one or more exact camera fields. Yaw and pitch are absolute '// &
         'World angles. Choose a preset with world or working reference, or normal_to_grid. Pan is in pixels. '// &
         'For perspective set sensor width and either focal length or horizontal FOV. Supply eye and target in World model units '// &
-        'with an up direction instead of a preset, reference or angles. No geometry change or Undo.","inputSchema":{"type":"object","properties":{'// &
+        'with an up direction instead of a preset, reference or angles. Send trace separately with Render on. '// &
+        'Poll inspect_view for trace_state finished before saving a screenshot. No geometry change or Undo.","inputSchema":{"type":"object","properties":{'// &
+        '"trace":{"type":"string","enum":["start","stop"]},'// &
+        '"samples":{"type":"integer","minimum":1,"maximum":1000000},"bounces":{"type":"integer","minimum":0,"maximum":8},'// &
+        '"output_scale":{"type":"integer","minimum":1,"maximum":8},"seed":{"type":"integer","minimum":0},'// &
+        '"seconds":{"type":"number","minimum":0},"tolerance":{"type":"number","minimum":0,"maximum":1},'// &
+        '"aperture":{"type":"number","minimum":0},"focus":{"type":"number","minimum":0},'// &
+        '"occlusion_radius":{"type":"number","minimum":0,"description":"Zero bounces only. Lengths use model units."},'// &
         '"projection":{"type":"string","enum":["orthographic","perspective"]},'// &
         '"sensor_width_mm":{"type":"number","exclusiveMinimum":0},"focal_length_mm":{"type":"number","exclusiveMinimum":0},'// &
         '"fov_degrees":{"type":"number","exclusiveMinimum":0,"exclusiveMaximum":180},'// &

@@ -1,5 +1,7 @@
 module studio_camera_controls
-    use qt, only: QWidget,QVBoxLayout,QHBoxLayout,QComboBox,QLabel,QLineEdit,QPushButton
+    use studio_progressive, only: start_output,stop_output,output_active
+    use forcad_progressive, only: render_settings
+    use qt, only: QWidget,QCheckBox,QVBoxLayout,QHBoxLayout,QComboBox,QLabel,QLineEdit,QPushButton
     use studio_commands, only: view_ribbon_tab
     use studio_state, only: studio_t,callback_workspace,dp,sync_tool_row
     use studio_parameter_editor, only: parse_parameter_number
@@ -12,7 +14,15 @@ module studio_camera_controls
     private
     public :: build_camera_bar,toggle_camera_bar,sync_camera_bar
 
-    character(6),parameter :: pages(0:3)=[character(6)::'Lens','Eye','Target','Up']
+    character(6),parameter :: pages(0:6)=[character(6)::'Lens','Eye','Target','Up','Output','Limits','Focus']
+    character(12),parameter :: output_labels(3,4:6)=reshape([character(12)::'Samples','Bounces','Scale (×)', &
+        'Time (s)','Error (%)','Seed','Aperture','Focus','AO radius'],[3,3])
+    character(80),parameter :: output_hints(3,4:6)=reshape([character(80):: &
+        'Maximum samples per pixel · 1 to 1000000','Diffuse bounces · 0 to 8','Output width and height multiplier · 1 to 8', &
+        'Sampling time limit in seconds · 0 for no limit','RMS error in linear RGB as a percent · 0 to disable', &
+        'Nonnegative integer random seed','Perspective aperture diameter in model units · 0 for pinhole', &
+        'Focus distance in model units · 0 for the camera target', &
+        'Ambient occlusion radius in model units · Requires zero bounces'],[3,3])
     character(12),parameter :: labels(3)=[character(12)::'Sensor (mm)','Focal (mm)','FOV (°)']
     character(70),parameter :: hints(3)=[character(70)::'Sensor width in millimetres', &
         'Focal length in millimetres','Horizontal field of view in degrees · Adjusts focal length']
@@ -44,10 +54,10 @@ contains
             c%lens_page=QComboBox(c%lens_bar)
             call c%lens_page%setObjectName('studioLensPage')
             call c%lens_page%setAccessibleName('Camera settings')
-            do i=0,3
+            do i=0,ubound(pages,1)
                 call c%lens_page%addItem(trim(pages(i)))
             end do
-            call set_status_hint(c%lens_page,'Edit the lens, eye position, target point or up direction.')
+            call set_status_hint(c%lens_page,'Edit the lens, camera pose or still image settings.')
             call row%addWidget(c%lens_page)
             do i=1,3
                 c%lens_label(i)=QLabel('',c%lens_bar)
@@ -61,6 +71,14 @@ contains
             c%lens_unit=QLabel('',c%lens_bar)
             call row%addWidget(c%lens_unit)
             call row%addStretch()
+            c%trace_hdr=QCheckBox('HDR file',c%lens_bar)
+            call set_status_hint(c%trace_hdr,'Save the still as linear Radiance HDR with Screenshot')
+            call row%addWidget(c%trace_hdr)
+            c%trace_button=QPushButton('Trace',c%lens_bar)
+            call c%trace_button%setObjectName('studioTraceOutput')
+            call set_status_hint(c%trace_button,'Trace a still image with Render on · Save with Screenshot')
+            call row%addWidget(c%trace_button)
+            call c%trace_button%clicked%connect(toggle_output,s)
             close_button=QPushButton('',c%lens_bar)
             call close_button%setObjectName('studioCameraClose')
             call close_button%setAccessibleName('Close camera controls')
@@ -72,6 +90,20 @@ contains
             call c%projection%currentIndexChanged%connect(change_projection,s)
             call c%lens_page%currentIndexChanged%connect(change_page,s)
         end associate
+    end subroutine
+
+    subroutine toggle_output(data)
+        class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
+        character(:),allocatable :: error
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        if(output_active(s))then
+            call stop_output(s)
+        else
+            call start_output(s,s%output_settings,error)
+            if(len(error)>0)call s%status%showMessage(error,5000,warning=.true.)
+        end if
     end subroutine
 
     subroutine toggle_camera_bar(s)
@@ -95,6 +127,7 @@ contains
 
         s=>callback_workspace(data)
         if(.not.associated(s))return
+        call stop_output(s)
         s%widgets%ribbon%lens_open=.false.
         call sync_tool_row(s)
         call s%surface%setFocus()
@@ -104,7 +137,7 @@ contains
         type(studio_t),intent(inout) :: s
         logical,optional,intent(in) :: refresh
         logical :: perspective,reset
-        real(dp) :: sensor,focal,fov,values(3,0:3)
+        real(dp) :: sensor,focal,fov,values(3,0:6)
         integer :: i,page
         character(:),allocatable :: text
 
@@ -113,15 +146,22 @@ contains
             c%syncing_lens=.true.
             call get_viewport_lens(s,perspective,sensor,focal,fov,values(:,1),values(:,2),values(:,3))
             values(:,0)=[sensor,focal,fov]
+            associate(o=>s%output_settings)
+                values(:,4)=real([o%samples,o%bounces,o%scale],dp)
+                values(:,5)=[o%seconds,100*o%tolerance,real(o%seed,dp)]
+                values(:,6)=[o%aperture,o%focus,o%occlusion]
+            end associate
             reset=c%projection%currentIndex()/=merge(1,0,perspective)
             if(present(refresh))reset=reset.or.refresh
             if(reset)then
                 call c%projection%setCurrentIndex(merge(1,0,perspective))
-                if(.not.perspective)call c%lens_page%setCurrentIndex(0)
-                call c%lens_page%setEnabled(perspective)
+                if(.not.perspective.and.c%lens_page%currentIndex()<4)call c%lens_page%setCurrentIndex(0)
                 page=c%lens_page%currentIndex()
                 do i=1,3
-                    if(page==0)then
+                    if(page>=4)then
+                        call c%lens_label(i)%setText(trim(output_labels(i,page)))
+                        text=trim(output_hints(i,page))
+                    else if(page==0)then
                         call c%lens_label(i)%setText(trim(labels(i)))
                         text=trim(hints(i))
                     else
@@ -130,9 +170,10 @@ contains
                     end if
                     call c%lens_field(i)%setAccessibleName(text)
                     call set_status_hint(c%lens_field(i),text)
-                    call c%lens_field(i)%setEnabled(perspective)
+                    call c%lens_field(i)%setEnabled(perspective.or.page==4.or.page==5.or.(page==6.and.i==3))
                 end do
-                call c%lens_unit%setVisible(page/=0)
+                call c%trace_hdr%setVisible(page==4)
+                call c%lens_unit%setVisible(page>0.and.page<4)
                 if(page==3)then
                     call c%lens_unit%setText('World')
                 else
@@ -179,6 +220,7 @@ contains
     subroutine finish_camera_field(data)
         class(*),intent(inout),optional :: data
         type(studio_t),pointer :: s
+        type(render_settings) :: settings
         real(dp) :: value,pose(3,3),sensor,focal,fov
         integer :: i,page
         logical :: perspective
@@ -195,6 +237,13 @@ contains
             page=c%lens_page%currentIndex()
             if(.not.parse_parameter_number(c%quality_validator,c%lens_field(i)%text(),value))then
                 error='Enter a finite number.'
+            else if(page>=4)then
+                settings=s%output_settings
+                call set_output_field(settings,page,i,value,error)
+                if(len(error)==0)then
+                    call stop_output(s)
+                    s%output_settings=settings
+                end if
             else if(page==0)then
                 select case(i)
                 case(1)
@@ -213,5 +262,39 @@ contains
             if(len(error)>0)call s%status%showMessage(error,4000,warning=.true.)
             call sync_camera_bar(s,.true.)
         end associate
+    end subroutine
+
+    subroutine set_output_field(settings,page,i,value,error)
+        type(render_settings),intent(inout) :: settings
+        integer,intent(in) :: page,i
+        real(dp),intent(in) :: value
+        character(:),allocatable,intent(out) :: error
+
+        error=trim(output_hints(i,page))
+        if(value<0)return
+        if(page==4.or.(page==5.and.i==3))then
+            if(value>huge(0).or.value/=aint(value))return
+        end if
+        select case(3*(page-4)+i)
+        case(1)
+            settings%samples=nint(value)
+        case(2)
+            settings%bounces=nint(value)
+        case(3)
+            settings%scale=nint(value)
+        case(4)
+            settings%seconds=value
+        case(5)
+            settings%tolerance=value/100
+        case(6)
+            settings%seed=nint(value)
+        case(7)
+            settings%aperture=value
+        case(8)
+            settings%focus=value
+        case default
+            settings%occlusion=value
+        end select
+        if(settings%valid())error=''
     end subroutine
 end module studio_camera_controls

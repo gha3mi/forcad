@@ -66,6 +66,8 @@ module studio_workspace_widgets
         type(QComboBox) :: projection,lens_page
         type(QLabel) :: lens_label(3),lens_unit
         type(QLineEdit) :: lens_field(3)
+        type(QPushButton) :: trace_button
+        type(QCheckBox) :: trace_hdr
         character(34) :: lens_text(3)=''
         logical :: lens_open=.false.,syncing_lens=.false.
     end type studio_ribbon_controls

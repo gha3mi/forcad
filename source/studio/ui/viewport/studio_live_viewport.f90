@@ -1,5 +1,6 @@
 ! Project the session's native patch samples into one Qt viewport.
 module studio_live_viewport
+    use studio_progressive, only: output_active,save_output
     use forcad_environment, only: prepare_environment
     use studio_system_memory, only: operation_memory_budget
     use forcad_raster, only: environment_row
@@ -121,6 +122,10 @@ contains
         real(dp) :: bounds(4),factor,w,h
         integer :: width,height
 
+        if(output_active(s))then
+            saved=save_output(s,path,max_dimension)
+            return
+        end if
         saved=.false.
         bounds=workspace_view_bounds(s)
         width=nint(bounds(3)-bounds(1))

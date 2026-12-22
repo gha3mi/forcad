@@ -294,6 +294,7 @@ contains
             group='forcad_raster',res=ok,expected=.true.)
         ti=ti+1
         call check_visibility(ut,ti)
+        call check_progressive(ut,ti)
         call check_ray_optics(ut,ti)
         call check_grid_lighting(ut,ti)
         call check_surface_material(ut,ti)
@@ -320,6 +321,117 @@ contains
             group='forcad_raster',res=band%ready(),expected=.false.)
         ti=ti+1
     end subroutine run_raster_tests
+    subroutine check_progressive(ut,ti)
+        use, intrinsic :: iso_fortran_env, only: int64,real32
+        use forcad_visibility, only: visibility_index,visibility_quad
+        use forcad_raster, only: grid_lighting,ray_scene,raster_texture,raster_mapping,bind_texture,follow_ray
+        use forcad_progressive, only: progressive_image,render_settings
+        use forcad_camera, only: viewport_camera,output_ray
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(visibility_index),target :: index
+        type(visibility_quad),allocatable :: walls(:)
+        type(ray_scene),target :: scene
+        type(grid_lighting) :: light
+        type(progressive_image) :: image
+        type(render_settings) :: settings
+        type(raster_texture) :: images(1)
+        type(viewport_camera) :: camera
+        real(real64) :: origin(3),ray(3),rgb(3),zero,axis(3)
+        real(real32) :: direct(3),short(3,4,2),bleed(4,2)
+        integer :: status
+        logical :: ok,issue
+
+        zero=0
+        axis=[0,0,1]
+        light%visibility=>index
+        light%scene=>scene
+        allocate(walls(2),scene%first(3,2),scene%faces(2),scene%details(1),scene%bindings(1))
+        walls%kind=2
+        walls%face=1
+        walls%cell=1
+        walls%object=[1,2]
+        walls(1)%xyz(1,:)=[-1,6,6,-1]
+        walls(1)%xyz(2,:)=[-4,-4,2,2]
+        walls(2)%xyz(1,:)=-1
+        walls(2)%xyz(2,:)=[-20,20,20,-20]
+        walls(2)%xyz(3,:)=[0,0,20,20]
+        call index%build(walls,ok)
+        scene%first=0
+        scene%first(1,:)=[1,2]
+        scene%faces(2)%rgb=0
+        scene%faces(2)%material=1
+        scene%faces(2)%binding=1
+        scene%faces(2)%width=2
+        scene%details(1)%channel(4)=5
+        scene%details(1)%specular=0
+        allocate(images(1)%pixels(1,1),source=int(z'ff0000',int32))
+        call images(1)%prepare(status)
+        call bind_texture(scene%bindings(1),1,raster_mapping(),[2,2])
+        call check('Two native walls and an emissive image',ok.and.status==0)
+        settings=render_settings(samples=1,bounces=0)
+        call render(3)
+        direct=image%rgb(:,1,1)
+        issue=.false.
+        call follow_ray(light,[0.5_real64,-0.5_real64,1.0_real64],-axis,8,images,rgb,issue)
+        call check('Zero diffuse bounces preserve direct lighting',.not.issue.and.maxval(abs(rgb-direct))<1.0e-6_real64)
+        settings=render_settings(samples=256,seed=192)
+        call render(8)
+        short=image%rgb
+        scene%details(1)%channel(4)=0
+        call render(8)
+        call check('Only the red emitter bleeds onto the white floor',short(1,1,1)>image%rgb(1,1,1)+0.1.and. &
+            all(short(2:,:,:)==image%rgb(2:,:,:)))
+        bleed=short(1,:,:)-image%rgb(1,:,:)
+        light%light%intensity=4
+        call render(8)
+        bleed=bleed+image%rgb(1,:,:)
+        scene%details(1)%channel(4)=5
+        call render(8)
+        call check('Key light intensity does not scale reflected emission',maxval(abs(bleed-image%rgb(1,:,:)))<1.0e-5)
+        light%light%intensity=1
+        call render(3)
+        call check('Changing packet boundaries preserves each sample',all(short==image%rgb))
+        settings%samples=4096
+        call render(8)
+        call check('Indirect light approaches a longer reference',maxval(abs(short-image%rgb))<0.09)
+        settings=render_settings(bounces=0,tolerance=0.01_real64,scale=2)
+        call render(9)
+        call check('A uniform floor converges at double resolution',image%passes==4.and.size(image%rgb,2)==8)
+        settings%seconds=1
+        call image%initialize(settings,4,2,2048_int64,ok)
+        call image%advance(light,images,3,1,zero)
+        call image%advance(light,images,3,1,2.0_real64)
+        call check('A time limit stops between tiles',image%finished.and.image%offset==3)
+        call image%initialize(settings,huge(0),huge(0),2048_int64,ok)
+        call check('An oversized restart releases the old image',.not.ok.and..not.allocated(image%rgb))
+        settings%occlusion=1
+        settings%bounces=1
+        call check('Ambient occlusion and diffuse transport are separate',.not.settings%valid())
+        camera%distance=10.0_real64
+        camera%near=0.01_real64
+        call output_ray(camera,[zero,zero],zero,[0.2_real64,zero],5.0_real64,origin,ray)
+        call check('Aperture rays meet at the requested focus distance', &
+            norm2(origin+(5-origin(3))/ray(3)*ray-5*axis)<1.0e-10_real64)
+
+    contains
+        subroutine render(packet)
+            integer,intent(in) :: packet
+            call image%initialize(settings,4,2,2048_int64,ok)
+            if(.not.ok)error stop 'Progressive test image allocation failed'
+            do while(.not.image%finished)
+                call image%advance(light,images,packet,1,zero)
+            end do
+        end subroutine
+
+        subroutine check(name,passed)
+            character(*),intent(in) :: name
+            logical,intent(in) :: passed
+            call ut%test(ti)%check(name=name,group='forcad_progressive',res=passed,expected=.true.)
+            ti=ti+1
+        end subroutine
+    end subroutine check_progressive
+
 
     subroutine check_scene_rays(ut,ti)
         use forcad_visibility, only: visibility_index,visibility_quad
@@ -2433,7 +2545,7 @@ contains
 
     subroutine check_rgbe(ut,ti,path)
         use, intrinsic :: iso_fortran_env, only: real32,int8,int64
-        use forcad_rgbe, only: read_rgbe,valid_radiance
+        use forcad_rgbe, only: read_rgbe,write_rgbe,valid_radiance
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
         character(*),intent(in) :: path
@@ -2501,6 +2613,17 @@ contains
         call read_rgbe(path,pixels,error)
         call ut%test(ti)%check(name='Truncated, overrun and oversized HDR images leave no partial pixels', &
             group='forcad_rgbe',res=ok.and.len(error)>0.and..not.allocated(pixels),expected=.true.)
+        ti=ti+1
+        open(newunit=unit,file=path,status='old')
+        close(unit,status='delete')
+        allocate(pixels(3,8,2),source=0.0_real32)
+        pixels(:,2,2)=[2.5_real32,1.25_real32,0.5_real32]
+        call write_rgbe(path,pixels,ok)
+        call read_rgbe(path,pixels,error)
+        ok=ok.and.allocated(pixels).and.len(error)==0
+        if(ok)ok=all(pixels(:,:,1)==0).and.maxval(abs(pixels(:,2,2)-[2.5_real32,1.25_real32,0.5_real32]))<0.01_real32
+        call ut%test(ti)%check(name='RGBE output retains highlights and black above and below the display range', &
+            group='forcad_rgbe',res=ok,expected=.true.)
         ti=ti+1
         open(newunit=unit,file=path,status='old')
         close(unit,status='delete')

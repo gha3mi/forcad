@@ -22,6 +22,8 @@ After the viewport updates, ask “Did the last frame have any rendering warning
 
 To frame a screenshot, try “Switch to [perspective](../reference/studio.html#set-the-camera-lens) with a 36 mm sensor and a 60° horizontal field of view.” Camera changes leave the project and Undo history unchanged.
 
+For a [still image](../reference/studio.html#trace-a-still-image), try “Turn on Geometry and Render, use Shaded and trace 16 samples per pixel with one diffuse bounce at twice the viewport size. Check progress before saving a screenshot.” The Assistant can stop a run. Reframe the view before starting another run.
+
 [Lighting](../reference/studio.html#adjust-project-lighting) affects the entire project. Try “Add a rectangular light called Panel in the World frame, 500 mm above the origin, facing down the Z axis. Set its width to twice the length parameter Span, height to 400 mm and luminance to 30 cd/m².” Check the frame, units and expression before approval. Ask for the evaluated width after changing Span.
 
 To [cast shadows](../reference/studio.html#cast-shadows-from-a-project-light), try “Enable shadows on Panel with 8 samples. Let volumes cast shadows on surfaces and meshes.” Check the light name and both object groups before approval. Increase the panel size for softer edges or the sample count for smoother edges.

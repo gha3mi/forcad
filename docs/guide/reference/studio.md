@@ -92,6 +92,22 @@ In **View → Camera**, click **Camera lens** below **Isometric view**. Keep **O
 
 Press **Enter** or leave a field to update the view. Camera changes stay in the current tab and leave the geometry and Undo history unchanged.
 
+### Trace a still image
+
+1. Turn on **Geometry** and **Render** and choose **Shaded**. Frame the model before starting.
+2. Open **View → Camera lens → Output**. Set **Samples** per pixel, **Bounces** for diffuse light and **Scale** for the output dimensions. For a quick direct-light check, use one sample and zero bounces.
+3. Choose **Trace**. Watch the sample count in the status bar. Use **Screenshot** when the image finishes. This saves the traced view without the interface. Check **HDR file** on **Output** to preserve linear radiance in a Radiance `.hdr` file instead of the displayed PNG.
+4. Choose **Exit** to return to modeling. **Stop**, a camera move or a scene edit discards the current image. Changing exposure can reuse the accumulated light.
+
+| Setting | Effect |
+| --- | --- |
+| Samples and bounces | More samples reduce noise. Use 1–8 bounces for light reflected by nearby surfaces, including emissive textures. Zero keeps direct lighting and the material’s reflection and transmission settings. |
+| Scale | Multiply both dimensions by 1–8. Doubling scale needs four times the pixels. Reduce scale if the image exceeds the memory budget. |
+| Limits | Set a sampling time in seconds or an estimated RMS error in linear RGB, expressed as a percentage of 1. Zero disables that limit. The error check starts after four samples. The first limit reached ends the run. Allow time for at least one complete pass. |
+| Seed | Keep the same seed, view and sample count for repeatable comparisons. Disable time and error limits when comparing fixed sample counts. |
+| Focus | In **Perspective**, enter the aperture diameter and focus distance in model units. Zero aperture keeps a pinhole camera. Zero focus targets the camera’s aim point. Picking uses the geometric camera. |
+| AO radius | With zero diffuse bounces, darken ambient light near neighboring faces within this distance. Zero disables ambient occlusion. |
+
 ### Edit a material
 
 Select a patch or multipatch in **Scene** and choose **View → Material**. Click the color swatch or enter `#RRGGBB`. **Opacity** ranges from 0% (transparent) to 100% (opaque).

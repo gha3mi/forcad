@@ -2,6 +2,9 @@ module studio_display_cache
     use, intrinsic :: iso_c_binding, only: c_double
     use, intrinsic :: iso_fortran_env, only: int64
     use qt, only: QThread,QTimer
+    use forcad_camera, only: viewport_camera
+    use forcad_raster, only: ray_scene,raster_light
+    use forcad_progressive, only: progressive_image
     use forcad_environment, only: environment_cache
     use forcad_lights, only: prepared_lights,light_source
     use forcad_visibility, only: visibility_index,visibility_quad
@@ -80,8 +83,18 @@ module studio_display_cache
         type(viewport_shadow_cache),allocatable :: shadows
     end type
 
+    type,public :: render_job
+        type(ray_scene),allocatable :: scene
+        type(viewport_camera) :: camera
+        type(raster_light) :: key
+        type(progressive_image) :: image
+        integer(int64) :: started=0,published=0,revision=0,stamp=0
+        integer :: packet=512,rows=0
+    end type
+
     ! Project lights are prepared once for a camera pose, never inside a raster band.
     type,public :: viewport_light_cache
+        type(render_job),allocatable :: output
         type(environment_cache),allocatable :: environment
         logical :: sky_failed=.false.,background=.false.
         type(viewport_shadow_cache),allocatable :: shadows

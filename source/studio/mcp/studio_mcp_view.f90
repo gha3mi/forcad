@@ -10,6 +10,7 @@ module studio_mcp_view
     use studio_units, only: model_length,display_length
     use studio_state, only: studio_t, dp, studio_mesh_count, studio_mesh_valid, mesh_exterior, mesh_layer, &
         area_click, area_box, area_lasso
+    use studio_progressive, only: output_active,output_state,start_output,stop_output
     use studio_quality_controls, only: set_viewport_quality
     use studio_commands, only: quality_custom
     use studio_display_sampling_policy, only: quality_settings_t,quality_settings
@@ -793,6 +794,45 @@ contains
         error=''
     end subroutine inspect_view
 
+    subroutine trace_camera(s,args,error)
+        use forcad_progressive, only: render_settings
+        type(studio_t),intent(inout),target :: s
+        type(QJsonObject),intent(in) :: args
+        character(:),allocatable,intent(out) :: error
+        type(render_settings) :: settings
+
+        error='Use trace start with output settings, or trace stop alone. Set the camera pose separately.'
+        if(args%stringValue('trace')=='stop'.and.args%size()==1)then
+            call stop_output(s)
+            error=''
+            return
+        end if
+        if(args%stringValue('trace')/='start')return
+        if(.not.only_fields(args,'|trace|samples|bounces|output_scale|seed|seconds|tolerance|aperture|focus|occlusion_radius|'))return
+        settings=s%output_settings
+        settings%samples=bounded_integer(args,'samples',1,1000000,settings%samples)
+        settings%bounces=bounded_integer(args,'bounces',0,8,settings%bounces)
+        settings%scale=bounded_integer(args,'output_scale',1,8,settings%scale)
+        settings%seed=bounded_integer(args,'seed',0,huge(0),settings%seed)
+        error='Use finite values for time, error, aperture, focus and occlusion radius.'
+        if(args%contains('seconds'))then
+            if(.not.number_arg(args,'seconds',settings%seconds))return
+        end if
+        if(args%contains('tolerance'))then
+            if(.not.number_arg(args,'tolerance',settings%tolerance))return
+        end if
+        if(args%contains('aperture'))then
+            if(.not.number_arg(args,'aperture',settings%aperture))return
+        end if
+        if(args%contains('focus'))then
+            if(.not.number_arg(args,'focus',settings%focus))return
+        end if
+        if(args%contains('occlusion_radius'))then
+            if(.not.number_arg(args,'occlusion_radius',settings%occlusion))return
+        end if
+        call start_output(s,settings,error)
+    end subroutine
+
     subroutine set_camera(s,args,result,error)
         use studio_mcp_arguments, only: vector_arg
         type(studio_t),intent(inout),target :: s
@@ -806,7 +846,12 @@ contains
         integer :: reference,preset,projection
         character(14),parameter :: presets(*)=[character(14)::camera_keys,'normal_to_grid']
 
-        error='Supply a projection, lens, pose, orientation, zoom or pan.'
+        if(args%contains('trace'))then
+            call trace_camera(s,args,error)
+            if(len(error)==0)call describe_view(s,result)
+            return
+        end if
+        error='Supply a projection, lens, pose, orientation, zoom or pan. Use trace start for still image settings.'
         if(.not.only_fields(args,'|preset|reference|yaw_degrees|pitch_degrees|zoom|pan_x|pan_y|'// &
             'projection|sensor_width_mm|focal_length_mm|fov_degrees|eye|target|up|').or.args%isEmpty())return
         projection=workspace_choice(args,'projection',[character(12)::'orthographic','perspective'])
@@ -1452,6 +1497,22 @@ contains
         call view%insert('sensor_width_mm',sensor)
         call view%insert('focal_length_mm',focal)
         call view%insert('fov_degrees',fov)
+        call view%insert('trace_state',output_state(s))
+        if(output_active(s))then
+            associate(o=>s%output_settings,image=>s%display_cache%lights%output%image)
+                call view%insert('samples_done',image%passes)
+                call view%insert('samples',o%samples)
+                call view%insert('bounces',o%bounces)
+                call view%insert('output_scale',o%scale)
+                call view%insert('seed',o%seed)
+                call view%insert('seconds',o%seconds)
+                call view%insert('tolerance',o%tolerance)
+                call view%insert('aperture',o%aperture)
+                call view%insert('focus',o%focus)
+                call view%insert('occlusion_radius',o%occlusion)
+                call view%insert('unsupported_boundary',image%unsupported)
+            end associate
+        end if
         call insert_numbers(view,'eye',eye)
         call insert_numbers(view,'target',target)
         call insert_numbers(view,'up',up)

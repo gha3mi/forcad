@@ -46,6 +46,7 @@ module forcad_visibility
         procedure :: clear => clear_index
         procedure :: count => face_count
         procedure :: bytes => index_bytes
+        procedure :: front_distance
         procedure :: nearest => nearest_hit
         procedure :: blocked => is_blocked
         procedure :: trace_shadow
@@ -56,6 +57,19 @@ module forcad_visibility
     end type projected_quad
 
 contains
+
+    pure real(dp) function front_distance(self,center,axis) result(distance)
+        !! Start parallel camera rays in front of every face, even when the
+        !! target is outside the scene. The root already encloses every grid.
+        class(visibility_index),intent(in) :: self
+        real(dp),intent(in) :: center(3),axis(3)
+        distance=0
+        if(self%used==0)return
+        associate(root=>self%nodes(1))
+            distance=dot_product(merge(root%hi,root%lo,axis>0)-center,axis)
+        end associate
+        distance=distance+max(1.0_dp,self%scale,abs(distance))*1.0e-6_dp
+    end function
 
     pure subroutine refract_ray(incident,normal,ratio,outgoing,fresnel,tir)
         !! Unit incident ray, either unit normal orientation and n_incident/n_transmitted.

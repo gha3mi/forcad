@@ -173,6 +173,7 @@ contains
             call reset_live_viewport_zoom(s)
         end if
         s%lens=lens
+        if(.not.lens%perspective)s%output_settings%aperture=0
         s%fitted_view=0
         call sync_viewport_orientation(s)
         call s%surface%update()

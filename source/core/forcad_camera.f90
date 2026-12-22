@@ -7,7 +7,7 @@ module forcad_camera
     private
 
     public :: viewport_camera,camera_lens,camera_pose,configure_perspective,field_of_view,focal_length
-    public :: project_vertex,project_vertices,project_view,view_position,unproject_vertex,camera_ray
+    public :: project_vertex,project_vertices,project_view,view_position,unproject_vertex,camera_ray,output_ray
     public :: projection_weight,camera_visible,projected_fraction,projected_bounds
     public :: clip_projected_segment,clip_projected_polygon,projected_axes,drag_in_frame
     real(dp),parameter :: degrees=180.0_dp/acos(-1.0_dp)
@@ -175,6 +175,24 @@ contains
         origin=camera%center+offset
         direction=camera%basis(3,:)
         if(camera%distance>0)direction=direction-offset/camera%distance
+    end subroutine
+
+    pure subroutine output_ray(camera,xy,front,lens,focus,origin,ray)
+        !! lens is a physical offset on the aperture. Keep pointer rays pinhole.
+        type(viewport_camera),intent(in) :: camera
+        real(dp),intent(in) :: xy(2),front,lens(2),focus
+        real(dp),intent(out) :: origin(3),ray(3)
+        real(dp) :: shift(3)
+
+        call camera_ray(camera,xy,origin,ray)
+        if(camera%distance>0)then
+            shift=matmul(transpose(camera%basis(:2,:)),lens)
+            ray=ray+shift/merge(focus,camera%distance,focus>0)
+            origin=camera%center+camera%distance*camera%basis(3,:)+shift-camera%near*ray
+        else
+            origin=origin+front*ray
+        end if
+        ray=-ray/norm2(ray)
     end subroutine
 
     pure real(dp) function projected_fraction(camera,za,zb,t) result(fraction)

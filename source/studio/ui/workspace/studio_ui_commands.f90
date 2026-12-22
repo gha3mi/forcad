@@ -82,11 +82,13 @@ contains
     end procedure open_studio_sample
 
     subroutine save_workspace_screenshot(s)
+        use studio_progressive, only: output_active,save_output
         type(studio_t),intent(inout) :: s
         character(*),parameter :: staging_prefix='.capture-'
         type(QTemporaryDir) :: staging
         character(:),allocatable :: folder,path,leaf,staging_path
         character(8) :: date
+        character(4) :: extension
         character(10) :: time
         integer(c_int) :: parent,closed
         logical :: saved
@@ -110,11 +112,20 @@ contains
         staging=QTemporaryDir(folder//'/'//staging_prefix//'XXXXXX')
         saved=.false.
         if(staging%isValid())then
-            path=staging%filePath('Screenshot.png')
+            extension='.png'
+            if(output_active(s))then
+                if(s%widgets%ribbon%trace_hdr%isChecked())extension='.hdr'
+            end if
+            path=staging%filePath('Screenshot'//extension)
             staging_path=staging%path()
             call date_and_time(date,time)
-            leaf='Screenshot-'//date//'-'//time(:6)//'-'//staging_path(last_path_separator(staging_path)+len(staging_prefix)+1:)//'.png'
-            if(capture_workspace(s,path))saved=publish_file(path,parent,leaf,0_c_int)==0
+            leaf='Screenshot-'//date//'-'//time(:6)//'-'//staging_path(last_path_separator(staging_path)+len(staging_prefix)+1:)//extension
+            if(extension=='.hdr')then
+                saved=save_output(s,path,linear=.true.)
+            else
+                saved=capture_workspace(s,path)
+            end if
+            if(saved)saved=publish_file(path,parent,leaf,0_c_int)==0
         end if
         call staging%delete()
         closed=close_file(parent)

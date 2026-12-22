@@ -654,8 +654,13 @@ contains
     end procedure set_workspace_units
 
     module procedure capture_workspace
+        use studio_progressive, only: output_active,save_output
         type(QPixmap) :: pixmap
 
+        if(output_active(s))then
+            saved=save_output(s,path)
+            return
+        end if
         call prepare_viewport_capture(s)
         pixmap=s%window%grab()
         saved=pixmap%save(path)

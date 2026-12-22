@@ -65,6 +65,16 @@ module forcad_raster
         procedure :: lookup => ray_lookup
     end type
 
+    type, public :: diffuse_path
+        integer(int64) :: state=1
+        integer :: remaining=0
+        real(dp) :: occlusion=0
+        logical :: primary=.true.
+    contains
+        procedure :: uniform
+    end type
+    public :: follow_ray,display_rgb_row
+
     type, public :: grid_lighting
         real(dp) :: scale,base(3),tint(3),amount
         ! Unit fractions. Two unset channels retain the original CAD lighting.
@@ -277,6 +287,20 @@ contains
         real(dp) :: lower,upper,sample_step,first_sample
         integer :: axis
 
+        ! At full resolution sample rows are spaced at exact binary fractions.
+        ! Index the last candidate center directly, without dividing per axis.
+        if(self%pixel_step==1)then
+            covered=.false.
+            do axis=1,2
+                if(.not.((hi(axis)-lo(axis))*self%sample_rows<1))cycle
+                lower=max(0.0_dp,lo(axis)-self%origin(axis)-self%sample_margin)
+                upper=min(real(self%extent(axis),dp),hi(axis)-self%origin(axis)+self%sample_margin)
+                if(lower>upper)return
+                if(int(upper*self%sample_rows+0.5_dp,int64)<lower*self%sample_rows+0.5_dp)return
+            end do
+            covered=.true.
+            return
+        end if
         sample_step=real(self%pixel_step,dp)/self%sample_rows
         covered=.false.
         do axis=1,2
@@ -523,11 +547,10 @@ contains
         base=surface%base
         f0=0.04_dp*specular*(1-metallic)+metallic*base
         diffuse=(1-metallic)*base
-        if(surface%count>0.or.surface%sky_light)then
-            surface%source_diffuse=(1-f0)*diffuse
-            surface%source_reflection=f0
-        end if
-        surface%ambient=0.22_dp*((1-f0)*diffuse+f0)
+        ! Diffuse transport needs material reflectance independent of key intensity.
+        surface%source_diffuse=(1-f0)*diffuse
+        surface%source_reflection=f0
+        surface%ambient=0.22_dp*(surface%source_diffuse+f0)
         if(surface%point.or.perspective)then
             ! Keep the normal-incidence terms. The Schlick factor varies by vertex.
             surface%key_reflection=f0
@@ -865,7 +888,14 @@ contains
             b(:2)=b(:2)/lighting%scale
         end if
         normal=[a(2)*b(3)-a(3)*b(2),a(3)*b(1)-a(1)*b(3),a(1)*b(2)-a(2)*b(1)]
-        length=norm2(normal)
+        ! Avoid repeated rescaling of ordinary normals. Retain the scaled
+        ! norm where squaring could underflow or overflow.
+        length=maxval(abs(normal))
+        if(length>sqrt(tiny(length)).and.length<sqrt(huge(length)/3))then
+            length=sqrt(dot_product(normal,normal))
+        else if(length>0)then
+            length=norm2(normal)
+        end if
         if(length>tiny(1.0_dp))then
             if(lighting%camera%distance>0)then
                 normal=sign(1.0_dp,dot_product(toward_eye,normal))*normal/length
@@ -985,13 +1015,43 @@ contains
         end do
     end subroutine
 
-    pure recursive subroutine follow_ray(light,origin,ray,depth,images,rgb,unsupported)
+    pure subroutine uniform(self,pair)
+        !! Independent per-path state. Use wide products so no integer overflow
+        !! or shared random stream depends on compiler, tile order or threads.
+        class(diffuse_path),intent(inout) :: self
+        real(dp),intent(out) :: pair(2)
+        integer :: i
+        do i=1,2
+            self%state=modulo(48271_int64*self%state,2147483647_int64)
+            pair(i)=real(self%state,dp)/2147483647.0_dp
+        end do
+    end subroutine
+
+    pure subroutine diffuse_direction(path,normal,ray)
+        type(diffuse_path),intent(inout) :: path
+        real(dp),intent(in) :: normal(3)
+        real(dp),intent(out) :: ray(3)
+        real(dp) :: pair(2),axis(3),perpendicular(3),angle
+
+        call path%uniform(pair)
+        angle=2*acos(-1.0_dp)*pair(2)
+        axis=[-normal(2),normal(1),0.0_dp]
+        if(abs(normal(3))>0.9_dp)axis=[0.0_dp,-normal(3),normal(2)]
+        axis=axis/norm2(axis)
+        perpendicular=normal([2,3,1])*axis([3,1,2])-normal([3,1,2])*axis([2,3,1])
+        ray=sqrt(1-pair(1))*normal+sqrt(pair(1))*(cos(angle)*axis+sin(angle)*perpendicular)
+    end subroutine
+
+    pure recursive subroutine follow_ray(light,origin,ray,depth,images,rgb,unsupported,path)
         type(grid_lighting),intent(in) :: light
         real(dp),intent(in) :: origin(3),ray(3)
         integer,intent(in) :: depth
         type(raster_texture),optional,intent(in) :: images(:)
         real(dp),intent(out) :: rgb(3)
         logical,intent(inout) :: unsupported
+        type(diffuse_path),optional,intent(in) :: path
+        type(diffuse_path) :: next
+        real(dp) :: indirect(3),outgoing(3)
         type(visibility_hit) :: hit
         type(surface_detail) :: detail
         type(surface_terms) :: terms
@@ -1001,6 +1061,15 @@ contains
         rgb=0
         call light%visibility%nearest(origin,ray,huge(1.0_dp),7,ray_tolerance(light%camera,origin),hit)
         if(hit%kind==0)then
+            if(present(path))then
+                ! Sky irradiance is already part of surface_color. A diffuse
+                ! miss must not add another copy of that same contribution.
+                if(.not.path%primary)return
+                rgb=srgb_to_linear([12.0_dp,20.0_dp,30.0_dp])
+                if(associated(light%environment))then
+                    if(.not.light%environment%settings%background)return
+                end if
+            end if
             if(associated(light%environment))then
                 associate(sky=>light%environment)
                     if(sky%settings%enabled.and.(sky%settings%specular.or.sky%settings%background))rgb=sky%sky(ray)
@@ -1060,6 +1129,24 @@ contains
             terms%tangent=matmul(cam%basis,terms%tangent)
             call surface_color(terms,matmul(cam%basis,normal),p,light,-matmul(cam%basis,ray),rgb,ray_kind=hit%kind)
         end associate
+        if(present(path))then
+            next=path
+            if(path%occlusion>0)then
+                call diffuse_direction(next,normal,outgoing)
+                if(light%visibility%blocked(world,outgoing,path%occlusion,7,ray_tolerance(light%camera,world)))then
+                    rgb=max(0.0_dp,rgb-terms%ambient)
+                end if
+            else if(path%remaining>0.and.terms%metallic<1.and.any(terms%base>0))then
+                ! Cosine-weighted sampling cancels the Lambertian cosine / pi.
+                ! Continue one diffuse path, leaving specular paths bounded by
+                ! the existing material depth and never forking both recursively.
+                next%remaining=path%remaining-1
+                next%primary=.false.
+                call diffuse_direction(next,normal,outgoing)
+                call follow_ray(light,world,outgoing,depth,images,indirect,unsupported,next)
+                rgb=rgb+indirect*terms%source_diffuse
+            end if
+        end if
         if(hit%ambiguous.and.detail%transmission>0.and.detail%boundary==1)then
             unsupported=.true.
         else if(depth>0.and.detail%rays())then
@@ -2585,6 +2672,20 @@ contains
         channels=nint(weight*rgb)+[ibits(ink,16,8),ibits(ink,8,8),ibits(ink,0,8)]
         packed=packed_rgba(min(alpha,channels),alpha)
     end function
+
+    pure subroutine display_rgb_row(linear,light,pixels)
+        !! Opaque scene-linear output uses the same display transform as HDR.
+        real(real32),intent(in) :: linear(:,:)
+        type(raster_light),intent(in) :: light
+        integer(int32),intent(out) :: pixels(:)
+        type(display_transform) :: output
+        integer :: i
+        output=display_parameters(light)
+        do i=1,size(pixels)
+            pixels(i)=packed_rgba(nint(encode_display(apply_gain(real(linear(:,i),dp),output), &
+                output%compression,output%transfer)),255)
+        end do
+    end subroutine
 
     pure subroutine display_row(linear,light,pixels)
         !! Re-display a resolved row without sampling, lighting or depth tests.

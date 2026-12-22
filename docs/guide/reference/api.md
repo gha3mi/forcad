@@ -401,6 +401,33 @@ Set `scene%first(kind-1, object)` to the first finish in `scene%faces`. Reserve 
 
 For a thin sheet, set `reflection = 0`, `transmission = 1` and `ior` to the refractive index. For a closed solid, index all six faces, set `light%receiver = 3`, supply its positive `light%object` ID and use `finish%boundary = 1`. The linear RGB `tint` is the fraction left after one `absorption_distance` in model units. Zero distance disables absorption. Check `buffer%unsupported_boundary` after rendering for unresolved crossings. See [Reflect and transmit the scene](studio.html#reflect-and-transmit-the-scene) for the limits.
 
+### Trace a still image
+
+Reuse the [mirror example](#reflect-another-surface) to trace its indexed red quad directly. Only indexed faces participate, so include every visible surface and any offscreen faces that can reflect or emit light. Add these imports before `implicit none` and declare the image after it.
+
+```fortran
+use iso_fortran_env, only: int64
+use forcad_progressive, only: progressive_image, render_settings
+use forcad_rgbe, only: write_rgbe
+! Place this declaration after implicit none.
+type(progressive_image) :: image
+```
+
+Append these calls before `end program mirror`. The output is a 64 × 64 scene-linear image with a 1 MiB buffer budget.
+
+```fortran
+light%camera%scale = 64
+call image%initialize(render_settings(samples=8, bounces=1), 64, 64, 1048576_int64, ok)
+if (.not. ok) error stop 'Invalid settings or insufficient memory'
+do while (.not. image%finished)
+    call image%advance(light, packet=1024, threads=2, elapsed=0.0_dp)
+end do
+call write_rgbe('quad.hdr', image%rgb, ok)
+if (.not. ok) error stop 'Choose a new, writable file name'
+```
+
+Each call processes up to `packet` pixels. Keep the scene fixed between calls and restart with `initialize` after an edit. For a time limit, set `seconds` and supply elapsed wall time in seconds. Wait for `image%passes > 0` before reading the entire image. Set `tolerance` as a fraction of reference white. [ForCAD Studio](studio.html#trace-a-still-image) displays it as a percentage.
+
 ## Sample the environment
 
 The [Studio environment](studio.html#light-the-model-with-a-sky) uses world directions. The positive Z axis points up. This example compares the visible sky, the diffuse contribution and a reflection at 40% roughness. All three return linear RGB before exposure.

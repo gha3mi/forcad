@@ -677,9 +677,12 @@ contains
     end subroutine collect_samples
 
     subroutine finish_display_refinement(s)
+        use studio_progressive, only: stop_output
         type(studio_t),intent(inout) :: s
 
         associate(cache=>s%display_cache)
+            call stop_output(s,redraw=.false.)
+            if(.not.s%output_timer%isNull())call s%output_timer%delete()
             if(.not.cache%timer%isNull())then
                 call cache%timer%stop()
                 call cache%timer%delete()

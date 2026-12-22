@@ -308,16 +308,19 @@ contains
         end subroutine
 
         subroutine lens_operations()
+            use studio_progressive, only: output_active
             use studio_mcp_arguments, only: vector_arg
             use studio_state, only: dp
             character(76),parameter :: invalid(*)=[character(76)::'{"focal_length_mm":24,"fov_degrees":60}', &
                 '{"eye":[1,2,3]}','{"sensor_width_mm":0}','{"fov_degrees":180}', &
+                '{"trace":"start","samples":0}','{"trace":"start","bounces":1,"occlusion_radius":1}', &
+                '{"trace":"start","projection":"orthographic"}','{"trace":"stop","seed":1}', &
                 '{"eye":[0,0,3],"target":[0,0,1],"up":[0,0,2]}']
             type(QJsonObject) :: camera
             real(dp) :: eye(3),target(3),up(3)
             integer(int64) :: stamp
             integer :: i
-            logical :: valid
+            logical :: valid,render
 
             stamp=document_undo_stamp(w%document)
             call issue('{"command":"camera.lens","arguments":{"projection":"perspective","sensor_width_mm":36,'// &
@@ -354,6 +357,24 @@ contains
                 abs(camera%doubleValue('fov_degrees')-53.130102354156_dp)<1e-10_dp)
             call camera%delete()
             call result%delete()
+            render=w%display%render
+            w%display%render=.false.
+            call issue('{"command":"camera.lens","arguments":{"trace":"start"}}')
+            call check('Assistant tracing respects the Render toggle',.not.result%boolValue('ok').and..not.output_active(w))
+            call result%delete()
+            w%display%render=.true.
+            call issue('{"command":"camera.lens","arguments":{"trace":"start","bounces":2,"samples":3,"seed":51}}')
+            camera=result%objectValue('camera')
+            call check('Assistant schedules the same still image as Camera lens',result%boolValue('ok').and. &
+                camera%stringValue('trace_state')=='preparing'.and.camera%intValue('seed')==51.and.w%output_settings%bounces==2)
+            call camera%delete()
+            call result%delete()
+            call issue('{"command":"camera.lens","arguments":{"trace":"stop"}}')
+            camera=result%objectValue('camera')
+            call check('Assistant stop cancels pending output',result%boolValue('ok').and.camera%stringValue('trace_state')=='idle')
+            call camera%delete()
+            call result%delete()
+            w%display%render=render
             call issue('{"command":"camera.lens","arguments":{"projection":"orthographic"}}')
             call check('Camera edits and projection changes stay out of Undo', &
                 result%boolValue('ok').and..not.w%lens%perspective.and.document_undo_stamp(w%document)==stamp)

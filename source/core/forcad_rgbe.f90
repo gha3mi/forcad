@@ -1,10 +1,10 @@
 module forcad_rgbe
-    !! Decode a local Radiance RGBE panorama into linear RGB without an 8-bit display conversion.
+    !! Read and write scene-linear Radiance RGBE images without an 8-bit display conversion.
     use, intrinsic :: iso_fortran_env, only: int8,int64,real32,real64
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     implicit none(type,external)
     private
-    public :: read_rgbe,valid_radiance
+    public :: read_rgbe,write_rgbe,valid_radiance
     ! RGBE stores scanline width in 15 bits. Keep RGB offsets representable
     ! with the default integer kind, including when reading project data.
     integer,parameter,public :: max_rgbe_axis=32767,max_rgbe_pixels=(huge(0)-mod(huge(0),3))/3
@@ -27,6 +27,47 @@ contains
         end do
         valid=.true.
     end function
+
+    subroutine write_rgbe(path,pixels,saved)
+        !! A flat RGBE scanline needs only four bytes per pixel. The largest
+        !! mantissa is at least 128, so it cannot mimic an RLE line marker.
+        character(*),intent(in) :: path
+        real(real32),intent(in) :: pixels(:,:,:)
+        logical,intent(out) :: saved
+        character,parameter :: lf=achar(10)
+        character(48) :: extent
+        integer(int8),allocatable :: row(:,:)
+        integer :: i,j,unit,stat,cleanup,e,channels(4)
+        real(real32) :: peak
+
+        saved=.false.
+        if(.not.valid_radiance(pixels))return
+        allocate(row(4,size(pixels,2)),stat=stat)
+        if(stat/=0)return
+        open(newunit=unit,file=path,status='new',action='write',access='stream',form='unformatted',iostat=stat)
+        if(stat/=0)return
+        write(extent,'("-Y ",i0," +X ",i0)')size(pixels,3),size(pixels,2)
+        write(unit,iostat=stat)'#?RADIANCE'//lf//'FORMAT=32-bit_rle_rgbe'//lf//lf//trim(extent)//lf
+        scanlines: do j=1,size(pixels,3)
+            if(stat/=0)exit scanlines
+            do i=1,size(pixels,2)
+                peak=maxval(pixels(:,i,j))
+                e=exponent(peak)
+                if(peak==0.or.e< -127)then
+                    row(:,i)=0
+                else if(e>127)then
+                    stat=1
+                    exit scanlines
+                else
+                    channels=[int(scale(pixels(:,i,j),8-e)),e+128]
+                    row(:,i)=int(merge(channels-256,channels,channels>127),int8)
+                end if
+            end do
+            write(unit,iostat=stat)row
+        end do scanlines
+        close(unit,status=merge('keep  ','delete',stat==0),iostat=cleanup)
+        saved=stat==0.and.cleanup==0
+    end subroutine
 
     subroutine read_rgbe(path,pixels,error,max_work_bytes,required_bytes)
         !! Decode from a bounded window. The optional budget includes the

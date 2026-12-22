@@ -4,6 +4,7 @@ module studio_render
     use studio_viewport_deformation, only: paint_lattice
     use studio_display_refinement, only: connect_display_refinement,request_display_refinement,refined_frame_ready,schedule_visibility
     use studio_live_viewport, only: backdrop,paint_live_viewport,paint_viewport_hud
+    use studio_progressive, only: output_active,stop_output,output_changed,redisplay_output
     use studio_camera_controls,only: sync_camera_bar
     use studio_display_cache,only: viewport_light_cache
     use studio_lights,only: light_slots
@@ -26,7 +27,7 @@ module studio_render
     use qt, only: QBrush, QColor, QFont, QFontMetrics, QImage, QPainter, QPainter_Antialiasing, &
         QPainter_SmoothPixmapTransform, QPainter_TextAntialiasing, QPen, QTimer, &
         Qt_DashLine, Qt_DotLine, Qt_NoBrush, Qt_NoPen, Qt_SolidLine
-    use studio_state, only: studio_t, dp, axis_rgb, viewport_workload_t, viewport_stages_t, viewport_radiance_t, paint_display
+    use studio_state, only: studio_t, dp, axis_rgb, viewport_workload_t, viewport_stages_t, viewport_radiance_t, paint_display, paint_scene
     implicit none(type, external)
     private
     public :: connect_canvases, paint_surface, paint_domain, paint_basis
@@ -137,13 +138,25 @@ contains
         type(viewport_radiance_t),allocatable :: radiance
         type(viewport_light_cache),allocatable,target :: lights
         integer(int64) :: started,finished,rate
-        logical :: rebuild,sky_failed,unsupported
+        logical :: rebuild,sky_failed,unsupported,tracing
         character(:),allocatable :: previous_warning
 
         scale=s%surface%devicePixelRatio()
         pixels=nint([w,h]*scale)
         rebuild=s%viewport_frame%isNull().or.s%viewport_frame_scale/=scale
         if(.not.rebuild)rebuild=any(pixels/=[s%viewport_frame%width(),s%viewport_frame%height()])
+        if(output_active(s))then
+            if(.not.rebuild.and.s%surface%intProperty('studioSceneNeedsPaint',0)==paint_display)then
+                if(redisplay_output(s))then
+                    call painter%drawImage(0.0_dp,0.0_dp,w,h,s%viewport_frame)
+                    return
+                end if
+            end if
+            if(rebuild.or.output_changed(s,s%display_cache%lights%output))then
+                call stop_output(s,redraw=.false.)
+                call s%surface%setProperty('studioSceneNeedsPaint',paint_scene)
+            end if
+        end if
         if(rebuild)then
             if(paint_resize_preview(painter,s,w,h))return
             call s%viewport_frame%delete()
@@ -155,6 +168,9 @@ contains
         call request_display_refinement(s)
         request=s%surface%intProperty('studioSceneNeedsPaint',0)
         if(rebuild.or.request/=0.or.refined_frame_ready(s))then
+            if(output_active(s))then
+                if(allocated(s%display_cache%lights%output%image%rgb))call stop_output(s,redraw=.false.)
+            end if
             if(s%widgets%ribbon%lens_open)call sync_camera_bar(s)
             s%viewport_frame_is_preview=viewport_navigation_active(s)
             ! Every ordinary scene update and every refined grid invalidates the resolved light.
@@ -175,9 +191,10 @@ contains
             if(frame_painter%isActive())then
                 call frame_painter%scale(scale,scale)
                 call backdrop(frame_painter,w,h,viewport=.true.)
+                tracing=output_active(s)
                 call move_alloc(s%display_cache%lights,lights)
                 if(s%display%render.and.(light_slots(s%document%scene%lights)>0.or.s%document%scene%lights%environment%value%enabled.or. &
-                    scene_rays(s)))then
+                    tracing.or.scene_rays(s)))then
                     if(.not.allocated(lights))allocate(lights)
                 else if(allocated(lights))then
                     deallocate(lights)

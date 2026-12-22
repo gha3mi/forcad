@@ -5,6 +5,7 @@ module studio_state
     use studio_forcad, only: studio_native_patch,multipatch_join
     use fordebug, only: debug
     use forcad_camera, only: viewport_camera,default_camera,camera_lens
+    use forcad_progressive, only: render_settings
     use forcad_raster, only: raster_light,radiance_pixel
     use studio_window_frame, only: window_frame
     use studio_tool_style, only: tool_strip_controls,exit_copy,exit_fill,exit_construction,exit_transform,exit_deformation,exit_control, &
@@ -524,6 +525,8 @@ module studio_state
         integer :: domain_knot_tool=knot_select_tool
         type(coordinate_frame) :: camera_frame
         type(camera_lens) :: lens=camera_lens()
+        type(render_settings) :: output_settings
+        type(QTimer) :: output_timer
         integer :: grid_plane=plane_xy
         logical :: working_views=.false.
         real(dp) :: yaw = 0.0_dp, pitch = 0.0_dp, zoom = 1.0_dp
