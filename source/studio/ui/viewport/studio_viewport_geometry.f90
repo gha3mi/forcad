@@ -39,9 +39,6 @@ module studio_viewport_geometry
     integer,parameter :: dense_preview_patches=1024
     integer,parameter :: parallel_face_count=256,parallel_raster_work=150000,rows_per_band=32
 
-    ! Enough for one resolved UHD image. A larger viewport still renders in bounded bands.
-    integer(int64),parameter :: radiance_budget=160_int64*1024*1024
-
     type :: shared_placement
         type(coordinate_frame) :: frame
         logical :: ready=.false.,valid=.false.
@@ -186,7 +183,7 @@ contains
         cache_lights=>local_lights
         if(present(lights))cache_lights=>lights
         if(allocated(cache_lights%environment).and..not.cache_lights%sky_failed)environment=>cache_lights%environment
-        cache_lights%limited=.false.
+        if(allocated(cache_lights%visibility_warning))deallocate(cache_lights%visibility_warning)
         cache_lights%unsupported_boundary=.false.
         shade_mesh=.false.
         shadows=.false.
@@ -314,13 +311,14 @@ contains
         ! The same world index serves shadows, reflections and solid exits.
         if(shadows.or.trace)then
             if(.not.allocated(cache_lights%shadows))allocate(cache_lights%shadows)
-            call prepare_visibility(s,cache_lights%shadows,shadow_ready)
+            call prepare_visibility(s,cache_lights%shadows,shadow_ready,cache_lights%visibility_warning, &
+                background=cache_lights%background)
             if(shadow_ready)then
                 visibility=>cache_lights%shadows%index
                 if(trace)call prepare_ray_scene(shadow_ready)
                 if(trace.and.shadow_ready)tracer=>scene
             end if
-            cache_lights%limited=.not.shadow_ready
+            if(.not.shadow_ready)capture=.false.
             if(shadows)shade_mesh=associated(visibility).and.btest(sources%receivers,2)
             if(shade_mesh)then
                 mesh_light%base=0
@@ -334,7 +332,7 @@ contains
         end if
         if(mapped_faces>0)call bind_visible_textures()
         if(.not.light.and.batch_count>=64.and.grid_face_count>=parallel_face_count)call order_grid_faces()
-        threads=viewport_thread_count(merge(8,4,.not.light.and.grid_face_count+capacity>=parallel_raster_work))
+        threads=viewport_thread_count(max(batch_count,size(parts)),64)
         if(used>0)then
             allocate(shading(6,size(objects)))
             !$omp parallel do if(threads>1.and.grid_face_count+used>=parallel_face_count.and..not.light) num_threads(threads) &
@@ -406,7 +404,10 @@ contains
             (product(real(upper-lower,dp))>=parallel_raster_work.or.(.not.light.and.grid_face_count+used>=parallel_raster_work))
         if(parallel.or.key%hdr)then
             ! Keep the extra multisample storage local to each band, even for small HDR images.
-            if(.not.parallel)threads=1
+            ! Full ray and high-AA bands have much more work per pixel. Use
+            ! more, thinner bands for these, leaving small frames serial.
+            threads=1
+            if(parallel)threads=viewport_thread_count(extent(2),merge(16,64,trace.or.shadows.or.samples>4))
             band_height=min(max(1,rows_per_band*4/max(4,samples)),(extent(2)+2*threads-1)/(2*threads))
             bands=1+(extent(2)-1)/band_height
             call frame%create(extent)
@@ -452,7 +453,7 @@ contains
             call frame%create(span)
             if(associated(frame%pixels))then
                 !$omp parallel do default(none) schedule(static) shared(cache,key,frame,span) &
-                !$omp if(product(span)>=parallel_raster_work) num_threads(viewport_thread_count(8))
+                !$omp if(product(span)>=parallel_raster_work) num_threads(viewport_thread_count(span(2),96))
                 do row=1,span(2)
                     call display_row(cache%pixels(:,row),key,frame%pixels(:span(1),row))
                 end do
@@ -469,6 +470,7 @@ contains
         end subroutine redisplay
 
         subroutine reserve_radiance(cache)
+            use studio_system_memory, only: operation_memory_budget
             type(viewport_radiance_t),intent(inout) :: cache
             integer :: status
 
@@ -477,7 +479,8 @@ contains
                 if(any(shape(cache%pixels)/=extent))deallocate(cache%pixels)
             end if
             if(.not.allocated(cache%pixels))then
-                if(product(int(extent,int64))>radiance_budget/(storage_size(cache%pixels)/8))return
+                ! Optional reuse for exposure changes. Rendering still works in bands.
+                if(product(int(extent,int64))>operation_memory_budget()/4/(storage_size(cache%pixels)/8))return
                 allocate(cache%pixels(extent(1),extent(2)),stat=status)
                 if(status/=0)return
             end if
@@ -810,23 +813,31 @@ contains
         subroutine prepare_ray_scene(ok)
             logical,intent(out) :: ok
             integer :: i,j,k,id,n,width,stat,kind,variant,maps,axis,counts(2)
+            integer(int64) :: face_total
             type(studio_material) :: value
             type(coordinate_frame) :: placement
             logical :: valid
 
             ok=.false.
             associate(src=>cache_lights%shadows%sources)
-                n=count(src%meshes)
+                face_total=count(src%meshes,kind=int64)
                 width=size(src%meshes)
                 do i=1,src%count
                     width=max(width,src%patches(i)%variant)
-                    n=n+merge(6,1,src%patches(i)%kind==3)
+                    face_total=face_total+merge(6,1,src%patches(i)%kind==3)
                 end do
+                if(face_total>=huge(n))then
+                    cache_lights%visibility_warning='Too many faces for ray materials. Hide objects.'
+                    return
+                end if
+                n=int(face_total)
                 ! Object zero is the in-progress construction, which has no catalog slot yet.
                 allocate(scene%first(3,0:width),stat=stat)
-                if(stat/=0)return
-                allocate(scene%faces(n),stat=stat)
-                if(stat/=0)return
+                if(stat==0)allocate(scene%faces(n),stat=stat)
+                if(stat/=0)then
+                    cache_lights%visibility_warning='Could not allocate ray materials. Free memory or hide objects.'
+                    return
+                end if
                 scene%first=0
                 k=0
                 maps=0
@@ -865,7 +876,10 @@ contains
                 if(maps==0)return
                 allocate(scene%bindings(maps),stat=stat)
                 ok=stat==0
-                if(.not.ok)return
+                if(.not.ok)then
+                    cache_lights%visibility_warning='Could not allocate ray texture bindings. Free memory or hide objects.'
+                    return
+                end if
                 do i=1,src%count
                     kind=src%patches(i)%kind
                     variant=src%patches(i)%variant
@@ -1244,7 +1258,7 @@ contains
 
         lo=real(canvas,dp)
         hi=0.0_dp
-        threads=viewport_thread_count(8)
+        threads=viewport_thread_count(size(objects),128)
         !$omp parallel do if(size(objects)>=128.and.threads>1) num_threads(threads) schedule(static) default(none) &
         !$omp shared(objects,patch_bounds,patch_y,camera) private(patch_lo,patch_hi,side) reduction(min:lo) reduction(max:hi)
         do i=1,size(objects)

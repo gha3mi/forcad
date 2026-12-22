@@ -5,8 +5,11 @@ module forcad_rgbe
     implicit none(type,external)
     private
     public :: read_rgbe,valid_radiance
-    integer,parameter,public :: max_rgbe_axis=8192,max_rgbe_pixels=8388608
-    integer,parameter :: max_header=65536,max_bytes=64*1024*1024
+    ! RGBE stores scanline width in 15 bits. Keep RGB offsets representable
+    ! with the default integer kind, including when reading project data.
+    integer,parameter,public :: max_rgbe_axis=32767,max_rgbe_pixels=(huge(0)-mod(huge(0),3))/3
+    integer,parameter,public :: radiance_pixel_bytes=3*(storage_size(0.0_real32)/8)
+    integer,parameter :: max_header=65536
 
 contains
 
@@ -25,31 +28,59 @@ contains
         valid=.true.
     end function
 
-    subroutine read_rgbe(path,pixels,error)
+    subroutine read_rgbe(path,pixels,error,max_work_bytes,required_bytes)
+        !! Decode from a bounded window. The optional budget includes the
+        !! decoded pixels, the input window and one unpacked scanline.
         character(*),intent(in) :: path
         real(real32),allocatable,intent(out) :: pixels(:,:,:)
         character(:),allocatable,intent(out) :: error
-        integer(int8),allocatable :: data(:)
-        integer,allocatable :: row(:,:)
-        integer(int64) :: bytes
-        integer :: unit,stat,pos,w,h,i,j,x,y
-        character(:),allocatable :: line
-        logical :: header,flip_x,flip_y
+        integer(int64),optional,intent(in) :: max_work_bytes
+        integer(int64),optional,intent(out) :: required_bytes
+        integer(int64) :: needed
+        integer :: unit,stat
 
+        if(present(required_bytes))required_bytes=0
         error='Cannot read the selected HDR file.'
         open(newunit=unit,file=path,access='stream',form='unformatted',status='old',action='read',iostat=stat)
         if(stat/=0)return
+        call decode_rgbe(unit,pixels,error,max_work_bytes,needed)
+        close(unit)
+        if(present(required_bytes))required_bytes=needed
+    end subroutine
+
+    subroutine decode_rgbe(unit,pixels,error,max_work_bytes,needed)
+        integer,intent(in) :: unit
+        real(real32),allocatable,intent(out) :: pixels(:,:,:)
+        character(:),allocatable,intent(inout) :: error
+        integer(int64),optional,intent(in) :: max_work_bytes
+        integer(int64),intent(out) :: needed
+        integer(int8),allocatable :: data(:)
+        integer,allocatable :: row(:,:)
+        integer(int64) :: bytes,start,remaining
+        integer :: stat,pos,w,h,i,j,x,y,n,max_row,min_row
+        character(:),allocatable :: line
+        logical :: header,flip_x,flip_y
+
+        needed=0
         inquire(unit=unit,size=bytes,iostat=stat)
-        if(stat==0)then
-            if(bytes<1.or.bytes>max_bytes)then
-                error='Select a nonempty Radiance HDR file up to 64 MiB.'
-                close(unit)
+        if(stat/=0)return
+        if(bytes<1)return
+        ! The longest legal scanline has a marker and four channels of
+        ! one-byte packets with a one-byte count each. Buffer at least two.
+        n=int(min(bytes,2_int64*(4+8*max_rgbe_axis)))
+        needed=n
+        if(present(max_work_bytes))then
+            if(n>max_work_bytes)then
+                error='Insufficient memory budget for the HDR input buffer.'
                 return
             end if
-            allocate(data(bytes),stat=stat)
-            if(stat==0)read(unit,iostat=stat)data
         end if
-        close(unit)
+        allocate(data(n),stat=stat)
+        if(stat/=0)then
+            error='Could not allocate the HDR input buffer.'
+            return
+        end if
+        read(unit,iostat=stat)data
         if(stat/=0)return
         error='Expected a Radiance HDR file with FORMAT=32-bit_rle_rgbe.'
         pos=1
@@ -66,18 +97,47 @@ contains
             header=.true.
         end do
         if(.not.header)return
-        error='Expected Y then X resolution, up to 8192 per axis and 8388608 pixels.'
+        error='Expected valid Y then X resolution, up to 32767 pixels per axis.'
         call next_line(data,pos,line)
         if(.not.allocated(line))return
         call resolution(line,w,h,flip_x,flip_y)
-        if(w<1.or.h<1.or.w*h>max_rgbe_pixels)return
+        if(w<1.or.h<1.or.int(w,int64)*h>max_rgbe_pixels)return
+        ! Reject impossible dimensions or truncated payloads before allocating.
+        min_row=4*w
+        max_row=4*w
+        if(w>=8)then
+            min_row=min(min_row,4+8*((w+126)/127))
+            max_row=4+8*w
+        end if
+        remaining=bytes-pos+1
+        error='Invalid or incomplete RGBE scanline data.'
+        if(remaining<int(h,int64)*min_row.or.remaining>int(h,int64)*max_row+2)return
+        needed=int(w,int64)*h*radiance_pixel_bytes+n+4*w*(storage_size(0)/8)
+        if(present(max_work_bytes))then
+            if(needed>max_work_bytes)then
+                error='The HDR image exceeds the memory budget.'
+                return
+            end if
+        end if
         error='Insufficient memory for the HDR image.'
         allocate(row(4,w),stat=stat)
         if(stat/=0)return
         allocate(pixels(3,w,h),stat=stat)
         if(stat/=0)return
+        start=1
         do j=1,h
-            if(.not.scanline(data,pos,row))then
+            if(n-pos+1<max_row.and.start+n<=bytes)then
+                start=start+pos-1
+                n=int(min(size(data,kind=int64),bytes-start+1))
+                read(unit,pos=start,iostat=stat)data(:n)
+                if(stat/=0)then
+                    error='Cannot read HDR scanline data.'
+                    deallocate(pixels)
+                    return
+                end if
+                pos=1
+            end if
+            if(.not.scanline(data(:n),pos,row))then
                 error='Invalid or incomplete RGBE scanline.'
                 deallocate(pixels)
                 return
@@ -145,7 +205,7 @@ contains
             i=i+j-1
             j=verify(line(i:),'0123456789')
             if(j==0)j=len(line)-i+2
-            if(j<2.or.j>5)return
+            if(j<2.or.j>6)return
             read(line(i:i+j-2),*,iostat=stat)dims(k)
             if(stat/=0)return
             if(dims(k)<1.or.dims(k)>max_rgbe_axis)return

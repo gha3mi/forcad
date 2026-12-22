@@ -345,7 +345,9 @@ grid%receiver = 2
 lamp(1)%shadows = .true.
 ```
 
-Supply corners in perimeter order in world coordinates. Use kind 2 for surfaces, 3 for volume faces and 4 for meshes. A light’s `casters` and `receivers` are independent masks. Add 1 for surfaces, 2 for volumes and 4 for meshes. The default 7 includes all three. For disk or rectangular lights, set `samples` from 1 to 64. Zero `tolerance` chooses an automatic lower bound on intersection distance. Positive values are in model units.
+Use `visibility_storage(n)` from `forcad_visibility` to estimate the bytes for `n` quads before allocating. Both the count and the result are `integer(int64)`. For an edit with the same face count, call `index%take_faces(quads)`, edit the coordinates and call `index%refit(quads, ok)`. Queries miss while the faces are detached. Rebuild the index when the topology changes.
+
+Supply corners in perimeter order in world coordinates. Use kind 2 for surfaces, 3 for volume faces and 4 for meshes. A light’s `casters` and `receivers` are independent masks. Add 1 for surfaces, 2 for volumes and 4 for meshes. The default 7 includes all three. For disk or rectangular lights, set `samples` from 1 to 256. Zero `tolerance` chooses an automatic lower bound on intersection distance. Positive values are in model units.
 
 A successful `build` takes ownership of the array. Keep `scene` alive while shading. Reuse it across light and camera changes. For motion, call `scene%refit(faces, ok)` with new coordinates and unchanged kind, object, part, face and cell IDs in the same order. Rebuild if the topology changes. Use `scene%blocked(origin, ray, limit, mask, tolerance)` for a visibility test or `call scene%nearest(origin, ray, limit, mask, tolerance, hit)` to recover a `visibility_hit`. Pass a unit world direction and a positive maximum distance. A miss returns `hit%kind == 0`.
 
@@ -395,7 +397,7 @@ program mirror
 end program mirror
 ```
 
-Set `scene%first(kind-1, object)` to the first finish in `scene%faces`. Reserve one entry per surface or mesh and six consecutive entries per volume in face order. Keep the index, scene and finish alive while drawing. Set `finish%ray_depth` from 1 to 4 to limit further hits.
+Set `scene%first(kind-1, object)` to the first finish in `scene%faces`. Reserve one entry per surface or mesh and six consecutive entries per volume in face order. Keep the index, scene and finish alive while drawing. Set `finish%ray_depth` from 1 to 8 to limit further hits.
 
 For a thin sheet, set `reflection = 0`, `transmission = 1` and `ior` to the refractive index. For a closed solid, index all six faces, set `light%receiver = 3`, supply its positive `light%object` ID and use `finish%boundary = 1`. The linear RGB `tint` is the fraction left after one `absorption_distance` in model units. Zero distance disables absorption. Check `buffer%unsupported_boundary` after rendering for unresolved crossings. See [Reflect and transmit the scene](studio.html#reflect-and-transmit-the-scene) for the limits.
 
@@ -448,7 +450,7 @@ if (len(error) > 0) error stop error
 call prepare_environment(sky, cache, ok, pixels, revision=1_int64)
 ```
 
-The array has shape `(3, width, height)` in linear RGB. North is at the top. The central meridian is +X and longitude increases toward +Y. Use a unique revision for each image, including edits to the same array. Keep that revision when changing intensity or rotation to reuse filtered levels. Omitting it rebuilds the filters on every call. The working map is limited to 2048 × 1024. The project keeps the imported pixels at their original resolution.
+The array has shape `(3, width, height)` in linear RGB. North is at the top. The central meridian is +X and longitude increases toward +Y. Use a unique revision for each image, including edits to the same array. Keep that revision when changing intensity or rotation to reuse filtered levels. Omitting it rebuilds the filters on every call. Pass an optional `integer(int64)` byte budget with `max_work_bytes=`. The filter starts at source resolution and can skip the largest levels to fit. The project keeps the original pixels.
 
 ## Redisplay a bright surface
 

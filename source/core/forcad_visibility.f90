@@ -1,7 +1,7 @@
 ! World-space visibility over native bilinear quads. The projection solver is
 ! shared with rasterization and picking, including both roots of a folded face.
 module forcad_visibility
-    use, intrinsic :: iso_fortran_env, only: dp=>real64
+    use, intrinsic :: iso_fortran_env, only: dp=>real64,int64
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     implicit none(type,external)
     private
@@ -25,10 +25,10 @@ module forcad_visibility
         integer :: first=0,last=0,child=0,mask=0
     end type
 
-    ! Each split leaves at least two faces on either side. At most N nodes,
-    ! one permutation and two sets of faces (during a refit) fit this budget.
-    integer,parameter :: bytes_per_face=(2*storage_size(visibility_quad())+storage_size(bounds_node())+storage_size(0))/8
-    integer,parameter,public :: visibility_capacity=floor(real(512*1024*1024,dp)/bytes_per_face)
+    integer,parameter :: face_bytes=storage_size(visibility_quad())/8,node_bytes=storage_size(bounds_node())/8
+    integer,parameter :: leaf_limit=6
+    integer,parameter :: order_bytes=storage_size(0)/8
+    public :: visibility_storage
 
     type,public :: visibility_index
         private
@@ -40,6 +40,7 @@ module forcad_visibility
     contains
         procedure :: build => build_index
         procedure :: refit => refit_index
+        procedure :: take_faces
         procedure :: clear => clear_index
         procedure :: count => face_count
         procedure :: bytes => index_bytes
@@ -201,11 +202,50 @@ contains
         if(allocated(self%faces))n=size(self%faces)
     end function
 
-    pure integer function index_bytes(self) result(bytes)
-        !! Retained storage, excluding the transient replacement array during refits.
-        class(visibility_index),intent(in) :: self
-        bytes=self%count()*(bytes_per_face-storage_size(visibility_quad())/8)
+    pure integer(int64) function node_capacity(n) result(nodes)
+        integer(int64),intent(in) :: n
+        integer(int64) :: width
+
+        ! Balanced halves are either equal or differ by one face. At the
+        ! last full level, only groups larger than the leaf limit split again.
+        nodes=0
+        if(n<=0)return
+        width=1
+        do while(n>2*leaf_limit*width)
+            width=2*width
+        end do
+        nodes=2*(width+min(width,max(0_int64,n-leaf_limit*width)))-1
     end function
+
+    pure integer(int64) function visibility_storage(n) result(bytes)
+        !! Bytes required for n native quads, the permutation and the bounds tree.
+        !! The two scratch keys per face are released before allocating the
+        !! larger node array. The low 31 bits store the original face index.
+        integer(int64),intent(in) :: n
+        bytes=huge(bytes)
+        if(n<0.or.n>=huge(0).or.n>int(z'7FFFFFFF',int64))return
+        if(n>0)then
+            if(huge(bytes)/n<face_bytes+order_bytes+node_bytes)return
+        end if
+        bytes=n*(face_bytes+order_bytes)+node_capacity(n)*node_bytes
+    end function
+
+    pure integer(int64) function index_bytes(self) result(bytes)
+        !! Retained storage, including a partition awaiting a refit.
+        class(visibility_index),intent(in) :: self
+        bytes=0
+        if(allocated(self%faces))bytes=size(self%faces,kind=int64)*face_bytes
+        if(allocated(self%order))bytes=bytes+size(self%order,kind=int64)*order_bytes
+        if(allocated(self%nodes))bytes=bytes+size(self%nodes,kind=int64)*node_bytes
+    end function
+
+    subroutine take_faces(self,quads)
+        !! Transfer the native buffer to the caller for in-place editing.
+        !! Queries miss until refit or build installs the replacement scene.
+        class(visibility_index),intent(inout) :: self
+        type(visibility_quad),allocatable,intent(out) :: quads(:)
+        call move_alloc(self%faces,quads)
+    end subroutine
 
     subroutine clear_index(self)
         class(visibility_index),intent(inout) :: self
@@ -222,32 +262,32 @@ contains
         if(valid)valid=maxval(abs(q%xyz))<huge(1.0_dp)/16
     end function
 
-    subroutine build_index(self,quads,ok)
+    subroutine build_index(self,quads,ok,allocation_status)
         !! Take ownership of a complete scene. The caller retains invalid input.
         class(visibility_index),intent(inout) :: self
         type(visibility_quad),allocatable,intent(inout) :: quads(:)
         logical,intent(out) :: ok
-        integer :: i,n,status
+        integer,intent(out),optional :: allocation_status
+        integer :: n,status
+        logical :: valid
 
         call self%clear()
         ok=.false.
+        if(present(allocation_status))allocation_status=0
         if(.not.allocated(quads))return
         if(lbound(quads,1)/=1)return
+        if(visibility_storage(size(quads,kind=int64))==huge(0_int64))return
         n=size(quads)
-        if(n>visibility_capacity)return
-        do i=1,n
-            if(.not.valid_face(quads(i)))return
-        end do
         if(n>0)then
-            allocate(self%nodes(n),stat=status)
-            if(status==0)allocate(self%order(n),stat=status)
-            if(status/=0)then
+            allocate(self%order(n),stat=status)
+            valid=.false.
+            if(status==0)call spatial_order(quads,self%order,valid,status)
+            if(valid)allocate(self%nodes(node_capacity(int(n,int64))),stat=status)
+            if(.not.valid.or.status/=0)then
+                if(present(allocation_status))allocation_status=status
                 call self%clear()
                 return
             end if
-            do i=1,n
-                self%order(i)=i
-            end do
         end if
         call move_alloc(quads,self%faces)
         if(n>0)then
@@ -281,67 +321,152 @@ contains
         node%hi=node%hi+margin
     end subroutine
 
+    pure integer function spread_bits(v) result(key)
+        ! Interleave ten bits per coordinate to order cell centres along a Morton curve.
+        integer,intent(in) :: v
+        key=iand(ior(v,shiftl(v,16)),int(z'030000FF'))
+        key=iand(ior(key,shiftl(key,8)),int(z'0300F00F'))
+        key=iand(ior(key,shiftl(key,4)),int(z'030C30C3'))
+        key=iand(ior(key,shiftl(key,2)),int(z'09249249'))
+    end function
+
+    subroutine spatial_order(faces,order,ok,status)
+        type(visibility_quad),intent(in) :: faces(:)
+        integer,intent(out) :: order(:),status
+        logical,intent(out) :: ok
+        integer(int64),allocatable :: keys(:),work(:)
+        real(dp) :: lo(3),hi(3),span(3),center(3)
+        integer :: i,n,xyz(3),code
+
+        n=size(faces)
+        ok=.false.
+        status=0
+        lo=huge(1.0_dp)
+        hi=-lo
+        do i=1,n
+            if(.not.valid_face(faces(i)))return
+            center=sum(faces(i)%xyz,dim=2)
+            lo=min(lo,center)
+            hi=max(hi,center)
+        end do
+        if(n<=leaf_limit.or.all(hi==lo))then
+            do i=1,n
+                order(i)=i
+            end do
+            ok=.true.
+            return
+        end if
+        ! Release sorting space before allocating the larger tree. Only keys
+        ! are quantized. Geometry, leaf bounds and intersections stay in real64.
+        allocate(keys(n),stat=status)
+        if(status==0)allocate(work(n),stat=status)
+        if(status/=0)return
+        span=max(hi-lo,tiny(1.0_dp))
+        do i=1,n
+            center=sum(faces(i)%xyz,dim=2)
+            xyz=min(1023,int(((center-lo)/span)*1024))
+            code=ior(ior(spread_bits(xyz(1)),shiftl(spread_bits(xyz(2)),1)),shiftl(spread_bits(xyz(3)),2))
+            keys(i)=ior(shiftl(int(code,int64),32),int(i,int64))
+        end do
+        call radix_pass(keys,work,32)
+        call radix_pass(work,keys,42)
+        call radix_pass(keys,work,52)
+        do i=1,n
+            order(i)=int(ibits(work(i),0,31))
+        end do
+        ok=.true.
+    end subroutine
+
+    subroutine radix_pass(keys,sorted,bit)
+        integer(int64),intent(in) :: keys(:)
+        integer(int64),intent(out) :: sorted(:)
+        integer,intent(in) :: bit
+        integer :: i,k,offset(0:1023),next,total
+
+        offset=0
+        do i=1,size(keys)
+            k=int(ibits(keys(i),bit,10))
+            offset(k)=offset(k)+1
+        end do
+        total=0
+        do k=0,1023
+            next=total+offset(k)
+            offset(k)=total
+            total=next
+        end do
+        do i=1,size(keys)
+            k=int(ibits(keys(i),bit,10))
+            offset(k)=offset(k)+1
+            sorted(offset(k))=keys(i)
+        end do
+    end subroutine
+
+    pure subroutine combine_bounds(parent,left,right)
+        type(bounds_node),intent(inout) :: parent
+        type(bounds_node),intent(in) :: left,right
+
+        parent%lo=min(left%lo,right%lo)
+        parent%hi=max(left%hi,right%hi)
+        parent%mask=ior(left%mask,right%mask)
+    end subroutine
+
     recursive subroutine split_node(self,index,first,last)
         class(visibility_index),intent(inout) :: self
         integer,intent(in) :: index,first,last
-        integer :: axis,i,j,child,n,temp
-        real(dp) :: pivot
+        integer :: child,middle
 
-        n=last-first+1
         associate(node=>self%nodes(index))
             node%first=first
             node%last=last
-            node%child=0
-            call enclose(node,self%faces,self%order)
-            if(n<=6)return
-            axis=maxloc(node%hi-node%lo,dim=1)
-            pivot=2*(node%lo(axis)+node%hi(axis))
+            if(last-first<leaf_limit)then
+                call enclose(node,self%faces,self%order)
+                return
+            end if
             child=self%used+1
             self%used=self%used+2
             node%child=child
+            middle=first+(last-first+1)/2
+            call split_node(self,child,first,middle-1)
+            call split_node(self,child+1,middle,last)
+            call combine_bounds(node,self%nodes(child),self%nodes(child+1))
         end associate
-        ! Midpoint split by centroid. Limit the depth for coincident faces or
-        ! highly clustered data, with no secondary sort or scratch allocation.
-        i=first
-        j=last
-        do while(i<=j)
-            if(sum(self%faces(self%order(i))%xyz(axis,:))<pivot)then
-                i=i+1
-            else
-                temp=self%order(i)
-                self%order(i)=self%order(j)
-                self%order(j)=temp
-                j=j-1
-            end if
-        end do
-        if(4*min(i-first,last-i+1)<n)i=first+n/2
-        call split_node(self,child,first,i-1)
-        call split_node(self,child+1,i,last)
     end subroutine
 
     subroutine refit_index(self,quads,ok)
-        !! Reuse the partition after motion. New identities require a rebuild.
+        !! An independent replacement must preserve face identities. After
+        !! take_faces, rebuild every leaf and mask from the recycled buffer.
         class(visibility_index),intent(inout) :: self
         type(visibility_quad),allocatable,intent(inout) :: quads(:)
         logical,intent(out) :: ok
         integer :: i,j,k,child
+        logical :: recycled
 
         ok=.false.
         if(.not.allocated(quads))return
         if(lbound(quads,1)/=1)return
-        if(size(quads)/=self%count())return
-        do i=1,size(quads)
-            associate(a=>self%faces(i),b=>quads(i))
-                if(.not.valid_face(b))return
-                if(a%kind/=b%kind.or.a%object/=b%object.or.a%part/=b%part.or.a%face/=b%face.or.a%cell/=b%cell)return
-            end associate
-        end do
+        recycled=.not.allocated(self%faces)
+        if(recycled)then
+            if(.not.allocated(self%order))return
+            if(size(quads,kind=int64)/=size(self%order))return
+            do i=1,size(quads)
+                if(.not.valid_face(quads(i)))return
+            end do
+        else
+            if(size(quads,kind=int64)/=self%count())return
+            do i=1,size(quads)
+                associate(a=>self%faces(i),b=>quads(i))
+                    if(.not.valid_face(b))return
+                    if(a%kind/=b%kind.or.a%object/=b%object.or.a%part/=b%part.or.a%face/=b%face.or.a%cell/=b%cell)return
+                end associate
+            end do
+        end if
         do i=self%used,1,-1
             associate(node=>self%nodes(i))
                 child=node%child
                 if(child>0)then
-                    node%lo=min(self%nodes(child)%lo,self%nodes(child+1)%lo)
-                    node%hi=max(self%nodes(child)%hi,self%nodes(child+1)%hi)
+                    call combine_bounds(node,self%nodes(child),self%nodes(child+1))
+                else if(recycled)then
+                    call enclose(node,quads,self%order)
                 else
                     do j=node%first,node%last
                         k=self%order(j)
@@ -435,14 +560,13 @@ contains
         integer,intent(in) :: mask
         logical,intent(out) :: blocked
         type(visibility_hit),optional,intent(out) :: hit
-        ! Each child takes at most 3/4 of its parent's range. The fixed stack
-        ! covers even a full visibility_capacity index without recursion.
-        integer :: stack(64),n,i,j,k,x,y,z,child
+        ! Three levels more than halve the range (3/4)**3 < 1/2.
+        integer :: stack(3*bit_size(0)),n,i,j,k,x,y,z,child
         real(dp) :: inverse(3),start,finish,a,b,tol,roundoff,depth,uv(2),p(3,4),scale
         logical :: found
 
         blocked=.false.
-        if(self%used==0.or.iand(mask,7)==0)return
+        if(self%used==0.or..not.allocated(self%faces).or.iand(mask,7)==0)return
         if(.not.all(ieee_is_finite(origin)).or..not.all(ieee_is_finite(ray)))return
         if(.not.ieee_is_finite(limit).or..not.ieee_is_finite(tolerance))return
         if(limit<=tolerance.or.tolerance<0)return

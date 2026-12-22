@@ -232,9 +232,9 @@ contains
             call check('Invalid Kelvin leaves the previous lighting and history intact', &
                 .not.result%boolValue('ok').and.document_undo_stamp(w%document)==stamp)
             call result%delete()
-            call submit(prefix//'{"action":"edit","id":1,"samples":65}}')
+            call submit(prefix//'{"action":"edit","id":1,"samples":257}}')
             call receive()
-            call check('A shadow budget beyond 64 is rejected before approval',.not.result%boolValue('ok').and. &
+            call check('A shadow budget beyond 256 is rejected before approval',.not.result%boolValue('ok').and. &
                 len(result%stringValue('error'))>0.and.document_undo_stamp(w%document)==stamp)
             call result%delete()
             call issue(prefix//'{"action":"edit","id":1,"r":0.2,"intensity":6,"visible":false,"tolerance":0}}')
@@ -475,7 +475,7 @@ contains
                 '{"action":"edit","name":"Panel","absorption_distance":-1}','{"action":"edit","name":"P","tint_red":101}', &
                 '{"action":"edit","name":"Panel","absorption_distance":1e13}','{"action":"edit","name":"P","tint_blue":-1}', &
                 '{"action":"edit","name":"Panel","boundary":"open"}','{"action":"edit","name":"Panel","ray_depth":1.5}', &
-                '{"action":"edit","name":"Panel","ray_depth":0}','{"action":"edit","name":"Panel","ray_depth":5}', &
+                '{"action":"edit","name":"Panel","ray_depth":0}','{"action":"edit","name":"Panel","ray_depth":9}', &
                 '{"action":"bind","name":"Panel","channel":"ray_depth","parameter":1}', &
                 '{"action":"edit","name":"Panel","height_scale":-1}','{"action":"edit","name":"Panel","opacity_scale":100.1}', &
                 '{"action":"edit","name":"Panel","normal_channel":"red"}','{"action":"edit","name":"P","roughness_channel":"rgb"}', &

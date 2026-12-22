@@ -1,5 +1,6 @@
 submodule(studio_ui) studio_ui_model_tools
     use forcad, only: coordinate_frame
+    use forcad_texture, only: max_ray_depth
     use forcad_raster, only: raster_mapping,projection_uv,projection_uvw,projection_lengths
     use studio_textures, only: load_texture,texture_count,texture_dimensions,stage_texture_match, &
         verify_texture_match,backup_pending,compress_import
@@ -1566,7 +1567,7 @@ contains
             'Thin sheets pass light straight through. Refraction requires one whole closed volume.', &
             'Ray depth · Limit scene hits after the visible surface. Higher values take longer.']
         real(dp) :: values(numeric_properties)
-        integer :: i,map
+        integer :: i,map,depth
         character(:),allocatable :: text
         logical :: linked
 
@@ -1592,7 +1593,9 @@ contains
                     if(i==boundary_property)then
                         call m%detail_channel%addItems([character(13)::'Thin sheet','Closed volume'])
                     else
-                        call m%detail_channel%addItems(['1','2','3','4'])
+                        do depth=1,max_ray_depth
+                            call m%detail_channel%addItem(integer_text(depth))
+                        end do
                     end if
                 case(4:9)
                     call m%detail_label%setText('Scale')

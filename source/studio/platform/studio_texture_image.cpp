@@ -81,14 +81,18 @@ extern "C" int studio_texture_decode(const char *source, int length, int file, i
     reader.setAutoTransform(true);
     const auto size = reader.size();
     if (size.isEmpty()) return 3;
-    if (size.width() > maxAxis || size.height() > maxAxis ||
-        qint64(size.width()) * size.height() > maxPixels) return 2;
+    if (size.width() > maxAxis || size.height() > maxAxis) return 2;
+    if (qint64(size.width()) * size.height() > maxPixels) {
+        *width = size.width();
+        *height = size.height();
+        return 5;
+    }
     auto image = reader.read();
     if (image.isNull() || (image.size() != size && image.size() != size.transposed())) return 3;
     const bool alpha = image.hasAlphaChannel();
     auto result = std::make_unique<TextureBuffer>();
     result->image = std::move(image).convertToFormat(QImage::Format_ARGB32);
-    if (result->image.isNull()) return 2;
+    if (result->image.isNull()) return 6;
     if (alpha) {
         const auto *p = reinterpret_cast<const QRgb *>(result->image.constBits());
         for (int i = 0; i < size.width() * size.height(); ++i)
@@ -100,7 +104,7 @@ extern "C" int studio_texture_decode(const char *source, int length, int file, i
     *handle = result.release();
     return 0;
 } catch (const std::bad_alloc &) {
-    return 2;
+    return 6;
 }
 
 extern "C" int studio_texture_encode(const uchar *pixels, int width, int height,

@@ -20,6 +20,7 @@ module studio_document
     use studio_lights, only: light_definition,light_set,light_slots,same_lights,driven_lights,resolve_lights, &
         environment_definition,environment_image,move_lights,stamp_panorama,move_panorama
     use forcad_rgbe, only: read_rgbe
+    use studio_system_memory, only: operation_memory_budget,memory_limit_message
     use studio_materials, only: material_library,same_library,material_slots,same_light,refresh_data_maps, &
         distance_channel,resolve_materials
     use studio_mesh, only: studio_mesh_t, move_studio_mesh
@@ -525,6 +526,7 @@ contains
         character(*),optional,intent(in) :: path
         type(light_set) :: pending
         type(environment_image) :: image
+        integer(int64) :: budget,needed
         logical :: remove
 
         changed=.false.
@@ -535,7 +537,9 @@ contains
         if(present(path))then
             error='Choose either Import or Remove for the panorama.'
             if(remove)return
-            call read_rgbe(path,image%pixels,error)
+            budget=operation_memory_budget()
+            call read_rgbe(path,image%pixels,error,budget,needed)
+            if(needed>budget)error=memory_limit_message('HDR image',needed,budget)
             if(len(error)>0)return
             error='No project image ID is available.'
             if(document%scene%radiance%last_id==huge(0))return

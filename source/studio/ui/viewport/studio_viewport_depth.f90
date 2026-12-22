@@ -84,7 +84,7 @@ contains
         end if
         if(associated(frame%pixels))then
             !$omp parallel do default(none) schedule(static) shared(self,extent,frame) &
-            !$omp if(product(extent)>=150000) num_threads(viewport_thread_count())
+            !$omp if(product(extent)>=150000) num_threads(viewport_thread_count(extent(2),128))
             do y=1,extent(2)
                 call self%resolve_row(y,frame%pixels(:extent(1),y))
             end do

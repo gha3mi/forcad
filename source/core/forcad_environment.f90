@@ -4,7 +4,7 @@ module forcad_environment
     !! integrator decides which contributions to use and applies exposure later.
     use, intrinsic :: iso_fortran_env, only: dp=>real64,real32,int64
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
-    use forcad_rgbe, only: valid_radiance
+    use forcad_rgbe, only: valid_radiance,radiance_pixel_bytes
     implicit none
     private
     public :: environment_settings,environment_cache,same_environment,prepare_environment
@@ -37,6 +37,7 @@ module forcad_environment
         type(radiance_map),allocatable,private :: levels(:)
     contains
         procedure :: bytes=>environment_bytes
+        procedure :: current=>current_panorama
         procedure :: clear=>clear_environment
         procedure :: sky=>environment_sky
         procedure :: irradiance=>diffuse_radiance
@@ -96,14 +97,23 @@ contains
         self%height=0
     end subroutine
 
-    subroutine prepare_environment(settings,cache,ok,pixels,revision)
+    pure logical function current_panorama(self,pixels,revision) result(current)
+        class(environment_cache),intent(in) :: self
+        real(real32),intent(in) :: pixels(:,:,:)
+        integer(int64),intent(in) :: revision
+        current=self%keyed.and.revision==self%revision.and.size(pixels,1)==3.and. &
+            size(pixels,2)==self%width.and.size(pixels,3)==self%height
+    end function
+
+    subroutine prepare_environment(settings,cache,ok,pixels,revision,max_work_bytes)
         !! A revision must uniquely identify the supplied pixels. Without it
         !! rebuild on each call rather than reusing a possibly stale image.
+        !! max_work_bytes limits new filter allocations, never cached lookups.
         type(environment_settings),intent(in) :: settings
         type(environment_cache),intent(inout) :: cache
         logical,intent(out) :: ok
         real(real32),intent(in),optional :: pixels(:,:,:)
-        integer(int64),intent(in),optional :: revision
+        integer(int64),intent(in),optional :: revision,max_work_bytes
         type(radiance_map),allocatable :: levels(:)
         real(dp) :: angle
         logical :: reuse
@@ -117,14 +127,11 @@ contains
         end if
         if (present(pixels)) then
             reuse=.false.
-            if (present(revision)) then
-                reuse=cache%keyed.and.revision==cache%revision.and.size(pixels,1)==3.and. &
-                    size(pixels,2)==cache%width.and.size(pixels,3)==cache%height
-            end if
+            if (present(revision)) reuse=cache%current(pixels,revision)
             if (.not.reuse) then
                 ok=valid_radiance(pixels)
                 if (.not.ok) return
-                call build_filters(pixels,levels,ok)
+                call build_filters(pixels,levels,ok,max_work_bytes)
                 if (.not.ok) return
                 call move_alloc(levels,cache%levels)
                 cache%keyed=present(revision)
@@ -338,25 +345,43 @@ contains
         end do
     end subroutine
 
-    subroutine build_filters(pixels,levels,ok)
+    subroutine build_filters(pixels,levels,ok,max_work_bytes)
         real(real32),intent(in) :: pixels(:,:,:)
         type(radiance_map),allocatable,intent(out) :: levels(:)
         logical,intent(out) :: ok
+        integer(int64),optional,intent(in) :: max_work_bytes
+        integer(int64) :: bytes
         integer :: w,h,n,i,status
 
         ok=.false.
-        w=min(2048,size(pixels,2))
-        h=min(1024,size(pixels,3))
+        ! Reserve the two broad lobes and the larger of the convolution
+        ! workspace and the latitude weights. Keep the original in the model.
+        w=size(pixels,2)
+        h=size(pixels,3)
+        bytes=2*nx*ny*radiance_pixel_bytes+max(7*nx*ny,h)*(storage_size(0.0_dp)/8)
         n=1
+        bytes=bytes+int(w,int64)*h*radiance_pixel_bytes
         do while (w>nx.or.h>ny)
             w=max(1,w/2)
             h=max(1,h/2)
+            bytes=bytes+int(w,int64)*h*radiance_pixel_bytes
             n=n+1
         end do
+        w=size(pixels,2)
+        h=size(pixels,3)
+        if (present(max_work_bytes)) then
+            ! Skip only fine levels that do not fit. Reduce straight from
+            ! the source so discarded levels never occupy temporary storage.
+            do while (bytes>max_work_bytes)
+                if (n<=1) return
+                bytes=bytes-int(w,int64)*h*radiance_pixel_bytes
+                w=max(1,w/2)
+                h=max(1,h/2)
+                n=n-1
+            end do
+        end if
         allocate(levels(n+2),stat=status)
         if (status/=0) return
-        w=min(2048,size(pixels,2))
-        h=min(1024,size(pixels,3))
         do i=1,n
             allocate(levels(i)%pixels(3,w,h),stat=status)
             if (status/=0) return
@@ -375,23 +400,28 @@ contains
         if (status/=0) return
         allocate(levels(n+2)%pixels(3,nx,ny),stat=status)
         if (status/=0) return
-        call convolve_map(levels(n),levels(n+1)%pixels,levels(n+2)%pixels)
+        call convolve_map(levels(n),levels(n+1)%pixels,levels(n+2)%pixels,status)
+        if (status/=0) return
         call prepare_poles(levels(n+1))
         call prepare_poles(levels(n+2))
         ok=.true.
     end subroutine
 
-    subroutine convolve_map(source,glossy,diffuse)
+    subroutine convolve_map(source,glossy,diffuse,status)
         !! Bounded quadrature for both broad lobes. Normalize each kernel so
         !! that constant radiance is preserved independently of discretization.
         type(radiance_map),intent(in) :: source
         real(real32),intent(out) :: glossy(3,nx,ny),diffuse(3,nx,ny)
+        integer,intent(out) :: status
         real(dp),allocatable :: axes(:,:),weighted(:,:)
         real(dp) :: uv(2),lon,lat,mu,a(4),b(4),weight
         real(dp),parameter :: alpha2=0.5_dp**4
         integer :: i,j,k,l
 
-        allocate(axes(3,nx*ny),weighted(4,nx*ny))
+        allocate(axes(3,nx*ny),stat=status)
+        if (status/=0) return
+        allocate(weighted(4,nx*ny),stat=status)
+        if (status/=0) return
         do j=1,ny
             do i=1,nx
                 k=(j-1)*nx+i

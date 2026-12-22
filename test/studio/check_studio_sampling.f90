@@ -1,5 +1,8 @@
 module forcad_test_studio_sampling
     use forunittest, only: unit_tests
+    use, intrinsic :: iso_fortran_env, only: int64
+    use studio_display_sampling_policy, only: refinement_point_limit
+    use studio_viewport_camera, only: viewport_thread_count
     use, intrinsic :: iso_c_binding, only: dp => c_double
     use studio_commands, only: quality_fast,quality_balanced,quality_fine,quality_presentation,quality_custom
     use studio_display_sampling_policy, only: display_sampling_error, display_sample_counts, quality_settings_t, quality_settings
@@ -73,6 +76,18 @@ contains
         near = display_sample_counts(base, 1, error, 0.6_dp/error(1), quality=quality_custom, custom=custom)
         call ut%test(ti)%check(name="Custom tolerance matches Presentation at the same target", group="studio_sampling", &
             res=near, expected=levels(:,quality_presentation))
+        ti = ti + 1
+        near = display_sample_counts(base, 1, error, 1.0e8_dp, max_points=4096, quality=quality_custom, custom=custom)
+        call ut%test(ti)%check(name="An enlarged display budget refines a close curve beyond 1025 samples", group="studio_sampling", &
+            res=near(1)>1025.and.near(1)<=4096.and.mod(near(1)-1,n-1)==0, expected=.true.)
+        ti = ti + 1
+        call ut%test(ti)%check(name="Only active work needs scratch storage in a large assembly", &
+            group="studio_sampling", res=refinement_point_limit([1024,512],4,328_int64*1024)==1024.and. &
+            refinement_point_limit([1536,832],4000,4_int64*1024**3)>=32768.and. &
+            refinement_point_limit([640,480],1,256_int64*1024**2)==640*480, expected=.true.)
+        ti = ti + 1
+        call ut%test(ti)%check(name="Thread teams scale down to the available work", group="studio_sampling", &
+            res=viewport_thread_count(63,64)==1.and.viewport_thread_count(65,64)<=2, expected=.true.)
         ti = ti + 1
         custom%adaptive = .false.
         near = display_sample_counts(base, 1, error, 1.0e8_dp, previous=near, quality=quality_custom, custom=custom)

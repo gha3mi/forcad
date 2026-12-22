@@ -503,7 +503,7 @@ contains
             detail=material_detail_edit(specular=0.25_dp),error=error)
         if(.not.changed)error stop error
         edit%boundary=1
-        edit%ray_depth=4
+        edit%ray_depth=8
         do i=1,size(inputs)
             call set_detail_value(edit,i+9,inputs(i))
         end do
@@ -514,7 +514,7 @@ contains
         call ut%test(ti)%check(name='Ray weights and tint use percentages while index and absorption use literal units', &
             group='studio_project_file',res=all(values(10:)==inputs).and.finish%transmission==0.75_dp.and. &
             finish%reflection==0.125_dp.and.all(finish%tint==[1.0_dp,0.5_dp,0.25_dp]).and.finish%boundary==1.and. &
-            finish%ray_depth==4.and.doc%scene%library%items(2)%value%opacity==255,expected=.true.)
+            finish%ray_depth==8.and.doc%scene%library%items(2)%value%opacity==255,expected=.true.)
         ti=ti+1
 
         before=document_undo_stamp(doc)
@@ -536,7 +536,7 @@ contains
             case(3)
                 call set_detail_value(edit,16,101.0_dp)
             case(4)
-                edit%ray_depth=5
+                edit%ray_depth=9
             case default
                 edit%boundary=2
             end select

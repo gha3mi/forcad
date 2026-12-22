@@ -2,8 +2,8 @@ module studio_render
     use studio_signals, only: connect_notification
     use, intrinsic :: iso_fortran_env, only: int64
     use studio_viewport_deformation, only: paint_lattice
-    use studio_display_refinement, only: connect_display_refinement,request_display_refinement,refined_frame_ready
-    use studio_live_viewport, only: paint_live_viewport,paint_viewport_hud
+    use studio_display_refinement, only: connect_display_refinement,request_display_refinement,refined_frame_ready,schedule_visibility
+    use studio_live_viewport, only: backdrop,paint_live_viewport,paint_viewport_hud
     use studio_camera_controls,only: sync_camera_bar
     use studio_display_cache,only: viewport_light_cache
     use studio_lights,only: light_slots
@@ -23,7 +23,7 @@ module studio_render
     use studio_canvas_input, only: connect_canvas_input, zoom_domain_view, reset_domain_view, control_move_handler, &
         control_selection_handler, selection_handler, transform_handler, viewport_context_handler, region_selection_handler
     use studio_theme, only: studio_active_edge, studio_frame_edge
-    use qt, only: QBrush, QColor, QFont, QFontMetrics, QImage, QLinearGradient, QPainter, QPainter_Antialiasing, &
+    use qt, only: QBrush, QColor, QFont, QFontMetrics, QImage, QPainter, QPainter_Antialiasing, &
         QPainter_SmoothPixmapTransform, QPainter_TextAntialiasing, QPen, QTimer, &
         Qt_DashLine, Qt_DotLine, Qt_NoBrush, Qt_NoPen, Qt_SolidLine
     use studio_state, only: studio_t, dp, axis_rgb, viewport_workload_t, viewport_stages_t, viewport_radiance_t, paint_display
@@ -68,31 +68,6 @@ contains
         call connect_canvas_input(s,control_move,control_selected,control_open,selection_changed, &
             transform_committed,viewport_context,transform_exited,region_selected,inspect_selection)
     end subroutine connect_canvases
-    subroutine backdrop(p,w,h,viewport)
-        type(QPainter), intent(inout) :: p
-        real(dp), intent(in) :: w,h
-        logical, intent(in), optional :: viewport
-        type(QLinearGradient) :: g
-        logical :: is_viewport
-
-        is_viewport=.false.
-        if(present(viewport))is_viewport=viewport
-        g=QLinearGradient(0.0_dp,0.0_dp,0.0_dp,h)
-        if(is_viewport)then
-            call g%setColorAt(0.0_dp,QColor(23,33,46))
-            call g%setColorAt(0.52_dp,QColor(19,29,40))
-            call g%setColorAt(1.0_dp,QColor(12,20,30))
-        else
-            call g%setColorAt(0.0_dp,QColor(16,24,31))
-            call g%setColorAt(1.0_dp,QColor(21,30,38))
-        end if
-        call p%fillRect(0.0_dp,0.0_dp,w,h,g)
-        call g%delete()
-        call p%setRenderHint(QPainter_Antialiasing)
-        call p%setRenderHint(QPainter_TextAntialiasing)
-        call p%setFont(QFont(family='Noto Sans',pointSize=10.0_dp))
-    end subroutine backdrop
-
     subroutine label_centered(p,x,y,txt,sz,vertical,color,bold)
         type(QPainter), intent(inout) :: p
         real(dp), intent(in) :: x,y,sz
@@ -162,7 +137,8 @@ contains
         type(viewport_radiance_t),allocatable :: radiance
         type(viewport_light_cache),allocatable,target :: lights
         integer(int64) :: started,finished,rate
-        logical :: rebuild,limited,sky_failed,unsupported
+        logical :: rebuild,sky_failed,unsupported
+        character(:),allocatable :: previous_warning
 
         scale=s%surface%devicePixelRatio()
         pixels=nint([w,h]*scale)
@@ -206,11 +182,11 @@ contains
                 else if(allocated(lights))then
                     deallocate(lights)
                 end if
-                limited=.false.
                 unsupported=.false.
                 sky_failed=.false.
                 if(allocated(lights))then
-                    limited=lights%limited
+                    lights%background=.not.s%display_cache%timer%isNull()
+                    call move_alloc(lights%visibility_warning,previous_warning)
                     unsupported=lights%unsupported_boundary
                     sky_failed=lights%sky_failed
                 end if
@@ -225,12 +201,15 @@ contains
                         call s%status%showMessage('Could not trace a unique exit. Check overlapping volumes or use a thin sheet.', &
                             6000,warning=.true.)
                     end if
-                    if(lights%limited.and..not.limited)then
-                        call s%status%showMessage('Ray index exceeds available memory. Hide objects or reduce detail.', &
-                            6000,warning=.true.)
+                    if(allocated(lights%visibility_warning))then
+                        if(.not.allocated(previous_warning))previous_warning=''
+                        if(lights%visibility_warning/=previous_warning)then
+                            call s%status%showMessage(lights%visibility_warning,6000,warning=.true.)
+                        end if
                     end if
                 end if
                 call move_alloc(lights,s%display_cache%lights)
+                call schedule_visibility(s)
                 s%viewport_frame_camera=camera
                 if(allocated(radiance))then
                     if(radiance%valid)call move_alloc(radiance,s%radiance)
@@ -282,7 +261,7 @@ contains
                 fps=nint(real(s%frames_drawn-1,dp)*rate/(s%last_frame-s%first_frame))
             end if
             s%frames_drawn=0
-            bytes=s%display_cache%grid_bytes
+            bytes=s%display_cache%grid_bytes+s%display_cache%ray_bytes
             if(allocated(s%display_cache%lights))then
                 associate(cache=>s%display_cache%lights)
                     if(allocated(cache%environment))bytes=bytes+cache%environment%bytes()

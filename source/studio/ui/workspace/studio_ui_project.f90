@@ -1,6 +1,6 @@
 submodule(studio_ui) studio_ui_project
     use studio_viewport_deformation, only: close_deformation_controls
-    use studio_display_refinement, only: finish_display_refinement
+    use studio_display_refinement, only: finish_display_refinement,prepare_viewport_capture
     use studio_document, only: set_document_project_directory
     use studio_create_patch, only: begin_offset_copy,read_copy_fields,copy_patch_name,cancel_offset_copy
     use studio_single_patch, only: add_single_patch
@@ -655,6 +655,7 @@ contains
     module procedure capture_workspace
         type(QPixmap) :: pixmap
 
+        call prepare_viewport_capture(s)
         pixmap=s%window%grab()
         saved=pixmap%save(path)
         call pixmap%delete()

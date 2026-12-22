@@ -820,23 +820,29 @@ contains
         if(viewport_navigation_active(s).or.(s%interactive_quality.and.s%control_dragging))samples=1
     end function viewport_sample_count
 
-    integer function viewport_thread_count(limit) result(threads)
-        integer,intent(in),optional :: limit
+    integer function viewport_thread_count(work,grain) result(threads)
+        ! A work unit is a patch, a mesh part or a screen row. Never start a
+        ! team larger than the requested OpenMP team or the available CPUs.
+        integer,intent(in) :: work
+        integer,intent(in),optional :: grain
+        integer :: jobs
         interface
             function omp_get_max_threads() bind(c, name="omp_get_max_threads") result(count)
                 use, intrinsic :: iso_c_binding, only: c_int
                 implicit none(type,external)
                 integer(c_int) :: count
             end function omp_get_max_threads
+            function omp_get_num_procs() bind(c, name="omp_get_num_procs") result(count)
+                use, intrinsic :: iso_c_binding, only: c_int
+                implicit none(type,external)
+                integer(c_int) :: count
+            end function omp_get_num_procs
         end interface
 
+        jobs=max(1,work)
+        if(present(grain))jobs=1+(jobs-1)/max(1,grain)
         threads=1
-        !$ threads=int(omp_get_max_threads())
-        if(present(limit))then
-            threads=min(threads,max(1,limit))
-        else
-            threads=min(threads,4)
-        end if
+        !$ if(jobs>1)threads=min(jobs,int(omp_get_max_threads()),int(omp_get_num_procs()))
     end function viewport_thread_count
 
     integer function viewport_raster_step(s,extent) result(step)

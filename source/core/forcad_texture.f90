@@ -8,6 +8,8 @@ module forcad_texture
     implicit none(type,external)
     private
 
+    ! Bound branching paths even for mutually reflecting and transmitting surfaces.
+    integer,parameter,public :: max_ray_depth=8
     integer,parameter,public :: projection_uv=0,projection_planar=1,projection_cylindrical=2,projection_spherical=3, &
         projection_box=4,projection_triplanar=5,projection_uvw=6
     character(11),parameter :: projections(0:projection_uvw)=[character(11) :: &
@@ -109,7 +111,7 @@ contains
         optics=[self%specular,self%anisotropy,self%clearcoat,self%reflection,self%transmission,self%tint]
         if(.not.all(ieee_is_finite([self%strength,optics,self%ior,self%absorption_distance])))return
         if(self%ior<1.or.self%ior>4.or.self%absorption_distance<0.or.self%absorption_distance>1.0e12_dp)return
-        if(self%boundary<0.or.self%boundary>1.or.self%ray_depth<1.or.self%ray_depth>4)return
+        if(self%boundary<0.or.self%boundary>1.or.self%ray_depth<1.or.self%ray_depth>max_ray_depth)return
         valid=all(self%strength>=0.and.self%strength<=100).and.all(optics>=0.and.optics<=1)
     end function
 

@@ -1,9 +1,11 @@
 ! Project the session's native patch samples into one Qt viewport.
 module studio_live_viewport
     use forcad_environment, only: prepare_environment
+    use studio_system_memory, only: operation_memory_budget
     use forcad_raster, only: environment_row
     use studio_viewport_depth, only: viewport_image_t
     use studio_display_cache,only: viewport_light_cache
+    use studio_display_refinement,only: prepare_viewport_capture
     use studio_viewport_camera, only: viewport_thread_count
     use forcad_camera, only: camera_visible,clip_projected_segment,clip_projected_polygon,camera_ray
     use, intrinsic :: iso_fortran_env, only: int64
@@ -14,7 +16,8 @@ module studio_live_viewport
     use studio_document,only: document_has_patch
     use studio_canvas_features,only: paint_feature_handles
     use forcad, only: coordinate_frame
-    use qt, only: QColor, QFont, QImage, QPainter, QPainterPath, QPen, QPainter_Antialiasing, Qt_AlignCenter, Qt_DashLine, Qt_DotLine, &
+    use qt, only: QLinearGradient,QPainter_TextAntialiasing,QPainter_SmoothPixmapTransform, &
+        QColor, QFont, QImage, QPainter, QPainterPath, QPen, QPainter_Antialiasing, Qt_AlignCenter, Qt_DashLine, Qt_DotLine, &
         Qt_NoPen, Qt_SolidLine
     use studio_state, only: studio_t, dp,mesh_layer,mesh_lattice,viewport_wireframe,viewport_workload_t,viewport_stages_t,viewport_radiance_t
     use studio_construction_draft, only: draft_outline
@@ -46,7 +49,7 @@ module studio_live_viewport
     implicit none(type, external)
     private
 
-    public :: save_viewport_image
+    public :: save_viewport_image,backdrop
     public :: paint_live_viewport, paint_viewport_hud, pick_live_viewport, live_viewport_point, live_yaw_offset, live_pitch_offset
     public :: begin_live_control_drag, update_live_control_drag
     public :: pick_scene_patch, zoom_live_viewport, reset_live_viewport_zoom, viewport_feature_text, frame_workspace_scene
@@ -70,13 +73,51 @@ contains
         mesh=0; part=0; cell=0; face=0
     end subroutine pick_mesh_cell
 
+    subroutine backdrop(p,w,h,viewport)
+        type(QPainter), intent(inout) :: p
+        real(dp), intent(in) :: w,h
+        logical, intent(in), optional :: viewport
+        type(QLinearGradient) :: g
+        logical :: is_viewport
+
+        is_viewport=.false.
+        if(present(viewport))is_viewport=viewport
+        g=QLinearGradient(0.0_dp,0.0_dp,0.0_dp,h)
+        if(is_viewport)then
+            call g%setColorAt(0.0_dp,QColor(23,33,46))
+            call g%setColorAt(0.52_dp,QColor(19,29,40))
+            call g%setColorAt(1.0_dp,QColor(12,20,30))
+        else
+            call g%setColorAt(0.0_dp,QColor(16,24,31))
+            call g%setColorAt(1.0_dp,QColor(21,30,38))
+        end if
+        call p%fillRect(0.0_dp,0.0_dp,w,h,g)
+        call g%delete()
+        call p%setRenderHint(QPainter_Antialiasing)
+        call p%setRenderHint(QPainter_TextAntialiasing)
+        call p%setFont(QFont(family='Noto Sans',pointSize=10.0_dp))
+    end subroutine backdrop
+
+    logical function current_viewport_frame(s) result(current)
+        type(studio_t),intent(in) :: s
+
+        current=.false.
+        if(s%viewport_frame%isNull().or.s%viewport_frame_is_preview.or.viewport_navigation_active(s))return
+        if(s%surface%boolProperty('studioSceneNeedsPaint'))return
+        if(s%display_cache%dirty.or.s%display_cache%redraw_requested.or.associated(s%display_cache%rays))return
+        if(s%viewport_frame_scale/=s%surface%devicePixelRatio())return
+        current=all(nint([s%surface%width(),s%surface%height()]*s%viewport_frame_scale)== &
+            [s%viewport_frame%width(),s%viewport_frame%height()])
+    end function
+
     logical function save_viewport_image(s,path,max_dimension) result(saved)
-        type(studio_t), intent(in) :: s
+        type(studio_t), intent(inout) :: s
+        type(viewport_light_cache),allocatable,target :: lights
         character(*), intent(in) :: path
         integer, optional, intent(in) :: max_dimension
         type(QImage) :: image
         type(QPainter) :: painter
-        real(dp) :: bounds(4),factor
+        real(dp) :: bounds(4),factor,w,h
         integer :: width,height
 
         saved=.false.
@@ -88,12 +129,30 @@ contains
         if(present(max_dimension))factor=min(factor,real(max_dimension,dp)/max(width,height))
         image=QImage(max(1,nint(width*factor)),max(1,nint(height*factor)))
         if(image%isNull())return
+        ! A capture requested during refinement must use the final index,
+        ! never the interim frame or a second copy of the world geometry.
+        call prepare_viewport_capture(s)
+        w=real(s%surface%width(),dp)
+        h=real(s%surface%height(),dp)
         call image%fill(QColor(17,28,38))
         painter=QPainter(image)
         if(painter%isActive())then
             call painter%scale(factor,factor)
             call painter%translate(-bounds(1),-bounds(2))
-            call paint_live_viewport(painter,s,real(s%surface%width(),dp),real(s%surface%height(),dp))
+            ! The scene image excludes the Assistant, dock widgets and cursor.
+            ! Compose the current viewport annotations separately, as on screen.
+            if(current_viewport_frame(s))then
+                call painter%setRenderHint(QPainter_SmoothPixmapTransform)
+                call painter%drawImage(0.0_dp,0.0_dp,w,h,s%viewport_frame)
+            else
+                call move_alloc(s%display_cache%lights,lights)
+                if(allocated(lights))lights%background=.false.
+                call backdrop(painter,w,h,viewport=.true.)
+                call paint_live_viewport(painter,s,w,h,lights=lights)
+                call move_alloc(lights,s%display_cache%lights)
+            end if
+            call painter%setRenderHint(QPainter_Antialiasing)
+            call painter%setRenderHint(QPainter_TextAntialiasing)
             call paint_viewport_hud(painter,s)
             call painter%end()
             saved=image%save(path)
@@ -282,6 +341,7 @@ contains
         integer,intent(in) :: extent(2)
         type(viewport_light_cache),intent(inout) :: cache
         type(viewport_image_t) :: frame
+        integer(int64) :: budget
         integer :: row
         logical :: ok
 
@@ -292,7 +352,9 @@ contains
                 call prepare_environment(sky%value,cache%environment,ok)
             else
                 if(image%id/=sky%image.or..not.allocated(image%pixels))return
-                call prepare_environment(sky%value,cache%environment,ok,image%pixels,image%revision)
+                budget=0
+                if(.not.cache%environment%current(image%pixels,image%revision))budget=operation_memory_budget()
+                call prepare_environment(sky%value,cache%environment,ok,image%pixels,image%revision,budget)
             end if
             if(.not.ok)return
             cache%sky_failed=.false.
@@ -301,7 +363,7 @@ contains
         call frame%create(extent)
         if(associated(frame%pixels))then
             !$omp parallel do default(none) schedule(static) shared(cache,camera,s,frame,extent) &
-            !$omp if(camera%distance>0.and.product(extent)>65536) num_threads(viewport_thread_count(8))
+            !$omp if(camera%distance>0.and.product(extent)>65536) num_threads(viewport_thread_count(extent(2),64))
             do row=1,extent(2)
                 call environment_row(cache%environment,camera,s%document%scene%light,row,frame%pixels(:extent(1),row))
             end do

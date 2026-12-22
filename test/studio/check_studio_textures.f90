@@ -1,4 +1,5 @@
 module forcad_test_studio_textures
+    use, intrinsic :: iso_fortran_env, only: int64
     use forunittest, only: unit_tests
     use qt, only: QImage, QColor
     use forcad_raster, only: raster_texture
@@ -159,7 +160,8 @@ contains
         type(texture_store) :: store,loaded
         type(QImage) :: image
         character(:),allocatable :: error
-        integer :: i,id,unit,status,raster,backup,previous
+        integer :: i,id,unit,status
+        integer(int64) :: raster,backup,previous
         logical :: ok
 
         ! Three linked images, with only the final compression awaiting collection.
@@ -215,7 +217,8 @@ contains
         type(texture_store) :: store,parked
         type(QImage) :: image
         character(:),allocatable :: error
-        integer :: id,raster,backup,unit,status
+        integer :: id,unit,status
+        integer(int64) :: raster,backup
         logical :: ok
 
         image=QImage(769,513)
@@ -303,7 +306,8 @@ contains
         type(texture_store) :: store
         type(raster_texture) :: tile
         character(:),allocatable :: error
-        integer :: id,raster,encoded,backup,status
+        integer :: id,status
+        integer(int64) :: raster,encoded,backup
         logical :: ok
 
         call load_texture(path,pending,error)
@@ -358,7 +362,7 @@ contains
         type(raster_texture) :: image
         character(:),allocatable :: error
         integer :: i,id,unit,status
-        logical :: ok
+        logical :: ok,used(1025)
 
         image%pixels=reshape([11,22,33,44,55,66],[3,2])
         call copy_texture(store,image,id,error)
@@ -426,11 +430,32 @@ contains
         end do
         image%pixels=1025
         call intern_texture(store,image,id,error)
-        ok=len(error)>0.and.id==0.and.texture_count(store)==1024.and..not.allocated(store%items(1)%pixels)
+        ok=len(error)==0.and.id==1025.and.texture_count(store)==1025.and..not.allocated(store%items(1)%pixels)
         image%pixels=reshape([11,22,33,44,55,66],[3,2])
         call intern_texture(store,image,id,error)
-        call ut%test(ti)%check(name="A full store rejects new IDs and still reuses its first dormant image", &
+        call ut%test(ti)%check(name="Growing past 1024 images preserves IDs and reuses the first dormant image", &
             group="studio_textures",res=ok.and.len(error)==0.and.id==1.and.allocated(store%items(1)%pixels),expected=.true.)
+        ti=ti+1
+
+        used=.true.
+        open(newunit=unit,status='scratch',access='stream',form='unformatted')
+        call write_textures(unit,store,used,status)
+        rewind(unit)
+        if(status==0)call read_textures(unit,other,status)
+        close(unit)
+        ok=status==0.and.texture_count(other)==size(used)
+        if(ok)ok=all(other%items(1)%pixels==store%items(1)%pixels).and.other%items(1025)%pixels(1,1)==1025
+        call ut%test(ti)%check(name="Saving and reopening more than 1024 linked textures keeps every slot", &
+            group="studio_textures",res=ok,expected=.true.)
+        ti=ti+1
+
+        call truncate_textures(store,1024)
+        image%pixels=reshape([2049],[1,1])
+        call intern_texture(store,image,id,error)
+        ok=len(error)==0.and.id==1025.and.texture_count(store)==1025
+        if(ok)ok=store%items(1025)%pixels(1,1)==2049.and.store%items(1024)%pixels(1,1)==1024
+        call ut%test(ti)%check(name="Rollback reuses the last slot without stale pixels or IDs", &
+            group="studio_textures",res=ok,expected=.true.)
         ti=ti+1
     end subroutine check_texture_cache
 

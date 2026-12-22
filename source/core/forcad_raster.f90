@@ -116,7 +116,7 @@ module forcad_raster
         real(dp) :: base(3),u(3),v(3),uv(3)
     end type quad_shading
 
-    integer, parameter, public :: raster_sample_counts(*)=[1,2,4,8,16]
+    integer, parameter, public :: raster_sample_counts(*)=[1,2,4,8,16,32,64]
     integer, parameter :: max_samples=maxval(raster_sample_counts)
     real(dp), parameter :: empty_depth=-huge(1.0_dp)
 
@@ -190,6 +190,8 @@ contains
             self%sample_rows=2
         case(8,16)
             self%sample_rows=4
+        case(32,64)
+            self%sample_rows=8
         case default
             self%sample_rows=1
         end select

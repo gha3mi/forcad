@@ -4,7 +4,8 @@ module studio_lights
     use, intrinsic :: iso_fortran_env, only: real64,real32,int64,file_storage_size
     use forcad, only: coordinate_frame,rk
     use forcad_environment, only: environment_settings,same_environment
-    use forcad_rgbe, only: valid_radiance,max_rgbe_pixels,max_rgbe_axis
+    use forcad_rgbe, only: valid_radiance,max_rgbe_pixels,max_rgbe_axis,radiance_pixel_bytes
+    use studio_system_memory, only: operation_memory_budget
     use forcad_lights, only: light_source,same_source
     use forcad_parameters, only: name_index,expression,quantity,compile_expression,evaluate_expression, &
         remap_expression,length_scale
@@ -518,6 +519,7 @@ contains
         if(min(width,height)<1.or.max(width,height)>max_rgbe_axis)return
         count=int(width,int64)*height
         if(count>max_rgbe_pixels.or.count*3*(storage_size(0.0_real32)/file_storage_size)>remaining_file_units(unit))return
+        if(count*radiance_pixel_bytes>operation_memory_budget())return
         allocate(image%pixels(3,width,height),stat=status)
         if(status/=0)return
         read(unit,iostat=status)image%pixels

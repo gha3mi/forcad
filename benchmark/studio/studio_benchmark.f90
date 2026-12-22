@@ -6,6 +6,8 @@ program studio_benchmark
         QEvent_MouseMove,QEvent_MouseButtonRelease,Qt_RightButton,Qt_NoButton
     use forcad_raster, only: projection_code,projection_name,projection_lengths,projection_cylindrical,projection_spherical, &
         projection_uv,projection_uvw,raster_light
+    use forcad_texture, only: max_ray_depth
+    use forcad_lights, only: max_area_samples
     use studio_state, only: studio_t,dp,initialize_state,scene_patch_drawn
     use studio_presentation_text, only: studio_version,integer_text
     use studio_ui, only: build_ui,load_project_workspace,has_visible_meshes
@@ -130,8 +132,8 @@ contains
                     '                 [--csv NEW_FILE] [--stages NEW_FILE] [--capture NEW_DIRECTORY]', &
                     '                 [--texture uv|planar|cylindrical|spherical|box|triplanar|uvw]', &
                     '                 [--detail] [--field] [--patch-local] [--light camera|point] [--lights N] [--hdr] [--perspective]', &
-                    '                 [--reflection 1..100] [--transmission 1..100] [--closed] [--ray-depth 1..4]', &
-                    '                 [--shadows] [--area-samples 1..64] [--sky | --environment FILE.hdr]', &
+                    '                 [--reflection 1..100] [--transmission 1..100] [--closed] [--ray-depth 1..8]', &
+                    '                 [--shadows] [--area-samples 1..256] [--sky | --environment FILE.hdr]', &
                     'Defaults to Chess, both views, three measured passes after warm-up.', &
                     'Stage CSV reports wall times and separate band_* totals summed across concurrent workers.'
                 stop
@@ -160,8 +162,8 @@ contains
                 if(verify(value,'0123456789')/=0)error stop 'Expected an integer optical setting'
                 read(value,*,iostat=io)n
                 if(io/=0)error stop 'Invalid optical setting'
-                if(n<1.or.n>100)error stop 'Expected 1 to 100 percent or a depth of 1 to 4'
-                if(key=='--ray-depth'.and.n>4)error stop 'Expected ray depth 1 to 4'
+                if(n<1.or.n>100)error stop 'Expected 1 to 100 percent or a depth of 1 to 8'
+                if(key=='--ray-depth'.and.n>max_ray_depth)error stop 'Expected ray depth 1 to 8'
                 if(key=='--ray-depth')ray_depth=n
                 if(key=='--reflection')reflection=n
                 if(key=='--transmission')transmission=n
@@ -170,10 +172,10 @@ contains
             case('--project')
                 project=value
             case('--area-samples')
-                if(verify(value,'0123456789')/=0)error stop 'Expected 1 to 64 disk samples'
+                if(verify(value,'0123456789')/=0)error stop 'Expected 1 to 256 disk samples'
                 read(value,*,iostat=io)area_samples
                 if(io/=0)error stop 'Invalid sample count'
-                if(area_samples<1.or.area_samples>64)error stop 'Expected 1 to 64 disk samples'
+                if(area_samples<1.or.area_samples>max_area_samples)error stop 'Expected 1 to 256 disk samples'
                 shadows=.true.
             case('--lights')
                 if(verify(value,'0123456789')/=0)error stop 'Expected a positive source count'
@@ -530,7 +532,7 @@ contains
         if(shadows.or.reflection+transmission>0)then
             if(.not.allocated(scene%display_cache%lights))call fail('No prepared lighting')
             associate(cache=>scene%display_cache%lights)
-                if(cache%limited)call fail('Visibility index over budget')
+                if(allocated(cache%visibility_warning))call fail(cache%visibility_warning)
                 if(cache%unsupported_boundary)call fail('Ambiguous volume boundary in benchmark')
                 if(.not.allocated(cache%shadows))call fail('No visibility cache')
                 if(cache%shadows%index%count()==0)call fail('No visible quads to trace')

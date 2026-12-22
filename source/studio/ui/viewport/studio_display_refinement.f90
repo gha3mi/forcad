@@ -4,11 +4,13 @@ module studio_display_refinement
     use studio_state, only: callback_workspace,studio_t,dp,scene_patch_drawn,viewport_wireframe
     use studio_signals, only: connect_notification
     use studio_commands, only: quality_fast,quality_balanced,quality_fine,quality_presentation,quality_custom
-    use studio_display_cache, only: display_cache_entry,display_sample_job,display_sample_batch,display_view
+    use studio_display_cache, only: visibility_job,display_cache_entry,display_sample_job,display_sample_batch,display_view
+    use forcad_visibility, only: visibility_storage
     use studio_edit_history, only: document_undo_stamp
     use studio_scene, only: studio_scene_count
     use studio_selection, only: selection_target_t
-    use studio_display_sampling_policy, only: display_sampling_error,display_sample_counts,display_point_count
+    use studio_display_sampling_policy, only: display_sampling_error,display_sample_counts,display_point_count,refinement_point_limit
+    use studio_system_memory, only: operation_memory_budget
     use studio_single_patch, only: copy_single_patch_geometry,single_patch_revision
     use studio_forcad, only: rk,sample_display_grid
     use studio_viewport_camera, only: viewport_camera,prepare_camera,viewport_zoom_active,viewport_box_visible
@@ -17,6 +19,7 @@ module studio_display_refinement
     implicit none(type,external)
     private
 
+    public :: schedule_visibility,prepare_viewport_capture
     public :: connect_display_refinement,request_display_refinement,finish_display_refinement
     public :: display_refinement_pending,display_grid_current,watch_panel_scroll,refined_frame_ready
 
@@ -192,7 +195,7 @@ contains
     logical function display_refinement_pending(s) result(pending)
         type(studio_t),intent(in) :: s
 
-        pending=associated(s%display_cache%batch).or.s%display_cache%redraw_requested
+        pending=associated(s%display_cache%rays).or.associated(s%display_cache%batch).or.s%display_cache%redraw_requested
         if(.not.s%display_cache%timer%isNull())pending=pending.or.s%display_cache%timer%isActive()
     end function display_refinement_pending
 
@@ -213,6 +216,72 @@ contains
         end associate
     end function display_grid_current
 
+    subroutine schedule_visibility(s)
+        type(studio_t),intent(inout),target :: s
+
+        associate(cache=>s%display_cache)
+            if(associated(cache%rays).or..not.allocated(cache%lights))return
+            if(.not.allocated(cache%lights%shadows))return
+            if(.not.allocated(cache%lights%shadows%pending))return
+            allocate(cache%rays)
+            cache%ray_bytes=visibility_storage(size(cache%lights%shadows%pending,kind=int64))
+            call move_alloc(cache%lights%shadows,cache%rays%shadows)
+            cache%ray_worker=QThread_create(build_visibility,cache%rays)
+            if(cache%ray_worker%isNull())then
+                call cache%rays%shadows%resolve()
+                call collect_visibility(s)
+            else
+                call cache%ray_worker%finished%connect(on_samples_finished,s)
+                call cache%ray_worker%start()
+            end if
+        end associate
+    end subroutine
+
+    subroutine build_visibility(data)
+        class(*),intent(inout),optional :: data
+
+        ! No Qt objects, document references or display grids cross threads.
+        select type(job=>data)
+        type is(visibility_job)
+            call job%shadows%resolve()
+        end select
+    end subroutine
+
+    subroutine collect_visibility(s,discard)
+        type(studio_t),intent(inout) :: s
+        logical,optional,intent(in) :: discard
+        logical :: publish
+
+        associate(cache=>s%display_cache)
+            if(.not.associated(cache%rays))return
+            if(.not.cache%ray_worker%isNull())then
+                call cache%ray_worker%wait()
+                call cache%ray_worker%delete()
+            end if
+            publish=allocated(cache%lights)
+            if(present(discard))publish=publish.and..not.discard
+            if(publish)call move_alloc(cache%rays%shadows,cache%lights%shadows)
+            deallocate(cache%rays)
+            cache%ray_bytes=0
+            if(publish)call queue_refined_frame(s)
+        end associate
+    end subroutine
+
+    subroutine prepare_viewport_capture(s)
+        type(studio_t),intent(inout) :: s
+
+        ! Flush only this widget, never dispatch another Assistant request or
+        ! edit from a nested event loop. The first paint may start a new build.
+        call collect_visibility(s)
+        if(s%display_cache%redraw_requested.and.panel_scrolling(s))call s%surface%update()
+        if(s%surface%boolProperty('studioSceneNeedsPaint').or.s%display_cache%redraw_requested)call s%surface%repaint()
+        if(associated(s%display_cache%rays))then
+            call collect_visibility(s)
+            if(panel_scrolling(s))call s%surface%update()
+            call s%surface%repaint()
+        end if
+    end subroutine
+
     subroutine refine_display(data)
         class(*),intent(inout),optional :: data
         type(studio_t), pointer :: s
@@ -222,6 +291,14 @@ contains
 
         s=>callback_workspace(data)
         if(.not.associated(s))return
+        if(associated(s%display_cache%rays))then
+            ! A finished signal can arrive before the thread fully exits.
+            if(s%display_cache%ray_worker%isRunning())then
+                call s%display_cache%timer%start(worker_poll_ms)
+            else
+                call collect_visibility(s)
+            end if
+        end if
         if(panel_scrolling(s))then
             call s%display_cache%timer%start(panel_scroll_idle_ms)
             return
@@ -309,6 +386,10 @@ contains
                 cache%grid_bytes=0
                 cache%document=s%document%document_revision
             end if
+            ! Snapshot only when a settled view actually requests work. Share
+            ! the same budget with the asynchronous completion check.
+            if(cache%view%point_limit==0)cache%view%point_limit=refinement_point_limit( &
+                int(cache%view%clip(3:4)),cache%view%visible_count,operation_memory_budget())
             scan: do rank=cache%next_rank,3
                 if(.not.allocated(s%document%scene%catalog(rank)%entries))cycle scan
                 count=size(s%document%scene%catalog(rank)%entries)
@@ -364,7 +445,7 @@ contains
                             else
                                 counts=display_sample_counts(entry%base,rank,entry%error, &
                                     sampling_scale(camera,patch%controls),entry%counts, &
-                                    quality=s%viewport_quality,custom=s%custom_quality)
+                                    max_points=cache%view%point_limit,quality=s%viewport_quality,custom=s%custom_quality)
                                 if(all(counts==entry%base))then
                                     if(allocated(entry%grids(1)%points))then
                                         cache%grid_bytes=cache%grid_bytes-grid_bytes(entry)
@@ -513,7 +594,7 @@ contains
                         else if(ready)then
                             wanted=display_sample_counts(entry%base,job%kind,entry%error, &
                                 sampling_scale(camera,s%document%scene%catalog(job%kind)%entries(job%variant)%patch%controls),entry%counts, &
-                                quality=s%viewport_quality,custom=s%custom_quality)
+                                max_points=cache%view%point_limit,quality=s%viewport_quality,custom=s%custom_quality)
                             if(all(wanted==job%counts))then
                                 entry%attempted=job%counts
                                 if(job%valid)then
@@ -548,6 +629,7 @@ contains
             end if
             if(.not.cache%panel_scroll_timer%isNull())call cache%panel_scroll_timer%delete()
             cache%redraw_requested=.false.
+            call collect_visibility(s,discard=.true.)
             if(.not.associated(cache%batch))return
             if(.not.cache%worker%isNull())then
                 call cache%worker%requestInterruption()

@@ -104,6 +104,10 @@ contains
     end subroutine run_studio_mesh_section_tests
 
     subroutine check_world_visibility(ut, ti, world, counts)
+        use, intrinsic :: iso_fortran_env, only: int64
+        use, intrinsic :: ieee_arithmetic, only: ieee_value, ieee_quiet_nan
+        use forcad_visibility, only: visibility_storage
+        use studio_system_memory, only: memory_limit_message
         type(unit_tests), intent(inout) :: ut
         integer, intent(inout) :: ti
         integer, intent(in) :: counts(3)
@@ -111,6 +115,8 @@ contains
         type(studio_t) :: s
         type(viewport_shadow_cache) :: cache
         type(visibility_hit) :: hit
+        character(:), allocatable :: warning
+        integer(int64) :: needed
         real(dp), parameter :: eye(3) = [1000.5_dp, 0.5_dp, 10.0_dp], ray(3) = [0.0_dp, 0.0_dp, -1.0_dp]
         logical :: ok
 
@@ -129,6 +135,21 @@ contains
         call cache%index%nearest(eye, ray, 20.0_dp, 2, 0.0_dp, hit)
         call ut%test(ti)%check(name="Motion refits live caster bounds without a document edit", group="studio_mesh_section", &
             res=ok.and.abs(hit%distance-4.0_dp)<1.0e-12_dp, expected=.true.)
+        ti = ti + 1
+        needed = visibility_storage(10_int64)
+        call prepare_visibility(s, cache, ok, warning, needed-1)
+        ok = .not.ok.and.cache%index%count()==0.and.allocated(warning)
+        if (ok) ok = index(warning,memory_limit_message('Ray index',needed,needed-1))==1
+        if (ok) call prepare_visibility(s, cache, ok, warning, needed)
+        call ut%test(ti)%check(name="A ray budget refusal drops stale hits and recovers at the exact required size", &
+            group="studio_mesh_section", res=ok.and.cache%index%count()==10.and..not.allocated(warning), expected=.true.)
+        ti = ti + 1
+        s%tool%grid%points(1,1) = ieee_value(0.0_dp, ieee_quiet_nan)
+        call prepare_visibility(s, cache, ok, warning, needed)
+        ok = .not.ok.and.cache%index%count()==0.and.allocated(warning)
+        if (ok) ok = index(warning,'Invalid ray geometry')==1
+        call ut%test(ti)%check(name="Invalid ray coordinates are identified separately from memory failures", &
+            group="studio_mesh_section", res=ok, expected=.true.)
         ti = ti + 1
         deallocate(s%tool%grid%points)
         call prepare_visibility(s, cache, ok)

@@ -1,6 +1,7 @@
 ! Native geometry knot polylines cached by source patch revision.
 module studio_physical_knots
     use, intrinsic :: iso_fortran_env, only: int64
+    use studio_system_memory, only: operation_memory_budget
     use studio_forcad, only: physical_knot_grid, sample_physical_knots
     use studio_single_patch, only: studio_patch_catalog, copy_single_patch_geometry,single_patch_revision
     implicit none(type, external)
@@ -8,7 +9,7 @@ module studio_physical_knots
     public :: physical_knot_grid, read_physical_knot_grid
 
     integer, parameter :: bucket_count=4096, slots_per_bucket=4
-    integer(int64), parameter :: cache_budget=64_int64*1024*1024
+    integer(int64) :: cache_budget=0, refresh_at=0
 
     type :: grid_cache_entry
         integer :: kind=0,variant=0
@@ -55,6 +56,12 @@ contains
 
         call build_grid(kind,variant,pending,catalog)
         bytes=grid_bytes(pending)
+        ! Poll on occasional misses, never per guide or on a cache hit.
+        if(use_clock>=refresh_at)then
+            cache_budget=operation_memory_budget()/16
+            refresh_at=use_clock+256
+            if(cached_bytes>cache_budget)call make_room(0_int64)
+        end if
         if(bytes>cache_budget)then
             call move_grid(pending,temporary_grid)
             if(allocated(temporary_grid%points))grid=>temporary_grid

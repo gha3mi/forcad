@@ -237,7 +237,7 @@ contains
         end do
         if(s%selected_mesh>0)call collect_parts(s%selected_mesh)
         if(present(clip).and..not.moving)then
-            !$omp parallel do default(none) schedule(static) if(used>=256) num_threads(viewport_thread_count(8)) &
+            !$omp parallel do default(none) schedule(static) if(used>=256) num_threads(viewport_thread_count(used,64)) &
             !$omp shared(s,camera,clip,targets,used) private(id,part)
             do i=1,used
                 id=targets(1,i)
@@ -254,7 +254,7 @@ contains
             end do
         end if
         allocate(parts(used))
-        !$omp parallel do default(none) schedule(static) if(used>=256) num_threads(viewport_thread_count(8)) &
+        !$omp parallel do default(none) schedule(static) if(used>=256) num_threads(viewport_thread_count(used,64)) &
         !$omp shared(s,frame,camera,moving,used,targets,parts,section_axis,section_coordinate,section_front) &
         !$omp private(id,part,counts,lower,upper,world,transform,dimensions,y_column,point,position)
         do i=1,used

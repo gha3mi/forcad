@@ -8,7 +8,7 @@ module studio_display_sampling_policy
     public :: display_sampling_error,display_sample_counts,display_point_count
 
     real(dp),parameter :: target_error=0.35_dp,refine_error=0.44_dp,coarsen_error=0.24_dp
-    integer,parameter :: curve_limit=1025,face_limit=257,display_budget=32768
+    public :: refinement_point_limit
 
     type, public :: quality_settings_t
         real(dp) :: spacing=6.0_dp,tolerance=target_error
@@ -147,6 +147,17 @@ contains
         if(ieee_is_finite(length).and.length>tiny(1.0_dp))direction=vector/length
     end function unit_vector
 
+    pure integer function refinement_point_limit(extent,objects,bytes) result(limit)
+        use, intrinsic :: iso_fortran_env, only: int64
+        integer,intent(in) :: extent(2),objects
+        integer(int64),intent(in) :: bytes
+        ! Every cached grid retains XYZ. Only the active batch needs scratch space.
+        integer(int64),parameter :: xyz_bytes=3*(storage_size(0.0_dp)/8),work_bytes=256
+        integer(int64) :: bytes_per_point
+        bytes_per_point=work_bytes+xyz_bytes*max(0_int64,int(objects,int64)-1)
+        limit=int(max(1_int64,min(product(int(extent,int64)),bytes/bytes_per_point,shiftr(int(huge(1),int64),2))))
+    end function refinement_point_limit
+
     pure function display_sample_counts(base,rank,error,scale,previous,max_points,quality,custom) result(counts)
         integer,intent(in) :: base(3),rank
         real(dp),intent(in) :: error(3),scale
@@ -164,9 +175,15 @@ contains
         options=quality_settings(level,custom)
         if(.not.options%adaptive)return
         tolerance_factor=min(options%tolerance,huge(target_error)*target_error)/target_error
-        limit=merge(curve_limit,face_limit,rank==1)
-        budget=real(display_budget,dp)
-        if(present(max_points))budget=real(max(1,max_points),dp)
+        ! Keep preset tessellation reproducible. Custom can use the full view budget.
+        if(level==quality_custom)then
+            limit=shiftr(huge(1),1)+1
+            budget=real(limit,dp)
+        else
+            limit=merge(1025,257,rank==1)
+            budget=32768.0_dp
+        end if
+        if(present(max_points))budget=min(budget,real(max(1,max_points),dp))
         budget=max(budget,display_point_count(base,rank))
         pixels=0.0_dp
         do axis=1,rank
@@ -176,10 +193,11 @@ contains
 
         if(present(previous))then
             do axis=1,rank
+                if(counts(axis)<2)cycle
                 candidate=counts
                 do while(candidate(axis)<limit.and.candidate(axis)<previous(axis))
                     if(estimated_error(pixels(axis),base(axis),candidate(axis))<coarsen_error*tolerance_factor)exit
-                    candidate(axis)=min(limit,2*candidate(axis)-1)
+                    candidate(axis)=min(limit,2*(candidate(axis)-1)+1)
                 end do
                 if(display_point_count(candidate,rank)<=budget)counts=candidate
             end do
@@ -196,7 +214,7 @@ contains
                 deviation=estimated_error(pixels(axis),base(axis),counts(axis))
                 if(deviation<=worst)cycle
                 candidate=counts
-                candidate(axis)=min(limit,2*candidate(axis)-1)
+                candidate(axis)=min(limit,2*(candidate(axis)-1)+1)
                 if(display_point_count(candidate,rank)>budget)cycle
                 worst=deviation
                 best=candidate

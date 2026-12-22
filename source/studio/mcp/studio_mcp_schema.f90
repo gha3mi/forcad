@@ -123,7 +123,7 @@ module studio_mcp_schema
         '"viewport_quality":{"type":"string","enum":["fast","balanced","fine","presentation","custom"]},'// &
         '"spacing_px":{"type":"number","exclusiveMinimum":0,"description":"Base grid spacing. Individual settings select custom quality."},'// &
         '"tolerance_px":{"type":"number","exclusiveMinimum":0,"description":"Display error target for adaptive refinement."},'// &
-        '"samples_per_pixel":{"type":"integer","enum":[1,2,4,8,16]},"adaptive":{"type":"boolean"},'// &
+        '"samples_per_pixel":{"type":"integer","enum":[1,2,4,8,16,32,64]},"adaptive":{"type":"boolean"},'// &
         '"display_style":{"type":"string","enum":["shaded","shaded_edges","wireframe","fast_shaded"]},"panels":{"type":"object",'// &
         '"properties":{"scene":{"type":"boolean"},"inspector":{"type":"boolean"},"parameter_space":{"type":"boolean'// &
         '"},"basis_plot":{"type":"boolean"},"assistant":{"type":"boolean"}},"required":[],'// &
@@ -764,7 +764,7 @@ module studio_mcp_schema
         '"tint_red":'//detail_range//',"tint_green":'//detail_range//',"tint_blue":'//detail_range//','// &
         '"ior":{"type":"number","minimum":1,"maximum":4},'// &
         '"absorption_distance":{"type":"number","minimum":0,"maximum":1e12},'// &
-        '"boundary":{"type":"string","enum":["thin","closed"]},"ray_depth":{"type":"integer","minimum":1,"maximum":4},'
+        '"boundary":{"type":"string","enum":["thin","closed"]},"ray_depth":{"type":"integer","minimum":1,"maximum":8},'
     character(*), parameter :: tool_set_material_properties = &
         '"hdr":{"type":"boolean"},"transfer":{"type":"string","enum":["srgb","linear"]},'// &
         '"white_balance":{"type":"array","items":{"type":"number","minimum":0,"maximum":8},"minItems":3,"maxItems":3},'// &
@@ -996,7 +996,7 @@ contains
             '"id":{"type":"integer","minimum":1,"maximum":2147483647},'// &
             '"name":{"type":"string","minLength":1,"maxLength":64},'// &
             '"kind":{"type":"string","enum":["directional","point","spot","rectangle","disk"]},'// &
-            '"shadows":{"type":"boolean"},"samples":{"type":"integer","minimum":1,"maximum":64},'// &
+            '"shadows":{"type":"boolean"},"samples":{"type":"integer","minimum":1,"maximum":256},'// &
             '"casters":'//mask//',"receivers":'//mask//','// &
             '"frame":{"type":"string","minLength":1},"camera_relative":{"type":"boolean"},"visible":{"type":"boolean"}'
         do i=1,size(light_fields)

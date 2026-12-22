@@ -7,6 +7,7 @@ module forcad_lights
     private
 
     public :: prepare_lights,same_source
+    integer,parameter,public :: max_area_samples=256
     integer,parameter,public :: light_directional=1,light_point=2,light_spot=3,light_rectangle=4,light_disk=5
     real(dp),parameter :: pi=acos(-1.0_dp)
     real(dp),parameter :: max_signal=real(huge(1.0_real32),dp) !! Scene-linear frame storage.
@@ -33,7 +34,8 @@ module forcad_lights
 
     type :: emitter
         integer :: kind,samples,casters,receivers
-        real(dp) :: axis(3),rgb(3),position(3,64),tolerance,cutoff,inner,outer,min_distance2
+        real(dp) :: axis(3),rgb(3),tolerance,cutoff,inner,outer,min_distance2
+        real(dp),allocatable :: position(:,:)
     end type
 
     type,public :: prepared_lights
@@ -78,8 +80,8 @@ contains
         if(.not.all(ieee_is_finite(values)))return
         message='Use zero or a representable normal value for each light property.'
         if(any(values/=0.and.abs(values)<tiny(1.0_dp)))return
-        message='Choose 1 to 64 samples for a finite light.'
-        if(self%samples<1.or.self%samples>64)return
+        message='Choose 1 to 256 samples for a finite light.'
+        if(self%samples<1.or.self%samples>max_area_samples)return
         message='Select surfaces, volumes or meshes for shadow casters and receivers.'
         if(min(self%casters,self%receivers)<0.or.max(self%casters,self%receivers)>7)return
         message='Use a nonnegative shadow tolerance in model units.'
@@ -211,6 +213,9 @@ contains
                 light%rgb=emission_color(s)*(s%intensity/pi)
                 light%cutoff=0
                 light%samples=1
+                if(s%kind==light_rectangle.or.s%kind==light_disk)light%samples=merge(s%samples,4,s%shadows)
+                allocate(light%position(3,light%samples),stat=status)
+                if(status/=0)return
                 light%axis=0
                 light%position=0
                 light%inner=0
@@ -252,7 +257,6 @@ contains
                         u=matmul(camera%basis,u)
                         v=matmul(camera%basis,v)
                     end if
-                    light%samples=merge(s%samples,4,s%shadows)
                     call area_positions(light,center,u,v)
                     ! Area and distance squared scale together, independent of model units.
                     light%rgb=light%rgb*(area/light%samples)

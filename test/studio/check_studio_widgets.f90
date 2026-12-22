@@ -1223,13 +1223,13 @@ contains
                 call set_workspace(w,args,result,error)
                 call check('Unsupported antialiasing rejects the entire workspace edit', &
                     len(error)>0.and.w%custom_quality%spacing==2.25_rk.and.viewport_sample_count(w)==8)
-                call args%insert('samples_per_pixel',16)
+                call args%insert('samples_per_pixel',64)
                 call args%insert('adaptive',.true.)
                 call set_workspace(w,args,result,error)
                 workspace=result%objectValue('workspace')
                 call check('Assistant returns the same custom quality as the ribbon',len(error)==0.and. &
-                    workspace%stringValue('viewport_quality')=='custom'.and.workspace%intValue('samples_per_pixel')==16.and. &
-                    c%tolerance%isEnabled().and.c%spacing%text()=='3.5'.and.viewport_sample_count(w)==16)
+                    workspace%stringValue('viewport_quality')=='custom'.and.workspace%intValue('samples_per_pixel')==64.and. &
+                    c%tolerance%isEnabled().and.c%spacing%text()=='3.5'.and.viewport_sample_count(w)==64)
                 call workspace%delete()
                 call result%delete()
                 call args%delete()
@@ -1237,7 +1237,7 @@ contains
                 w%control_dragging=.true.
                 ok=viewport_sample_count(w)==1
                 w%control_dragging=.false.
-                call check('Fast navigation restores the selected antialiasing',ok.and.viewport_sample_count(w)==16)
+                call check('Fast navigation restores the selected antialiasing',ok.and.viewport_sample_count(w)==64)
                 call c%quality_slider%setValue(quality_balanced)
                 call w%widgets%ribbon_tabs%setCurrentIndex(project_ribbon_tab)
                 call QApplication_processEvents()
@@ -1759,6 +1759,9 @@ contains
                 if(ok)ok=allocated(w%display_cache%lights%shadows)
                 if(ok)ok=w%display_cache%lights%shadows%index%bytes()>0
                 call check('Enabling shadows builds the shared index for the visible model',ok)
+                if(.not.ok)error stop 'Missing shadow index'
+                call check_shadow_worker()
+                call check_viewport_capture()
                 call m%source_shadows%click()
                 call QApplication_processEvents()
                 ok=allocated(w%display_cache%lights)
@@ -1833,6 +1836,65 @@ contains
                     document_undo_stamp(w%document)==before.and.lights%environment%expression(6)=='')
             end associate
             call select_patch(box,3)
+        end subroutine
+
+        subroutine check_shadow_worker()
+            use studio_display_refinement, only: schedule_visibility,display_refinement_pending
+            integer :: i,count
+            logical :: pending,ok
+
+            ! Dispatch the same detached refit as a large scene, with a tiny
+            ! model so the test has no dependence on timing or machine RAM.
+            associate(cache=>w%display_cache%lights%shadows)
+                count=cache%index%count()
+                call cache%index%take_faces(cache%pending)
+                cache%sources%document=-1
+                cache%pending(1)%kind=0
+            end associate
+            call schedule_visibility(w)
+            pending=display_refinement_pending(w).and..not.allocated(w%display_cache%lights%shadows)
+            do i=1,500
+                call QApplication_processEvents()
+                if(.not.associated(w%display_cache%rays).and..not.w%display_cache%redraw_requested)exit
+                call QThread_msleep(5)
+            end do
+            ok=allocated(w%display_cache%lights%shadows).and..not.associated(w%display_cache%rays)
+            if(ok)then
+                associate(cache=>w%display_cache%lights%shadows)
+                    ok=cache%index%count()==count.and.cache%sources%document==w%document%document_revision.and. &
+                        .not.allocated(cache%error).and.w%display_cache%ray_bytes==0
+                end associate
+            end if
+            call check('A detached shadow build never publishes an outdated scene or its diagnostic',pending.and.ok)
+        end subroutine
+
+        subroutine check_viewport_capture()
+            use studio_live_viewport, only: save_viewport_image
+            type(QImage) :: image
+            type(QColor) :: pixel
+            character(:),allocatable :: path
+            logical :: ok
+
+            path=directory//'viewport-cache.png'
+            call w%viewport_frame%fill(QColor(241,2,239))
+            ok=save_viewport_image(w,path,240)
+            if(ok)then
+                image=QImage(path)
+                pixel=image%pixelColor(image%width()/2,image%height()/2)
+                ok=max(image%width(),image%height())==240.and.pixel%r==241.and.pixel%g==2.and.pixel%b==239
+                call image%delete()
+            end if
+            call check('The Assistant can scale a settled viewport without rendering the scene again',ok)
+            call w%surface%update()
+            ok=save_viewport_image(w,path,240)
+            if(ok)then
+                image=QImage(path)
+                pixel=image%pixelColor(image%width()/2,image%height()/2)
+                ok=pixel%r/=241.or.pixel%g/=2.or.pixel%b/=239
+                call image%delete()
+            end if
+            call check('A queued scene edit invalidates the Assistant capture before the next paint',ok)
+            call QApplication_processEvents()
         end subroutine
 
         subroutine edit_lighting()
@@ -2004,8 +2066,8 @@ contains
             integer,intent(in) :: slot
             type(QImage) :: image
             character(:),allocatable :: path
-            integer(int64) :: before,revision
-            integer :: top,raster,backup
+            integer(int64) :: before,revision,raster,backup
+            integer :: top
             logical :: ok
 
             path=directory//'material.png'
@@ -2399,9 +2461,9 @@ contains
                     scene%library%items(slot)%detail%boundary==1.and..not.m%detail_value%isVisible().and. &
                     m%detail_channel%isEnabled().and.w%columns%y()==top.and.w%window%width()==800)
                 call m%detail_property%setCurrentText('Ray depth')
-                call m%detail_channel%setCurrentText('4')
+                call m%detail_channel%setCurrentText('8')
                 call invoke_command(w,undo_patch_command)
-                call check('Ray depth is a four-way choice with independent Undo',m%detail_channel%count()==4.and. &
+                call check('Ray depth supports eight hits with independent Undo',m%detail_channel%count()==8.and. &
                     m%detail_channel%currentText()=='2'.and.scene%library%items(slot)%detail%boundary==1)
                 call m%detail_property%setCurrentText('IOR')
                 before=document_undo_stamp(w%document)

@@ -378,7 +378,9 @@ contains
         call check('Another object before the volume exit is an unsupported nested medium',buffer%unsupported_boundary)
         detail=surface_detail(ior=1.0_real64,ray_depth=1)
         ok=detail%valid().and..not.detail%active()
-        detail%ray_depth=5
+        detail%ray_depth=8
+        ok=ok.and.detail%valid()
+        detail%ray_depth=9
         ok=ok.and..not.detail%valid()
         detail=surface_detail(ior=0.99_real64)
         ok=ok.and..not.detail%valid()
@@ -523,7 +525,8 @@ contains
     end subroutine check_optics
 
     subroutine check_visibility(ut,ti)
-        use forcad_visibility, only: visibility_index,visibility_quad,visibility_hit
+        use, intrinsic :: iso_fortran_env, only: int64
+        use forcad_visibility, only: visibility_index,visibility_quad,visibility_hit,visibility_storage
         use, intrinsic :: ieee_arithmetic, only: ieee_value,ieee_quiet_nan
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
@@ -602,6 +605,21 @@ contains
         call ut%test(ti)%check(name='Refit moves an offscreen blocker beyond the old root and retains the volume face', &
             group='forcad_visibility',res=ok.and.hit%kind==3.and.hit%object==2.and.hit%face==5.and.hit%distance==one,expected=.true.)
         ti=ti+1
+        ok=scene%bytes()==visibility_storage(20_int64).and.visibility_storage(0_int64)==0
+        ok=ok.and.visibility_storage(20000000_int64)>huge(0_int32).and.visibility_storage(20000000_int64)<huge(0_int64)
+        call ut%test(ti)%check(name='Ray storage matches retained arrays and estimates large scenes with 64-bit counts', &
+            group='forcad_visibility',res=ok.and.visibility_storage(huge(0_int64))==huge(0_int64),expected=.true.)
+        ti=ti+1
+        call scene%take_faces(next)
+        ok=scene%count()==0.and..not.scene%blocked(origin,-up,far,7,zero)
+        next%kind=4
+        next(2)%cell=7
+        call scene%refit(next,valid)
+        ok=ok.and.valid.and..not.allocated(next).and..not.scene%blocked(origin,-up,far,2,zero)
+        call scene%nearest(origin,-up,far,4,zero,hit)
+        call ut%test(ti)%check(name='Recycled ray faces rebuild masks and identity without retaining the prior buffer', &
+            group='forcad_visibility',res=ok.and.hit%kind==4.and.hit%object==2.and.hit%cell==7,expected=.true.)
+        ti=ti+1
         allocate(faces(1))
         call scene%refit(faces,valid)
         ok=.not.valid.and.scene%blocked(origin,-up,far,7,zero)
@@ -611,6 +629,27 @@ contains
         call ut%test(ti)%check(name='Changed topology requires rebuild and invalid input never installs a partial tree', &
             group='forcad_visibility',res=ok.and..not.valid.and.scene%count()==0.and..not.scene%blocked(origin,-up,far,7,zero), &
             expected=.true.)
+        ti=ti+1
+
+        ! Scramble a thin plane across all three radix passes. More than
+        ! 1024 columns share sort keys, but each ray must hit its own face.
+        deallocate(faces)
+        allocate(faces(4103))
+        do i=1,size(faces)
+            faces(i)%object=mod(391*i,4103)-2051
+            faces(i)%kind=2+mod(i,3)
+            faces(i)%xyz(1,:)=[0,1,1,0]+faces(i)%object
+            faces(i)%xyz(2,:)=[0,0,1,1]
+            faces(i)%xyz(3,:)=-one
+        end do
+        call scene%build(faces,ok)
+        do i=1,scene%count()
+            origin=[mod(391*i,4103)-2051+half,half,zero]
+            call scene%nearest(origin,-up,far,ibset(0,mod(i,3)),zero,hit)
+            if(hit%kind/=2+mod(i,3).or.hit%object/=floor(origin(1)).or.hit%distance/=one)ok=.false.
+        end do
+        call ut%test(ti)%check(name='Spatial ordering preserves exact hits, masks and identity for coincident keys', &
+            group='forcad_visibility',res=ok.and.scene%count()==4103,expected=.true.)
         ti=ti+1
     end subroutine check_visibility
 
@@ -2214,7 +2253,7 @@ contains
         lamp%receivers=1
         do kind=light_rectangle,light_disk
             lamp%kind=kind
-            lamp%samples=32
+            lamp%samples=256
             lamp%width=one
             call prepare_lights([lamp],lighting%camera,one,sources,valid)
             call shade_grid_colors(grid,[2,2],lighting,rgb)
@@ -2231,7 +2270,7 @@ contains
                 group='forcad_lights',res=ok.and.valid.and.all(blocked>floor_light).and.all(blocked<rgb(:,1)),expected=.true.)
             ti=ti+1
         end do
-        lamp%samples=65
+        lamp%samples=257
         ok=.not.lamp%valid()
         lamp%samples=1
         lamp%tolerance=-one
@@ -2244,7 +2283,7 @@ contains
     end subroutine test_shadow_shading
 
     subroutine check_rgbe(ut,ti,path)
-        use, intrinsic :: iso_fortran_env, only: real32,int8
+        use, intrinsic :: iso_fortran_env, only: real32,int8,int64
         use forcad_rgbe, only: read_rgbe,valid_radiance
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
@@ -2252,7 +2291,8 @@ contains
         character(*),parameter :: lf=achar(10),header='#?RADIANCE'//lf//'FORMAT=32-bit_rle_rgbe'//lf//lf
         real(real32),allocatable :: pixels(:,:,:)
         character(:),allocatable :: error
-        integer :: unit
+        integer(int64) :: needed
+        integer :: unit,i,j,k
         logical :: ok
 
         open(newunit=unit,file=path,status='replace',action='write',access='stream',form='unformatted')
@@ -2273,6 +2313,28 @@ contains
         if(ok)ok=pixels(1,1,1)>3.and.all(pixels(:,2,1)==0)
         call ut%test(ti)%check(name='Flat RGBE honors reversed scanlines and black pixels',group='forcad_rgbe', &
             res=ok,expected=.true.)
+        ti=ti+1
+        open(newunit=unit,file=path,status='replace',action='write',access='stream',form='unformatted')
+        write(unit)header//'-Y 16 +X 8192'//lf
+        do i=1,16
+            write(unit)repeat(achar(0),4*8191),int([i,0,0,-126],int8)
+        end do
+        close(unit)
+        call read_rgbe(path,pixels,error)
+        ok=len(error)==0.and.allocated(pixels)
+        if(ok)ok=all(pixels(1,8192,:)==[(real(i,real32)+0.5_real32,i=1,16)]/64)
+        call ut%test(ti)%check(name='Wide RGBE rows cross the input buffer without losing pixels',group='forcad_rgbe', &
+            res=ok,expected=.true.)
+        ti=ti+1
+        open(newunit=unit,file=path,status='replace',action='write',access='stream',form='unformatted')
+        write(unit)header//'-Y 4096 +X 8192'//lf
+        do j=1,4096
+            write(unit)int([2,2,32,0],int8),((-1_int8,0_int8,k=1,64),-64_int8,0_int8,i=1,4)
+        end do
+        close(unit)
+        call read_rgbe(path,pixels,error,max_work_bytes=1024_int64**2,required_bytes=needed)
+        call ut%test(ti)%check(name='8K RGBE checks decoded storage against available bytes before allocating', &
+            group='forcad_rgbe',res=needed>=384_int64*1024**2.and.len(error)>0.and..not.allocated(pixels),expected=.true.)
         ti=ti+1
         open(newunit=unit,file=path,status='replace',action='write',access='stream',form='unformatted')
         write(unit)header//'-Y 1 +X 8'//lf,int([2,2,0,8,8,1,2],int8)
@@ -2357,6 +2419,7 @@ contains
         real(real64),parameter :: x(3)=[1,0,0],y(3)=[0,1,0],z(3)=[0,0,1],tol=1.0e-6_real64
         real(real64) :: direct(3),rough(3),diffuse(3)
         real(real32) :: pixels(3,128,64)
+        real(real32),allocatable :: wide(:,:,:)
         integer(int64) :: generation
         logical :: ok,small_disc
 
@@ -2431,6 +2494,25 @@ contains
         call prepare_environment(settings,cache,ok,pixels,3_int64)
         call ut%test(ti)%check(name='Invalid replacement preserves the previous environment',group='forcad_environment', &
             res=.not.ok.and.cache%generation==generation.and.cache%bytes()>0,expected=.true.)
+        ti=ti+1
+
+        allocate(wide(3,4096,2),source=0.0_real32)
+        wide(:,2048:2049,:)=4.0_real32
+        settings=environment_settings(enabled=.true.)
+        call prepare_environment(settings,cache,ok,wide,4_int64)
+        call ut%test(ti)%check(name='A full-resolution panorama retains narrow highlights in a 4096-pixel map', &
+            group='forcad_environment',res=ok.and.maxval(abs(cache%sky(x)-4))<tol,expected=.true.)
+        ti=ti+1
+        call prepare_environment(settings,cache,ok,wide,5_int64,max_work_bytes=230000_int64)
+        generation=cache%generation
+        if(ok)ok=maxval(abs(cache%sky(x)-2))<tol.and.cache%current(wide,5_int64)
+        if(ok)call prepare_environment(settings,cache,ok,wide,5_int64,max_work_bytes=0_int64)
+        call ut%test(ti)%check(name='Limited memory filters from the source once and keeps the original pixels', &
+            group='forcad_environment',res=ok.and.cache%generation==generation.and.all(wide(:,2048,1)==4),expected=.true.)
+        ti=ti+1
+        call prepare_environment(settings,cache,ok,wide,6_int64,max_work_bytes=0_int64)
+        call ut%test(ti)%check(name='Insufficient filter memory preserves the previous panorama',group='forcad_environment', &
+            res=.not.ok.and.cache%current(wide,5_int64).and.cache%generation==generation,expected=.true.)
         ti=ti+1
 
         settings%enabled=.false.

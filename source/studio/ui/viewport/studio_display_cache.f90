@@ -4,7 +4,7 @@ module studio_display_cache
     use qt, only: QThread,QTimer
     use forcad_environment, only: environment_cache
     use forcad_lights, only: prepared_lights,light_source
-    use forcad_visibility, only: visibility_index
+    use forcad_visibility, only: visibility_index,visibility_quad
     use studio_selection, only: selection_set_t
     implicit none(type,external)
     private
@@ -43,7 +43,7 @@ module studio_display_cache
 
     type :: display_view
         integer(int64) :: revisions(3)=-1_int64
-        integer :: mesh_options(3)=0,visible_count=-1,quality=0
+        integer :: mesh_options(3)=0,visible_count=-1,quality=0,point_limit=0
         real(c_double) :: tolerance=0.0_c_double
         real(c_double) :: projection(17)=0.0_c_double, clip(4)=0.0_c_double
         type(selection_set_t) :: isolation=selection_set_t()
@@ -68,14 +68,24 @@ module studio_display_cache
     type,public :: viewport_shadow_cache
         type(visibility_index) :: index
         type(visibility_sources) :: sources
+        type(visibility_quad),allocatable :: pending(:)
+        character(:),allocatable :: error
+    contains
+        procedure :: resolve => resolve_visibility
+    end type
+
+    ! Own the detached native faces until the GUI thread joins the worker.
+    type,public :: visibility_job
+        type(viewport_shadow_cache),allocatable :: shadows
     end type
 
     ! Project lights are prepared once for a camera pose, never inside a raster band.
     type,public :: viewport_light_cache
         type(environment_cache),allocatable :: environment
-        logical :: sky_failed=.false.
+        logical :: sky_failed=.false.,background=.false.
         type(viewport_shadow_cache),allocatable :: shadows
-        logical :: limited=.false.,unsupported_boundary=.false.
+        character(:),allocatable :: visibility_warning
+        logical :: unsupported_boundary=.false.
         type(light_source),allocatable :: inputs(:)
         type(prepared_lights) :: prepared
         real(c_double) :: basis(3,3)=0,center(3)=0
@@ -92,7 +102,31 @@ module studio_display_cache
         type(display_cache_rank) :: ranks(3)
         logical :: redraw_requested=.false.
         type(QTimer) :: timer,panel_scroll_timer
-        type(QThread) :: worker
+        type(QThread) :: worker,ray_worker
+        type(visibility_job),pointer :: rays=>null()
+        integer(int64) :: ray_bytes=0
         type(display_sample_batch),pointer :: batch=>null()
     end type viewport_display_cache
+contains
+
+    subroutine resolve_visibility(cache)
+        class(viewport_shadow_cache),intent(inout) :: cache
+        integer :: status
+        logical :: ok
+
+        status=0
+        if(cache%index%bytes()>0)then
+            call cache%index%refit(cache%pending,ok)
+        else
+            call cache%index%build(cache%pending,ok,status)
+        end if
+        if(ok)return
+        if(allocated(cache%pending))deallocate(cache%pending)
+        call cache%index%clear()
+        if(status/=0)then
+            cache%error='Could not allocate the ray index. Free memory or hide objects.'
+        else
+            cache%error='Invalid ray geometry. Check faces and coordinates.'
+        end if
+    end subroutine
 end module studio_display_cache

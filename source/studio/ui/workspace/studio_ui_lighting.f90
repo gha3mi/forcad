@@ -1,6 +1,6 @@
 submodule(studio_ui) studio_ui_lighting
     use qt, only: QCheckBox
-    use forcad_lights, only: light_directional,light_point,light_spot,light_rectangle,light_disk
+    use forcad_lights, only: light_directional,light_point,light_spot,light_rectangle,light_disk,max_area_samples
     use forcad_raster, only: raster_light
     use studio_scene, only: commit_studio_light
     use studio_lights, only: light_definition,light_slots,light_id,light_values,set_light_values,light_fields
@@ -668,7 +668,7 @@ contains
             call tool_field(m%source_samples)
             call m%source_samples%setFixedWidth(56)
             call m%source_samples%setAccessibleName('Shadow samples')
-            call set_status_hint(m%source_samples,'Use 1 to 64 samples per area light. More samples smooth soft shadow edges.')
+            call set_status_hint(m%source_samples,'Use 1 to 256 samples per area light. More samples smooth soft shadow edges.')
             call m%source_samples%editingFinished%connect(shadow_changed,s)
             call row%addWidget(m%source_samples)
             m%source_mask=QComboBox()
@@ -996,9 +996,9 @@ contains
             item%value%shadows=m%source_shadows%isChecked()
             if(m%source_samples%isVisible())then
                 valid=parse_parameter_number(s%widgets%interval_validator,m%source_samples%text(),samples)
-                if(valid)valid=samples>=1.and.samples<=64.and.abs(anint(samples)-samples)<=0
+                if(valid)valid=samples>=1.and.samples<=max_area_samples.and.abs(anint(samples)-samples)<=0
                 if(.not.valid)then
-                    call s%status%showMessage('Enter a whole number from 1 to 64.',4500,warning=.true.)
+                    call s%status%showMessage('Enter a whole number from 1 to 256.',4500,warning=.true.)
                     call show_material_value(m%source_samples,integer_text(item%value%samples))
                     return
                 end if

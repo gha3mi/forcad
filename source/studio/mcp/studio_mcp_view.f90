@@ -3,7 +3,8 @@ module studio_mcp_view
     use qt, only: QJsonArray, QJsonObject, QJsonValue_Array, QJsonValue_Bool, QJsonValue_Double, &
         QJsonValue_Object, QJsonValue_String, QTabWidget, qt_string
     use forcad, only: coordinate_frame,world_frame,frame_from_normal
-    use forcad_raster, only: transfer_srgb,transfer_linear
+    use forcad_lights, only: max_area_samples
+    use forcad_raster, only: transfer_srgb,transfer_linear,raster_sample_counts
     use studio_mesh_section, only: section_fixed
     use studio_viewport_mesh, only: mesh_section_position
     use studio_units, only: model_length,display_length
@@ -536,7 +537,7 @@ contains
         end if
         if(args%contains('visible'))item%value%visible=args%boolValue('visible')
         if(args%contains('shadows'))item%value%shadows=args%boolValue('shadows')
-        if(args%contains('samples'))item%value%samples=bounded_integer(args,'samples',1,64)
+        if(args%contains('samples'))item%value%samples=bounded_integer(args,'samples',1,max_area_samples)
         if(args%contains('casters'))item%value%casters=findloc(shadow_masks,args%stringValue('casters'),dim=1)-1
         if(args%contains('receivers'))item%value%receivers=findloc(shadow_masks,args%stringValue('receivers'),dim=1)-1
         if(args%contains('camera_relative'))item%frame=merge(-1,0,args%boolValue('camera_relative'))
@@ -769,11 +770,11 @@ contains
         ! Inspection must not trigger a render or attribute a previous frame to a pending edit.
         if(allocated(s%display_cache%lights))then
             associate(last=>s%display_cache%lights)
-                if(last%unsupported_boundary.or.last%limited.or.last%sky_failed)then
+                if(last%unsupported_boundary.or.allocated(last%visibility_warning).or.last%sky_failed)then
                     warnings=QJsonObject()
                     if(last%unsupported_boundary)call warnings%insert('boundary', &
                         'No unique volume exit. Check overlapping volumes or use a thin sheet.')
-                    if(last%limited)call warnings%insert('visibility','Ray index exceeds available memory. Reduce display detail.')
+                    if(allocated(last%visibility_warning))call warnings%insert('visibility',last%visibility_warning)
                     if(last%sky_failed)call warnings%insert('environment','Could not display the environment. Check the HDR image.')
                     call result%insert('last_frame_warnings',warnings)
                     call warnings%delete()
@@ -1127,8 +1128,8 @@ contains
             error='arguments.adaptive: use true or false.'
             if(.not.optional_boolean(args,'adaptive'))return
             if(args%contains('adaptive'))options%adaptive=args%boolValue('adaptive')
-            error='arguments.samples_per_pixel: choose 1, 2, 4, 8 or 16.'
-            options%samples=bounded_integer(args,'samples_per_pixel',1,16,fallback=options%samples)
+            error='arguments.samples_per_pixel: choose 1, 2, 4, 8, 16, 32 or 64.'
+            options%samples=bounded_integer(args,'samples_per_pixel',1,maxval(raster_sample_counts),fallback=options%samples)
             if(.not.options%valid())return
         end if
         error='Use Select mode for box or lasso selection.'

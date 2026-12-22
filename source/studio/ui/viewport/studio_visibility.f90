@@ -2,7 +2,8 @@
 module studio_visibility
     use, intrinsic :: iso_fortran_env, only: int64
     use forcad, only: coordinate_frame
-    use forcad_visibility, only: visibility_quad,visibility_capacity
+    use forcad_visibility, only: visibility_quad,visibility_storage
+    use studio_system_memory, only: operation_memory_budget,memory_limit_message
     use forcad_utils, only: quad_perimeter
     use studio_display_cache, only: viewport_shadow_cache,visibility_sources,shadow_patch
     use studio_state, only: studio_t,dp,studio_mesh_count,scene_patch_drawn,mesh_layer
@@ -20,6 +21,9 @@ module studio_visibility
     private
     public :: prepare_visibility
 
+    ! Keep short builds synchronous to avoid a second frame on small models.
+    integer,parameter :: background_faces=250000
+
     type :: mesh_block
         integer :: id,part,lower(3),upper(3)
         logical :: moving
@@ -28,50 +32,102 @@ module studio_visibility
 
 contains
 
-    subroutine prepare_visibility(s,cache,ok)
+    subroutine prepare_visibility(s,cache,ok,warning,max_bytes,background)
         type(studio_t),intent(in) :: s
         type(viewport_shadow_cache),intent(inout) :: cache
         logical,intent(out) :: ok
+        character(:),allocatable,optional,intent(out) :: warning
+        integer(int64),optional,intent(in) :: max_bytes
+        logical,optional,intent(in) :: background
         type(visibility_sources) :: sources
         type(visibility_quad),allocatable :: quads(:)
         type(mesh_block),allocatable :: blocks(:)
-        integer(int64) :: total
+        integer(int64) :: total,needed,budget
         integer :: i,used,status
-        logical :: moving
+        logical :: moving,recycle,defer
 
+        ok=.false.
+        defer=.false.
+        if(present(background))defer=background
+        if(defer.and.associated(s%display_cache%rays))return
         moving=transform_drag_matches(s)
         call visible_sources(s,moving,sources)
-        ok=unchanged(cache%sources,sources)
-        if(ok)return
+        ! Recheck the source key even after a worker completion. A project
+        ! change or geometry edit may have overtaken the detached build.
+        if(unchanged(cache%sources,sources))then
+            call result()
+            return
+        end if
+        if(allocated(cache%error))deallocate(cache%error)
 
         total=0
         do i=1,sources%count
             call patch_size(sources%patches(i),total)
+            if(total>=huge(0))exit
         end do
-        if(total<=visibility_capacity)call visible_blocks(s,sources,moving,blocks,total)
-        if(total<=visibility_capacity)then
+        if(total<huge(0))call visible_blocks(s,sources,moving,blocks,total)
+        needed=visibility_storage(total)
+        if(needed==huge(needed))then
+            call reject('Too many quads for the ray index. Hide objects or reduce detail.')
+            return
+        end if
+
+        ! Camera motion reuses the whole index above. With a matching face count
+        ! a geometry edit rewrites its native storage without a second face array.
+        recycle=total>0.and.cache%index%count()==total
+        if(.not.recycle)call cache%index%clear()
+        if(present(max_bytes))then
+            budget=max_bytes
+        else if(recycle.or.total==0)then
+            budget=needed
+        else
+            budget=operation_memory_budget()
+        end if
+        if(needed>budget)then
+            call reject(memory_limit_message('Ray index',needed,budget)//' Hide objects or reduce detail.')
+            return
+        end if
+        if(recycle)then
+            call cache%index%take_faces(quads)
+        else
             allocate(quads(total),stat=status)
-            if(status==0)then
-                used=0
-                do i=1,sources%count
-                    call add_patch(s,sources%patches(i),moving,quads,used)
-                end do
-                do i=1,size(blocks)
-                    call add_mesh(s,blocks(i),quads,used)
-                end do
-                if(used==total)then
-                    ! Core checks face identities and only refits unchanged topology.
-                    if(cache%index%count()==used)call cache%index%refit(quads,ok)
-                    if(.not.ok)call cache%index%build(quads,ok)
-                end if
+            if(status/=0)then
+                call reject('Could not allocate ray geometry. Free memory or hide objects.')
+                return
             end if
         end if
-        if(.not.ok)then
-            call cache%index%clear()
-            cache%sources=visibility_sources()
+        used=0
+        do i=1,sources%count
+            call add_patch(s,sources%patches(i),moving,quads,used)
+        end do
+        do i=1,size(blocks)
+            call add_mesh(s,blocks(i),quads,used)
+        end do
+        if(used/=total)then
+            call reject('The ray face count does not match the visible geometry.')
             return
         end if
         cache%sources=sources
+        call move_alloc(quads,cache%pending)
+        ! A live drag has no reusable source key. Deferring it would schedule
+        ! another build on every completion, even without mouse input.
+        if(defer.and.total>=background_faces.and..not.sources%live)return
+        call cache%resolve()
+        call result()
+    contains
+        subroutine result()
+            ok=.not.allocated(cache%error)
+            if(ok)return
+            if(present(warning))call move_alloc(cache%error,warning)
+            cache%sources=visibility_sources()
+        end subroutine
+
+        subroutine reject(message)
+            character(*),intent(in) :: message
+            call cache%index%clear()
+            cache%sources=visibility_sources()
+            if(present(warning))warning=message
+        end subroutine
     end subroutine
 
     logical function unchanged(a,b) result(same)
@@ -248,6 +304,7 @@ contains
             if(.not.p%casts(side))cycle
             call patch_layout(p,side,extent,base,step)
             total=total+product(int(extent,int64))
+            if(total>=huge(0))return
         end do
     end subroutine
 
@@ -295,6 +352,7 @@ contains
                     associate(q=>quads(used))
                         q%kind=p%kind
                         q%object=p%variant
+                        q%part=0
                         q%face=side
                         q%cell=1+i+j*extent(1)
                         q%xyz=points(:,node+offsets)
@@ -359,10 +417,11 @@ contains
                             do side=1,6
                                 call mesh_boundary_cells(piece%samples,b%lower,b%upper,side,base,step,extent)
                                 total=total+product(int(extent,int64))
+                                if(total>=huge(0))return
                             end do
                         end if
                     end if
-                    if(total>visibility_capacity)return
+                    if(total>=huge(0))return
                 end associate
             end do
         end do
@@ -407,6 +466,7 @@ contains
             associate(q=>quads(used),points=>s%document%meshes(b%id)%parts(b%part)%points)
                 q%face=face
                 q%cell=cell
+                if(size(points,2)==2)q%xyz(3,:)=0
                 q%xyz(:size(points,2),:)=transpose(points(corners,:))
                 if(b%moving)call move_quad(s,q)
             end associate

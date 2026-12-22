@@ -2,7 +2,7 @@
 ! Links use persistent project IDs. Resolved values stay out of the rendering loop.
 module studio_materials
     use, intrinsic :: iso_fortran_env, only: int64,file_storage_size,dp=>real64
-    use forcad_texture, only: surface_detail,same_detail
+    use forcad_texture, only: surface_detail,same_detail,max_ray_depth
     use forcad_raster, only: raster_light,raster_mapping,raster_texture,projection_uv,projection_uvw,projection_lengths
     use forcad, only: rk
     use forcad_parameters, only: field_input,valid_field_name,sample_field,field_references,rewrite_field
@@ -329,7 +329,7 @@ contains
         if(edit%boundary/=-1)next%boundary=edit%boundary
         if(edit%ray_depth/=-1)next%ray_depth=edit%ray_depth
         if(next%boundary<0.or.next%boundary>1)error='Choose a thin sheet or a closed volume.'
-        if(next%ray_depth<1.or.next%ray_depth>4)error='Choose a ray depth from 1 to 4.'
+        if(next%ray_depth<1.or.next%ray_depth>max_ray_depth)error='Choose a ray depth from 1 to '//integer_text(max_ray_depth)//'.'
         if(.not.valid_channel(15,next%ior))error='Use a refractive index from 1 to 4.'
         if(.not.valid_channel(distance_channel,next%absorption_distance))error='Use an absorption distance from 0 to 1e12.'
         if(.not.next%valid())return

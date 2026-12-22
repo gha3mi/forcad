@@ -129,7 +129,7 @@ For a pattern that moves across joins, select the multipatch, choose **Planar** 
 
 A shared projection prevents the pattern from restarting at each patch. **Box** and **Triplanar** can still change across a crease. Check the placement hint for possible seams. Switching to **Surface UV** resets the frame.
 
-Use images you have permission to share. Studio accepts opaque PNG and JPEG files up to 64 MiB, 8,192 pixels per axis and 16,777,216 pixels total. The project reserves space for up to 1,024 image IDs and 256 MiB including filtering levels. Clearing the last link lets Studio compress the image in memory. Its ID and storage reservation stay available for Undo until the project closes. [Saving](../how-to/save-project.html) embeds only images still linked to materials.
+Use images you have permission to share. Studio accepts opaque PNG and JPEG files up to 64 MiB and 8,192 pixels per axis. The decoded images and their smaller filtering levels share a budget based on available memory. For example, a 4,096 × 4,096 image needs about 85 MiB including filtering levels. Clearing the last link lets Studio compress the image in memory. Its ID and storage reservation stay available for Undo until the project closes. [Saving](../how-to/save-project.html) embeds only images still linked to materials.
 
 ### Generate a texture from a formula
 
@@ -191,7 +191,7 @@ Select a shaded surface or volume with a [named material](#share-a-material) and
 
 Both **Reflection** and **Transmission** start at 0%. Studio mixes reflection first. With 20% reflection and 50% transmission, 40% of the light goes through the glass calculation, which can reflect some of it again.
 
-**Ray depth** limits scene hits after the first visible face to 1–4 (default 2). Increase it for reflections within reflections. More hits take longer. Inside a closed volume, Studio allows up to four boundary crossings per level of ray depth to handle total internal reflection. If a ray encounters another object before it exits, reaches the internal limit, cannot find an exit or meets an ambiguous boundary, Studio warns and uses local shading. Use a thin sheet for an open surface.
+**Ray depth** limits scene hits after the first visible face to 1–8 (default 2). Increase it for reflections within reflections. More hits take longer. Inside a closed volume, Studio allows up to four boundary crossings per level of ray depth to handle total internal reflection. If a ray encounters another object before it exits, reaches the internal limit, cannot find an exit or meets an ambiguous boundary, Studio warns and uses local shading. Use a thin sheet for an open surface.
 
 ### Adjust project lighting
 
@@ -219,11 +219,13 @@ To drive the width of a rectangle light, create a length parameter named `Span` 
 
 In **View → Lighting → Sources**, select a light, choose **Shadows** and check **Enabled**. Only this light is blocked. Other lights and the fill can still illuminate the shadow. Shadows are off for new lights.
 
-- For sharp shadows, use a directional, point or spot light. For softer edges, increase **Size** on a rectangle or disk. Increase **Samples** under **Shadows** to smooth stepped edges. The range is 1–64. More samples take longer to draw.
+- For sharp shadows, use a directional, point or spot light. For softer edges, increase **Size** on a rectangle or disk. Increase **Samples** under **Shadows** to smooth stepped edges. The range is 1–256. More samples take longer to draw.
 - **Cast by** chooses which objects block the light. **Receive on** chooses where shadows appear. Select surfaces, volumes, meshes or a combination. Only filled mesh faces participate. A translucent face blocks light like an opaque one. Fully transparent faces do not block light.
 - Leave **Tolerance** at zero for automatic handling of surface precision. A positive offset in model units ignores very close intersections. Too large a value can separate shadows from their objects. Use an expression such as `=Span/100000` to scale the offset with the model.
 
-Shadows use the model’s display quads, including objects outside the view. Mesh shading samples the center of each filled cell face. Mesh lines and selection marks keep their colors. The visibility index has a 512 MiB budget including temporary faces for updates. If the scene exceeds it, Studio shows a warning and draws without shadows. Hide objects or reduce display detail to try again.
+Shadows use the model’s display quads, including objects outside the view. Mesh shading samples the center of each filled cell face. Mesh lines and selection marks keep their colors. Shadows, reflections and transmission share an index of these quads. Studio reuses it when the camera moves.
+
+Studio budgets a quarter of available memory for a new index. If the operating system cannot report available memory, Studio uses 256 MiB. If the index exceeds the budget, the viewport draws without the ray effects and reports the required and budgeted sizes. Hide unused objects or reduce display detail. Reducing ray depth alone keeps the same index.
 
 ### Light the model with a sky
 
@@ -237,7 +239,7 @@ Use [perspective](#set-the-camera-lens) to see the panorama. In orthographic vie
 
 For a procedural sun, check **Sun**, set **Sun direction** toward the sun in world coordinates before rotation, then set **Sun disc** diameter in degrees and radiance. Check **External sun** if a separate source already provides sunlight. The disc stays visible without lighting the scene twice.
 
-HDR files must use `FORMAT=32-bit_rle_rgbe` with Y then X resolution. Limits are 64 MiB per file, 8,192 pixels per axis and 8,388,608 pixels in total. The map replaces the procedural sky and sun. Importing another map replaces the previous one. **Remove HDR map** deletes it from the project.
+HDR files must use `FORMAT=32-bit_rle_rgbe` with Y then X resolution. Studio reads scanlines in batches, checks the decoded size against available memory and preserves the imported resolution. It can use a smaller working map for lighting when memory is limited. The map replaces the procedural sky and sun. Importing another map replaces the previous one. **Remove HDR map** deletes it from the project.
 
 Saving a project embeds the decoded HDR pixels without the source path or header metadata. A whole-project import brings in the evaluated sky and its panorama only when the destination has no environment. Copying individual objects leaves the destination lighting unchanged.
 
@@ -282,9 +284,9 @@ On the **View** tab, click the current preset under **Quality** (for example **B
 | Setting | Effect |
 | --- | --- |
 | **Spacing** | Target spacing in pixels for the base surface and volume display grids. Smaller values retain more detail on distant patches. |
-| **Adaptive** | Refine curved geometry as it grows on screen. Switch this off to use the base samples. |
+| **Adaptive** | Refine curved geometry as it grows on screen. Custom can refine beyond Presentation, subject to viewport size and available memory. Switch this off to use the base samples. |
 | **Tolerance** | Target screen error in pixels for adaptive refinement. Smaller values make close-ups smoother. |
-| **AA** (antialiasing) | Use 1×, 2×, 4×, 8× or 16× samples per pixel on shaded faces and meshes. Higher settings take longer to draw. |
+| **AA** (antialiasing) | Use 1×, 2×, 4×, 8×, 16×, 32× or 64× samples per pixel on shaded faces and meshes. Higher settings take longer to draw. |
 
 ForCAD Studio remembers these settings when launched without arguments. Command-line captures start at **Balanced**. Display settings leave the geometry, mesh cells and picking unchanged.
 
