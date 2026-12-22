@@ -22,7 +22,9 @@ module forcad_visibility
 
     type :: bounds_node
         real(dp) :: lo(3)=0,hi(3)=0
-        integer :: first=0,last=0,child=0,mask=0
+        ! Leaves address a face range. Interior nodes address two children
+        ! and cache the longest axis for front-to-back traversal.
+        integer :: first=0,last=0,axis=0,mask=0
     end type
 
     integer,parameter :: face_bytes=storage_size(visibility_quad())/8,node_bytes=storage_size(bounds_node())/8
@@ -268,7 +270,8 @@ contains
         type(visibility_quad),allocatable,intent(inout) :: quads(:)
         logical,intent(out) :: ok
         integer,intent(out),optional :: allocation_status
-        integer :: n,status
+        integer :: n,status,leaf,first_leaf
+        real(dp) :: lo(3),span(3)
         logical :: valid
 
         call self%clear()
@@ -281,7 +284,7 @@ contains
         if(n>0)then
             allocate(self%order(n),stat=status)
             valid=.false.
-            if(status==0)call spatial_order(quads,self%order,valid,status)
+            if(status==0)call spatial_order(quads,self%order,lo,span,valid,status)
             if(valid)allocate(self%nodes(node_capacity(int(n,int64))),stat=status)
             if(.not.valid.or.status/=0)then
                 if(present(allocation_status))allocation_status=status
@@ -291,8 +294,12 @@ contains
         end if
         call move_alloc(quads,self%faces)
         if(n>0)then
-            self%used=1
-            call split_node(self,1,1,n)
+            self%used=size(self%nodes)
+            ! All parents precede their children, so reverse refit stays linear.
+            first_leaf=1+self%used/2
+            leaf=first_leaf
+            call build_leaves(self,1,n,leaf,lo,span)
+            call link_nodes(self%nodes,first_leaf,self%used,1)
             self%scale=maxval(self%nodes(1)%hi-self%nodes(1)%lo)
         end if
         ok=.true.
@@ -330,13 +337,23 @@ contains
         key=iand(ior(key,shiftl(key,2)),int(z'09249249'))
     end function
 
-    subroutine spatial_order(faces,order,ok,status)
+    pure integer function spatial_key(q,lo,span) result(code)
+        type(visibility_quad),intent(in) :: q
+        real(dp),intent(in) :: lo(3),span(3)
+        integer :: xyz(3)
+
+        xyz=min(1023,int(((sum(q%xyz,dim=2)-lo)/span)*1024))
+        code=ior(ior(spread_bits(xyz(1)),shiftl(spread_bits(xyz(2)),1)),shiftl(spread_bits(xyz(3)),2))
+    end function
+
+    subroutine spatial_order(faces,order,lo,span,ok,status)
+        real(dp),intent(out) :: lo(3),span(3)
         type(visibility_quad),intent(in) :: faces(:)
         integer,intent(out) :: order(:),status
         logical,intent(out) :: ok
         integer(int64),allocatable :: keys(:),work(:)
-        real(dp) :: lo(3),hi(3),span(3),center(3)
-        integer :: i,n,xyz(3),code
+        real(dp) :: hi(3),center(3)
+        integer :: i,n,code
 
         n=size(faces)
         ok=.false.
@@ -349,6 +366,7 @@ contains
             lo=min(lo,center)
             hi=max(hi,center)
         end do
+        span=max(hi-lo,tiny(1.0_dp))
         if(n<=leaf_limit.or.all(hi==lo))then
             do i=1,n
                 order(i)=i
@@ -361,11 +379,8 @@ contains
         allocate(keys(n),stat=status)
         if(status==0)allocate(work(n),stat=status)
         if(status/=0)return
-        span=max(hi-lo,tiny(1.0_dp))
         do i=1,n
-            center=sum(faces(i)%xyz,dim=2)
-            xyz=min(1023,int(((center-lo)/span)*1024))
-            code=ior(ior(spread_bits(xyz(1)),shiftl(spread_bits(xyz(2)),1)),shiftl(spread_bits(xyz(3)),2))
+            code=spatial_key(faces(i),lo,span)
             keys(i)=ior(shiftl(int(code,int64),32),int(i,int64))
         end do
         call radix_pass(keys,work,32)
@@ -408,27 +423,68 @@ contains
         parent%lo=min(left%lo,right%lo)
         parent%hi=max(left%hi,right%hi)
         parent%mask=ior(left%mask,right%mask)
+        parent%axis=maxloc(parent%hi-parent%lo,dim=1)
     end subroutine
 
-    recursive subroutine split_node(self,index,first,last)
+    recursive subroutine build_leaves(self,first,last,leaf,lo,span)
         class(visibility_index),intent(inout) :: self
-        integer,intent(in) :: index,first,last
-        integer :: child,middle
+        integer,intent(in) :: first,last
+        integer,intent(inout) :: leaf
+        real(dp),intent(in) :: lo(3),span(3)
+        integer :: middle
 
-        associate(node=>self%nodes(index))
+        if(last-first>=leaf_limit)then
+            middle=first+(last-first+1)/2
+            call build_leaves(self,first,middle-1,leaf,lo,span)
+            call build_leaves(self,middle,last,leaf,lo,span)
+            return
+        end if
+        associate(node=>self%nodes(leaf))
             node%first=first
             node%last=last
-            if(last-first<leaf_limit)then
-                call enclose(node,self%faces,self%order)
-                return
-            end if
-            child=self%used+1
-            self%used=self%used+2
-            node%child=child
-            middle=first+(last-first+1)/2
-            call split_node(self,child,first,middle-1)
-            call split_node(self,child+1,middle,last)
-            call combine_bounds(node,self%nodes(child),self%nodes(child+1))
+            call enclose(node,self%faces,self%order)
+            ! The leaf axis field is scratch until linked. Recompute just one
+            ! key per leaf so the radix buffers can be released before allocation.
+            node%axis=spatial_key(self%faces(self%order(first)),lo,span)
+        end associate
+        leaf=leaf+1
+    end subroutine
+
+    recursive subroutine link_nodes(nodes,first,last,index)
+        type(bounds_node),intent(inout) :: nodes(:)
+        integer,intent(in) :: first,last,index
+        integer :: middle,low,high,bit,left,right
+
+        if(first==last)then
+            nodes(index)%axis=0
+            return
+        end if
+        ! A split at the highest differing Morton bit separates spatial cells.
+        ! If all keys tie, split by count to keep the depth bounded.
+        middle=first+(last-first+1)/2
+        if(nodes(first)%axis/=nodes(last)%axis)then
+            bit=bit_size(0)-1-leadz(ieor(nodes(first)%axis,nodes(last)%axis))
+            low=first
+            high=last
+            do while(low+1<high)
+                if(btest(nodes(middle)%axis,bit))then
+                    high=middle
+                else
+                    low=middle
+                end if
+                middle=low+(high-low)/2
+            end do
+            middle=high
+        end if
+        ! A subtree with m leaves occupies m-1 consecutive interior slots.
+        left=merge(first,index+1,middle-first==1)
+        right=merge(last,index+(middle-first),middle==last)
+        call link_nodes(nodes,first,middle-1,left)
+        call link_nodes(nodes,middle,last,right)
+        associate(node=>nodes(index))
+            node%first=left
+            node%last=right
+            call combine_bounds(node,nodes(left),nodes(right))
         end associate
     end subroutine
 
@@ -462,9 +518,9 @@ contains
         end if
         do i=self%used,1,-1
             associate(node=>self%nodes(i))
-                child=node%child
-                if(child>0)then
-                    call combine_bounds(node,self%nodes(child),self%nodes(child+1))
+                child=node%first
+                if(node%axis>0)then
+                    call combine_bounds(node,self%nodes(child),self%nodes(node%last))
                 else if(recycled)then
                     call enclose(node,quads,self%order)
                 else
@@ -560,10 +616,12 @@ contains
         integer,intent(in) :: mask
         logical,intent(out) :: blocked
         type(visibility_hit),optional,intent(out) :: hit
-        ! Three levels more than halve the range (3/4)**3 < 1/2.
-        integer :: stack(3*bit_size(0)),n,i,j,k,x,y,z,child
+        ! At most 30 distinct interleaved bits, then balanced splits of tied keys.
+        integer :: stack(30+bit_size(0)),n,i,j,k,x,y,z,child
         real(dp) :: inverse(3),start,finish,a,b,tol,roundoff,depth,uv(2),p(3,4),scale
-        logical :: found
+        real(dp) :: near(3),far(3)
+        real(dp),parameter :: margin=256*epsilon(1.0_dp)
+        logical :: found,parallel,negative(3)
 
         blocked=.false.
         if(self%used==0.or..not.allocated(self%faces).or.iand(mask,7)==0)return
@@ -584,6 +642,8 @@ contains
         if(limit<=roundoff)return
         start=max(roundoff,tolerance)
         finish=limit
+        parallel=any(inverse==0)
+        negative=inverse<0
         n=1
         stack(1)=1
         search: do while(n>0)
@@ -591,27 +651,27 @@ contains
             n=n-1
             associate(node=>self%nodes(i))
                 if(iand(node%mask,mask)==0)cycle search
-                a=start
-                b=finish
-                do k=1,3
-                    if(inverse(k)>0)then
-                        a=max(a,(node%lo(k)-origin(k))*inverse(k))
-                        b=min(b,(node%hi(k)-origin(k))*inverse(k))
-                    else if(inverse(k)<0)then
-                        a=max(a,(node%hi(k)-origin(k))*inverse(k))
-                        b=min(b,(node%lo(k)-origin(k))*inverse(k))
-                    else if(origin(k)<node%lo(k).or.origin(k)>node%hi(k))then
-                        cycle search
-                    end if
-                    if(a>b)cycle search
-                end do
-                child=node%child
-                if(child/=0)then
-                    k=maxloc(node%hi-node%lo,dim=1)
+                ! Test all three slabs with the same signs for the entire ray.
+                near=(merge(node%hi,node%lo,negative)-origin)*inverse
+                far=(merge(node%lo,node%hi,negative)-origin)*inverse
+                if(parallel)then
+                    do k=1,3
+                        if(inverse(k)/=0)cycle
+                        if(origin(k)<node%lo(k).or.origin(k)>node%hi(k))cycle search
+                        near(k)=start
+                        far(k)=finish
+                    end do
+                end if
+                a=max(start,near(1),near(2),near(3))
+                b=min(finish,far(1),far(2),far(3))
+                if(a>b)cycle search
+                child=node%first
+                if(node%axis/=0)then
+                    k=node%axis
                     if(ray(k)>=0)then
-                        stack(n+1:n+2)=[child+1,child]
+                        stack(n+1:n+2)=[node%last,child]
                     else
-                        stack(n+1:n+2)=[child,child+1]
+                        stack(n+1:n+2)=[child,node%last]
                     end if
                     n=n+2
                     cycle search
@@ -623,8 +683,16 @@ contains
                         ! Negative ray distance lets the shared solver select the
                         ! first root beyond the surface, even on a folded quad.
                         p(3,:)=(origin(z)-q%xyz(z,:))*inverse(z)
+                        ! A bilinear patch lies inside its projected corner bounds.
+                        ! Leave room for the solver's edge tolerance on both parameters.
                         p(1,:)=q%xyz(x,:)-origin(x)+ray(x)*p(3,:)
+                        a=minval(p(1,:))
+                        b=maxval(p(1,:))
+                        if(a>margin*abs(b).or.b< -margin*abs(a))cycle
                         p(2,:)=q%xyz(y,:)-origin(y)+ray(y)*p(3,:)
+                        a=minval(p(2,:))
+                        b=maxval(p(2,:))
+                        if(a>margin*abs(b).or.b< -margin*abs(a))cycle
                         scale=maxval(abs(p))
                         tol=tolerance+max(roundoff,32*epsilon(1.0_dp)*min(self%scale,scale))
                         if(tol>=finish)cycle

@@ -13,7 +13,7 @@ module studio_display_refinement
     use studio_system_memory, only: operation_memory_budget
     use studio_single_patch, only: copy_single_patch_geometry,single_patch_revision
     use studio_forcad, only: rk,sample_display_grid
-    use studio_viewport_camera, only: viewport_camera,prepare_camera,viewport_zoom_active,viewport_box_visible
+    use studio_viewport_camera, only: viewport_thread_count,viewport_camera,prepare_camera,viewport_zoom_active,viewport_box_visible
     use forcad_camera, only: projection_weight
     use studio_viewport_mesh, only: mesh_covered_patches
     implicit none(type,external)
@@ -24,7 +24,7 @@ module studio_display_refinement
     public :: display_refinement_pending,display_grid_current,watch_panel_scroll,refined_frame_ready
 
     integer,parameter :: settle_ms=90,worker_poll_ms=24,assessment_yield_ms=4,panel_scroll_idle_ms=160
-    integer,parameter :: batch_point_budget=32768
+    integer,parameter :: batch_point_budget=131072,assessment_count=64
     real(dp),parameter :: minimum_adaptive_zoom=1.05_dp
 
 contains
@@ -247,9 +247,9 @@ contains
         end select
     end subroutine
 
-    subroutine collect_visibility(s,discard)
+    subroutine collect_visibility(s,discard,coalesce)
         type(studio_t),intent(inout) :: s
-        logical,optional,intent(in) :: discard
+        logical,optional,intent(in) :: discard,coalesce
         logical :: publish
 
         associate(cache=>s%display_cache)
@@ -263,7 +263,14 @@ contains
             if(publish)call move_alloc(cache%rays%shadows,cache%lights%shadows)
             deallocate(cache%rays)
             cache%ray_bytes=0
-            if(publish)call queue_refined_frame(s)
+            ! Repainting partially refined grids would immediately rebuild the
+            ! ray index for geometry that the next batch is about to replace.
+            ! A synchronous capture or a paused view still needs its frame now.
+            if(.not.publish)return
+            if(present(coalesce))then
+                if(coalesce.and.cache%dirty)return
+            end if
+            call queue_refined_frame(s)
         end associate
     end subroutine
 
@@ -296,7 +303,7 @@ contains
             if(s%display_cache%ray_worker%isRunning())then
                 call s%display_cache%timer%start(worker_poll_ms)
             else
-                call collect_visibility(s)
+                call collect_visibility(s,coalesce=refinement_available(s).and..not.refinement_paused(s))
             end if
         end if
         if(panel_scrolling(s))then
@@ -363,18 +370,72 @@ contains
         scale=scale/projection_weight(camera,front)
     end function
 
+    subroutine assess_range(s,camera,rank,covered,first,count,through,eligible)
+        ! Group independent error measurements into a bounded slice. The UI
+        ! owns the cache and job order. Workers only read immutable grids.
+        type(studio_t),intent(inout) :: s
+        type(viewport_camera),intent(in) :: camera
+        integer,intent(in) :: rank,first,count
+        logical,intent(in) :: covered(:)
+        integer,intent(out) :: through
+        logical,intent(out) :: eligible(:)
+        integer :: pending(assessment_count),n,id,i,threads
+        integer(int64) :: revision,points
+
+        n=0
+        points=0
+        through=first-1
+        eligible=.false.
+        associate(cache=>s%display_cache)
+            do id=first,first+min(count-first,size(eligible)-1)
+                through=id
+                if(covered(id).or..not.scene_patch_drawn(s,rank,id))cycle
+                associate(patch=>s%document%scene%catalog(rank)%entries(id)%patch,entry=>cache%ranks(rank)%entries(id))
+                    if(rank==1.and.patch%degree(1)<2.and.patch%control_counts(1)<=2)cycle
+                    if(any(patch%sample_counts(:rank)<2))cycle
+                    if(.not.viewport_box_visible(camera,patch%controls,cache%view%clip))cycle
+                    eligible(id-first+1)=.true.
+                    revision=single_patch_revision(rank,id,catalog=s%document%patches)
+                    if(entry%revision==revision.and.all(entry%base==patch%sample_counts))cycle
+                    cache%grid_bytes=cache%grid_bytes-grid_bytes(entry)
+                    entry=display_cache_entry()
+                    entry%revision=revision
+                    entry%base=patch%sample_counts
+                    entry%counts=entry%base
+                    entry%needs_pilot=any(entry%base(:rank)==2)
+                    n=n+1
+                    pending(n)=id
+                    points=points+size(patch%points,2,kind=int64)
+                    if(points>=batch_point_budget)exit
+                end associate
+            end do
+        end associate
+        if(n==0)return
+        threads=viewport_thread_count(n,2)
+        !$omp parallel do default(none) if(threads>1.and.points>=4096) num_threads(threads) schedule(dynamic,1) &
+        !$omp shared(s,rank,pending,n) private(id)
+        do i=1,n
+            id=pending(i)
+            associate(patch=>s%document%scene%catalog(rank)%entries(id)%patch,entry=>s%display_cache%ranks(rank)%entries(id))
+                entry%error=display_sampling_error(patch%points,entry%base,rank)
+            end associate
+        end do
+        !$omp end parallel do
+    end subroutine assess_range
+
     subroutine schedule_samples(s,camera,deferred)
         type(studio_t),intent(inout),target :: s
         type(viewport_camera),intent(in) :: camera
         logical,intent(out) :: deferred
-        integer :: rank,id,count,grid,first,counts(3),scanned
+        integer :: rank,id,count,grid,first,counts(3),range_start,through
+        logical :: eligible(assessment_count)
         real(dp) :: points,patch_points
-        integer(int64) :: revision,started,now,rate
+        integer(int64) :: started,now,rate
         type(display_cache_entry),allocatable :: resized(:)
         logical,allocatable :: covered(:,:)
 
         points=0.0_dp
-        scanned=0
+        range_start=0
         deferred=.false.
         call mesh_covered_patches(s,covered)
         call system_clock(started,rate)
@@ -412,33 +473,23 @@ contains
                         end do
                         call move_alloc(resized,list%entries)
                     end if
+                    through=first-1
                     do id=first,count
                         cache%next_rank=rank
                         cache%next_variant=id
-                        if(scanned>0)then
-                            call system_clock(now)
-                            if(now-started>=assessment_yield_ms*real(rate,dp)/1000.0_dp)then
-                                deferred=.true.
-                                exit scan
+                        if(id>through)then
+                            if(range_start>0)then
+                                call system_clock(now)
+                                if(now-started>=assessment_yield_ms*real(rate,dp)/1000.0_dp)then
+                                    deferred=.true.
+                                    exit scan
+                                end if
                             end if
+                            range_start=id
+                            call assess_range(s,camera,rank,covered(:,rank),range_start,count,through,eligible)
                         end if
-                        scanned=scanned+1
-                        if(.not.scene_patch_drawn(s,rank,id))cycle
-                        if(covered(id,rank))cycle
+                        if(.not.eligible(id-range_start+1))cycle
                         associate(patch=>s%document%scene%catalog(rank)%entries(id)%patch,entry=>list%entries(id))
-                            if(rank==1.and.patch%degree(1)<2.and.patch%control_counts(1)<=2)cycle
-                            if(any(patch%sample_counts(:rank)<2))cycle
-                            if(.not.viewport_box_visible(camera,patch%controls,cache%view%clip))cycle
-                            revision=single_patch_revision(rank,id,catalog=s%document%patches)
-                            if(entry%revision/=revision.or.any(entry%base/=patch%sample_counts))then
-                                cache%grid_bytes=cache%grid_bytes-grid_bytes(entry)
-                                entry=display_cache_entry()
-                                entry%revision=revision
-                                entry%base=patch%sample_counts
-                                entry%counts=entry%base
-                                entry%error=display_sampling_error(patch%points,entry%base,rank)
-                                entry%needs_pilot=any(entry%base(:rank)==2)
-                            end if
                             if(entry%needs_pilot)then
                                 counts=1
                                 counts(:rank)=max(5,min(9,entry%base(:rank)))
@@ -504,7 +555,12 @@ contains
         select type(s=>data)
         type is(studio_t)
             if(s%display_cache%timer%isNull())return
-            if(.not.s%display_cache%timer%isActive())call s%display_cache%timer%start(0)
+            ! A completed sample should not wait for the ray worker's fallback
+            ! poll. Preserve the input and scrolling debounce timers.
+            if(s%display_cache%timer%isActive())then
+                if(s%display_cache%timer%interval()/=worker_poll_ms)return
+            end if
+            call s%display_cache%timer%start(0)
         end select
     end subroutine on_samples_finished
 

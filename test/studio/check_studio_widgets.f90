@@ -4571,7 +4571,8 @@ contains
     subroutine check_refinement_batches(ut, ti)
         type(unit_tests), intent(inout) :: ut
         integer, intent(inout) :: ti
-        integer, parameter :: n = 41
+        ! Cover multiple assessment ranges as well as asynchronous sampling batches.
+        integer, parameter :: n = 137
         type(studio_t), target :: studio
         type(studio_native_patch) :: members(n)
         type(nurbs_curve) :: curve

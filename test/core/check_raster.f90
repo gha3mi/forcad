@@ -651,6 +651,29 @@ contains
         call ut%test(ti)%check(name='Spatial ordering preserves exact hits, masks and identity for coincident keys', &
             group='forcad_visibility',res=ok.and.scene%count()==4103,expected=.true.)
         ti=ti+1
+
+        ! All keys tie. Traverse the tree from the far end of the sorted range.
+        allocate(faces(17))
+        do i=1,size(faces)
+            faces(i)%object=i
+            faces(i)%xyz(1,:)=[0,1,1,0]
+            faces(i)%xyz(2,:)=[0,0,1,1]
+            faces(i)%xyz(3,:)=one
+        end do
+        next=faces
+        call scene%build(faces,valid)
+        origin=[one,half,zero]
+        ray=[-0.6_real64,zero,0.8_real64]
+        call scene%nearest(origin,ray,far,1,zero,hit)
+        ok=valid.and.hit%ambiguous.and.abs(hit%distance-1.25_real64)<1.0e-12_real64.and. &
+            .not.scene%blocked(origin,ray,one,1,zero)
+        next(17)%xyz(3,:)=half
+        call scene%refit(next,valid)
+        call scene%nearest(origin,ray,one,1,zero,hit)
+        call ut%test(ti)%check(name='Coincident leaves report ambiguity and refit exposes the nearest oblique crossing', &
+            group='forcad_visibility',res=ok.and.valid.and.hit%object==17.and..not.hit%ambiguous.and. &
+            abs(hit%distance-0.625_real64)<1.0e-12_real64,expected=.true.)
+        ti=ti+1
     end subroutine check_visibility
 
     subroutine check_ray_optics(ut,ti)

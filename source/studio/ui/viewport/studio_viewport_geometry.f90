@@ -395,7 +395,14 @@ contains
                     transparent(transparent_count)=primitive
                 end do
             end do
-            if(transparent_count>0)call sort_depth_indices(quads%depth,transparent,1,transparent_count)
+            if(transparent_count>0)then
+                !$omp parallel if(transparent_count>=65536.and.threads>1) num_threads(threads) default(none) &
+                !$omp shared(quads,transparent,transparent_count)
+                !$omp single
+                call sort_depth_indices(quads%depth,transparent,1,transparent_count)
+                !$omp end single
+                !$omp end parallel
+            end if
         end if
         failed=.false.
         unsupported=.false.
@@ -1607,6 +1614,16 @@ contains
             i=i+1; j=j-1
             if(i>j)exit
         end do
+        ! Partition exactly as in the serial pass, including equal-depth faces.
+        ! Only independent subranges of large transparent draws run concurrently.
+        if(last-first>=32768)then
+            !$omp task default(none) shared(depths,indices) firstprivate(first,j)
+            call sort_depth_indices(depths,indices,first,j)
+            !$omp end task
+            call sort_depth_indices(depths,indices,i,last)
+            !$omp taskwait
+            return
+        end if
         if(first<j)call sort_depth_indices(depths,indices,first,j)
         if(i<last)call sort_depth_indices(depths,indices,i,last)
     end subroutine sort_depth_indices

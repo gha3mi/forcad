@@ -14,7 +14,7 @@ module studio_visibility
     use studio_multipatch_collection, only: multipatch_contains
     use studio_viewport_transform, only: transform_drag_matches
     use studio_viewport_primitives, only: preview_transform
-    use studio_viewport_camera, only: mesh_drawable,mesh_volume_limits
+    use studio_viewport_camera, only: mesh_drawable,mesh_volume_limits,viewport_thread_count
     use studio_viewport_mesh, only: mesh_covered_patches,mesh_section_position,mesh_world_points
     use studio_mesh_section, only: mesh_section_face,build_mesh_section,mesh_boundary_cells,mesh_hex_faces
     implicit none(type,external)
@@ -43,7 +43,8 @@ contains
         type(visibility_quad),allocatable :: quads(:)
         type(mesh_block),allocatable :: blocks(:)
         integer(int64) :: total,needed,budget
-        integer :: i,used,status
+        integer,allocatable :: offset(:)
+        integer :: i,used,status,threads,written
         logical :: moving,recycle,defer
 
         ok=.false.
@@ -60,10 +61,17 @@ contains
         end if
         if(allocated(cache%error))deallocate(cache%error)
 
+        allocate(offset(0:sources%count),stat=status)
+        if(status/=0)then
+            call reject('Could not allocate ray patch ranges. Free memory or hide objects.')
+            return
+        end if
         total=0
+        offset(0)=0
         do i=1,sources%count
             call patch_size(sources%patches(i),total)
             if(total>=huge(0))exit
+            offset(i)=int(total)
         end do
         if(total<huge(0))call visible_blocks(s,sources,moving,blocks,total)
         needed=visibility_storage(total)
@@ -96,10 +104,19 @@ contains
                 return
             end if
         end if
+        ! Fixed slices preserve scene order and keep the full index build
+        ! independent of thread scheduling. Live edit data stays on the UI thread.
+        threads=viewport_thread_count(sources%count,8)
         used=0
+        !$omp parallel do default(none) if(threads>1.and.offset(sources%count)>=background_faces.and..not.sources%live) &
+        !$omp num_threads(threads) schedule(static) shared(s,sources,moving,quads,offset) private(written) reduction(+:used)
         do i=1,sources%count
-            call add_patch(s,sources%patches(i),moving,quads,used)
+            written=0
+            call add_patch(s,sources%patches(i),moving,quads(offset(i-1)+1:offset(i)),written)
+            used=used+written
         end do
+        !$omp end parallel do
+        deallocate(offset)
         do i=1,size(blocks)
             call add_mesh(s,blocks(i),quads,used)
         end do
