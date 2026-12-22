@@ -4352,6 +4352,7 @@ contains
 
     subroutine check_mapped_opacity(ut,ti)
         use studio_viewport_geometry, only: paint_viewport_geometry
+        use studio_commands, only: quality_fast
         use studio_viewport_scene, only: projected_patch
         use studio_viewport_mesh, only: projected_mesh_part
         use studio_textures, only: intern_texture
@@ -4359,7 +4360,7 @@ contains
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
         type(studio_t) :: s
-        type(projected_patch) :: face(1)
+        type(projected_patch) :: face(1),layers(3)
         type(projected_mesh_part) :: parts(0)
         type(viewport_camera) :: camera
         type(raster_texture) :: tile
@@ -4367,15 +4368,15 @@ contains
         type(QImage) :: image
         type(QColor) :: pixel
         character(:),allocatable :: error
-        integer :: i,alpha(2),reflection(2)
-        integer(int64) :: quads
+        integer :: i,alpha(2),reflection(2),layer_alpha(3)
+        integer(int64) :: quads,layer_quads
 
         call initialize_state(s)
         s%viewport_style=viewport_shaded
         s%geometry_edges=.false.
         associate(scene=>s%document%scene,p=>face(1))
             if(allocated(scene%catalog(2)%entries))deallocate(scene%catalog(2)%entries)
-            allocate(scene%catalog(2)%entries(1),scene%library%items(1))
+            allocate(scene%catalog(2)%entries(3),scene%library%items(1))
             scene%catalog(2)%entries(1)%material_id=1
             associate(finish=>scene%library%items(1))
                 finish%name='Layer'
@@ -4433,7 +4434,31 @@ contains
                 s%tool%grid%points(1,:)=s%tool%grid%points(1,:)+30
             end do
             call image%delete()
+
+            ! The opaque grid between translucent faces has no vertex color slot.
+            s%viewport_quality=quality_fast
+            scene%library%items(1)%detail%reflection=0
+            do i=1,3
+                layers(i)=p
+                layers(i)%variant=i
+                layers(i)%points(1,:)=p%points(1,:)+16*(i-1)
+                layers(i)%opaque=i==2
+                layers(i)%material%opacity=merge(255,64*i,i==2)
+            end do
+            image=QImage(48,16)
+            call image%fill(QColor(0,0,0,0))
+            painter=QPainter(image)
+            call paint_viewport_geometry(painter,s,camera,layers,parts,48,16,display_quads=layer_quads)
+            call painter%end()
+            do i=1,3
+                pixel=image%pixelColor(8+16*(i-1),8)
+                layer_alpha(i)=pixel%a
+            end do
+            call image%delete()
         end associate
+        call ut%test(ti)%check(name='Navigation keeps the opacity of sparse translucent faces around an opaque grid', &
+            group='studio_widgets',res=all(layer_alpha==[64,255,192]).and.layer_quads==3,expected=.true.)
+        ti=ti+1
         call ut%test(ti)%check(name='A red data channel modulates a fully opaque face once in CAD and HDR', &
             group='studio_widgets',res=all(alpha==128).and.quads==1,expected=.true.)
         ti=ti+1

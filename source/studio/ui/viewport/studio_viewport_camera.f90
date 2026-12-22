@@ -782,6 +782,15 @@ contains
 
         select type(s=>data)
         type is(studio_t)
+            ! A slow paint can consume the entire idle interval. Give queued wheel
+            ! events one short turn before launching the full-detail redraw.
+            if(s%viewport_frame_is_preview.and.s%interactive_quality.and. &
+               s%canvas_gesture%frame_time_ms>=zoom_quality_idle_ms)then
+                if(s%zoom_quality_timer%interval()==zoom_quality_idle_ms)then
+                    call s%zoom_quality_timer%start(zoom_quality_idle_ms/4)
+                    return
+                end if
+            end if
             call settle_camera_frame(s)
         end select
     end subroutine on_zoom_settled

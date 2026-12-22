@@ -112,6 +112,35 @@ contains
             group='forcad_raster',res=ibits(pixels(1),16,8)==0.and.ibits(pixels(11),16,8)==180,expected=.true.)
         ti=ti+1
 
+        ! Compare the same short and oblique edges in raster coordinates and
+        ! screen coordinates, including a point exactly on a sample boundary.
+        ok=.true.
+        face(1,:)=[0.0_real64,1.5_real64,10.5_real64,10.5_real64]
+        face(2,:)=[0.5_real64,1.5_real64,4.0_real64,4.0_real64]
+        face(3,:)=1
+        do level=1,size(raster_sample_counts)
+            lanes=raster_sample_counts(level)
+            call buffer%initialize(12,6,sample_count=lanes)
+            call buffer%cover_full_frame()
+            call buffer%polyline(face,color,180,1.0_real64,0.0_real64)
+            do step=2,3
+                call band%initialize(12*step,6*step,5,9,pixel_step=step,rows=[2,5],sample_count=lanes)
+                call band%cover_full_frame()
+                section(:,:4)=face
+                section(1,:4)=5+step*face(1,:)
+                section(2,:4)=9+step*face(2,:)
+                call band%polyline(section(:,:4),color,180,real(step,real64),0.0_real64,[2,5])
+                do y=2,5
+                    call buffer%resolve_row(y,pixels)
+                    call band%resolve_row(y-1,band_pixels)
+                    ok=ok.and.all(pixels==band_pixels)
+                end do
+            end do
+        end do
+        call ut%test(ti)%check(name='Navigation strokes match full detail at the same sample centers', &
+            group='forcad_raster',res=ok,expected=.true.)
+        ti=ti+1
+
         face(1,:)=[0,12,11,0]
         face(2,:)=[0,0,4,4]
         face(3,:)=0.5_real64*face(1,:)-face(2,:)

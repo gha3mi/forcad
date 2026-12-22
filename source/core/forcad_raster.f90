@@ -2398,7 +2398,7 @@ contains
         real(dp) :: max_depth
         real(dp) :: t_start,t_end,low_t,high_t,lower_x,upper_x,first_sample,last_sample,margin(2),radius_squared
         integer :: x,y,sample,lo,hi,row_lo,row_hi,active(2)
-        logical :: full_detail,short_segment,visible,perspective
+        logical :: short_segment,visible,perspective
         real(dp) :: a(3),b(3)
 
         if(.not.all(ieee_is_finite(first)).or..not.all(ieee_is_finite(last)))return
@@ -2421,11 +2421,11 @@ contains
         radius_squared=radius**2
         first_sample=self%offsets(1,1)
         last_sample=self%offsets(1,self%samples)
-        full_detail=self%pixel_step==1
-        margin=0.0_dp
-        if(full_detail)margin=(abs(start)+abs(finish)+radius+1.0_dp)*(16.0_dp*epsilon(1.0_dp))
+        ! Cull against the actual sample centers even when one raster pixel
+        ! covers several screen pixels. Keep the final distance test unchanged.
+        margin=(abs(start)+abs(finish)+radius+1.0_dp)*(16.0_dp*epsilon(1.0_dp))
         call line_sample_span(min(start(2),finish(2))-radius,max(start(2),finish(2))+radius, &
-            first_sample,last_sample,self%extent(2),margin(2),full_detail,lo,hi)
+            first_sample,last_sample,self%extent(2),margin(2),lo,hi)
 
         active=raster_rows(self,rows)
         lo=max(lo,active(1))
@@ -2433,10 +2433,10 @@ contains
         if(lo>hi)return
         max_depth=max(a(3),b(3))+depth_offset
         max_depth=max_depth+8*epsilon(1.0_dp)*max(1.0_dp,abs(a(3)),abs(b(3)),abs(depth_offset))
-        short_segment=full_detail.and.maxval(abs(delta))<=2.0_dp
+        short_segment=maxval(abs(delta))<=2.0_dp
         if(short_segment)then
             call line_sample_span(min(start(1),finish(1))-radius,max(start(1),finish(1))+radius, &
-                first_sample,last_sample,self%extent(1),margin(1),full_detail,row_lo,row_hi)
+                first_sample,last_sample,self%extent(1),margin(1),row_lo,row_hi)
         end if
         do y=lo,hi
             if(.not.short_segment)then
@@ -2451,7 +2451,7 @@ contains
                 end if
                 lower_x=start(1)+min(low_t*delta(1),high_t*delta(1))-radius
                 upper_x=start(1)+max(low_t*delta(1),high_t*delta(1))+radius
-                call line_sample_span(lower_x,upper_x,first_sample,last_sample,self%extent(1),margin(1),full_detail,row_lo,row_hi)
+                call line_sample_span(lower_x,upper_x,first_sample,last_sample,self%extent(1),margin(1),row_lo,row_hi)
             end if
             if(row_lo>row_hi)cycle
             if(.not.present(rows))then
@@ -2481,25 +2481,18 @@ contains
         end do
     end subroutine raster_line
 
-    pure subroutine line_sample_span(lower,upper,first_sample,last_sample,extent,margin,full_detail,first,last)
+    pure subroutine line_sample_span(lower,upper,first_sample,last_sample,extent,margin,first,last)
         real(dp),intent(in) :: lower,upper,first_sample,last_sample,margin
         integer,intent(in) :: extent
-        logical,intent(in) :: full_detail
         integer,intent(out) :: first,last
         real(dp) :: lo,hi
 
         first=1
         last=0
-        if(full_detail)then
-            lo=lower-last_sample-margin
-            hi=upper-first_sample+margin
-            if(hi<0.0_dp.or.lo>real(extent-1,dp))return
-            first=ceiling(max(lo,0.0_dp))+1
-        else
-            if(upper<0.0_dp.or.lower>=real(extent,dp))return
-            first=floor(max(lower,0.0_dp))+1
-            hi=upper
-        end if
+        lo=lower-last_sample-margin
+        hi=upper-first_sample+margin
+        if(hi<0.0_dp.or.lo>real(extent-1,dp))return
+        first=ceiling(max(lo,0.0_dp))+1
         last=floor(min(hi,real(extent-1,dp)))+1
     end subroutine line_sample_span
 

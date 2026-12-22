@@ -153,7 +153,8 @@ contains
         type(viewport_image_t) :: frame
         type(raster_light) :: key
         type(screen_quad),allocatable :: quads(:)
-        type(face_colors),allocatable :: shading(:,:)
+        type(face_colors),allocatable :: shading(:)
+        integer,allocatable :: shade_index(:,:)
         type(mesh_cell_selection) :: selection(size(parts))
         integer,allocatable :: smooth_edges(:),transparent(:)
         type(face_batch),allocatable :: batches(:)
@@ -173,8 +174,8 @@ contains
         integer :: capacity,used,transparent_count,object,part,side,primitive,counts(3),lower(2),upper(2),pixel_step
         integer :: threads,bands,band,band_height,extent(2),job
         integer,allocatable :: band_order(:)
-        integer :: samples,last_curve
-        logical :: failed,has_sections,capture,parallel,mapped_alpha
+        integer :: samples,last_curve,shaded
+        logical :: failed,has_sections,capture,parallel,mapped_alpha,ray_work
         real(dp) :: bias,mesh_spacing,patch_y(2,size(objects))
         logical :: cad_fill(size(objects)),wireframe,overview,light,motion,translucent_faces
         logical,allocatable :: selected_mesh(:)
@@ -283,6 +284,7 @@ contains
         allocate(quads(capacity),batches(6*count(cad_fill.and.objects%kind==3)+count(cad_fill.and.objects%kind==2)+size(parts)))
         grid_face_count=0
         batch_count=0
+        shaded=0
         mapped_faces=0
         used=0
         last_curve=0
@@ -332,12 +334,18 @@ contains
             if(allocated(cache_lights%shadows))deallocate(cache_lights%shadows)
         end if
         if(mapped_faces>0)call bind_visible_textures()
-        if(.not.light.and.batch_count>=64.and.grid_face_count>=parallel_face_count)call order_grid_faces()
+        ! A reduced-resolution frame can still launch many shadow and reflection rays.
+        ! Use the same depth and worker scheduling as full detail for these scenes.
+        ray_work=associated(visibility)
         threads=viewport_thread_count(max(batch_count,size(parts)),64)
-        if(used>0)then
-            allocate(shading(6,size(objects)))
-            !$omp parallel do if(threads>1.and.grid_face_count+used>=parallel_face_count.and..not.light) num_threads(threads) &
-            !$omp schedule(guided) default(none) shared(batch_count)
+        if((ray_work.or..not.light).and.batch_count>=64.and.grid_face_count>=parallel_face_count)then
+            call order_grid_faces()
+        end if
+        if(shaded>0)then
+            ! Only explicit CAD faces need vertex colors. Most faces use the depth pass.
+            allocate(shading(shaded))
+            !$omp parallel do if(threads>1.and.grid_face_count+used>=parallel_face_count.and.(ray_work.or..not.light)) &
+            !$omp num_threads(threads) schedule(guided) default(none) shared(batch_count)
             do group=1,batch_count
                 call shade_batch(group)
             end do
@@ -396,20 +404,14 @@ contains
                     transparent(transparent_count)=primitive
                 end do
             end do
-            if(transparent_count>0)then
-                !$omp parallel if(transparent_count>=65536.and.threads>1) num_threads(threads) default(none) &
-                !$omp shared(quads,transparent,transparent_count)
-                !$omp single
-                call sort_depth_indices(quads%depth,transparent,1,transparent_count)
-                !$omp end single
-                !$omp end parallel
-            end if
+            if(transparent_count>0)call sort_face_indices(quads%depth,transparent(:transparent_count),threads)
         end if
         failed=.false.
         unsupported=.false.
         if(present(stages))call system_clock(raster_start)
         parallel=(pixel_step==1.or.grid_face_count+used>=parallel_face_count).and. &
             (product(real(upper-lower,dp))>=parallel_raster_work.or.(.not.light.and.grid_face_count+used>=parallel_raster_work))
+        if(ray_work.and.grid_face_count+used>=parallel_face_count)parallel=.true.
         if(parallel.or.key%hdr)then
             ! Keep the extra multisample storage local to each band, even for small HDR images.
             ! Full ray and high-AA bands have much more work per pixel. Use
@@ -613,7 +615,7 @@ contains
                 end associate
                 face_order(i)=i
             end do
-            call sort_depth_indices(depths,face_order,1,batch_count)
+            call sort_face_indices(depths,face_order,threads)
         end subroutine order_grid_faces
 
         subroutine paint_opaque_faces(buffer,rows,grid_ticks)
@@ -840,6 +842,9 @@ contains
             else
                 call append_face(camera,quads,used,points,face_counts,[width,height],face,object_index,patch%selected)
                 if(used==before)return
+                if(.not.allocated(shade_index))allocate(shade_index(6,size(objects)))
+                shaded=shaded+1
+                shade_index(face,object_index)=shaded
             end if
             batch_count=batch_count+1
             associate(bounds=>patch_bounds(face,object_index))
@@ -1049,7 +1054,7 @@ contains
             patch_id=batches(index)%object
             if(batches(index)%last<batches(index)%first)return
             face=batches(index)%face
-            associate(patch=>objects(patch_id),colors=>shading(face,patch_id))
+            associate(patch=>objects(patch_id),colors=>shading(shade_index(face,patch_id)))
                 colors%opacity=batches(index)%opacity
                 colors%batch=index
                 lighting=face_lighting(s,patch,face,camera,key,sources,visibility,environment,associated(batches(index)%texture))
@@ -1071,7 +1076,7 @@ contains
             logical :: picked
 
             if(quad%mesh_part==0)then
-                opacity=shading(quad%face,quad%object)%opacity
+                opacity=shading(shade_index(quad%face,quad%object))%opacity
             else
                 associate(piece=>parts(quad%mesh_part))
                     picked=cell_selected(quad%mesh_part,quad%mesh_cell)
@@ -1138,7 +1143,7 @@ contains
                 if(.not.quad_may_cover_sample(buffer,points))return
             end if
             if(quad%mesh_part==0)then
-                associate(colors=>shading(quad%face,quad%object))
+                associate(colors=>shading(shade_index(quad%face,quad%object)))
                     rgb=colors%rgb(:,quad%vertices)
                     call buffer%shaded_quad(points,rgb,opacity,rows,batches(colors%batch)%texture, &
                         quad%vertices(1),s%document%scene%textures%items,lighting=colors%overlay)
@@ -1649,6 +1654,18 @@ contains
         end subroutine suppress_edge
     end subroutine index_smooth_joins
 
+    subroutine sort_face_indices(depths,indices,threads)
+        real(dp),intent(in) :: depths(:)
+        integer,intent(inout) :: indices(:)
+        integer,intent(in) :: threads
+
+        !$omp parallel if(size(indices)>=65536.and.threads>1) num_threads(threads) default(none) shared(depths,indices)
+        !$omp single
+        call sort_depth_indices(depths,indices,1,size(indices))
+        !$omp end single
+        !$omp end parallel
+    end subroutine sort_face_indices
+
     recursive subroutine sort_depth_indices(depths,indices,first,last)
         real(dp),intent(in) :: depths(:)
         integer,intent(inout) :: indices(:)
@@ -1668,7 +1685,7 @@ contains
             if(i>j)exit
         end do
         ! Partition exactly as in the serial pass, including equal-depth faces.
-        ! Only independent subranges of large transparent draws run concurrently.
+        ! Only independent subranges of large draws run concurrently.
         if(last-first>=32768)then
             !$omp task default(none) shared(depths,indices) firstprivate(first,j)
             call sort_depth_indices(depths,indices,first,j)

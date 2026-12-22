@@ -211,7 +211,7 @@ contains
         end if
         if((mark_selection.or.preview_active).and..not.allocated(selection))call build_patch_selection(s,selection)
         threads=1
-        if(rendering.and..not.light.and.n>=64)threads=viewport_thread_count(n,64)
+        if(rendering.and.n>=64)threads=viewport_thread_count(n,64)
         !$omp parallel do if(threads>1) num_threads(threads) schedule(guided) &
         !$omp default(none) shared(s,camera,objects,n,targets,selection,screen_spans,light,rendering,preview_active,spacing,edit_kind,edit_slots) &
         !$omp private(kind,variant,side,moving,refined,slot) reduction(+:point_count)
