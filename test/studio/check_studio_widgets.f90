@@ -2383,6 +2383,53 @@ contains
             error stop 'Texture import did not finish'
         end subroutine
 
+        subroutine edit_ray_detail(slot)
+            integer,intent(in) :: slot
+            integer(int64) :: before
+            integer :: top
+            logical :: filtered
+
+            top=w%columns%y()
+            associate(m=>w%material,scene=>w%document%scene)
+                call m%mode%setCurrentText('Detail')
+                call m%detail_property%setCurrentText('Boundary')
+                call m%detail_channel%setCurrentText('Closed volume')
+                call QApplication_processEvents()
+                call check('A whole volume accepts a closed boundary without a texture', &
+                    scene%library%items(slot)%detail%boundary==1.and..not.m%detail_value%isVisible().and. &
+                    m%detail_channel%isEnabled().and.w%columns%y()==top.and.w%window%width()==800)
+                call m%detail_property%setCurrentText('Ray depth')
+                call m%detail_channel%setCurrentText('4')
+                call invoke_command(w,undo_patch_command)
+                call check('Ray depth is a four-way choice with independent Undo',m%detail_channel%count()==4.and. &
+                    m%detail_channel%currentText()=='2'.and.scene%library%items(slot)%detail%boundary==1)
+                call m%detail_property%setCurrentText('IOR')
+                before=document_undo_stamp(w%document)
+                call m%detail_value%setText('4.1')
+                call key(m%detail_value,Qt_Key_Return)
+                call check('An invalid refractive index restores the previous value',m%detail_label%text()=='Index'.and. &
+                    m%detail_value%text()=='1.5'.and.document_undo_stamp(w%document)==before)
+                call m%detail_property%setCurrentText('Absorption')
+                call m%mode%setCurrentText('Links')
+                call m%channel%setCurrentText('Absorption')
+                call m%parameter%setCurrentText('SurfaceFinish')
+                filtered=m%parameter%currentText()=='Literal'
+                call m%parameter%setCurrentText('TintPath')
+                call m%link%click()
+                call m%mode%setCurrentText('Detail')
+                call check('Absorption lists Lengths and shows a 25 mm link in model centimetres',filtered.and. &
+                    m%detail_label%text()=='Distance (cm)'.and..not.m%detail_value%isEnabled().and.m%detail_value%text()=='2.5')
+                call invoke_command(w,undo_patch_command)
+                call m%detail_property%setCurrentText('Transmission')
+                call m%detail_value%setText('75')
+                call key(m%detail_value,Qt_Key_Return)
+                call check('Transmission uses percentage and leaves the opacity alone',m%detail_label%text()=='Amount %'.and. &
+                    scene%library%items(slot)%detail%transmission==0.75_rk.and.scene%library%items(slot)%value%opacity==255)
+                call invoke_command(w,undo_patch_command)
+                call invoke_command(w,undo_patch_command)
+            end associate
+        end subroutine
+
         subroutine shared_material(button)
             use studio_ui, only: apply_parameter_edit
             use studio_materials, only: material_count
@@ -2394,6 +2441,8 @@ contains
 
             driver=0
             call apply_parameter_edit(w,'create',driver,'FinishInput','17.5','number',unit_mm,changed,error)
+            id=0
+            call apply_parameter_edit(w,'create',id,'TintPath','25 mm','length',unit_mm,changed,error)
             id=0
             call apply_parameter_edit(w,'create',id,'SurfaceFinish','2 * FinishInput','number',unit_mm,changed,error)
             call select_patch(box,3)
@@ -2411,6 +2460,8 @@ contains
                     document_undo_stamp(w%document)==before)
                 call invoke_command(w,redo_patch_command)
                 call check('Material Redo keeps the selected object and editor active',m%active.and.m%linked>0.and.m%bar%isVisible())
+                slot=m%linked
+                call edit_ray_detail(slot)
                 call m%mode%setCurrentIndex(1)
                 call m%face%setCurrentIndex(5)
                 call m%attach%click()
@@ -4254,7 +4305,7 @@ contains
         type(QImage) :: image
         type(QColor) :: pixel
         character(:),allocatable :: error
-        integer :: i,alpha(2)
+        integer :: i,alpha(2),reflection(2)
         integer(int64) :: quads
 
         call initialize_state(s)
@@ -4299,10 +4350,33 @@ contains
                 pixel=image%pixelColor(8,8)
                 alpha(i)=pixel%a
             end do
+            ! A live surface in front of the mirror is absent from the primary
+            ! draw list. Moving it outside the reflected path leaves a dark sky.
+            scene%library%items(1)%texture=0
+            scene%library%items(1)%detail%channel=0
+            scene%library%items(1)%detail%albedo=.true.
+            scene%library%items(1)%detail%reflection=1
+            s%tool%kind=2
+            s%tool%grid%counts=[2,2,1]
+            s%tool%grid%points=p%points
+            s%tool%grid%points(2,:)=-p%points(2,:)
+            s%tool%grid%points(3,:)=3
+            do i=1,2
+                call image%fill(QColor(0,0,0,0))
+                painter=QPainter(image)
+                call paint_viewport_geometry(painter,s,camera,face,parts,16,16,display_quads=quads)
+                call painter%end()
+                pixel=image%pixelColor(8,8)
+                reflection(i)=pixel%r+pixel%g+pixel%b
+                s%tool%grid%points(1,:)=s%tool%grid%points(1,:)+30
+            end do
             call image%delete()
         end associate
         call ut%test(ti)%check(name='A red data channel modulates a fully opaque face once in CAD and HDR', &
             group='studio_widgets',res=all(alpha==128).and.quads==1,expected=.true.)
+        ti=ti+1
+        call ut%test(ti)%check(name='A live surface appears in a mirror without a shadow light and moves out of the ray', &
+            group='studio_widgets',res=reflection(1)>0.and.reflection(2)==0,expected=.true.)
         ti=ti+1
     end subroutine check_mapped_opacity
 

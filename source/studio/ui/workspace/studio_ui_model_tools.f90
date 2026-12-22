@@ -34,7 +34,10 @@ submodule(studio_ui) studio_ui_model_tools
     character(*),parameter :: volume_label='Volume UVW',patch_label='Patch local',shared_label='Shared #'
     character(15),parameter :: property_labels(size(material_channels))=[character(15):: &
         'Opacity','Metallic','Roughness','Specular','Anisotropy','Clearcoat','Roughness scale','Metallic scale', &
-        'Opacity scale','Emission scale','Height scale','Normal scale']
+        'Opacity scale','Emission scale','Height scale','Normal scale','Reflection','Transmission','IOR', &
+        'Absorption','Tint red','Tint green','Tint blue']
+    integer,parameter :: numeric_properties=size(property_labels)-3
+    integer,parameter :: boundary_property=numeric_properties+1,depth_property=numeric_properties+2
     character(9),parameter :: channel_labels(0:5)=[character(9)::'Off','Red','Green','Blue','Luminance','RGB']
     character(80),parameter :: projection_hints(projection_uv:projection_uvw)=[character(80):: &
         'Surface UV starts a new tile on each face.', &
@@ -1274,7 +1277,7 @@ contains
             return
         end if
         changed=commit_studio_material(s%document%scene,kind,variants,rgb,opacity,s%document%patches,saved, &
-            metallic,roughness,reset,action,name,face,channel,parameter,error,new_name,detail)
+            metallic,roughness,reset,action,name,face,channel,parameter,error,new_name,detail,model_unit=s%document%model_unit)
         if(.not.saved)then
             call s%status%showMessage(error,5000,warning=.true.)
             return
@@ -1464,13 +1467,11 @@ contains
             call m%channel%addItems(property_labels)
             call m%channel%currentIndexChanged%connect(material_page_changed,s)
             call row%addWidget(m%channel)
-            call row%addWidget(QLabel('Number'))
+            call row%addWidget(QLabel('Link'))
             m%parameter=QComboBox()
-            call m%parameter%setAccessibleName('Project Number parameter')
             call m%parameter%setFixedWidth(180)
             call row%addWidget(m%parameter)
             m%link=QPushButton('Set link')
-            call set_status_hint(m%link,'Use a Number from 0 to 100. Scales are multipliers. Other properties use percent. Literal unlinks.')
             call m%link%clicked%connect(link_material,s)
             call row%addWidget(m%link)
             call build_texture_controls(s)
@@ -1521,13 +1522,12 @@ contains
             call m%detail_property%addItems(property_labels(4:6))
             call m%detail_property%addItems([character(13)::'Roughness map','Metallic map','Opacity map', &
                 'Emission map','Height map','Normal map'])
+            call m%detail_property%addItems(property_labels(13:))
+            call m%detail_property%addItems([character(9)::'Boundary','Ray depth'])
             call m%detail_property%setFixedWidth(148)
             call m%detail_property%currentIndexChanged%connect(material_page_changed,s)
             call row%addWidget(m%detail_property)
             m%detail_channel=QComboBox()
-            call m%detail_channel%setAccessibleName('Map channel')
-            call m%detail_channel%setFixedWidth(118)
-            call set_status_hint(m%detail_channel,'Use numeric channels from the shared image or field. Off disables this map.')
             call m%detail_channel%currentIndexChanged%connect(detail_channel_changed,s)
             call row%addWidget(m%detail_channel)
             m%detail_label=QLabel('')
@@ -1546,7 +1546,7 @@ contains
 
     subroutine sync_detail_controls(s)
         type(studio_t),intent(inout) :: s
-        character(*),parameter :: hints(*)=[character(88):: &
+        character(*),parameter :: hints(depth_property)=[character(88):: &
             'Specular · 0 to 100% controls dielectric highlights.', &
             'Anisotropy · Increase from 0 to elongate highlights along the texture tangent.', &
             'Clearcoat · Increase from 0 for a glossy outer layer.', &
@@ -1555,8 +1555,17 @@ contains
             'Opacity map · Multiply opacity by the scaled channel, capped at 1.', &
             'Emission map · Add linear radiance. Use RGB for colored emission.', &
             'Height map · Scale the bump effect without displacing geometry.', &
-            'Normal map · Scale the tangent-space RGB normal effect without displacing geometry.']
-        real(dp) :: values(size(material_channels)-3)
+            'Normal map · Scale the tangent-space RGB normal effect without displacing geometry.', &
+            'Reflection · Mix in a mirror view of the scene.', &
+            'Transmission · Pass a share of the remaining light through the sheet or volume.', &
+            'Index of refraction · Enter 1 to 4. A larger value bends light more in a closed volume.', &
+            'Absorption distance · Enter 0 to 1e12 in model units. Zero disables tint.', &
+            'Tint red · Red light left after one absorption distance in a closed volume.', &
+            'Tint green · Green light left after one absorption distance in a closed volume.', &
+            'Tint blue · Blue light left after one absorption distance in a closed volume.', &
+            'Thin sheets pass light straight through. Refraction requires one whole closed volume.', &
+            'Ray depth · Limit scene hits after the visible surface. Higher values take longer.']
+        real(dp) :: values(numeric_properties)
         integer :: i,map
         character(:),allocatable :: text
         logical :: linked
@@ -1564,27 +1573,55 @@ contains
         associate(m=>s%material,item=>s%document%scene%library%items(s%material%linked))
             i=m%detail_property%currentIndex()+1
             map=i-3
-            linked=item%bindings(i+3)>0
+            if(map>size(item%detail%channel))map=0
             call m%albedo%setChecked(item%detail%albedo)
             call m%albedo%setEnabled(item%texture>0)
-            call m%detail_channel%setVisible(map>0)
-            call m%detail_channel%setEnabled(item%texture>0)
+            call m%albedo%setVisible(i<=9)
+            call m%detail_channel%setVisible(map>0.or.i>=boundary_property)
+            call m%detail_channel%setEnabled(item%texture>0.or.i>=boundary_property)
+            call m%detail_label%setVisible(i<boundary_property)
+            call m%detail_value%setVisible(i<boundary_property)
             if(i/=m%detail_index)then
-                call m%detail_value%setAccessibleName(trim(property_labels(i+3)))
                 call set_status_hint(m%detail_property,trim(hints(i)))
                 call m%detail_channel%clear()
-                if(map>0)then
+                select case(i)
+                case(boundary_property,depth_property)
+                    call m%detail_channel%setFixedWidth(148)
+                    call m%detail_channel%setAccessibleName(m%detail_property%currentText())
+                    call set_status_hint(m%detail_channel,trim(hints(i)))
+                    if(i==boundary_property)then
+                        call m%detail_channel%addItems([character(13)::'Thin sheet','Closed volume'])
+                    else
+                        call m%detail_channel%addItems(['1','2','3','4'])
+                    end if
+                case(4:9)
                     call m%detail_label%setText('Scale')
+                    call m%detail_channel%setFixedWidth(118)
+                    call m%detail_channel%setAccessibleName('Map channel')
+                    call set_status_hint(m%detail_channel,'Use a channel from the shared image or field. Off disables this map.')
                     call m%detail_channel%addItem('Off')
                     if(map/=6)call m%detail_channel%addItems(channel_labels(1:4))
                     if(map==4.or.map==6)call m%detail_channel%addItem('RGB')
-                else
+                case(12)
+                    call m%detail_label%setText('Index')
+                case(13)
+                    call m%detail_label%setText(length_caption('Distance',s%document%model_unit))
+                case default
                     call m%detail_label%setText('Amount %')
-                end if
+                end select
             end if
+            if(i>=boundary_property)then
+                call m%detail_channel%setCurrentIndex(merge(item%detail%boundary,item%detail%ray_depth-1,i==boundary_property))
+                m%detail_index=i
+                return
+            end if
+            call m%detail_value%setAccessibleName(trim(property_labels(i+3))//' '//m%detail_label%text())
             if(map>0)call m%detail_channel%setCurrentText(trim(channel_labels(item%detail%channel(map))))
+            linked=item%bindings(i+3)>0
             if(linked)then
-                call set_status_hint(m%detail_value,'Linked to a project Number. Choose Literal in Links to edit it here.')
+                call set_status_hint(m%detail_value,'Linked to a project parameter. Choose Literal in Links to edit it here.')
+            else if(i==12.or.i==13)then
+                call set_status_hint(m%detail_value,trim(hints(i)))
             else
                 call set_status_hint(m%detail_value,trim(hints(i))//' Enter 0 to 100.')
             end if
@@ -1622,7 +1659,13 @@ contains
             map=i-3
             associate(detail=>s%document%scene%library%items(m%linked)%detail)
                 if(m%albedo%isChecked().neqv.detail%albedo)edit%albedo=merge(1,0,m%albedo%isChecked())
-                if(map>0)then
+                if(i==boundary_property)then
+                    channel=m%detail_channel%currentIndex()
+                    if(channel/=detail%boundary)edit%boundary=channel
+                else if(i==depth_property)then
+                    channel=m%detail_channel%currentIndex()+1
+                    if(channel/=detail%ray_depth)edit%ray_depth=channel
+                else if(map>0.and.map<=size(detail%channel))then
                     text=m%detail_channel%currentText()
                     channel=findloc(channel_labels,text,dim=1)-1
                     if(channel/=detail%channel(map))edit%channel(map)=channel
@@ -1630,9 +1673,9 @@ contains
             end associate
             text=trim(adjustl(m%detail_value%text()))
             if(.not.has_detail_edit(edit))then
-                if(.not.m%detail_value%isEnabled().or.text==m%detail_text)return
+                if(i>=boundary_property.or..not.m%detail_value%isEnabled().or.text==m%detail_text)return
                 if(.not.parse_parameter_number(s%widgets%interval_validator,text,value))then
-                    call s%status%showMessage('Enter a number from 0 to 100.',4000,warning=.true.)
+                    call s%status%showMessage('Enter a finite number for '//m%detail_property%currentText()//'.',4000,warning=.true.)
                     call show_material_value(m%detail_value,trim(m%detail_text))
                     return
                 end if
@@ -2306,8 +2349,22 @@ contains
     subroutine sync_material_parameters(s,binding)
         type(studio_t),intent(inout) :: s
         integer,intent(in) :: binding
-        integer :: i,n,j
+        integer :: i,n,j,channel
+        character(:),allocatable :: quantity,hint
         associate(m=>s%material,c=>s%document%patches)
+            channel=m%channel%currentIndex()+1
+            quantity='Number'
+            select case(material_channels(channel))
+            case('absorption_distance')
+                quantity='Length'
+                hint='Use a Length for absorption distance. Zero disables tint.'
+            case('ior')
+                hint='Use a Number from 1 to 4 for index of refraction.'
+            case default
+                hint='Use a Number from 0 to 100. Scales are multipliers. Other properties use percent.'
+            end select
+            call m%parameter%setAccessibleName('Project '//quantity//' parameter')
+            call set_status_hint(m%link,hint//' Literal unlinks.')
             n=0
             if(allocated(c%design))n=c%design%model%definition_count()
             if(allocated(m%parameter_ids))deallocate(m%parameter_ids)
@@ -2316,14 +2373,14 @@ contains
             call m%parameter%addItem('Literal')
             j=0
             do i=1,n
-                if(.not.material_parameter(c%design,i))cycle
+                if(.not.material_parameter(c%design,i,channel))cycle
                 j=j+1
                 m%parameter_ids(j)=c%design%persistent_id(i)
                 call m%parameter%addItem(c%design%model%name(i))
                 if(m%parameter_ids(j)==binding)call m%parameter%setCurrentIndex(j)
             end do
             call m%link%setEnabled(j>0)
-            if(j==0)call s%status%showMessage('Create a Number in Model → Parameters to link a property.',4500)
+            if(j==0)call s%status%showMessage('Create a '//quantity//' in Model → Parameters to link a property.',4500)
         end associate
     end subroutine
 

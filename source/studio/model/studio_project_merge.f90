@@ -13,7 +13,7 @@ module studio_project_merge
     use studio_textures, only: texture_exists,texture_count,copy_texture,truncate_textures
     use studio_lights, only: light_set,light_count,import_lights,move_lights,uses_environment,environment_image, &
         move_panorama,stamp_panorama
-    use studio_materials, only: material_slots,import_materials,valid_links,scaled_mapping,refresh_data_maps
+    use studio_materials, only: material_slots,import_materials,valid_links,valid_boundary,scaled_mapping,refresh_data_maps
     use studio_property_stream, only: appearance_fields
     use studio_selection, only: selection_target_t, selection_patch, selection_control, selection_assembly, selection_mesh
     use studio_single_patch, only: studio_patch_catalog, undo_single_patch, studio_native_patch, single_patch_count, single_patch_available, &
@@ -409,6 +409,10 @@ contains
                     message='A selected material is no longer available to copy.'
                     return
                 end if
+                if(.not.valid_boundary(source%scene%library,kind,fields))then
+                    message='Closed transmission requires a whole volume without partial face overrides.'
+                    return
+                end if
                 do i=8,appearance_fields
                     if(fields(i)>0)used(fields(i))=.true.
                 end do
@@ -445,6 +449,10 @@ contains
         message=''
         do i=1,size(used)
             if(.not.used(i))cycle
+            if(source%scene%library%items(i)%detail%absorption_distance*scale>1.0e12_c_double)then
+                message='The absorption distance exceeds 1e12 in the destination model units.'
+                exit
+            end if
             id=source%scene%library%items(i)%texture
             if(id==0)cycle
             mapping=scaled_mapping(source%scene%library%items(i)%mapping,scale)

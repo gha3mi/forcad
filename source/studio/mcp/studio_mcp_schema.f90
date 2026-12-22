@@ -102,7 +102,8 @@ module studio_mcp_schema
     character(*), parameter :: tool_inspect_view = &
         '{"name":"inspect_view","description":"Read the exact camera, transform pivot, drawable viewport bounds, ribbon tab, panel '// &
         'visibility, Scene search, lighting and display options. Read lighting.sources with zero-based light_offset and '// &
-        'light_limit (default 16). See lighting.environment for sky settings. Pixel positions are relative to the canvas.",'// &
+        'light_limit (default 16). See lighting.environment for sky settings and last_frame_warnings for rendering problems. '// &
+        'Pixel positions are relative to the canvas.",'// &
         '"inputSchema":{"type":"object","properties":{"light_offset":{"type":"integer","minimum":0,"maximum":2147483647},'// &
         '"light_limit":{"type":"integer","minimum":1,"maximum":128}},"required":[],"additionalProperties":false},'// &
         '"annotations":{"openWorldHint":false,"readOnlyHint":true}}'
@@ -706,9 +707,10 @@ module studio_mcp_schema
         '"annotations":{"openWorldHint":false}}'
 
     character(*), parameter :: material_fields='"rgb","opacity","metallic","roughness"'
-    character(*), parameter :: optical_fields='"specular","anisotropy","clearcoat"'
+    character(*), parameter :: optical_fields='"specular","anisotropy","clearcoat","reflection","transmission",'// &
+        '"ior","absorption_distance","tint_red","tint_green","tint_blue"'
     character(*), parameter :: scale_fields='"roughness_scale","metallic_scale","opacity_scale","emission_scale","height_scale","normal_scale"'
-    character(*), parameter :: named_fields=material_fields//','//optical_fields//','//scale_fields//',"albedo",'// &
+    character(*), parameter :: named_fields=material_fields//','//optical_fields//','//scale_fields//',"boundary","ray_depth","albedo",'// &
         '"roughness_channel","metallic_channel","opacity_channel","emission_channel","height_channel","normal_channel"'
     character(*), parameter :: detail_range='{"type":"number","minimum":0,"maximum":100}'
     character(*), parameter :: map_channels='"off","red","green","blue","luminance"'
@@ -742,17 +744,27 @@ module studio_mcp_schema
         'Use face (1–6) on a single volume to create, assign or reset an override. Using reset=true alone also clears face links. '// &
         'Use inspect scope materials to find case-sensitive names. Rename with name and new_name to preserve all links. '// &
         'Edit and bind affect every use. Setting a literal clears its binding. '// &
-        'On create or edit set specular, anisotropy and clearcoat in percent. Maps share the assigned image or field and placement. '// &
+        'Create or edit with specular, anisotropy, clearcoat, reflection, transmission and tint channels in percent. '// &
+        'Reflection traces the scene. Transmission uses the remainder. Thin sheets pass light straight through. '// &
+        'Use closed only for a whole volume. Set ior for refraction and absorption_distance in model units for tint (0 off). '// &
+        'Use ray_depth to limit scene hits. Maps share the assigned image or field and placement. '// &
         'Set albedo=false for data only. Choose a property channel (off disables it) and scale (multiplier, default 1). '// &
         'Mapped roughness and metallic replace the base values, opacity multiplies it. Height and normal affect shading only. '// &
-        'Clearing the texture disables maps and restores albedo. Bind a channel to a Number (0–100, scales are multipliers, '// &
-        'other properties percentages) by inspect_design ID. Use parameter 0 to unlink. Remove unused names only.",'// &
+        'Clearing the texture disables maps and restores albedo. Bind absorption_distance to a Length, ior to a Number (1–4), '// &
+        'others to Numbers (0–100, scales are multipliers, others percentages) by inspect_design ID. '// &
+        'Use parameter 0 to unlink. Remove unused names only.",'// &
         '"inputSchema":{"type":"object","minProperties":1,"properties":{'// &
         '"action":{"type":"string","enum":["create","assign","edit","detach","remove","bind","rename","lighting","texture"]},'// &
         '"name":{"type":"string","minLength":1,"maxLength":64},"new_name":{"type":"string","minLength":1,"maxLength":64},'// &
         '"direction":'//construct_xyz//','
 
     character(*), parameter :: spatial_maps='"planar","cylindrical","spherical","box","triplanar"'
+    character(*), parameter :: ray_properties= &
+        '"reflection":'//detail_range//',"transmission":'//detail_range//','// &
+        '"tint_red":'//detail_range//',"tint_green":'//detail_range//',"tint_blue":'//detail_range//','// &
+        '"ior":{"type":"number","minimum":1,"maximum":4},'// &
+        '"absorption_distance":{"type":"number","minimum":0,"maximum":1e12},'// &
+        '"boundary":{"type":"string","enum":["thin","closed"]},"ray_depth":{"type":"integer","minimum":1,"maximum":4},'
     character(*), parameter :: tool_set_material_properties = &
         '"hdr":{"type":"boolean"},"transfer":{"type":"string","enum":["srgb","linear"]},'// &
         '"white_balance":{"type":"array","items":{"type":"number","minimum":0,"maximum":8},"minItems":3,"maxItems":3},'// &
@@ -1045,7 +1057,7 @@ contains
         call add_tool_with_rules(tool_set_material_prefix, &
             '"exposure":{"type":"number","minimum":'//number_text(-max_raster_exposure)//',"maximum":'//number_text(max_raster_exposure)//'},'// &
             '"intensity":{"type":"number","minimum":0,"maximum":'//number_text(max_raster_intensity)//'},'// &
-            tool_set_material_properties,tool_set_material_rules)
+            ray_properties//tool_set_material_properties,tool_set_material_rules)
         call add_tool(light_source_schema())
         call add_tool(tool_set_visibility)
         call add_tool(tool_copy_patch)

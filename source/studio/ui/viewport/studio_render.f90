@@ -7,6 +7,7 @@ module studio_render
     use studio_camera_controls,only: sync_camera_bar
     use studio_display_cache,only: viewport_light_cache
     use studio_lights,only: light_slots
+    use studio_viewport_geometry,only: scene_rays
     use studio_interface_display,only: interface_path
     use studio_viewport_camera, only: connect_viewport_zoom_quality,viewport_navigation_active,viewport_camera,prepare_camera
     use studio_viewport_selection, only: paint_viewport_selection
@@ -161,7 +162,7 @@ contains
         type(viewport_radiance_t),allocatable :: radiance
         type(viewport_light_cache),allocatable,target :: lights
         integer(int64) :: started,finished,rate
-        logical :: rebuild,limited,sky_failed
+        logical :: rebuild,limited,sky_failed,unsupported
 
         scale=s%surface%devicePixelRatio()
         pixels=nint([w,h]*scale)
@@ -199,15 +200,18 @@ contains
                 call frame_painter%scale(scale,scale)
                 call backdrop(frame_painter,w,h,viewport=.true.)
                 call move_alloc(s%display_cache%lights,lights)
-                if(light_slots(s%document%scene%lights)>0.or.s%document%scene%lights%environment%value%enabled)then
+                if(light_slots(s%document%scene%lights)>0.or.s%document%scene%lights%environment%value%enabled.or. &
+                    scene_rays(s))then
                     if(.not.allocated(lights))allocate(lights)
                 else if(allocated(lights))then
                     deallocate(lights)
                 end if
                 limited=.false.
+                unsupported=.false.
                 sky_failed=.false.
                 if(allocated(lights))then
                     limited=lights%limited
+                    unsupported=lights%unsupported_boundary
                     sky_failed=lights%sky_failed
                 end if
                 call paint_live_viewport(frame_painter,s,w,h,frame_camera=camera,paths=paths, &
@@ -217,8 +221,12 @@ contains
                         call s%status%showMessage('Could not display the environment. Check the HDR image and available memory.', &
                             6000,warning=.true.)
                     end if
+                    if(lights%unsupported_boundary.and..not.unsupported)then
+                        call s%status%showMessage('Could not trace a unique exit. Check overlapping volumes or use a thin sheet.', &
+                            6000,warning=.true.)
+                    end if
                     if(lights%limited.and..not.limited)then
-                        call s%status%showMessage('Shadow index exceeds available memory. Hide objects or reduce detail.', &
+                        call s%status%showMessage('Ray index exceeds available memory. Hide objects or reduce detail.', &
                             6000,warning=.true.)
                     end if
                 end if

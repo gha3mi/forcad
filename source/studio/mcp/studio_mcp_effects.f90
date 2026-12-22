@@ -476,7 +476,7 @@ contains
         character(:),allocatable :: text,prior,action,label,scope,key
         type(surface_detail) :: detail
         real(dp) :: values(size(material_channels)-3)
-        integer :: rgb(3),opacity,metallic,roughness,id,i
+        integer :: rgb(3),opacity,metallic,roughness,id,i,channel
         logical :: show_previous
 
         action=args%stringValue('action')
@@ -529,17 +529,23 @@ contains
             return
         case('bind')
             id=args%intValue('parameter')
+            key=args%stringValue('channel')
             if(id==0)then
-                text='Unbind '//args%stringValue('channel')//' and keep its value'
+                text='Unbind '//key//' and keep its value'
             else
-                text='Bind '//args%stringValue('channel')//' to parameter #'//integer_text(id)
+                text='Bind '//key//' to parameter #'//integer_text(id)
                 if(allocated(s%document%patches%design))then
                     associate(design=>s%document%patches%design)
                         i=design%local_handle(id)
-                        if(material_parameter(design,i))text=text//' '//design%model%name(i)
+                        channel=findloc(material_channels,key,dim=1)
+                        if(material_parameter(design,i,channel))text=text//' '//design%model%name(i)
                     end associate
                 end if
-                if(index(args%stringValue('channel'),'_scale')>0)then
+                if(key=='absorption_distance')then
+                    text=text//' (Length in '//unit_name(s%document%model_unit)//')'
+                else if(key=='ior')then
+                    text=text//' (index of refraction)'
+                else if(index(key,'_scale')>0)then
                     text=text//' (multiplier)'
                 else
                     text=text//' (%)'
@@ -585,6 +591,8 @@ contains
 
         if(action=='create'.or.action=='edit')then
             call detail_change('albedo',trim(merge('Yes','No ',detail%albedo)),'')
+            call detail_change('boundary',trim(merge('closed','thin  ',detail%boundary==1)),'')
+            call detail_change('ray_depth',integer_text(detail%ray_depth),'')
             do i=1,size(detail_fields)
                 call detail_change(trim(detail_fields(i))//'_channel',trim(channel_names(detail%channel(i))),'')
             end do
@@ -592,10 +600,14 @@ contains
             do i=1,size(values)
                 key=trim(material_channels(i+3))
                 if(.not.args%contains(key))cycle
-                if(i<=3)then
-                    call detail_change(key,number_text(values(i)),'%')
-                else
+                if(key=='absorption_distance')then
+                    call detail_change(key,number_text(values(i)),' '//unit_name(s%document%model_unit))
+                else if(key=='ior')then
+                    call detail_change(key,number_text(values(i)),'')
+                else if(index(key,'_scale')>0)then
                     call detail_change(key,number_text(values(i)),'×')
+                else
+                    call detail_change(key,number_text(values(i)),'%')
                 end if
             end do
         end if
@@ -788,6 +800,7 @@ contains
         integer :: i
 
         label=key
+        if(key=='ior')label='IOR'
         if(len(key)==0)return
         do i=1,len(label)
             if(index('_.-',label(i:i))/=0)label(i:i)=' '

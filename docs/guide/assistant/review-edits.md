@@ -16,6 +16,10 @@ To [generate a texture](../reference/studio.html#generate-a-texture-from-a-formu
 
 To adjust [surface detail](../reference/studio.html#adjust-surface-detail), try “Use Panel’s image for data only. Map green to roughness and blue to metallic, then set clearcoat to 25%.” Check the shared material, channels and texture color switch. Map scales are multipliers. A scale of 1 keeps the original channel values. A literal can replace a parameter link, so check any **Unbind** line before approval.
 
+For [reflections and transmission](../reference/studio.html#reflect-and-transmit-the-scene), try “On the whole Lens volume, set the shared Glass material to a closed boundary, 100% transmission and IOR 1.5. Link absorption distance to the Thickness length and set red tint to 60%.” Check that every user of Glass is a whole volume. A thin sheet passes light straight through and ignores absorption. For a mirror, ask for 100% reflection. Each approved material edit takes one **Undo**.
+
+After the viewport updates, ask “Did the last frame have any rendering warnings?” The Assistant can check for ambiguous boundaries, ray memory limits and sky display problems.
+
 To frame a screenshot, try “Switch to [perspective](../reference/studio.html#set-the-camera-lens) with a 36 mm sensor and a 60° horizontal field of view.” Camera changes leave the project and Undo history unchanged.
 
 [Lighting](../reference/studio.html#adjust-project-lighting) affects the entire project. Try “Add a rectangular light called Panel in the World frame, 500 mm above the origin, facing down the Z axis. Set its width to twice the length parameter Span, height to 400 mm and luminance to 30 cd/m².” Check the frame, units and expression before approval. Ask for the evaluated width after changing Span.

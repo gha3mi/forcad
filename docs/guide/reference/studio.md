@@ -180,6 +180,19 @@ All maps use the same [image or field and placement](#map-a-texture). For a pack
 
 Material maps affect shaded surface and volume faces only. They leave geometry, mesh, picking and shadow caster shapes unchanged. Height and normal maps change shading without moving the silhouette. Clearing a texture disables the maps and turns **Texture color** back on. Map scales, their [links](#drive-a-finish-with-a-parameter) and optical properties are retained.
 
+### Reflect and transmit the scene
+
+Select a shaded surface or volume with a [named material](#share-a-material) and choose **View → Material → Detail**. Leave **Opacity** at 100% to see the full effect. Picking still selects the original geometry.
+
+- For a mirror, set **Reflection** to 100%. Place another object in front of it. Rays that miss the model see the [sky](#light-the-model-with-a-sky) when **Background** or **Specular** is enabled. Otherwise they return black.
+- For a window, choose **Boundary → Thin sheet** and set **Transmission** to 100%. Light passes straight through. **IOR** (index of refraction, 1–4, default 1.5) controls how much light reflects at the two interfaces, especially at grazing angles.
+- For a solid, assign the material to the **Whole** volume. Clear different face overrides and use a separate material for any surfaces. Choose **Boundary → Closed volume** and increase **Transmission**. Light bends at entry and exit according to **IOR**.
+- To tint a closed volume, set **Absorption** to a distance in model units and enter the percentages of linear light remaining in **Tint red**, **Tint green** and **Tint blue**. With **Absorption** at 10 and **Tint red** at 50%, a path of 20 units retains 25% of its red light from absorption alone. Zero distance disables absorption.
+
+Both **Reflection** and **Transmission** start at 0%. Studio mixes reflection first. With 20% reflection and 50% transmission, 40% of the light goes through the glass calculation, which can reflect some of it again.
+
+**Ray depth** limits scene hits after the first visible face to 1–4 (default 2). Increase it for reflections within reflections. More hits take longer. Inside a closed volume, Studio allows up to four boundary crossings per level of ray depth to handle total internal reflection. If a ray encounters another object before it exits, reaches the internal limit, cannot find an exit or meets an ambiguous boundary, Studio warns and uses local shading. Use a thin sheet for an open surface.
+
 ### Adjust project lighting
 
 Open **View → Lighting** with any project open. Lighting affects shaded surfaces, volumes and filled mesh faces. No geometry selection is required.
@@ -217,7 +230,7 @@ Shadows use the model’s display quads, including objects outside the view. Mes
 Open **View → Lighting → Environment**. The project starts with the environment off and zero sky radiance.
 
 1. For a procedural sky, set **Horizon**, **Zenith** and **Ground** in linear RGB. Values can exceed 1. For a panorama, use **Map → Import HDR…** to select a latitude–longitude Radiance RGBE file (`.hdr`). Each project stores one map. Switching back to **Procedural** keeps it available.
-2. In **Contributions**, check **Enabled** and choose any combination of **Background** (visible sky), **Diffuse** (sky illumination) and **Specular** (reflections softened by material roughness). Leave **Background** off to keep the workspace backdrop. Reflections show the environment only.
+2. In **Contributions**, check **Enabled** and choose any combination of **Background** (visible sky), **Diffuse** (sky illumination) and **Specular** (sky reflections softened by material roughness). Leave **Background** off to keep the workspace backdrop. To reflect nearby objects, use [Reflection](#reflect-and-transmit-the-scene) on a material.
 3. In **Gain & angle**, adjust brightness or rotate the sky counterclockwise about world +Z. Enter a number or a parameter expression such as `=2*Gain`. A single Undo restores the previous edit.
 
 Use [perspective](#set-the-camera-lens) to see the panorama. In orthographic view, parallel rays sample a single sky direction across the background.
@@ -253,7 +266,14 @@ Switch back to **CAD** to disable HDR and retain the output settings. HDR uses e
 
 ### Drive a finish with a parameter
 
-Create a **Number** under [Model → Parameters](../how-to/project-parameters.html). Use a value or expression between 0 and 100. In the assigned material's **Links** page, choose a property, select the Number and click **Set link**. **Opacity**, **Metallic**, **Roughness**, **Specular**, **Anisotropy** and **Clearcoat** use percentages. Each map scale uses the Number as a multiplier, so 0.5 halves the effect. A roughness or metallic map takes precedence over that property’s linked base value. Change the parameter to update every use. To edit the value directly again, choose **Literal** and click **Set link**.
+Create a value or expression under [Model → Parameters](../how-to/project-parameters.html). In the assigned material's **Links** page, choose a property, select the parameter and click **Set link**.
+
+- For **Absorption**, use a **Length** from 0 to 10¹² model units.
+- For **IOR**, use a **Number** from 1 to 4.
+- For map scales, use a **Number** from 0 to 100 as a multiplier. A scale of 0.5 halves the effect. A roughness or metallic map takes precedence over that property’s linked base value.
+- All other linked properties use a **Number** from 0 to 100 as a percentage, including **Reflection**, **Transmission** and the three tint channels.
+
+Change the parameter to update every use. To edit the value directly again, choose **Literal** and click **Set link**.
 
 ### Customize viewport quality
 

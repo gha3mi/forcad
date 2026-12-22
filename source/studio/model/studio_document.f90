@@ -20,7 +20,8 @@ module studio_document
     use studio_lights, only: light_definition,light_set,light_slots,same_lights,driven_lights,resolve_lights, &
         environment_definition,environment_image,move_lights,stamp_panorama,move_panorama
     use forcad_rgbe, only: read_rgbe
-    use studio_materials, only: material_library,same_library,material_slots,same_light,refresh_data_maps
+    use studio_materials, only: material_library,same_library,material_slots,same_light,refresh_data_maps, &
+        distance_channel,resolve_materials
     use studio_mesh, only: studio_mesh_t, move_studio_mesh
     use studio_project_mesh, only: write_session_mesh,read_session_mesh
     use studio_history_storage, only: empty_history_blob,history_blob,create_history_blob,open_history_blob,release_history_blob
@@ -584,11 +585,28 @@ contains
         call clear_document_redo(document)
     end function
 
+    ! A Length link keeps its physical size when the project coordinates are
+    ! reinterpreted. Literal distances stay in model coordinates like geometry.
+    subroutine stage_material_units(document,model_unit,pending,error)
+        type(studio_document_t),intent(in) :: document
+        integer,intent(in) :: model_unit
+        type(material_library),intent(out) :: pending
+        character(:),allocatable,intent(out) :: error
+
+        error=''
+        if(document%model_unit==model_unit)return
+        if(.not.allocated(document%scene%library%items))return
+        if(all(document%scene%library%items%bindings(distance_channel)==0))return
+        pending=document%scene%library
+        call resolve_materials(pending,document%patches%design,error,model_unit=model_unit)
+    end subroutine
+
     logical function change_document_units(document,model_unit,display_unit,error) result(changed)
         type(studio_document_t),intent(inout) :: document
         integer,intent(in) :: model_unit,display_unit
         character(:),allocatable,intent(out) :: error
         type(light_set) :: pending
+        type(material_library) :: materials
         logical :: linked
 
         changed=.false.
@@ -596,6 +614,8 @@ contains
         if(.not.valid_unit_id(model_unit).or..not.valid_unit_id(display_unit))return
         error=''
         if(document%model_unit==model_unit.and.document%display_unit==display_unit)return
+        call stage_material_units(document,model_unit,materials,error)
+        if(len(error)>0)return
         linked=.false.
         if(model_unit/=document%model_unit.and.driven_lights(document%scene%lights))then
             pending=document%scene%lights
@@ -610,6 +630,7 @@ contains
         end if
         document%model_unit=model_unit
         document%display_unit=display_unit
+        if(allocated(materials%items))call move_alloc(materials%items,document%scene%library%items)
         if(linked)call move_lights(pending,document%scene%lights)
     end function
 
@@ -711,12 +732,17 @@ contains
         logical, intent(out) :: changed
         character(:), allocatable, intent(out) :: message
         type(studio_property_values) :: values,current
+        type(material_library) :: materials
         integer :: i
 
         changed=.false.
         message='Could not read the project property history.'
         if(.not.load_property_history(edit%payload,values))return
         if(any(values%meshes(1,:)<1).or.any(values%meshes(1,:)>document_mesh_count(document)))return
+        if(all(values%units>=0))then
+            call stage_material_units(document,values%units(1),materials,message)
+            if(len(message)>0)return
+        end if
         call collect_properties(document,current,values%patches(:2,:),values%meshes(1,:),all(values%units>=0), &
             allocated(values%frames),allocated(values%lights))
         message='Could not write the project property history.'
@@ -728,6 +754,7 @@ contains
         if(all(values%units>=0))then
             document%model_unit=values%units(1)
             document%display_unit=values%units(2)
+            if(allocated(materials%items))call move_alloc(materials%items,document%scene%library%items)
         end if
         call restore_scene_properties(document%scene,values%patches,document%patches)
         do i=1,size(values%meshes,2)

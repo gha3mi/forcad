@@ -28,9 +28,13 @@ module forcad_texture
         real(dp) :: strength(6)=1
         logical :: albedo=.true.
         real(dp) :: specular=1,anisotropy=0,clearcoat=0
+        ! Scene rays are opt-in. Tint is the surviving fraction at absorption_distance in model units.
+        real(dp) :: reflection=0,transmission=0,ior=1.5_dp,absorption_distance=0,tint(3)=1
+        integer :: boundary=0,ray_depth=2 !! 0 thin sheet, 1 closed volume. Depth counts subsequent scene hits.
     contains
         procedure :: valid => valid_detail
         procedure :: active => active_detail
+        procedure :: rays => uses_rays
     end type
 
     type,public :: detail_frame
@@ -96,28 +100,39 @@ contains
 
     pure logical function valid_detail(self) result(valid)
         class(surface_detail),intent(in) :: self
-        real(dp) :: optics(3)
+        real(dp) :: optics(8)
 
         valid=.false.
         if(any(self%channel<0).or.any(self%channel>5))return
         if(any(self%channel(:3)==5).or.self%channel(5)==5)return
         if(self%channel(6)/=0.and.self%channel(6)/=5)return
-        optics=[self%specular,self%anisotropy,self%clearcoat]
-        if(.not.all(ieee_is_finite([self%strength,optics])))return
+        optics=[self%specular,self%anisotropy,self%clearcoat,self%reflection,self%transmission,self%tint]
+        if(.not.all(ieee_is_finite([self%strength,optics,self%ior,self%absorption_distance])))return
+        if(self%ior<1.or.self%ior>4.or.self%absorption_distance<0.or.self%absorption_distance>1.0e12_dp)return
+        if(self%boundary<0.or.self%boundary>1.or.self%ray_depth<1.or.self%ray_depth>4)return
         valid=all(self%strength>=0.and.self%strength<=100).and.all(optics>=0.and.optics<=1)
+    end function
+
+    pure logical function uses_rays(self)
+        class(surface_detail),intent(in) :: self
+        uses_rays=self%reflection>0.or.self%transmission>0
     end function
 
     pure logical function active_detail(self) result(active)
         class(surface_detail),intent(in) :: self
 
-        active=any(self%channel/=0).or..not.self%albedo.or.self%specular/=1.or.self%anisotropy/=0.or.self%clearcoat/=0
+        active=any(self%channel/=0).or..not.self%albedo.or.self%specular/=1.or.self%anisotropy/=0.or.self%clearcoat/=0.or. &
+            self%rays()
     end function
 
     pure logical function same_detail(a,b) result(same)
         type(surface_detail),intent(in) :: a,b
 
         same=all(a%channel==b%channel).and.all(a%strength==b%strength).and.(a%albedo.eqv.b%albedo).and. &
-            a%specular==b%specular.and.a%anisotropy==b%anisotropy.and.a%clearcoat==b%clearcoat
+            a%specular==b%specular.and.a%anisotropy==b%anisotropy.and.a%clearcoat==b%clearcoat.and. &
+            a%reflection==b%reflection.and.a%transmission==b%transmission.and.a%ior==b%ior.and. &
+            a%absorption_distance==b%absorption_distance.and.all(a%tint==b%tint).and. &
+            a%boundary==b%boundary.and.a%ray_depth==b%ray_depth
     end function
 
     pure elemental real(dp) function srgb_to_linear(channel) result(value)

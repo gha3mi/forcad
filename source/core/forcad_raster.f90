@@ -1,6 +1,6 @@
 module forcad_raster
     use forcad_environment, only: environment_cache
-    use forcad_visibility, only: visibility_index,projected_quad,quad_map,cross2,quad_point
+    use forcad_visibility, only: visibility_hit,refract_ray,absorption_factor,visibility_index,projected_quad,quad_map,cross2,quad_point
     use forcad_lights, only: prepared_lights,light_directional,light_spot,light_rectangle,light_disk
     use forcad_texture, only: raster_texture,raster_mapping,move_texture,texture_binding,bind_texture, &
         texture_quad,map_texture_quad,texture_color,srgb_to_linear,linear_to_srgb, &
@@ -10,7 +10,7 @@ module forcad_raster
         projection_uvw,valid_uvw_extent,patch_texture_frame
     use forcad_utils, only: quad_grid_offsets
     use forcad_camera, only: viewport_camera,default_camera,view_position,projection_weight,camera_visible, &
-        camera_ray,projected_bounds, &
+        camera_ray,projected_bounds,unproject_vertex, &
         clip_projected_segment,clip_projected_polygon,projected_fraction
     use, intrinsic :: iso_fortran_env, only: int8,int32,int64,real32,dp=>real64
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
@@ -49,6 +49,22 @@ module forcad_raster
         procedure :: valid => light_valid
     end type raster_light
 
+    ! A small descriptor per visible face. All quads use the same material
+    ! table and original images, independent of visibility from the camera.
+    type, public :: ray_finish
+        real(dp) :: rgb(3)=255,metallic=0,roughness=0.5_dp,opacity=1
+        integer :: material=0,binding=0,width=0
+    end type
+
+    type, public :: ray_scene
+        integer,allocatable :: first(:,:) !! (kind-1, object) -> first face, zero when absent.
+        type(ray_finish),allocatable :: faces(:)
+        type(texture_binding),allocatable :: bindings(:)
+        type(surface_detail),allocatable :: details(:)
+    contains
+        procedure :: lookup => ray_lookup
+    end type
+
     type, public :: grid_lighting
         real(dp) :: scale,base(3),tint(3),amount
         ! Unit fractions. Two unset channels retain the original CAD lighting.
@@ -60,6 +76,8 @@ module forcad_raster
         integer :: receiver=2 !! Same kind as a visibility_quad.
         type(environment_cache),pointer :: environment=>null()
         type(surface_detail),pointer :: detail=>null() !! Optional shared finish, immutable during rasterization.
+        type(ray_scene),pointer :: scene=>null()
+        integer :: object=0
     end type grid_lighting
 
     interface shade_grid_colors
@@ -109,6 +127,7 @@ module forcad_raster
 
     type, public :: face_raster
         private
+        logical,public :: unsupported_boundary=.false.
         real(dp),allocatable :: depth(:,:,:)
         integer(int32),allocatable :: colors(:,:,:)
         real(real32),allocatable :: radiance(:,:,:,:)
@@ -620,8 +639,9 @@ contains
         end associate
     end function point_key
 
-    pure function project_light(surface,normal,position,lighting,toward_eye,indices) result(sum_rgb)
-        integer,allocatable,intent(in) :: indices(:)
+    pure function project_light(surface,normal,position,lighting,toward_eye,indices,receiver) result(sum_rgb)
+        integer,intent(in) :: receiver
+        integer,optional,intent(in) :: indices(:)
         !! Irradiance-weighted GGX contribution, before exposure and tone mapping.
         type(surface_terms),intent(in) :: surface
         type(grid_lighting),intent(in) :: lighting
@@ -633,12 +653,12 @@ contains
         p=position
         if(lighting%camera%distance==0)p=view_position(lighting%camera,position)
         if(surface%shadows)world=lighting%camera%center+matmul(transpose(lighting%camera%basis),p)
-        mesh=lighting%receiver==4
+        mesh=receiver==4
         total=0
         sum_rgb=0
         do i=1,surface%count
             j=i
-            if(allocated(indices))j=indices(i)
+            if(present(indices))j=indices(i)
             associate(light=>lighting%sources%items(j))
                 do k=1,light%samples
                     if(light%kind==light_directional)then
@@ -676,7 +696,7 @@ contains
                     end if
                     blocked=.false.
                     if(surface%shadows)then
-                        if(btest(light%receivers,lighting%receiver-2))blocked=lighting%visibility%blocked(world, &
+                        if(btest(light%receivers,receiver-2))blocked=lighting%visibility%blocked(world, &
                             matmul(transpose(lighting%camera%basis),ray),limit,light%casters,light%tolerance)
                     end if
                     if(mesh)then
@@ -717,7 +737,7 @@ contains
             end if
         end do
         center=center/size(points,2)
-        color=linear_to_srgb(srgb_to_linear(rgb)*project_light(surface%surface_terms,view,center,lighting,view,surface%indices))
+        color=linear_to_srgb(srgb_to_linear(rgb)*project_light(surface%surface_terms,view,center,lighting,view,surface%indices,4))
     end function
 
     pure function environment_light(surface,normal,lighting,toward_eye) result(rgb)
@@ -747,8 +767,11 @@ contains
         end associate
     end function
 
-    pure function surface_color(surface,normal,vertex,lighting,toward_eye,indices,emission) result(rgb)
-        integer,allocatable,intent(in) :: indices(:)
+    pure function surface_color(surface,normal,vertex,lighting,toward_eye,indices,emission,ray_kind) result(rgb)
+        ! Secondary hits use their own caster mask and stay in linear radiance.
+        integer,optional,intent(in) :: ray_kind
+        integer :: receiver
+        integer,optional,intent(in) :: indices(:)
         real(dp),optional,intent(in) :: emission(3)
         real(dp),intent(in) :: toward_eye(3)
         type(surface_terms),intent(in) :: surface
@@ -770,10 +793,14 @@ contains
             fill=direct_light(surface,normal,fill_dir,fill_half,surface%fill_diffuse,surface%fill_reflection,normal(3))
         end if
         rgb=surface%ambient+key+0.325_dp*fill
-        if(surface%count>0)rgb=rgb+project_light(surface,normal,vertex,lighting,toward_eye,indices)
+        if(surface%count>0)then
+            receiver=lighting%receiver
+            if(present(ray_kind))receiver=ray_kind
+            rgb=rgb+project_light(surface,normal,vertex,lighting,toward_eye,indices,receiver)
+        end if
         if(surface%sky_light)rgb=rgb+environment_light(surface,normal,lighting,toward_eye)
         if(present(emission))rgb=rgb+emission
-        if(.not.lighting%light%hdr)rgb=encode_display(surface%gain*rgb,1.0_dp,transfer_srgb)
+        if(.not.present(ray_kind).and..not.lighting%light%hdr)rgb=encode_display(surface%gain*rgb,1.0_dp,transfer_srgb)
     end function surface_color
 
     pure function lit_vertex(points,vertex,column,width,lighting,surface,normals) result(rgb)
@@ -837,7 +864,244 @@ contains
         if(.not.lighting%light%hdr)rgb=(1.0_dp-lighting%amount)*color+lighting%amount*lighting%tint
     end function lit_vertex
 
-    pure subroutine shade_fragment(shading,uv,projected,surface,lighting,frame,pattern,texels,data,rgb,opacity)
+    ! Trace only on materials which requested scene rays. A hit is shaded once
+    ! in linear light. Tone mapping and selection overlays belong to the primary.
+    pure recursive subroutine trace_boundary(light,detail,origin,incident,normal,kind,object,depth,images,rgb,unsupported)
+        type(grid_lighting),intent(in) :: light
+        type(surface_detail),intent(in) :: detail
+        type(raster_texture),optional,intent(in) :: images(:)
+        real(dp),intent(in) :: origin(3),incident(3),normal(3)
+        integer,intent(in) :: kind,object,depth
+        real(dp),intent(inout) :: rgb(3)
+        logical,intent(inout) :: unsupported
+        real(dp) :: reflected(3),transmitted(3),exit(3),factor(3),f,mirror,through,value(3),result(3)
+        logical :: tir,ok
+        integer :: remaining
+
+        remaining=min(depth,detail%ray_depth)
+        if(remaining<=0.or..not.detail%rays())return
+        mirror=detail%reflection
+        through=(1-mirror)*detail%transmission
+        result=(1-mirror-through)*rgb
+        if(through>0)then
+            call refract_ray(incident,normal,1/detail%ior,transmitted,f,tir)
+            exit=origin
+            factor=1
+            if(detail%boundary==0)then
+                ! Parallel faces of a sheet with negligible thickness. Sum the
+                ! repeated internal reflections without tracing two coincident walls.
+                transmitted=incident
+                f=2*f/(1+f)
+            else
+                if(kind/=3.or.object<=0)then
+                    unsupported=.true.
+                    return
+                end if
+                call leave_volume(light,object,detail,exit,transmitted,factor,ok)
+                if(.not.ok)then
+                    unsupported=.true.
+                    return
+                end if
+            end if
+            mirror=mirror+through*f
+            through=through*(1-f)
+            if(through>0)then
+                call follow_ray(light,exit,transmitted,remaining-1,images,value,unsupported)
+                result=result+through*factor*value
+            end if
+        end if
+        if(mirror>0)then
+            reflected=incident-2*dot_product(incident,normal)*normal
+            call follow_ray(light,origin,reflected,remaining-1,images,value,unsupported)
+            result=result+mirror*value
+        end if
+        rgb=result
+    end subroutine
+
+    pure real(dp) function ray_tolerance(camera,origin) result(tolerance)
+        type(viewport_camera),intent(in) :: camera
+        real(dp),intent(in) :: origin(3)
+
+        ! The projection round trip can lose several ulps of the camera-relative
+        ! coordinates even on a face lying exactly on a world coordinate plane.
+        tolerance=32*epsilon(1.0_dp)*maxval(abs(origin-camera%center))
+    end function
+
+    pure subroutine leave_volume(light,object,detail,point,ray,factor,ok)
+        type(grid_lighting),intent(in) :: light
+        integer,intent(in) :: object
+        type(surface_detail),intent(in) :: detail
+        real(dp),intent(inout) :: point(3),ray(3)
+        real(dp),intent(out) :: factor(3)
+        logical,intent(out) :: ok
+        type(visibility_hit) :: hit
+        real(dp) :: outgoing(3),f
+        logical :: tir
+        integer :: i
+
+        ! A single dielectric medium. Never guess which medium to enter at
+        ! intersecting shells, missing exits or coincident boundaries.
+        ok=.false.
+        factor=1
+        do i=1,4*detail%ray_depth
+            call light%visibility%nearest(point,ray,huge(1.0_dp),7,ray_tolerance(light%camera,point),hit)
+            if(hit%kind/=3.or.hit%object/=object.or.hit%ambiguous)return
+            if(all(hit%normal==0))return
+            point=point+hit%distance*ray
+            factor=factor*absorption_factor(detail%tint,hit%distance,detail%absorption_distance)
+            call refract_ray(ray,hit%normal,detail%ior,outgoing,f,tir)
+            ray=outgoing
+            if(tir)cycle
+            factor=factor*(1-f)
+            ok=.true.
+            return
+        end do
+    end subroutine
+
+    pure recursive subroutine follow_ray(light,origin,ray,depth,images,rgb,unsupported)
+        type(grid_lighting),intent(in) :: light
+        real(dp),intent(in) :: origin(3),ray(3)
+        integer,intent(in) :: depth
+        type(raster_texture),optional,intent(in) :: images(:)
+        real(dp),intent(out) :: rgb(3)
+        logical,intent(inout) :: unsupported
+        type(visibility_hit) :: hit
+        type(surface_detail) :: detail
+        type(surface_terms) :: terms
+        real(dp) :: world(3),normal(3),p(3),albedo(3),emission(3),opacity,behind(3)
+        integer :: i
+
+        rgb=0
+        call light%visibility%nearest(origin,ray,huge(1.0_dp),7,ray_tolerance(light%camera,origin),hit)
+        if(hit%kind==0)then
+            if(associated(light%environment))then
+                associate(sky=>light%environment)
+                    if(sky%settings%enabled.and.(sky%settings%specular.or.sky%settings%background))rgb=sky%sky(ray)
+                end associate
+            end if
+            return
+        end if
+        world=origin+hit%distance*ray
+        normal=hit%normal
+        if(dot_product(normal,ray)>0)normal=-normal
+        if(all(normal==0))normal=-ray
+        associate(scene=>light%scene)
+            i=scene%lookup(hit)
+            if(i==0)then
+                unsupported=.true.
+                return
+            end if
+            associate(finish=>scene%faces(i))
+                if(finish%material>0)then
+                    if(allocated(scene%details))then
+                        if(finish%material<=size(scene%details))detail=scene%details(finish%material)
+                    end if
+                end if
+                if(.not.detail%valid())then
+                    unsupported=.true.
+                    return
+                end if
+                terms%roughness=finish%roughness
+                terms%metallic=finish%metallic
+                call sample_hit(scene,finish,detail,hit,images,normal,terms,albedo,emission,opacity)
+                opacity=opacity*finish%opacity
+                terms%base=srgb_to_linear(finish%rgb)*albedo
+            end associate
+        end associate
+        terms%active=.true.
+        terms%detailed=.true.
+        terms%point=light%light%point.and.light%light%intensity>0
+        terms%direction=light%light%direction
+        terms%anisotropy=detail%anisotropy
+        terms%coat=detail%clearcoat
+        terms%count=0
+        terms%sky_light=.false.
+        terms%shadows=.false.
+        if(associated(light%environment))then
+            associate(sky=>light%environment%settings)
+                terms%sky_light=sky%enabled.and.(sky%diffuse.or.sky%specular)
+            end associate
+        end if
+        if(associated(light%sources).and.hit%kind/=4)then
+            terms%count=light%sources%count()
+            terms%shadows=btest(light%sources%receivers,hit%kind-2)
+        end if
+        call set_reflectance(terms,light%light,.true.,detail%specular)
+        associate(cam=>light%camera)
+            p=matmul(cam%basis,world-cam%center)
+            if(cam%distance==0)p(:2)=cam%screen+cam%scale*p(:2)
+            terms%tangent=matmul(cam%basis,terms%tangent)
+            rgb=surface_color(terms,matmul(cam%basis,normal),p,light,-matmul(cam%basis,ray),ray_kind=hit%kind)
+        end associate
+        if(hit%ambiguous.and.detail%transmission>0.and.detail%boundary==1)then
+            unsupported=.true.
+        else if(depth>0.and.detail%rays())then
+            call trace_boundary(light,detail,world,ray,normal,hit%kind,hit%object,depth,images,rgb,unsupported)
+        end if
+        rgb=rgb+emission
+        if(opacity<1.and.depth>0)then
+            call follow_ray(light,world,ray,depth-1,images,behind,unsupported)
+            rgb=opacity*rgb+(1-opacity)*behind
+        end if
+    end subroutine
+
+    ! The index stores native quads in world coordinates, including offscreen
+    ! objects. Use their original grid indices with a world-space texture binding.
+    pure subroutine sample_hit(scene,finish,detail,hit,images,normal,terms,albedo,emission,opacity)
+        type(ray_scene),intent(in) :: scene
+        type(ray_finish),intent(in) :: finish
+        type(surface_detail),intent(in) :: detail
+        type(visibility_hit),intent(in) :: hit
+        type(raster_texture),optional,intent(in) :: images(:)
+        real(dp),intent(inout) :: normal(3)
+        type(surface_terms),intent(inout) :: terms
+        real(dp),intent(out) :: albedo(3),emission(3),opacity
+        type(texture_quad) :: pattern
+        type(detail_frame) :: frame
+        integer :: base,level,id
+
+        call prepare_detail(frame,hit%xyz,default_camera,1.0_dp)
+        if(present(images).and.finish%binding>0.and.finish%width>1.and.hit%cell>0.and.allocated(scene%bindings))then
+            if(finish%binding<=size(scene%bindings))then
+                associate(binding=>scene%bindings(finish%binding))
+                    base=hit%cell+(hit%cell-1)/(finish%width-1)
+                    call map_texture_quad(binding,images,hit%xyz,base,1,pattern,level)
+                    if(level>=0)then
+                        id=binding%image
+                        call sample_detail(detail,frame,hit%uv,normal,terms%tangent,terms%roughness,terms%metallic,opacity, &
+                            emission,albedo,pattern,images(id)%pixels)
+                        return
+                    end if
+                end associate
+            end if
+        end if
+        call sample_detail(detail,frame,hit%uv,normal,terms%tangent,terms%roughness,terms%metallic,opacity,emission,albedo)
+    end subroutine
+
+    pure integer function ray_lookup(self,hit) result(i)
+        class(ray_scene),intent(in) :: self
+        type(visibility_hit),intent(in) :: hit
+        integer :: side
+
+        i=0
+        if(.not.allocated(self%first).or..not.allocated(self%faces))return
+        if(size(self%first,1)<3.or.hit%kind<2.or.hit%kind>4.or. &
+            hit%object<lbound(self%first,2).or.hit%object>ubound(self%first,2))return
+        side=merge(hit%face,1,hit%kind==3)
+        if(side<1.or.side>6)return
+        i=self%first(hit%kind-1,hit%object)
+        if(i<=0.or.i>size(self%faces)-side+1)then
+            i=0
+        else
+            i=i+side-1
+        end if
+    end function
+
+    pure subroutine shade_fragment(shading,uv,projected,surface,lighting,frame,pattern,texels,data,rgb,opacity,images,unsupported)
+        type(raster_texture),optional,intent(in) :: images(:)
+        logical,intent(inout) :: unsupported
+        real(dp) :: origin(3),ray(3),axis(3),limit
+        logical :: issue
         type(detail_frame),intent(in) :: frame
         type(texture_quad),optional,intent(in) :: pattern
         integer(int32),optional,contiguous,intent(in) :: texels(:,:),data(:,:)
@@ -875,7 +1139,26 @@ contains
             end if
             sample%base=sample%base*albedo
             call set_reflectance(sample,lighting%light,.true.,lighting%detail%specular)
-            rgb=surface_color(sample,normal,position,lighting,toward_eye,surface%indices,emission)
+            if(lighting%detail%rays().and.associated(lighting%scene).and.associated(lighting%visibility))then
+                rgb=surface_color(sample,normal,position,lighting,toward_eye,surface%indices,ray_kind=lighting%receiver)
+                origin=unproject_vertex(lighting%camera,projected)
+                ray=-matmul(transpose(lighting%camera%basis),toward_eye)
+                axis=matmul(transpose(lighting%camera%basis),normal)
+                issue=.false.
+                call trace_boundary(lighting,lighting%detail,origin,ray,axis,lighting%receiver,lighting%object, &
+                    lighting%detail%ray_depth,images,rgb,issue)
+                if(issue.and..not.unsupported)then
+                    ! Bands can shade the back of a closed volume before the front
+                    ! writes depth. Report only unresolved paths visible to the eye.
+                    limit=huge(1.0_dp)
+                    if(lighting%camera%distance>0)limit=(lighting%camera%distance-position(3))/toward_eye(3)
+                    unsupported=.not.lighting%visibility%blocked(origin,-ray,limit,7,ray_tolerance(lighting%camera,origin))
+                end if
+                rgb=rgb+emission
+                if(.not.lighting%light%hdr)rgb=encode_display(sample%gain*rgb,1.0_dp,transfer_srgb)
+            else
+                rgb=surface_color(sample,normal,position,lighting,toward_eye,surface%indices,emission)
+            end if
         else
             rgb=surface_color(surface%surface_terms,normal,position,lighting,toward_eye,surface%indices)
         end if
@@ -1197,7 +1480,7 @@ contains
                     call textured_fill(self,pos,lower,upper,first,last,255,rgb,texture,images,quad,base,overlay,order, &
                         lighting,surface)
                 else
-                    call fill_quad(self,pos,lower,upper,first,last,255,rgb(:,1),overlay,rgb,order,lighting=lighting,surface=surface)
+                    call fill_quad(self,pos,lower,upper,first,last,255,rgb(:,1),overlay,rgb,order,lighting=lighting,surface=surface,images=images)
                 end if
             end do
         end do
@@ -1518,7 +1801,7 @@ contains
             call textured_fill(self,pos,lower,upper,first,last,min(opacity,255),colors,texture,images,points,base,overlay, &
                 lighting=lighting,surface=surface)
         else
-            call fill_quad(self,pos,lower,upper,first,last,min(opacity,255),rgb,overlay,colors,lighting=lighting,surface=surface)
+            call fill_quad(self,pos,lower,upper,first,last,min(opacity,255),rgb,overlay,colors,lighting=lighting,surface=surface,images=images)
         end if
     end subroutine draw_quad
 
@@ -1540,26 +1823,27 @@ contains
         select case(level)
         case(-1)
             call fill_quad(self,pos,lower,upper,first,last,alpha,colors(:,1),overlay,colors,order, &
-                lighting=lighting,surface=surface)
+                lighting=lighting,surface=surface,images=images)
         case(0)
             call fill_quad(self,pos,lower,upper,first,last,alpha,colors(:,1),overlay,colors,order,pattern, &
-                images(texture%image)%pixels,lighting,surface)
+                images(texture%image)%pixels,lighting,surface,images=images)
         case default
             ! Pass allocatable components directly. An associate name can trigger
             ! a full texture copy per quad for contiguous dummy arguments.
             id=texture%image
             if(allocated(images(id)%mips(level)%data))then
                 call fill_quad(self,pos,lower,upper,first,last,alpha,colors(:,1),overlay,colors,order,pattern, &
-                    images(id)%mips(level)%pixels,lighting,surface,images(id)%mips(level)%data)
+                    images(id)%mips(level)%pixels,lighting,surface,images(id)%mips(level)%data,images)
             else
                 ! Fall back to the original numeric channels if the filter cache is full.
                 call fill_quad(self,pos,lower,upper,first,last,alpha,colors(:,1),overlay,colors,order,pattern, &
-                    images(id)%mips(level)%pixels,lighting,surface,images(id)%pixels)
+                    images(id)%mips(level)%pixels,lighting,surface,images(id)%pixels,images)
             end if
         end select
     end subroutine textured_fill
 
-    subroutine fill_quad(self,pos,lo_bounds,hi_bounds,first,last,alpha,rgb,overlay,colors,order,pattern,texels,lighting,surface,data)
+    subroutine fill_quad(self,pos,lo_bounds,hi_bounds,first,last,alpha,rgb,overlay,colors,order,pattern,texels,lighting,surface,data,images)
+        type(raster_texture),optional,intent(in) :: images(:)
         integer(int32),optional,contiguous,intent(in) :: data(:,:)
         type(grid_lighting),optional,intent(in) :: lighting
         type(surface_response),optional,intent(in) :: surface
@@ -1701,7 +1985,7 @@ contains
                             ! Coverage, depth and geometric picking keep the original samples.
                             if(.not.lit)then
                                 call shade_fragment(shading,uv,[self%origin+xy*self%pixel_step,depth],surface,lighting, &
-                                    frame,pattern,texels,data,illumination,opacity)
+                                    frame,pattern,texels,data,illumination,opacity,images,self%unsupported_boundary)
                                 if(detailed)then
                                     coverage=nint(alpha*opacity)
                                     if(overlay/=0)ink=selection_ink(lighting,coverage)

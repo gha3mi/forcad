@@ -105,7 +105,8 @@ contains
         call replay_document_edit(document,replay,changed,message)
         if(changed)then
             if(present(properties_only))properties_only=replay%source==undo_material.or.replay%parameter_only
-            if(replay%source==undo_patch)call resolve_materials(document%scene%library,document%patches%design,message)
+            if(replay%source==undo_patch)call resolve_materials(document%scene%library,document%patches%design,message, &
+                model_unit=document%model_unit)
             call release_document_redo(replay)
         else
             call remember_document_redo(document,replay,stamp)
@@ -285,7 +286,8 @@ contains
         end if
         if(undone%changed)then
             if(allocated(prior_appearance))call restore_scene_properties(document%scene,prior_appearance,document%patches)
-            if(undone%source==undo_patch)call resolve_materials(document%scene%library,document%patches%design,detail)
+            if(undone%source==undo_patch)call resolve_materials(document%scene%library,document%patches%design,detail, &
+                model_unit=document%model_unit)
             call remember_document_redo(document,replay,maxval(stamps))
         else
             call release_document_redo(replay)

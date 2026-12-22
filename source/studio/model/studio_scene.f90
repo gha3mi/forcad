@@ -13,7 +13,8 @@ module studio_scene
     use studio_lights, only: light_set,environment_definition,environment_image,move_lights,move_panorama
     use studio_materials, only: studio_material,material_library,material_definition,material_id,material_slots, &
         append_material,resolve_definition,valid_material_name,material_channels,same_library,same_light,same_mapping, &
-        generate_field,remap_field,clear_field,material_detail_edit,apply_detail,refresh_data_maps
+        generate_field,remap_field,clear_field,material_detail_edit,apply_detail,refresh_data_maps, &
+        closed_transmission,valid_boundary
     use studio_history_storage, only: empty_history_blob,history_blob,release_history_blob
     use studio_property_stream, only: studio_property_values,save_property_history,load_property_history,appearance_fields,patch_fields
     implicit none(type, external)
@@ -58,6 +59,7 @@ module studio_scene
     end type studio_scene_t
 
     public :: effective_material,material_targets,effective_material_id,commit_studio_texture
+    public :: check_material_boundaries
     public :: geometry_center,view_basis,texture_anchor_frame,prepare_texture_anchors
     public :: refresh_studio_scene, studio_scene_is_visible, studio_scene_set_visible, frame_studio_scene
     public :: studio_scene_count, studio_scene_control_position
@@ -178,6 +180,16 @@ contains
                 ! An interior section (face zero) inherits the body material.
                 if(section_face>0)then
                     if(source%face_ids(section_face)>0)destination%material_id=source%face_ids(section_face)
+                end if
+                ! An extracted surface has no exit face. Keep its evaluated
+                ! color and finish without linking it to a closed medium.
+                if(destination%material_id>0)then
+                    associate(item=>scene%library%items(destination%material_id))
+                        if(closed_transmission(item))then
+                            destination%studio_material=item%value
+                            destination%material_id=0
+                        end if
+                    end associate
                 end if
             else
                 destination%face_ids=source%face_ids
@@ -314,11 +326,37 @@ contains
         targets=list(:,:n)
     end function
 
+    ! Only a transition to active closed transmission can invalidate existing
+    ! assignments. Check new assignments separately against the staged fields.
+    subroutine check_material_boundaries(scene,library,catalog,error)
+        type(studio_scene_t),intent(in) :: scene
+        type(material_library),intent(in) :: library
+        type(studio_patch_catalog),intent(in),optional :: catalog
+        character(:),allocatable,intent(out) :: error
+        integer :: i,kind,id
+
+        error=''
+        do i=1,material_slots(scene%library)
+            if(.not.closed_transmission(library%items(i)))cycle
+            if(.not.closed_transmission(scene%library%items(i)))exit
+        end do
+        if(i>material_slots(scene%library))return
+        do kind=2,3
+            if(.not.allocated(scene%catalog(kind)%entries))cycle
+            do id=1,size(scene%catalog(kind)%entries)
+                if(.not.single_patch_available(kind,id,catalog))cycle
+                if(valid_boundary(library,kind,scene_patch_appearance(scene,kind,id)))cycle
+                error='Closed transmission requires a whole volume without partial face overrides. Use a thin sheet instead.'
+                return
+            end do
+        end do
+    end subroutine
+
     logical function commit_studio_material(scene,kind,variants,rgb,opacity,catalog,saved,metallic,roughness,reset, &
-            action,name,face,channel,parameter,error,new_name,detail) result(changed)
+            action,name,face,channel,parameter,error,new_name,detail,model_unit) result(changed)
         type(studio_scene_t),intent(inout) :: scene
         integer,intent(in) :: kind,variants(:)
-        integer,intent(in),optional :: rgb(3),opacity,metallic,roughness,face,parameter
+        integer,intent(in),optional :: rgb(3),opacity,metallic,roughness,face,parameter,model_unit
         type(studio_patch_catalog),intent(inout),optional :: catalog
         logical,intent(out),optional :: saved
         logical,intent(in),optional :: reset
@@ -411,12 +449,12 @@ contains
                     end if
                 end if
             case('bind')
-                if(present(error))error='Choose a channel and a project Number parameter, or zero to unlink.'
+                if(present(error))error='Choose a channel and a project parameter, or zero to unlink.'
                 if(.not.present(channel).or..not.present(parameter).or..not.present(catalog))return
                 k=findloc(material_channels,channel,dim=1)
                 if(k==0.or.parameter<0)return
                 item%bindings(k)=parameter
-                call resolve_definition(item,catalog%design,problem)
+                call resolve_definition(item,catalog%design,problem,model_unit)
                 if(len(problem)>0)then
                     if(present(error))error=problem
                     return
@@ -448,6 +486,13 @@ contains
                     call append_material(next,item)
                 else
                     next%items(id)=item
+                    if(closed_transmission(item))then
+                        call check_material_boundaries(scene,next,catalog,problem)
+                        if(len(problem)>0)then
+                            if(present(error))error=problem
+                            return
+                        end if
+                    end if
                 end if
             end if
         case default
@@ -486,6 +531,14 @@ contains
                     return
                 end select
             end associate
+        end do
+        if(present(error))error='Closed transmission requires a whole volume without partial face overrides. Try a thin sheet.'
+        do i=1,size(targets,2)
+            if(define)then
+                if(.not.valid_boundary(next,kind,patches(3:,i)))return
+            else
+                if(.not.valid_boundary(scene%library,kind,patches(3:,i)))return
+            end if
         end do
         if(present(error))error=''
         if(define)then

@@ -6,7 +6,7 @@ module forcad_visibility
     implicit none(type,external)
     private
 
-    public :: projected_quad,quad_map,cross2,quad_point
+    public :: projected_quad,quad_map,cross2,quad_point,refract_ray,absorption_factor
 
     type,public :: visibility_quad
         real(dp) :: xyz(3,4)=0 !! World coordinates in perimeter order.
@@ -16,6 +16,8 @@ module forcad_visibility
     type,public :: visibility_hit
         integer :: kind=0,object=0,part=0,face=0,cell=0 !! Kind zero indicates a miss.
         real(dp) :: distance=huge(1.0_dp),uv(2)=0
+        real(dp) :: xyz(3,4)=0,normal(3)=0 !! World corners and unit normal in native winding.
+        logical :: ambiguous=.false. !! A singular, tangent or conflicting boundary crossing.
     end type
 
     type :: bounds_node
@@ -50,6 +52,60 @@ module forcad_visibility
     end type projected_quad
 
 contains
+
+    pure subroutine refract_ray(incident,normal,ratio,outgoing,fresnel,tir)
+        !! Unit incident ray, either unit normal orientation and n_incident/n_transmitted.
+        !! Return the reflected direction if the boundary admits no transmitted ray.
+        real(dp),intent(in) :: incident(3),normal(3),ratio
+        real(dp),intent(out) :: outgoing(3),fresnel
+        logical,intent(out) :: tir
+        real(dp) :: n(3),tangent(3),ci,ct,st,rs,rp
+
+        outgoing=incident
+        fresnel=0
+        tir=.false.
+        if(.not.all(ieee_is_finite([ratio,normal])))return
+        if(ratio<=0.or.ratio==1)return
+        if(maxval(abs(normal))<tiny(1.0_dp))return
+        ci=dot_product(incident,normal)
+        n=-sign(1.0_dp,ci)*normal
+        ci=min(1.0_dp,abs(ci))
+        tangent=incident+ci*n
+        st=min(1.0_dp,norm2(tangent))
+        if(ratio>1)then
+            if(st>=1/ratio)then
+                tir=.true.
+                outgoing=incident+2*ci*n
+                fresnel=1
+                return
+            end if
+        end if
+        st=min(1.0_dp,ratio*st)
+        ct=sqrt((1-st)*(1+st))
+        outgoing=ratio*tangent-ct*n
+        ! Exact unpolarized dielectric reflectance, including grazing incidence.
+        if(ci==0.or.ct==0)then
+            fresnel=1
+            return
+        end if
+        rs=(ratio*ci-ct)/(ratio*ci+ct)
+        rp=(ci-ratio*ct)/(ci+ratio*ct)
+        fresnel=0.5_dp*(rs*rs+rp*rp)
+    end subroutine
+
+    pure function absorption_factor(tint,distance,absorption_distance) result(factor)
+        !! Beer-Lambert transmission. Tint is linear RGB after one absorption distance.
+        real(dp),intent(in) :: tint(3),distance,absorption_distance
+        real(dp) :: factor(3),lengths
+
+        factor=1
+        if(.not.all(ieee_is_finite([tint,distance,absorption_distance])))return
+        if(distance<=0.or.absorption_distance<=0)return
+        ! At this many lengths even the nearest tint below one has decayed to zero.
+        lengths=distance/max(absorption_distance,distance*(epsilon(1.0_dp)/2048))
+        factor=max(0.0_dp,min(1.0_dp,tint))
+        where(factor>0.and.factor<1)factor=factor**lengths
+    end function
 
     pure function quad_map(points) result(map)
         real(dp), intent(in) :: points(3,4)
@@ -307,9 +363,7 @@ contains
         class(visibility_index),intent(in) :: self
         real(dp),intent(in) :: origin(3),ray(3),limit,tolerance
         integer,intent(in) :: mask
-        type(visibility_hit) :: hit
-        call traverse(self,origin,ray,limit,mask,tolerance,.true.,hit)
-        blocked=hit%kind/=0
+        call traverse(self,origin,ray,limit,mask,tolerance,blocked)
     end function
 
     pure subroutine nearest_hit(self,origin,ray,limit,mask,tolerance,hit)
@@ -319,21 +373,75 @@ contains
         real(dp),intent(in) :: origin(3),ray(3),limit,tolerance
         integer,intent(in) :: mask
         type(visibility_hit),intent(out) :: hit
-        call traverse(self,origin,ray,limit,mask,tolerance,.false.,hit)
+        logical :: found
+        call traverse(self,origin,ray,limit,mask,tolerance,found,hit)
     end subroutine
 
-    pure subroutine traverse(self,origin,ray,limit,mask,tolerance,any_hit,hit)
+    pure function quad_normal(xyz,uv) result(normal)
+        !! Evaluate both bilinear derivatives at the hit. Scale each independently
+        !! before crossing them to handle extreme model units and aspect ratios.
+        real(dp),intent(in) :: xyz(3,4),uv(2)
+        real(dp) :: normal(3),u(3),v(3),length
+
+        u=(1-uv(2))*(xyz(:,2)-xyz(:,1))+uv(2)*(xyz(:,3)-xyz(:,4))
+        v=(1-uv(1))*(xyz(:,4)-xyz(:,1))+uv(1)*(xyz(:,3)-xyz(:,2))
+        u=u/max(tiny(1.0_dp),maxval(abs(u)))
+        v=v/max(tiny(1.0_dp),maxval(abs(v)))
+        normal=[u(2)*v(3)-u(3)*v(2),u(3)*v(1)-u(1)*v(3),u(1)*v(2)-u(2)*v(1)]
+        length=norm2(normal)
+        if(length>32*epsilon(1.0_dp))then
+            normal=normal/length
+        else
+            normal=0
+        end if
+    end function
+
+    pure subroutine record_hit(q,ray,uv,distance,roundoff,limit,hit,finish)
+        type(visibility_quad),intent(in) :: q
+        real(dp),intent(in) :: ray(3),uv(2),distance,roundoff,limit
+        type(visibility_hit),intent(inout) :: hit
+        real(dp),intent(out) :: finish
+        real(dp),parameter :: tol=32*epsilon(1.0_dp)
+        real(dp) :: normal(3),tie
+        logical :: ambiguous
+
+        normal=quad_normal(q%xyz,uv)
+        ambiguous=abs(dot_product(normal,ray))<=tol
+        tie=max(roundoff,tol*distance)
+        if(hit%kind/=0.and.abs(distance-hit%distance)<=tie)then
+            ! Neighboring cells can represent a single smooth crossing on their shared edge.
+            ambiguous=ambiguous.or.hit%ambiguous.or.q%kind/=hit%kind.or.q%object/=hit%object.or. &
+                q%part/=hit%part.or.dot_product(normal,hit%normal)<1-tol
+        end if
+        hit%ambiguous=ambiguous
+        if(distance<hit%distance)then
+            hit%kind=q%kind
+            hit%distance=distance
+            hit%uv=uv
+            hit%object=q%object
+            hit%part=q%part
+            hit%face=q%face
+            hit%cell=q%cell
+            hit%normal=normal
+            hit%xyz=q%xyz
+        end if
+        ! Leave room to find tied faces even in a different branch of the index.
+        finish=hit%distance+min(limit-hit%distance,tie)
+    end subroutine
+
+    pure subroutine traverse(self,origin,ray,limit,mask,tolerance,blocked,hit)
         class(visibility_index),intent(in) :: self
         real(dp),intent(in) :: origin(3),ray(3),limit,tolerance
         integer,intent(in) :: mask
-        logical,intent(in) :: any_hit
-        type(visibility_hit),intent(out) :: hit
+        logical,intent(out) :: blocked
+        type(visibility_hit),optional,intent(out) :: hit
         ! Each child takes at most 3/4 of its parent's range. The fixed stack
         ! covers even a full visibility_capacity index without recursion.
         integer :: stack(64),n,i,j,k,x,y,z,child
         real(dp) :: inverse(3),start,finish,a,b,tol,roundoff,depth,uv(2),p(3,4),scale
         logical :: found
 
+        blocked=.false.
         if(self%used==0.or.iand(mask,7)==0)return
         if(.not.all(ieee_is_finite(origin)).or..not.all(ieee_is_finite(ray)))return
         if(.not.ieee_is_finite(limit).or..not.ieee_is_finite(tolerance))return
@@ -402,15 +510,9 @@ contains
                         end if
                         call quad_point(quad_map(p),[0.0_dp,0.0_dp],uv,depth,found,.false.,-tol)
                         if(.not.found.or.-depth>=finish)cycle
-                        hit%kind=q%kind
-                        if(any_hit)return
-                        finish=-depth
-                        hit%distance=finish
-                        hit%uv=uv
-                        hit%object=q%object
-                        hit%part=q%part
-                        hit%face=q%face
-                        hit%cell=q%cell
+                        blocked=.true.
+                        if(.not.present(hit))return
+                        call record_hit(q,ray,uv,-depth,roundoff,limit,hit,finish)
                     end associate
                 end do
             end associate

@@ -75,7 +75,7 @@ module studio_display_cache
         type(environment_cache),allocatable :: environment
         logical :: sky_failed=.false.
         type(viewport_shadow_cache),allocatable :: shadows
-        logical :: limited=.false.
+        logical :: limited=.false.,unsupported_boundary=.false.
         type(light_source),allocatable :: inputs(:)
         type(prepared_lights) :: prepared
         real(c_double) :: basis(3,3)=0,center(3)=0

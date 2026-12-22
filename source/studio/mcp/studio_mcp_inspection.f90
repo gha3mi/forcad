@@ -333,6 +333,8 @@ contains
                 call item%insert(trim(material_channels(i+3)),values(i))
             end do
             call item%insert('albedo',definition%detail%albedo)
+            call item%insert('boundary',trim(merge('closed','thin  ',definition%detail%boundary==1)))
+            call item%insert('ray_depth',definition%detail%ray_depth)
             do i=1,size(detail_fields)
                 call item%insert(trim(detail_fields(i))//'_channel',trim(channel_names(definition%detail%channel(i))))
             end do

@@ -37,7 +37,8 @@ program studio_benchmark
     integer :: repeats,unit,width,height,status,patches(3),projection,stage_unit,source_count,area_samples
     integer(int64) :: rate,peak
     logical :: started,shadows,mesh_visible,field,patch_local,hdr,perspective
-    logical :: sky,detail
+    logical :: sky,detail,closed
+    integer :: reflection,transmission,ray_depth
     character(:),allocatable :: light,panorama
 
     started=.false.
@@ -61,7 +62,7 @@ program studio_benchmark
     call scene%window%show()
     call load_project_workspace(scene,directory%path()//'/input.fcad',error,project_directory=directory%path())
     if(len(error)>0)call fail(error)
-    if(projection>=0.or.len(light)>0)call apply_finish()
+    if(projection>=0.or.len(light)>0.or.reflection+transmission>0)call apply_finish()
     if(hdr)scene%document%scene%light%hdr=.true.
     if(sky.or.len(panorama)>0)call add_environment()
     if(source_count>0)call add_sources()
@@ -96,7 +97,7 @@ program studio_benchmark
 contains
 
     subroutine options()
-        integer :: i,io
+        integer :: i,io,n
         character(:),allocatable :: key,value
 
         project='examples/studio/chess.fcad'
@@ -111,6 +112,10 @@ contains
         source_count=0
         sky=.false.
         detail=.false.
+        reflection=0
+        transmission=0
+        ray_depth=2
+        closed=.false.
         panorama=''
         shadows=.false.
         area_samples=0
@@ -125,12 +130,14 @@ contains
                     '                 [--csv NEW_FILE] [--stages NEW_FILE] [--capture NEW_DIRECTORY]', &
                     '                 [--texture uv|planar|cylindrical|spherical|box|triplanar|uvw]', &
                     '                 [--detail] [--field] [--patch-local] [--light camera|point] [--lights N] [--hdr] [--perspective]', &
+                    '                 [--reflection 1..100] [--transmission 1..100] [--closed] [--ray-depth 1..4]', &
                     '                 [--shadows] [--area-samples 1..64] [--sky | --environment FILE.hdr]', &
                     'Defaults to Chess, both views, three measured passes after warm-up.', &
                     'Stage CSV reports wall times and separate band_* totals summed across concurrent workers.'
                 stop
             end if
-            if(key=='--shadows'.or.key=='--sky'.or.key=='--detail')then
+            if(key=='--shadows'.or.key=='--sky'.or.key=='--detail'.or.key=='--closed')then
+                if(key=='--closed')closed=.true.
                 if(key=='--detail')detail=.true.
                 if(key=='--sky')sky=.true.
                 if(key=='--shadows')shadows=.true.
@@ -149,6 +156,15 @@ contains
             value=argument(i+1)
             if(len(value)==0.or.index(value,'--')==1)error stop 'Missing option value'
             select case(key)
+            case('--reflection','--transmission','--ray-depth')
+                if(verify(value,'0123456789')/=0)error stop 'Expected an integer optical setting'
+                read(value,*,iostat=io)n
+                if(io/=0)error stop 'Invalid optical setting'
+                if(n<1.or.n>100)error stop 'Expected 1 to 100 percent or a depth of 1 to 4'
+                if(key=='--ray-depth'.and.n>4)error stop 'Expected ray depth 1 to 4'
+                if(key=='--ray-depth')ray_depth=n
+                if(key=='--reflection')reflection=n
+                if(key=='--transmission')transmission=n
             case('--environment')
                 panorama=value
             case('--project')
@@ -190,6 +206,7 @@ contains
             i=i+2
         end do
         if(sky.and.len(panorama)>0)error stop 'Choose either --sky or --environment'
+        if(closed.and.transmission==0)error stop 'Use --closed with --transmission on volumes'
         if(shadows)source_count=max(source_count,1)
         if(projection==projection_uvw)field=.true.
         if(len(stages)>0.and.stages==csv)error stop 'Choose separate files for --stages and --csv'
@@ -274,11 +291,16 @@ contains
                 material%detail%anisotropy=0.55_dp
                 material%detail%clearcoat=0.25_dp
             end if
+            material%detail%reflection=reflection*0.01_dp
+            material%detail%transmission=transmission*0.01_dp
+            material%detail%boundary=merge(1,0,closed)
+            material%detail%ray_depth=ray_depth
             call append_material(model%library,material)
             if(detail)call refresh_data_maps(model%library,model%textures)
             id=material_slots(model%library)
             do kind=2,3
                 if(.not.allocated(model%catalog(kind)%entries))cycle
+                if(closed.and.kind==2)cycle
                 associate(entries=>model%catalog(kind)%entries)
                     entries%material_id=id
                     do i=1,size(entries)
@@ -372,6 +394,10 @@ contains
             project_name=project_name//' [+'//integer_text(source_count)//' point sources]'
         end if
         if(detail)project_name=project_name//' [detail]'
+        if(reflection>0)project_name=project_name//' [reflection '//integer_text(reflection)//'%]'
+        if(transmission>0)project_name=project_name//' [transmission '//integer_text(transmission)//'%]'
+        if(closed)project_name=project_name//' [closed]'
+        if(reflection+transmission>0)project_name=project_name//' [depth '//integer_text(ray_depth)//']'
         if(sky)project_name=project_name//' [sky]'
         if(len(panorama)>0)project_name=project_name//' [panorama]'
         if(shadows)project_name=project_name//' [shadows]'
@@ -501,12 +527,13 @@ contains
                 if(len(panorama)>0.and.cache%environment%generation/=1)call fail('Panorama filter was rebuilt')
             end associate
         end if
-        if(shadows)then
+        if(shadows.or.reflection+transmission>0)then
             if(.not.allocated(scene%display_cache%lights))call fail('No prepared lighting')
             associate(cache=>scene%display_cache%lights)
-                if(cache%limited)call fail('Shadow index over budget')
-                if(.not.allocated(cache%shadows))call fail('No shadow cache')
-                if(cache%shadows%index%count()==0)call fail('No shadow casters')
+                if(cache%limited)call fail('Visibility index over budget')
+                if(cache%unsupported_boundary)call fail('Ambiguous volume boundary in benchmark')
+                if(.not.allocated(cache%shadows))call fail('No visibility cache')
+                if(cache%shadows%index%count()==0)call fail('No visible quads to trace')
             end associate
         end if
     end subroutine settle

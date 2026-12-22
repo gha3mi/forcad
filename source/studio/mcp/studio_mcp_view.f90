@@ -190,6 +190,8 @@ contains
         integer :: i
 
         if(args%contains('albedo'))edit%albedo=merge(1,0,args%boolValue('albedo'))
+        if(args%contains('boundary'))edit%boundary=merge(1,0,args%stringValue('boundary')=='closed')
+        if(args%contains('ray_depth'))edit%ray_depth=args%intValue('ray_depth')
         do i=1,size(detail_fields)
             key=trim(detail_fields(i))//'_channel'
             if(.not.args%contains(key))cycle
@@ -750,7 +752,7 @@ contains
         type(QJsonObject),intent(inout) :: result
         character(:),allocatable,intent(out) :: error
 
-        type(QJsonObject) :: pivot
+        type(QJsonObject) :: pivot,warnings
         character(16),parameter :: modes(0:2)=[character(16)::'selection_center','frame_origin','custom']
         integer :: unit,offset,limit
 
@@ -764,6 +766,20 @@ contains
         call describe_view(s,result)
         call describe_workspace(s,result)
         call describe_lighting(s,result,offset,limit)
+        ! Inspection must not trigger a render or attribute a previous frame to a pending edit.
+        if(allocated(s%display_cache%lights))then
+            associate(last=>s%display_cache%lights)
+                if(last%unsupported_boundary.or.last%limited.or.last%sky_failed)then
+                    warnings=QJsonObject()
+                    if(last%unsupported_boundary)call warnings%insert('boundary', &
+                        'No unique volume exit. Check overlapping volumes or use a thin sheet.')
+                    if(last%limited)call warnings%insert('visibility','Ray index exceeds available memory. Reduce display detail.')
+                    if(last%sky_failed)call warnings%insert('environment','Could not display the environment. Check the HDR image.')
+                    call result%insert('last_frame_warnings',warnings)
+                    call warnings%delete()
+                end if
+            end associate
+        end if
         unit=active_length_unit(s)
         pivot=QJsonObject()
         call pivot%insert('mode',trim(modes(s%transform_pivot_mode)))

@@ -6,10 +6,10 @@ module studio_viewport_geometry
     use studio_visibility, only: prepare_visibility
     use forcad_environment, only: environment_cache
     use forcad_visibility, only: visibility_index
-    use forcad_raster, only: mesh_shadow_color
+    use forcad_raster, only: mesh_shadow_color,ray_scene
     use studio_lights,only: light_count,light_slots,world_light
     use studio_units,only: display_length,unit_m
-    use studio_scene, only: default_material_rgb,effective_material_id,texture_anchor_frame
+    use studio_scene, only: default_material_rgb,effective_material_id,effective_material,texture_anchor_frame
     use studio_viewport_transform, only: transform_drag_matches
     use forcad_texture, only: surface_detail
     use studio_textures, only: texture_exists
@@ -30,7 +30,7 @@ module studio_viewport_geometry
     use studio_viewport_depth, only: viewport_depth_t,quad_may_cover_sample,viewport_image_t
     implicit none(type,external)
     private
-    public :: paint_viewport_geometry
+    public :: paint_viewport_geometry,scene_rays
 
     real(dp),parameter :: edge_ink(3)=[47.0_dp,66.0_dp,80.0_dp],selection_ink(3)=[130.0_dp,235.0_dp,255.0_dp]
     real(dp),parameter :: hover_ink(3)=[196.0_dp,230.0_dp,244.0_dp]
@@ -123,6 +123,15 @@ contains
         cache%basis=camera%basis
     end subroutine
 
+    logical function scene_rays(s) result(enabled)
+        type(studio_t),intent(in) :: s
+        enabled=.false.
+        if(.not.allocated(s%document%scene%library%items))return
+        associate(items=>s%document%scene%library%items)
+            enabled=any(items%detail%reflection>0.or.items%detail%transmission>0)
+        end associate
+    end function
+
     subroutine paint_viewport_geometry(painter,s,camera,objects,parts,width,height,mesh_coverage,navigating, &
             display_quads,stages,radiance,lights)
         type(viewport_light_cache),optional,target,intent(inout) :: lights
@@ -132,7 +141,7 @@ contains
         type(visibility_index),pointer :: visibility
         type(environment_cache),pointer :: environment
         type(grid_lighting) :: mesh_light
-        logical :: shadow_ready,shade_mesh
+        logical :: shadow_ready,shade_mesh,trace,unsupported,shadows
         type(viewport_radiance_t),optional,intent(inout) :: radiance
         type(viewport_stages_t),optional,intent(inout) :: stages
         type(QPainter),intent(inout) :: painter
@@ -152,7 +161,11 @@ contains
         integer,allocatable :: smooth_edges(:),transparent(:)
         type(face_batch),allocatable :: batches(:)
         type(texture_binding),allocatable,target :: textures(:)
-        type(surface_detail),allocatable,target :: details(:)
+        type(ray_scene),target :: scene
+        type(ray_scene),pointer :: tracer
+        type(shared_placement),allocatable :: shared(:)
+        type(shared_placement) :: local
+        integer :: last_anchor(2)
         real(dp),allocatable :: transparent_y(:,:)
         type(screen_bounds),allocatable :: patch_bounds(:,:),mesh_bounds(:)
         integer,allocatable :: mesh_first(:),face_order(:)
@@ -169,24 +182,20 @@ contains
         logical,allocatable :: selected_mesh(:)
         logical,allocatable :: coverage(:,:)
 
-        nullify(sources,visibility,environment)
-        if(present(lights))then
-            if(allocated(lights%environment).and..not.lights%sky_failed)environment=>lights%environment
-            if(light_slots(s%document%scene%lights)==0)then
-                if(allocated(lights%shadows))deallocate(lights%shadows)
-                lights%limited=.false.
-            end if
-        end if
+        nullify(sources,visibility,environment,tracer)
+        cache_lights=>local_lights
+        if(present(lights))cache_lights=>lights
+        if(allocated(cache_lights%environment).and..not.cache_lights%sky_failed)environment=>cache_lights%environment
+        cache_lights%limited=.false.
+        cache_lights%unsupported_boundary=.false.
         shade_mesh=.false.
+        shadows=.false.
+        trace=.false.
+        last_anchor=0
         if(light_slots(s%document%scene%lights)>0)then
-            cache_lights=>local_lights
-            if(present(lights))cache_lights=>lights
             call prepare_view_lights(s,camera,cache_lights)
             if(cache_lights%prepared%count()>0)sources=>cache_lights%prepared
-            if(cache_lights%prepared%receivers==0)then
-                if(allocated(cache_lights%shadows))deallocate(cache_lights%shadows)
-                cache_lights%limited=.false.
-            end if
+            shadows=cache_lights%prepared%receivers/=0
         end if
         display_quads=0_int64
         if(size(objects)+size(parts)==0)return
@@ -302,24 +311,26 @@ contains
             key%hdr=.false.
             capture=.false.
         end if
-        if(associated(sources))then
-            ! All raster workers share one immutable world-space index for this frame.
-            if(sources%receivers/=0)then
-                if(.not.allocated(cache_lights%shadows))allocate(cache_lights%shadows)
-                call prepare_visibility(s,cache_lights%shadows,shadow_ready)
-                cache_lights%limited=.not.shadow_ready
-                if(shadow_ready)then
-                    if(cache_lights%shadows%index%count()>0)visibility=>cache_lights%shadows%index
-                end if
-                shade_mesh=associated(visibility).and.btest(sources%receivers,2)
-                if(shade_mesh)then
-                    mesh_light%base=0
-                    mesh_light%camera=camera
-                    mesh_light%sources=>sources
-                    mesh_light%visibility=>visibility
-                    mesh_light%receiver=4
-                end if
+        ! The same world index serves shadows, reflections and solid exits.
+        if(shadows.or.trace)then
+            if(.not.allocated(cache_lights%shadows))allocate(cache_lights%shadows)
+            call prepare_visibility(s,cache_lights%shadows,shadow_ready)
+            if(shadow_ready)then
+                visibility=>cache_lights%shadows%index
+                if(trace)call prepare_ray_scene(shadow_ready)
+                if(trace.and.shadow_ready)tracer=>scene
             end if
+            cache_lights%limited=.not.shadow_ready
+            if(shadows)shade_mesh=associated(visibility).and.btest(sources%receivers,2)
+            if(shade_mesh)then
+                mesh_light%base=0
+                mesh_light%camera=camera
+                mesh_light%sources=>sources
+                mesh_light%visibility=>visibility
+                mesh_light%receiver=4
+            end if
+        else
+            if(allocated(cache_lights%shadows))deallocate(cache_lights%shadows)
         end if
         if(mapped_faces>0)call bind_visible_textures()
         if(.not.light.and.batch_count>=64.and.grid_face_count>=parallel_face_count)call order_grid_faces()
@@ -389,6 +400,7 @@ contains
             if(transparent_count>0)call sort_depth_indices(quads%depth,transparent,1,transparent_count)
         end if
         failed=.false.
+        unsupported=.false.
         if(present(stages))call system_clock(raster_start)
         parallel=(pixel_step==1.or.grid_face_count+used>=parallel_face_count).and. &
             (product(real(upper-lower,dp))>=parallel_raster_work.or.(.not.light.and.grid_face_count+used>=parallel_raster_work))
@@ -402,9 +414,9 @@ contains
                 if(capture)call reserve_radiance(radiance)
                 if(transparent_count>0)call index_transparent_faces()
                 if(present(stages))allocate(band_ticks(size(stages%bands),bands))
-                !$omp parallel do default(none) schedule(dynamic,1) num_threads(threads) shared(bands,band_height,extent) reduction(.or.:failed)
+                !$omp parallel do default(none) schedule(dynamic,1) num_threads(threads) shared(bands,band_height,extent) reduction(.or.:failed,unsupported)
                 do band=1,bands
-                    call paint_band(failed,band,[(band-1)*band_height+1,min(band*band_height,extent(2))])
+                    call paint_band(failed,unsupported,band,[(band-1)*band_height+1,min(band*band_height,extent(2))])
                 end do
                 !$omp end parallel do
                 if(.not.failed)call frame%draw(painter,lower,extent,pixel_step)
@@ -412,6 +424,7 @@ contains
                 failed=.true.
             end if
             call frame%release()
+            cache_lights%unsupported_boundary=unsupported
             if(.not.failed)then
                 if(capture)radiance%valid=.true.
                 if(present(stages))call finish_raster()
@@ -420,7 +433,8 @@ contains
             if(allocated(band_ticks))deallocate(band_ticks)
         end if
         if(present(stages))allocate(band_ticks(size(stages%bands),1))
-        call paint_band(failed,1)
+        call paint_band(failed,unsupported,1)
+        cache_lights%unsupported_boundary=unsupported
         if(present(stages))call finish_raster()
     contains
         subroutine redisplay(cache)
@@ -483,8 +497,8 @@ contains
             stages%bands=sum(band_ticks,dim=2)
         end subroutine finish_raster
 
-        subroutine paint_band(failed,index,rows)
-            logical,intent(inout) :: failed
+        subroutine paint_band(failed,issue,index,rows)
+            logical,intent(inout) :: failed,issue
             integer,intent(in) :: index
             integer,optional,intent(in) :: rows(2)
             type(viewport_depth_t) :: buffer
@@ -525,6 +539,7 @@ contains
                 primitive=transparent(i)
                 call paint_quad_fill(buffer,quads(primitive),quad_opacity(quads(primitive)),rows)
             end do
+            issue=issue.or.buffer%unsupported_boundary
             if(present(stages))call system_clock(ticks(3))
             if(allocated(mesh_first))call paint_mesh_edge_band(buffer,rows)
             if(has_sections)call draw_sections(.true.,buffer,rows)
@@ -590,6 +605,8 @@ contains
                             if(bounds_occluded(buffer,[b%lower,b%far],[b%upper,b%near],rows))cycle
                             lighting=face_lighting(s,patch,batch%face,camera,key,sources,visibility,environment,associated(batch%texture))
                             lighting%detail=>batch%detail
+                            lighting%scene=>tracer
+                            lighting%object=patch%variant
                             if(patch%kind==2)then
                                 call render_grid(buffer,patch%points,batch%width,rows,order,lighting, &
                                     texture=batch%texture,images=s%document%scene%textures%items,ticks=grid_ticks)
@@ -774,11 +791,12 @@ contains
             associate(finish=>s%document%scene%library%items(id))
                 if(finish%detail%active())then
                     ! Raster workers share a frame-local snapshot, allocated only for visible detail.
-                    if(.not.allocated(details))then
-                        allocate(details(size(s%document%scene%library%items)))
-                        details(:)=s%document%scene%library%items%detail
+                    if(.not.allocated(scene%details))then
+                        allocate(scene%details(size(s%document%scene%library%items)))
+                        scene%details(:)=s%document%scene%library%items%detail
                     end if
-                    batches(batch_count)%detail=>details(id)
+                    batches(batch_count)%detail=>scene%details(id)
+                    trace=trace.or.finish%detail%rays()
                 end if
                 image=finish%texture
             end associate
@@ -787,51 +805,105 @@ contains
             mapped_faces=mapped_faces+1
         end subroutine stage_face
 
+        ! The geometry index survives appearance edits. Rebuild only this small
+        ! lookup of current finishes, including objects outside the camera frustum.
+        subroutine prepare_ray_scene(ok)
+            logical,intent(out) :: ok
+            integer :: i,j,k,id,n,width,stat,kind,variant,maps,axis,counts(2)
+            type(studio_material) :: value
+            type(coordinate_frame) :: placement
+            logical :: valid
+
+            ok=.false.
+            associate(src=>cache_lights%shadows%sources)
+                n=count(src%meshes)
+                width=size(src%meshes)
+                do i=1,src%count
+                    width=max(width,src%patches(i)%variant)
+                    n=n+merge(6,1,src%patches(i)%kind==3)
+                end do
+                ! Object zero is the in-progress construction, which has no catalog slot yet.
+                allocate(scene%first(3,0:width),stat=stat)
+                if(stat/=0)return
+                allocate(scene%faces(n),stat=stat)
+                if(stat/=0)return
+                scene%first=0
+                k=0
+                maps=0
+                do i=1,src%count
+                    kind=src%patches(i)%kind
+                    variant=src%patches(i)%variant
+                    scene%first(kind-1,variant)=k+1
+                    do j=1,merge(6,1,kind==3)
+                        k=k+1
+                        value=effective_material(s%document%scene,kind,variant,j)
+                        id=effective_material_id(s%document%scene,kind,variant,j)
+                        associate(face=>scene%faces(k))
+                            face%material=id
+                            face%rgb=real(default_material_rgb(:,kind),dp)
+                            if(id>0)then
+                                if(s%document%scene%library%items(id)%texture>0)then
+                                    maps=maps+1
+                                    face%binding=maps
+                                    face%rgb=255
+                                end if
+                            end if
+                            if(all(value%rgb>=0))face%rgb=real(value%rgb,dp)
+                            face%opacity=real(value%opacity,dp)/255
+                            if(value%roughness>=0)face%roughness=value%roughness*0.01_dp
+                            if(value%metallic>=0)face%metallic=value%metallic*0.01_dp
+                        end associate
+                    end do
+                end do
+                do i=1,size(src%meshes)
+                    if(.not.src%meshes(i))cycle
+                    k=k+1
+                    scene%first(3,i)=k
+                    scene%faces(k)%rgb=mesh_ink
+                end do
+                ok=.true.
+                if(maps==0)return
+                allocate(scene%bindings(maps),stat=stat)
+                ok=stat==0
+                if(.not.ok)return
+                do i=1,src%count
+                    kind=src%patches(i)%kind
+                    variant=src%patches(i)%variant
+                    if(variant==0)cycle
+                    do j=1,merge(6,1,kind==3)
+                        k=scene%first(kind-1,variant)+j-1
+                        if(scene%faces(k)%binding==0)cycle
+                        id=scene%faces(k)%material
+                        call material_placement(id,kind,variant,placement,valid)
+                        if(.not.valid)cycle
+                        axis=merge((j+1)/2,3,kind==3)
+                        counts=src%patches(i)%counts([mod(axis,3)+1,mod(axis+1,3)+1])
+                        scene%faces(k)%width=counts(1)
+                        associate(f=>s%document%scene%library%items(id))
+                            call bind_texture(scene%bindings(scene%faces(k)%binding),f%texture,f%mapping,counts, &
+                                face=merge(j,5,kind==3),attachment=placement,field=f%field/=''.or.f%encoded_field)
+                        end associate
+                    end do
+                end do
+            end associate
+        end subroutine
+
         ! Storage scales with visible textured faces. Bands share read-only mappings and pixels.
         subroutine bind_visible_textures()
-            type(shared_placement),allocatable :: shared(:)
-            integer :: i,next,axes(2),face_counts(2),status,anchor
+            integer :: i,next,axes(2),face_counts(2),status
             type(grid_lighting) :: lighting
-            type(coordinate_frame) :: placement,local
-            logical :: valid,moving,drag
+            type(coordinate_frame) :: placement
+            logical :: valid
 
             allocate(textures(mapped_faces),stat=status)
             if(status/=0)return
             next=0
-            anchor=0
-            valid=.false.
-            drag=.false.
             do i=1,batch_count
                 associate(batch=>batches(i))
                     if(batch%material==0)cycle
                     associate(patch=>objects(batch%object),finish=>s%document%scene%library%items(batch%material))
-                        if(finish%anchor(1)>0)then
-                            ! Resolve each shared placement just once, even when its
-                            ! anchor is hidden, off camera or belongs to several groups.
-                            if(.not.allocated(shared))then
-                                allocate(shared(size(s%document%scene%library%items)),stat=status)
-                                if(status/=0)cycle
-                                drag=transform_drag_matches(s)
-                            end if
-                            associate(entry=>shared(batch%material),a=>finish%anchor)
-                                if(.not.entry%ready)then
-                                    entry%ready=.true.
-                                    moving=.false.
-                                    if(drag.and.s%transform_drag%kind==a(1))moving=any(s%transform_drag%variants==a(2))
-                                    call resolve_placement(a,moving,entry%frame,entry%valid)
-                                end if
-                                if(.not.entry%valid)cycle
-                                placement=entry%frame
-                            end associate
-                        else if(finish%mapping%patch_local)then
-                            ! Adjacent batches share a patch, but a face can override its material.
-                            if(anchor/=batch%object)then
-                                anchor=batch%object
-                                call resolve_placement([patch%kind,patch%variant],patch%moving,local,valid)
-                            end if
-                            if(.not.valid)cycle
-                            placement=local
-                        end if
+                        call material_placement(batch%material,patch%kind,patch%variant,placement,valid)
+                        if(.not.valid)cycle
                         next=next+1
                         call projected_face_axes(patch,batch%face,axes,face_counts)
                         lighting=face_lighting(s,patch,batch%face,camera,key,sources,visibility,environment,.true.)
@@ -845,11 +917,47 @@ contains
             end do
         end subroutine bind_visible_textures
 
-        subroutine resolve_placement(anchor,moving,placement,valid)
-            integer,intent(in) :: anchor(2)
-            logical,intent(in) :: moving
+        subroutine material_placement(id,kind,variant,placement,valid)
+            integer,intent(in) :: id,kind,variant
             type(coordinate_frame),intent(out) :: placement
             logical,intent(out) :: valid
+            integer :: status
+
+            valid=.false.
+            associate(f=>s%document%scene%library%items(id))
+                if(f%anchor(1)>0)then
+                    if(.not.allocated(shared))then
+                        allocate(shared(size(s%document%scene%library%items)),stat=status)
+                        if(status/=0)return
+                    end if
+                    associate(entry=>shared(id))
+                        if(.not.entry%ready)then
+                            entry%ready=.true.
+                            call resolve_placement(f%anchor,entry%frame,entry%valid)
+                        end if
+                        valid=entry%valid
+                        placement=entry%frame
+                    end associate
+                else if(f%mapping%patch_local)then
+                    if(any(last_anchor/=[kind,variant]))then
+                        last_anchor=[kind,variant]
+                        call resolve_placement(last_anchor,local%frame,local%valid)
+                    end if
+                    valid=local%valid
+                    placement=local%frame
+                else
+                    valid=.true.
+                end if
+            end associate
+        end subroutine
+
+        subroutine resolve_placement(anchor,placement,valid)
+            integer,intent(in) :: anchor(2)
+            logical :: moving
+            type(coordinate_frame),intent(out) :: placement
+            logical,intent(out) :: valid
+            moving=.false.
+            if(transform_drag_matches(s).and.s%transform_drag%kind==anchor(1))moving=any(s%transform_drag%variants==anchor(2))
             if(moving)then
                 call texture_anchor_frame(s%document%scene,s%document%patches,anchor,placement,valid,s%transform_drag%linear)
                 if(valid)placement%origin=preview_transform(s%transform_drag,placement%origin)
@@ -872,6 +980,8 @@ contains
                 colors%batch=index
                 lighting=face_lighting(s,patch,face,camera,key,sources,visibility,environment,associated(batches(index)%texture))
                 lighting%detail=>batches(index)%detail
+                lighting%scene=>tracer
+                lighting%object=patch%variant
                 if((key%hdr.and.lighting%amount>0).or.associated(lighting%detail))colors%overlay=lighting
                 call projected_face_axes(patch,face,axes,face_counts)
                 if(patch%kind==3)then

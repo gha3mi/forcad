@@ -9,7 +9,7 @@ module studio_parametric
     use studio_lights, only: light_set,move_lights,driven_lights,same_lights,resolve_lights
     use studio_materials, only: material_library,material_slots,resolve_materials,material_is_driven
     use studio_textures, only: texture_count,truncate_textures
-    use studio_scene, only: studio_material_replay,push_material_edit,release_unused_textures
+    use studio_scene, only: studio_material_replay,push_material_edit,release_unused_textures,check_material_boundaries
     use studio_property_stream, only: studio_property_values,save_property_history
     use studio_dimensions, only: dimension_edit,apply_design_change,read_design_geometry,field_expression,store_design_change
     use studio_single_patch, only: studio_patch_catalog,studio_native_patch,publish_native_patches, &
@@ -266,11 +266,12 @@ contains
             linked=.false.
             if(materials)then
                 pending=library
-                call resolve_materials(pending,document%patches%design,error,textures,linked)
+                call resolve_materials(pending,document%patches%design,error,textures,linked,model_unit=document%model_unit)
+                if(len(error)==0)call check_material_boundaries(document%scene,pending,document%patches,error)
             end if
             if(len(error)>0)then
                 if(present(diagnostic))call diagnostic%set(code=2047,category='workspace',location='publish_parameter_edit', &
-                    message=error,suggestion='Check linked Numbers and texture formulas in View → Material.', &
+                    message=error,suggestion='Check parameter links and texture formulas in View → Material.', &
                     severity=debug_error)
             else if(linked.or.allocated(before%lights))then
                 if(linked)before%library=library

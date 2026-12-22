@@ -363,6 +363,7 @@ contains
         subroutine lighting_operations()
             use studio_mcp_arguments, only: vector_arg
             use studio_state, only: dp
+            use studio_display_cache, only: viewport_light_cache
             use forcad_raster, only: raster_light
             character(*),parameter :: update='{"command":"display.color","arguments":'// &
                 '{"action":"lighting","direction":[0,3,4],"intensity":0.5,"exposure":-1.25,'// &
@@ -378,7 +379,8 @@ contains
                 '{"action":"lighting","intensity":-0.1}','{"action":"lighting","reset":true,"intensity":1}', &
                 '{"action":"lighting","exposure":1,"name":"Body"}','{"action":"lighting","face":2,"reset":true}', &
                 '{"action":"lighting","intensity":1,"opacity":0}','{"action":"assign","name":"Panel","reset":true}']
-            type(QJsonObject) :: lighting
+            type(QJsonObject) :: lighting,warnings
+            type(viewport_light_cache),allocatable :: previous
             type(raster_light) :: defaults
             integer(int64) :: stamp
             real(dp) :: direction(3)
@@ -408,10 +410,17 @@ contains
             call lighting%delete()
             call result%delete()
             args=QJsonObject()
+            call move_alloc(w%display_cache%lights,previous)
+            allocate(w%display_cache%lights)
+            w%display_cache%lights%unsupported_boundary=.true.
             call execute_operation(w,'inspect_view',args,result)
+            call move_alloc(previous,w%display_cache%lights)
+            warnings=result%objectValue('last_frame_warnings')
             lighting=result%objectValue('lighting')
-            call check('Inspect view reports project exposure and light strength',result%boolValue('ok').and. &
+            call check('Inspect view reports exposure, light strength and the last frame boundary warning', &
+                result%boolValue('ok').and.warnings%contains('boundary').and..not.warnings%contains('visibility').and. &
                 abs(lighting%doubleValue('exposure')+1.25_dp)<1e-10_dp.and.abs(lighting%doubleValue('intensity')-0.5_dp)<1e-10_dp)
+            call warnings%delete()
             valid=vector_arg(lighting,'white_balance',direction)
             call check('Inspect view reports project HDR output',valid.and.lighting%boolValue('hdr').and. &
                 lighting%stringValue('transfer')=='linear'.and.abs(lighting%doubleValue('compression')-0.4_dp)<1e-10_dp.and. &
@@ -460,6 +469,14 @@ contains
                 '{"action":"assign","name":"Panel","roughness":15}','{"face":1,"opacity":255}', &
                 '{"specular":80}','{"action":"assign","name":"Panel","albedo":false}', &
                 '{"action":"edit","name":"Panel","anisotropy":-1}','{"action":"create","name":"Panel","clearcoat":101}', &
+                '{"reflection":100}','{"action":"assign","name":"Panel","transmission":1}', &
+                '{"action":"edit","name":"Panel","reflection":101}','{"action":"edit","name":"Panel","transmission":-1}', &
+                '{"action":"edit","name":"Panel","ior":0.99}','{"action":"create","name":"Panel","ior":4.1}', &
+                '{"action":"edit","name":"Panel","absorption_distance":-1}','{"action":"edit","name":"P","tint_red":101}', &
+                '{"action":"edit","name":"Panel","absorption_distance":1e13}','{"action":"edit","name":"P","tint_blue":-1}', &
+                '{"action":"edit","name":"Panel","boundary":"open"}','{"action":"edit","name":"Panel","ray_depth":1.5}', &
+                '{"action":"edit","name":"Panel","ray_depth":0}','{"action":"edit","name":"Panel","ray_depth":5}', &
+                '{"action":"bind","name":"Panel","channel":"ray_depth","parameter":1}', &
                 '{"action":"edit","name":"Panel","height_scale":-1}','{"action":"edit","name":"Panel","opacity_scale":100.1}', &
                 '{"action":"edit","name":"Panel","normal_channel":"red"}','{"action":"edit","name":"P","roughness_channel":"rgb"}', &
                 '{"action":"edit","name":"Panel","emission_channel":"alpha"}','{"action":"edit","name":"P","albedo":1}', &
@@ -943,7 +960,7 @@ contains
             type(QJsonObject) :: item,links,inputs
             type(QJsonArray) :: entries
             integer,allocatable :: faces(:)
-            integer :: id,driver,cap,volume_id
+            integer :: id,driver,cap,volume_id,path_length
             integer(int64) :: stamp,volume_stamp
 
             call issue('{"command":"design.inspect"}')
@@ -954,6 +971,14 @@ contains
             if(.not.result%boolValue('ok'))error stop result%stringValue('error')
             item=result%objectValue('parameter')
             driver=item%intValue('id')
+            call item%delete()
+            revision=result%stringValue('design_revision')
+            call result%delete()
+            call issue('{"command":"design.edit","arguments":{"design_revision":"'//revision// &
+                '","action":"create","name":"GlassPath","quantity":"length","input":{"value":30}}}')
+            if(.not.result%boolValue('ok'))error stop result%stringValue('error')
+            item=result%objectValue('parameter')
+            path_length=item%intValue('id')
             call item%delete()
             call result%delete()
             args=object('{"kind":"volume","id":'//solid//'}')
@@ -986,6 +1011,7 @@ contains
             call result%delete()
             call activate_command(w,undo_patch_command)
             call check('One Undo reverts a shared material edit',document_undo_stamp(w%document)==stamp)
+            call ray_operations(start,id,path_length)
             call issue(start//'"action":"create","name":"Cap","face":6,"roughness":10}}')
             if(.not.result%boolValue('ok'))error stop result%stringValue('error')
             call result%delete()
@@ -1012,6 +1038,10 @@ contains
             call set_workspace_texture(w,updated,problem,'Base',image=image)
             if(.not.updated)error stop problem
             stamp=document_undo_stamp(w%document)
+            call issue(start//'"action":"edit","name":"Cap","boundary":"closed","transmission":80}}')
+            call check('Closed transmission on one face rejects both fields without history',.not.result%boolValue('ok').and. &
+                w%document%scene%library%items(cap)%detail%boundary==0.and.document_undo_stamp(w%document)==stamp)
+            call result%delete()
             call issue(start//'"action":"edit","name":"Cap","height_channel":"red","specular":40}}')
             call check('A missing texture rejects the entire detail edit',.not.result%boolValue('ok').and. &
                 w%document%scene%library%items(cap)%detail%specular==1.and.document_undo_stamp(w%document)==stamp)
@@ -1236,6 +1266,56 @@ contains
             call item%delete()
             call result%delete()
         end subroutine named_material_operations
+
+        subroutine ray_operations(start,id,path_length)
+            use studio_presentation_text, only: integer_text
+            character(*),intent(in) :: start
+            integer,intent(in) :: id,path_length
+            type(QJsonObject) :: item,links
+            integer(int64) :: stamp,edited
+
+            stamp=document_undo_stamp(w%document)
+            call submit(start//'"action":"edit","name":"Base","reflection":12.5,"transmission":75,"ior":1.25,'// &
+                '"absorption_distance":8,"tint_red":50,"tint_green":75,"tint_blue":25,"boundary":"closed","ray_depth":3}}')
+            call wait_for_review()
+            call check('Approval shows mirror and glass percentages, index, length and ray choices', &
+                index(review,'12.5%')>0.and.index(review,'75%')>0.and.index(review,'IOR')>0.and.index(review,'1.25')>0.and. &
+                index(review,'8 mm')>0.and.index(review,'closed')>0.and.index(review,'Ray depth')>0.and. &
+                document_undo_stamp(w%document)==stamp)
+            call decide_studio_mcp_approval(.true.)
+            call receive()
+            if(.not.result%boolValue('ok'))error stop result%stringValue('error')
+            item=result%objectValue('material')
+            call check('Optics round trip through the named material command',result%boolValue('ok').and. &
+                item%doubleValue('reflection')==12.5_rk.and.item%doubleValue('transmission')==75.and. &
+                item%doubleValue('ior')==1.25_rk.and.item%doubleValue('absorption_distance')==8.and. &
+                item%doubleValue('tint_red')==50.and.item%doubleValue('tint_green')==75.and.item%doubleValue('tint_blue')==25.and. &
+                item%stringValue('boundary')=='closed'.and.item%intValue('ray_depth')==3)
+            call item%delete()
+            call result%delete()
+            edited=document_undo_stamp(w%document)
+            call submit(start//'"action":"bind","name":"Base","channel":"absorption_distance","parameter":'// &
+                integer_text(path_length)//'}}')
+            call wait_for_review()
+            call check('A length binding names the driver and its model unit',index(review,'GlassPath')>0.and.index(review,'mm')>0)
+            call decide_studio_mcp_approval(.true.)
+            call receive()
+            if(.not.result%boolValue('ok'))error stop result%stringValue('error')
+            item=result%objectValue('material')
+            links=item%objectValue('bindings')
+            call check('A length binding updates the distance and keeps transmission',result%boolValue('ok').and. &
+                links%intValue('absorption_distance')==path_length.and.item%doubleValue('absorption_distance')==30.and. &
+                item%doubleValue('transmission')==75)
+            call links%delete()
+            call item%delete()
+            call result%delete()
+            call activate_command(w,undo_patch_command)
+            if(document_undo_stamp(w%document)/=edited)error stop 'Undo did not restore the optical edit'
+            call activate_command(w,undo_patch_command)
+            if(document_undo_stamp(w%document)/=stamp)error stop 'Undo did not restore the base material'
+            call check('One Undo per optical edit restores the original material',document_undo_stamp(w%document)==stamp.and. &
+                .not.w%document%scene%library%items(id)%detail%active())
+        end subroutine ray_operations
 
         subroutine detail_operations(start,cap,driver)
             use studio_presentation_text, only: integer_text

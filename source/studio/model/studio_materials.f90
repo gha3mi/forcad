@@ -8,6 +8,7 @@ module studio_materials
     use forcad_parameters, only: field_input,valid_field_name,sample_field,field_references,rewrite_field
     use studio_textures, only: texture_store,texture_count,intern_texture,filter_data_maps
     use studio_dimensions, only: studio_design_t
+    use studio_units, only: display_length
     use studio_project_stream, only: remaining_file_units,integer_units
     use studio_presentation_text, only: integer_text,number_text
     implicit none(type,external)
@@ -25,23 +26,27 @@ module studio_materials
         real(rk) :: value=0
     end type
 
-    ! The first three channels retain their original file representation. Optics use
-    ! percentages in the editor and Number links. Map strengths are multipliers.
-    character(*),parameter,public :: material_channels(*)=[character(15)::'opacity','metallic','roughness', &
+    ! Links and literals use the same editor units. Only absorption distance
+    ! takes a Length. Map strengths and the refractive index are multipliers.
+    character(*),parameter,public :: material_channels(*)=[character(19)::'opacity','metallic','roughness', &
         'specular','anisotropy','clearcoat','roughness_scale','metallic_scale','opacity_scale','emission_scale', &
-        'height_scale','normal_scale']
+        'height_scale','normal_scale','reflection','transmission','ior','absorption_distance','tint_red','tint_green','tint_blue']
+    integer,parameter :: detail_count=size(material_channels)-3
+    integer,parameter,public :: distance_channel=16
 
-    ! A partial edit leaves unspecified channels and their Number links alone.
+    ! A partial edit leaves unspecified channels and their links alone.
     type,public :: material_detail_edit
         integer :: channel(6)=-1,albedo=-1
         real(dp) :: strength(6)=-1,specular=-1,anisotropy=-1,clearcoat=-1
+        real(dp) :: reflection=-1,transmission=-1,ior=-1,absorption_distance=-1,tint(3)=-1
+        integer :: boundary=-1,ray_depth=-1
     end type
 
     type,public :: material_definition
         character(64) :: name=''
         type(studio_material) :: value
         type(surface_detail) :: detail
-        ! Persistent project Number IDs. Zero means a literal.
+        ! Persistent project parameter IDs. Zero means a literal.
         integer :: bindings(size(material_channels))=0
         integer :: texture=0
         type(raster_mapping) :: mapping
@@ -61,7 +66,8 @@ module studio_materials
     public :: material_slots,material_count,material_id,valid_material_name,same_library,valid_links
     public :: write_materials,read_materials,import_materials,resolve_materials,resolve_definition,append_material
     public :: same_mapping,read_material_maps,write_material_maps,scaled_mapping
-    integer,parameter,public :: display_version=13,detail_version=17
+    integer,parameter,public :: display_version=13,detail_version=17,optics_version=18
+    public :: uses_optics,closed_transmission,valid_boundary
     public :: has_position,valid_material_fields,material_parameter,same_light,same_output,same_illumination,write_light,read_light
 
 contains
@@ -209,11 +215,38 @@ contains
         uses_detail=any(item%bindings(4:)/=0).or..not.same_detail(item%detail,surface_detail())
     end function
 
+    pure logical function uses_optics(item)
+        type(material_definition),intent(in) :: item
+        type(surface_detail),parameter :: defaults=surface_detail()
+
+        ! Preserve dormant choices and links even when both ray weights are zero.
+        associate(d=>item%detail)
+            uses_optics=any(item%bindings(13:)/=0).or.d%rays().or.d%ior/=defaults%ior.or. &
+                d%absorption_distance/=defaults%absorption_distance.or.any(d%tint/=defaults%tint).or. &
+                d%boundary/=defaults%boundary.or.d%ray_depth/=defaults%ray_depth
+        end associate
+    end function
+
     pure function detail_values(detail) result(values)
         type(surface_detail),intent(in) :: detail
-        real(dp) :: values(9)
+        real(dp) :: values(detail_count)
 
-        values=[100*detail%specular,100*detail%anisotropy,100*detail%clearcoat,detail%strength]
+        values=[100*detail%specular,100*detail%anisotropy,100*detail%clearcoat,detail%strength, &
+            100*detail%reflection,100*detail%transmission,detail%ior,detail%absorption_distance,100*detail%tint]
+    end function
+
+    pure logical function valid_channel(index,value) result(valid)
+        integer,intent(in) :: index
+        real(dp),intent(in) :: value
+
+        select case(index)
+        case(15)
+            valid=value>=1.and.value<=4
+        case(distance_channel)
+            valid=value>=0.and.value<=1.0e12_dp
+        case default
+            valid=value>=0.and.value<=100
+        end select
     end function
 
     pure subroutine set_detail_value(edit,index,value)
@@ -223,7 +256,7 @@ contains
         real(dp) :: amount
 
         ! Keep invalid inputs distinct from the sentinel for omitted fields.
-        amount=merge(value,-2.0_dp,value>=0.and.value<=100)
+        amount=merge(value,-2.0_dp,valid_channel(index+3,value))
         select case(index)
         case(1)
             edit%specular=amount/100
@@ -231,30 +264,58 @@ contains
             edit%anisotropy=amount/100
         case(3)
             edit%clearcoat=amount/100
+        case(4:9)
+            edit%strength(index-3)=amount
+        case(10)
+            edit%reflection=amount/100
+        case(11)
+            edit%transmission=amount/100
+        case(12)
+            edit%ior=amount
+        case(13)
+            edit%absorption_distance=amount
         case default
-            if(index>=4.and.index<=9)edit%strength(index-3)=amount
+            if(index>=14.and.index<=16)edit%tint(index-13)=amount/100
         end select
     end subroutine
 
     pure function detail_literals(edit) result(literal)
         type(material_detail_edit),intent(in) :: edit
-        logical :: literal(9)
+        logical :: literal(detail_count)
 
-        literal=[edit%specular,edit%anisotropy,edit%clearcoat,edit%strength]/=-1
+        literal=[edit%specular,edit%anisotropy,edit%clearcoat,edit%strength,edit%reflection,edit%transmission, &
+            edit%ior,edit%absorption_distance,edit%tint]/=-1
     end function
 
     pure logical function has_detail_edit(edit)
         type(material_detail_edit),intent(in) :: edit
 
-        has_detail_edit=any(detail_literals(edit)).or.any(edit%channel/=-1).or.edit%albedo/=-1
+        has_detail_edit=any(detail_literals(edit)).or.any(edit%channel/=-1).or.edit%albedo/=-1.or. &
+            edit%boundary/=-1.or.edit%ray_depth/=-1
     end function
+
+    pure subroutine update_detail(next,edit,literal)
+        type(surface_detail),intent(inout) :: next
+        type(material_detail_edit),intent(in) :: edit
+        logical,intent(in) :: literal(detail_count)
+
+        if(literal(1))next%specular=edit%specular
+        if(literal(2))next%anisotropy=edit%anisotropy
+        if(literal(3))next%clearcoat=edit%clearcoat
+        where(literal(4:9))next%strength=edit%strength
+        if(literal(10))next%reflection=edit%reflection
+        if(literal(11))next%transmission=edit%transmission
+        if(literal(12))next%ior=edit%ior
+        if(literal(13))next%absorption_distance=edit%absorption_distance
+        where(literal(14:))next%tint=edit%tint
+    end subroutine
 
     subroutine apply_detail(item,edit,error)
         type(material_definition),intent(inout) :: item
         type(material_detail_edit),intent(in) :: edit
         character(:),allocatable,intent(out) :: error
         type(surface_detail) :: next
-        logical :: literal(9)
+        logical :: literal(detail_count)
 
         error='Choose a map, a strength or an optical property.'
         if(.not.has_detail_edit(edit))return
@@ -264,10 +325,13 @@ contains
         next=item%detail
         if(edit%albedo/=-1)next%albedo=edit%albedo==1
         where(edit%channel/=-1)next%channel=edit%channel
-        if(literal(1))next%specular=edit%specular
-        if(literal(2))next%anisotropy=edit%anisotropy
-        if(literal(3))next%clearcoat=edit%clearcoat
-        where(literal(4:))next%strength=edit%strength
+        call update_detail(next,edit,literal)
+        if(edit%boundary/=-1)next%boundary=edit%boundary
+        if(edit%ray_depth/=-1)next%ray_depth=edit%ray_depth
+        if(next%boundary<0.or.next%boundary>1)error='Choose a thin sheet or a closed volume.'
+        if(next%ray_depth<1.or.next%ray_depth>4)error='Choose a ray depth from 1 to 4.'
+        if(.not.valid_channel(15,next%ior))error='Use a refractive index from 1 to 4.'
+        if(.not.valid_channel(distance_channel,next%absorption_distance))error='Use an absorption distance from 0 to 1e12.'
         if(.not.next%valid())return
         error='Assign a project image or field before configuring material maps.'
         if(item%texture==0.and.(any(next%channel/=0).or..not.next%albedo))return
@@ -275,6 +339,30 @@ contains
         where(literal)item%bindings(4:)=0
         error=''
     end subroutine
+
+    pure logical function closed_transmission(item) result(closed)
+        type(material_definition),intent(in) :: item
+        closed=item%detail%boundary==1.and.item%detail%transmission>0
+    end function
+
+    ! A closed medium must cover one complete volume. Redundant assignments
+    ! of the body material on individual faces do not change the boundary.
+    pure logical function valid_boundary(library,kind,fields) result(valid)
+        type(material_library),intent(in) :: library
+        integer,intent(in) :: kind,fields(:)
+        integer :: i,id
+
+        valid=.true.
+        if(kind==3.and.all(fields(9:)==0.or.fields(9:)==fields(8)))return
+        do i=8,size(fields)
+            id=fields(i)
+            if(id==0)cycle
+            if(closed_transmission(library%items(id)))then
+                valid=.false.
+                return
+            end if
+        end do
+    end function
 
     pure logical function valid_links(library,fields) result(ok)
         type(material_library),intent(in) :: library
@@ -357,6 +445,7 @@ contains
             if(.not.used(i))cycle
             item=source%items(i)
             item%bindings=0
+            item%detail%absorption_distance=item%detail%absorption_distance*scale
             if(allocated(item%inputs))call freeze_field(item)
             if(item%texture>0)then
                 item%texture=texture_ids(item%texture)
@@ -373,13 +462,17 @@ contains
         end do
     end subroutine
 
-    logical function material_parameter(design,handle) result(ok)
+    logical function material_parameter(design,handle,channel) result(ok)
         type(studio_design_t),intent(in) :: design
         integer,intent(in) :: handle
+        integer,optional,intent(in) :: channel
+        logical :: length
+        length=.false.
+        if(present(channel))length=channel==distance_channel
         ok=.false.
         if(handle<1.or.handle>design%model%definition_count())return
         associate(link=>design%links(handle))
-            ok=link%kind==0.and.link%independent.and.link%number
+            ok=link%kind==0.and.link%independent.and..not.link%angle.and.(link%number.neqv.length)
         end associate
     end function
 
@@ -593,26 +686,46 @@ contains
             all(a%inputs%value==b%inputs%value)
     end function
 
-    subroutine resolve_definition(item,design,error)
+    subroutine resolve_definition(item,design,error,model_unit)
         type(material_definition),intent(inout) :: item
         class(studio_design_t),optional,intent(in) :: design
         character(:),allocatable,intent(out) :: error
+        integer,optional,intent(in) :: model_unit
+        type(material_detail_edit) :: edit
         real(rk) :: value
+        real(dp) :: amount
         integer :: i,handle,powers(2)
         logical :: found
 
         error=''
         do i=1,size(item%bindings)
             if(item%bindings(i)==0)cycle
-            error='Material “'//trim(item%name)//'” needs a project Number parameter for '//trim(material_channels(i))//'.'
+            error='Material “'//trim(item%name)//'” needs a project '//merge('Length','Number',i==distance_channel)// &
+                ' parameter for '//trim(material_channels(i))//'.'
             if(.not.present(design))return
             handle=design%local_handle(item%bindings(i))
-            if(.not.material_parameter(design,handle))return
+            if(.not.material_parameter(design,handle,i))return
             call design%model%read_parameter(handle,value,found,powers)
-            if(.not.found.or.any(powers/=0))return
-            if(.not.(value>=0.and.value<=100))then
-                error='Material “'//trim(item%name)//'” requires '//trim(material_channels(i))//' between 0 and 100'// &
-                    trim(merge('%.','. ',i<=6))
+            if(.not.found)return
+            amount=real(value,dp)
+            if(i==distance_channel)then
+                if(any(powers/=0).and.any(powers/=[1,0]))return
+                amount=display_length(amount,design%unit,model_unit)
+            else if(any(powers/=0))then
+                return
+            end if
+            if(.not.valid_channel(i,amount))then
+                error='Material “'//trim(item%name)//'” requires '//trim(material_channels(i))//' between '
+                select case(i)
+                case(15)
+                    error=error//'1 and 4.'
+                case(distance_channel)
+                    error=error//'0 and 1e12 model units.'
+                case(7:12)
+                    error=error//'0 and 100.'
+                case default
+                    error=error//'0 and 100%.'
+                end select
                 return
             end if
             select case(i)
@@ -622,20 +735,16 @@ contains
                 item%value%metallic=nint(value)
             case(3)
                 item%value%roughness=nint(value)
-            case(4)
-                item%detail%specular=real(value,dp)/100
-            case(5)
-                item%detail%anisotropy=real(value,dp)/100
-            case(6)
-                item%detail%clearcoat=real(value,dp)/100
             case default
-                item%detail%strength(i-6)=real(value,dp)
+                call set_detail_value(edit,i-3,amount)
             end select
             error=''
         end do
+        call update_detail(item%detail,edit,detail_literals(edit))
     end subroutine
 
-    subroutine resolve_materials(library,design,error,textures,changed,validate)
+    subroutine resolve_materials(library,design,error,textures,changed,validate,model_unit)
+        integer,optional,intent(in) :: model_unit
         logical,optional,intent(in) :: validate
         type(texture_store),optional,intent(inout) :: textures
         logical,optional,intent(out) :: changed
@@ -680,7 +789,7 @@ contains
                 end if
             end if
             if(all(library%items(i)%bindings==0))cycle
-            call resolve_definition(library%items(i),design,error)
+            call resolve_definition(library%items(i),design,error,model_unit)
             if(len(error)>0)return
         end do
     end subroutine
@@ -732,9 +841,12 @@ contains
             if(uses_detail(library%items(i)))then
                 status=1
                 if(version<detail_version)return
+                if(version<optics_version.and.uses_optics(library%items(i)))return
                 associate(d=>library%items(i)%detail)
                     write(unit,iostat=status)merge(1,0,d%albedo),d%channel,d%strength,d%specular,d%anisotropy, &
-                        d%clearcoat,library%items(i)%bindings(4:)
+                        d%clearcoat,library%items(i)%bindings(4:12)
+                    if(status==0.and.version>=optics_version)write(unit,iostat=status)d%reflection,d%transmission, &
+                        d%ior,d%absorption_distance,d%tint,d%boundary,d%ray_depth,library%items(i)%bindings(13:)
                 end associate
             else if(version>=detail_version)then
                 write(unit,iostat=status)-1
@@ -804,7 +916,9 @@ contains
                     associate(d=>library%items(i)%detail)
                         d%albedo=albedo==1
                         read(unit,iostat=status)d%channel,d%strength,d%specular,d%anisotropy,d%clearcoat, &
-                            library%items(i)%bindings(4:)
+                            library%items(i)%bindings(4:12)
+                        if(status==0.and.version>=optics_version)read(unit,iostat=status)d%reflection,d%transmission, &
+                            d%ior,d%absorption_distance,d%tint,d%boundary,d%ray_depth,library%items(i)%bindings(13:)
                     end associate
                     if(status/=0)return
                     status=1

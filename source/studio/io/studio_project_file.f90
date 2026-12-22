@@ -17,7 +17,7 @@ module studio_project_file
         uses_environment,read_environment,write_environment
     use studio_materials, only: material_definition,material_count,material_slots,write_materials,read_materials, &
         resolve_materials,resolve_definition,resolve_field,material_is_driven,valid_links,read_light,write_light,same_light,has_position, &
-        same_output,display_version,uses_detail,detail_version,refresh_data_maps, &
+        same_output,display_version,uses_detail,detail_version,uses_optics,optics_version,valid_boundary,refresh_data_maps, &
         write_material_maps,read_material_maps
     use studio_textures, only: read_textures,write_textures,texture_count,texture_exists,texture_dimensions
     use studio_multipatch, only: multipatch_draft
@@ -60,7 +60,7 @@ module studio_project_file
 
     character(*), parameter :: signature='ForCAD Studio project'
     integer, parameter :: lights_version=14,shadows_version=15,environment_version=16
-    integer, parameter :: version=detail_version,endian_marker=int(z'01020304')
+    integer, parameter :: version=optics_version,endian_marker=int(z'01020304')
     ! Versions 4 onward use the same per-patch appearance record.
     integer, parameter :: fields_by_version(version)=[5,5,7,spread(appearance_fields,1,version-3)]
 
@@ -190,7 +190,7 @@ contains
             error='A material references a missing project parameter.'
             if(.not.present(catalog))return
             item=scene%library%items(i)
-            call resolve_definition(item,catalog%design,error)
+            call resolve_definition(item,catalog%design,error,units_id)
             if(len(error)==0)call resolve_field(item,catalog%design,error)
             if(len(error)>0)return
         end do
@@ -317,10 +317,11 @@ contains
         number=merge(8,0,has_position(scene%light))
         do i=1,material_slots(scene%library)
             associate(item=>scene%library%items(i))
-                if(uses_detail(item).or.item%encoded_field)then
-                    number=detail_version
+                if(uses_optics(item))then
+                    number=optics_version
                     return
                 end if
+                if(uses_detail(item).or.item%encoded_field)number=detail_version
                 if(item%texture==0)cycle
                 if(item%anchor(1)>0)number=max(number,12)
                 if(item%mapping%patch_local)number=max(number,11)
@@ -433,6 +434,10 @@ contains
                 call write_text(unit,name,status)
                 if(status/=0)return
                 if(.not.valid_appearance(kind,material).or..not.valid_links(scene%library,material))then
+                    status=1
+                    return
+                end if
+                if(.not.valid_boundary(scene%library,kind,material))then
                     status=1
                     return
                 end if
@@ -613,12 +618,12 @@ contains
             if(status/=0)return
         end if
         if(file_version>=6)then
-            error='Invalid or incomplete project texture or mapping.'
+            error='Invalid or incomplete project texture, mapping or material detail.'
             call read_project_images(unit,scene,file_version,status)
             if(status/=0)return
             if(.not.anchor_ids_in_range(scene,counts))return
         end if
-        call resolve_materials(scene%library,staged%design,error,validate=.true.)
+        call resolve_materials(scene%library,staged%design,error,validate=.true.,model_unit=units_id)
         if(len(error)>0)return
         error='Invalid geometry, design or material reference in the project.'
         done=0
@@ -631,7 +636,10 @@ contains
                 allocate(batch(n))
                 do i=1,n
                     call read_patch_record(unit,kind,first+i-1,fields,scene,staged,batch(i),status)
-                    if(status/=0)return
+                    if(status/=0)then
+                        if(allocated(batch(i)%error))error=batch(i)%error
+                        return
+                    end if
                 end do
                 !$omp parallel do default(none) shared(batch,staged,scene,first,kind,n) &
                 !$omp if(threads>1.and.n>=16) num_threads(threads) schedule(dynamic,4)
@@ -710,6 +718,10 @@ contains
         if(.not.valid_appearance(kind,material))return
         if(fields>=8)then
             if(.not.valid_links(scene%library,material))return
+            if(.not.valid_boundary(scene%library,kind,material))then
+                record%error='Closed transmission requires a whole volume without partial face overrides.'
+                return
+            end if
         end if
         if(any(record%resolution<0))return
         if(.not.indexable_shape(max(17,record%resolution(:kind))))return

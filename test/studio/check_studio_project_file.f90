@@ -253,6 +253,7 @@ contains
         call check_light_sources(ut,ti,project)
         call check_environment(ut,ti,project)
         call check_material_detail(ut,ti,project)
+        call check_scene_optics(ut,ti,project)
     end subroutine run_studio_project_file_tests
 
     subroutine check_material_detail(ut,ti,project)
@@ -271,6 +272,7 @@ contains
         type(material_detail_edit) :: edit
         type(surface_detail) :: finish
         type(raster_texture) :: image
+        real(dp) :: values(size(material_channels)-3)
         character(len('ForCAD Studio project')) :: signature
         character(6*integer_units) :: channels
         character(:),allocatable :: error,records
@@ -345,7 +347,7 @@ contains
         call manage_parameter(doc,'create',handle,'A','25','number',unit_mm,changed,error)
         if(.not.changed)error stop error
         driver=doc%patches%design%persistent_id(handle)
-        do i=4,size(material_channels)
+        do i=4,12
             changed=commit_studio_material(doc%scene,kind,[id],catalog=doc%patches,action='bind',name='Panel', &
                 channel=material_channels(i),parameter=driver,error=error)
             if(.not.changed)error stop error
@@ -353,12 +355,14 @@ contains
         before=document_undo_stamp(doc)
         call manage_parameter(doc,'set',handle,'','12.5','number',unit_mm,changed,error)
         finish=doc%scene%library%items(1)%detail
+        values=detail_values(finish)
         call ut%test(ti)%check(name='One Number drives optical percentages and all six map multipliers without resampling', &
-            group='studio_project_file',res=changed.and.all(detail_values(finish)==12.5_dp).and.finish%anisotropy==0.125_dp.and. &
+            group='studio_project_file',res=changed.and.all(values(:9)==12.5_dp).and.finish%anisotropy==0.125_dp.and. &
             texture_count(doc%scene%textures)==1.and.doc%patches%patch_revision(kind,id)==revision,expected=.true.)
         ti=ti+1
         call undo_document_edit(doc,undo)
-        ok=undo%changed.and.document_undo_stamp(doc)==before.and.all(detail_values(doc%scene%library%items(1)%detail)==25)
+        values=detail_values(doc%scene%library%items(1)%detail)
+        ok=undo%changed.and.document_undo_stamp(doc)==before.and.all(values(:9)==25)
         changed=redo_document_edit(doc,error)
         call ut%test(ti)%check(name='Undo and Redo resolve the Number and all driven maps as one edit',group='studio_project_file', &
             res=ok.and.changed.and.same_detail(doc%scene%library%items(1)%detail,finish),expected=.true.)
@@ -462,6 +466,218 @@ contains
             ti=ti+1
         end associate
     end subroutine check_material_detail
+
+    subroutine check_scene_optics(ut,ti,project)
+        use, intrinsic :: iso_fortran_env, only: int64,dp=>real64,file_storage_size
+        use forcad_texture, only: surface_detail,same_detail
+        use studio_forcad, only: rectangle_shape
+        use studio_document, only: change_document_units
+        use studio_materials, only: material_detail_edit,material_channels,detail_values,set_detail_value,same_library
+        use studio_scene, only: commit_studio_material,copy_studio_material
+        use studio_project_merge, only: merge_studio_document
+        use studio_edit_history, only: document_undo_stamp,undo_document_edit,redo_document_edit,document_undo_result_t
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        character(*),intent(in) :: project
+        type(studio_document_t) :: doc,loaded,target
+        type(document_undo_result_t) :: undo
+        type(material_detail_edit) :: edit
+        type(surface_detail) :: finish
+        real(dp),parameter :: inputs(7)=[12.5_dp,75.0_dp,1.75_dp,250.0_dp,100.0_dp,50.0_dp,25.0_dp]
+        real(dp) :: values(size(material_channels)-3)
+        integer(int64) :: before
+        integer :: kind,id,sheet,i,weight,index_handle,distance,links(7),version,unit,bytes,pos
+        character(len('ForCAD Studio project')) :: signature
+        character(7*storage_size(0.0_dp)/file_storage_size) :: optics
+        character(:),allocatable :: error,records
+        logical :: changed,ok
+
+        call reset_project_document(doc,.false.)
+        doc%model_unit=unit_mm
+        call construct_studio_primitive(rectangle_shape,'Film',[0,0,0]*1.0_rk,[2,3,0]*1.0_rk,kind,sheet,error,doc%patches)
+        if(len(error)>0)error stop error
+        call construct_studio_primitive(box_shape,'Block',[0,0,1]*1.0_rk,[2,3,4]*1.0_rk,kind,id,error,doc%patches)
+        if(len(error)>0)error stop error
+        call refresh_studio_scene(doc%scene,doc%patches)
+        changed=commit_studio_material(doc%scene,2,[sheet],catalog=doc%patches,action='create',name='Film', &
+            detail=material_detail_edit(specular=0.25_dp),error=error)
+        if(.not.changed)error stop error
+        edit%boundary=1
+        edit%ray_depth=4
+        do i=1,size(inputs)
+            call set_detail_value(edit,i+9,inputs(i))
+        end do
+        changed=commit_studio_material(doc%scene,3,[id],catalog=doc%patches,action='create',name='Crystal',detail=edit,error=error)
+        if(.not.changed)error stop error
+        finish=doc%scene%library%items(2)%detail
+        values=detail_values(finish)
+        call ut%test(ti)%check(name='Ray weights and tint use percentages while index and absorption use literal units', &
+            group='studio_project_file',res=all(values(10:)==inputs).and.finish%transmission==0.75_dp.and. &
+            finish%reflection==0.125_dp.and.all(finish%tint==[1.0_dp,0.5_dp,0.25_dp]).and.finish%boundary==1.and. &
+            finish%ray_depth==4.and.doc%scene%library%items(2)%value%opacity==255,expected=.true.)
+        ti=ti+1
+
+        before=document_undo_stamp(doc)
+        changed=commit_studio_material(doc%scene,2,[sheet],catalog=doc%patches,action='assign',name='Crystal',error=error)
+        ok=.not.changed.and.index(error,'whole volume')>0
+        changed=commit_studio_material(doc%scene,3,[id],catalog=doc%patches,action='assign',name='Film',face=4,error=error)
+        call ut%test(ti)%check(name='A closed medium cannot cover a sheet or leave an overridden face open', &
+            group='studio_project_file',res=ok.and..not.changed.and.index(error,'whole volume')>0.and. &
+            document_undo_stamp(doc)==before,expected=.true.)
+        ti=ti+1
+        ok=.true.
+        do i=1,5
+            edit=material_detail_edit()
+            select case(i)
+            case(1)
+                call set_detail_value(edit,12,0.99_dp)
+            case(2)
+                call set_detail_value(edit,13,-1.0_dp)
+            case(3)
+                call set_detail_value(edit,16,101.0_dp)
+            case(4)
+                edit%ray_depth=5
+            case default
+                edit%boundary=2
+            end select
+            changed=commit_studio_material(doc%scene,3,[id],catalog=doc%patches,action='edit',name='Crystal', &
+                detail=edit,error=error)
+            ok=ok.and..not.changed.and.len(error)>0
+        end do
+        call ut%test(ti)%check(name='Invalid index, distance, tint, ray depth and boundary preserve the last valid finish', &
+            group='studio_project_file',res=ok.and.document_undo_stamp(doc)==before.and. &
+            same_detail(doc%scene%library%items(2)%detail,finish),expected=.true.)
+        ti=ti+1
+
+        weight=0
+        index_handle=0
+        distance=0
+        call manage_parameter(doc,'create',weight,'Weight','0','number',unit_mm,changed,error)
+        if(.not.changed)error stop error
+        call manage_parameter(doc,'create',index_handle,'IndexRatio','1.5','number',unit_mm,changed,error)
+        if(.not.changed)error stop error
+        call manage_parameter(doc,'create',distance,'PathLength','40 mm','length',unit_mm,changed,error)
+        if(.not.changed)error stop error
+        links=doc%patches%design%persistent_id(weight)
+        links(3)=doc%patches%design%persistent_id(index_handle)
+        links(4)=doc%patches%design%persistent_id(distance)
+        changed=commit_studio_material(doc%scene,2,[sheet],catalog=doc%patches,action='edit',name='Film', &
+            detail=material_detail_edit(boundary=1),error=error)
+        if(.not.changed)error stop error
+        changed=commit_studio_material(doc%scene,2,[sheet],catalog=doc%patches,action='bind',name='Film', &
+            channel='transmission',parameter=links(1),error=error)
+        if(.not.changed)error stop error
+        before=document_undo_stamp(doc)
+        call manage_parameter(doc,'set',weight,'','50','number',unit_mm,changed,error)
+        call ut%test(ti)%check(name='A linked transmission change cannot activate a closed medium on an open sheet', &
+            group='studio_project_file',res=.not.changed.and.index(error,'whole volume')>0.and. &
+            document_undo_stamp(doc)==before.and.doc%scene%library%items(1)%detail%transmission==0,expected=.true.)
+        ti=ti+1
+        changed=commit_studio_material(doc%scene,2,[sheet],catalog=doc%patches,action='edit',name='Film', &
+            detail=material_detail_edit(boundary=0),error=error)
+        if(.not.changed)error stop error
+        call manage_parameter(doc,'set',weight,'','50','number',unit_mm,changed,error)
+        if(.not.changed)error stop error
+        changed=commit_studio_material(doc%scene,3,[id],catalog=doc%patches,action='bind',name='Crystal', &
+            channel='absorption_distance',parameter=links(1),error=error)
+        ok=.not.changed.and.index(error,'Length')>0
+        changed=commit_studio_material(doc%scene,3,[id],catalog=doc%patches,action='bind',name='Crystal', &
+            channel='ior',parameter=links(4),error=error)
+        call ut%test(ti)%check(name='Only the absorption distance accepts a Length link',group='studio_project_file', &
+            res=ok.and..not.changed.and.index(error,'Number')>0,expected=.true.)
+        ti=ti+1
+        do i=1,size(links)
+            changed=commit_studio_material(doc%scene,3,[id],catalog=doc%patches,action='bind',name='Crystal', &
+                channel=material_channels(i+12),parameter=links(i),error=error)
+            if(.not.changed)error stop error
+        end do
+        before=document_undo_stamp(doc)
+        call manage_parameter(doc,'set',index_handle,'','5','number',unit_mm,changed,error)
+        ok=.not.changed.and.index(error,'ior')>0
+        call manage_parameter(doc,'set',distance,'','-1 mm','length',unit_mm,changed,error)
+        call ut%test(ti)%check(name='Invalid linked distances and indices roll back both parameters',group='studio_project_file', &
+            res=ok.and..not.changed.and.index(error,'absorption_distance')>0.and.document_undo_stamp(doc)==before,expected=.true.)
+        ti=ti+1
+        call manage_parameter(doc,'set',weight,'','25','number',unit_mm,changed,error)
+        if(.not.changed)error stop error
+        finish=doc%scene%library%items(2)%detail
+        values=detail_values(finish)
+        call undo_document_edit(doc,undo)
+        ok=undo%changed.and.doc%scene%library%items(2)%detail%reflection==0.5_dp
+        changed=redo_document_edit(doc,error)
+        call ut%test(ti)%check(name='Undo and Redo restore all seven linked optical properties and the shared sheet driver', &
+            group='studio_project_file',res=ok.and.changed.and.same_detail(doc%scene%library%items(2)%detail,finish).and. &
+            all(values(10:)==[25.0_dp,25.0_dp,1.5_dp,40.0_dp,25.0_dp,25.0_dp,25.0_dp]).and. &
+            doc%scene%library%items(1)%detail%transmission==0.25_dp,expected=.true.)
+        ti=ti+1
+        changed=change_document_units(doc,unit_cm,unit_cm,error)
+        ok=changed.and.abs(doc%scene%library%items(2)%detail%absorption_distance-4)<1e-10_dp
+        call undo_document_edit(doc,undo)
+        call ut%test(ti)%check(name='Changing project units and undoing recompute the linked physical distance', &
+            group='studio_project_file',res=ok.and.undo%changed.and.same_detail(doc%scene%library%items(2)%detail,finish), &
+            expected=.true.)
+        ti=ti+1
+        edit=material_detail_edit(ray_depth=3)
+        edit%tint(2)=0.875_dp
+        changed=commit_studio_material(doc%scene,3,[id],catalog=doc%patches,action='edit',name='Crystal',detail=edit,error=error)
+        links(6)=0
+        finish%tint(2)=0.875_dp
+        finish%ray_depth=3
+        associate(item=>doc%scene%library%items(2))
+            call ut%test(ti)%check(name='A literal green tint and a depth edit replace just the green link', &
+                group='studio_project_file',res=changed.and.all(item%bindings(13:)==links).and.same_detail(item%detail,finish), &
+                expected=.true.)
+            ti=ti+1
+        end associate
+
+        call save_project_document(doc,project,error,remember_path=.true.)
+        if(len(error)>0)error stop error
+        call open_project_document(loaded,project,error)
+        if(len(error)>0)error stop error
+        open(newunit=unit,file=project,status='old',access='stream',form='unformatted',action='readwrite')
+        read(unit) signature,version
+        call ut%test(ti)%check(name='Format 18 restores thin and closed media, links and untextured ray settings', &
+            group='studio_project_file',res=version==18.and.same_library(loaded%scene%library,doc%scene%library).and. &
+            .not.document_has_changes(loaded),expected=.true.)
+        ti=ti+1
+        inquire(unit,size=bytes)
+        allocate(character(bytes)::records)
+        read(unit,pos=1)records
+        optics=transfer([finish%reflection,finish%transmission,finish%ior,finish%absorption_distance,finish%tint],optics)
+        pos=index(records,optics)
+        if(pos==0)error stop 'Expected packed optical properties'
+        write(unit,pos=pos+len(optics))2
+        close(unit)
+        call open_project_document(loaded,project,error)
+        call ut%test(ti)%check(name='An unknown boundary cannot replace a valid project',group='studio_project_file', &
+            res=len(error)>0.and.same_library(loaded%scene%library,doc%scene%library),expected=.true.)
+        ti=ti+1
+
+        call reset_project_document(target,.false.)
+        target%model_unit=unit_cm
+        changed=merge_studio_document(target,loaded,error)
+        if(.not.changed)error stop error
+        finish%absorption_distance=4
+        associate(item=>target%scene%library%items(2))
+            call ut%test(ti)%check(name='Transfer freezes optical links and converts only the absorption length', &
+                group='studio_project_file',res=all(item%bindings==0).and.same_detail(item%detail,finish),expected=.true.)
+            ti=ti+1
+        end associate
+        call undo_document_edit(target,undo)
+        ok=undo%changed.and.material_slots(target%scene%library)==0
+        changed=redo_document_edit(target,error)
+        if(.not.changed)error stop error
+        call ut%test(ti)%check(name='Transfer Undo and Redo preserve converted optical settings',group='studio_project_file', &
+            res=ok.and.same_detail(target%scene%library%items(2)%detail,finish),expected=.true.)
+        ti=ti+1
+        call copy_studio_material(doc%scene,3,id,sheet,section_face=2)
+        associate(entry=>doc%scene%catalog(2)%entries(sheet))
+            call ut%test(ti)%check(name='Extracting a surface from a closed medium retains its base color locally', &
+                group='studio_project_file',res=entry%material_id==0.and.all(entry%rgb==doc%scene%library%items(2)%value%rgb), &
+                expected=.true.)
+            ti=ti+1
+        end associate
+    end subroutine check_scene_optics
 
     subroutine check_environment(ut,ti,project)
         use, intrinsic :: iso_fortran_env, only: int8,int64,real32

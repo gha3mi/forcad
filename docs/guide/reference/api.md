@@ -195,7 +195,7 @@ light = grid_lighting(1.0_real64, colors(:,1), colors(:,1), 0.0_real64, detail=d
 call render_grid(buffer, grid, 2, lighting=light, texture=binding, images=images)
 ```
 
-`detail_fields` lists the six properties in order. Select a channel by its index in `channel_names(0:5)` — off, red, green, blue, luminance or RGB. RGB is available for emission and required for normal maps. The three optical controls take fractions from 0 to 1 in Core.
+`detail_fields` lists the six properties in order. Select a channel by its index in `channel_names(0:5)` — off, red, green, blue, luminance or RGB. RGB is available for emission and required for normal maps. Specular, anisotropy and clearcoat use fractions from 0 to 1 in Core.
 
 Call `prepare_data` once per packed image after `prepare` to average numeric values without a color conversion. For a grayscale field encoded in sRGB, set `field=.true.` in `bind_texture` and reuse the ordinary filtered levels. Keep the detail target and image storage alive during rendering. See [surface detail](studio.html#adjust-surface-detail) for the map conventions.
 
@@ -352,6 +352,52 @@ A successful `build` takes ownership of the array. Keep `scene` alive while shad
 `shade_grid_colors` evaluates vertices. Use `render_grid` for shadows inside coarse quads.
 
 See [Adjust project lighting](studio.html#adjust-project-lighting) for named frames and parameter expressions in ForCAD Studio.
+
+### Reflect another surface
+
+This mirror fills a single pixel. A red quad above it is the only object in the visibility index. The ray from the mirror hits the quad, so red should dominate the resolved pixel.
+
+```fortran
+program mirror
+    use iso_fortran_env, only: dp => real64, int32
+    use forcad_visibility, only: visibility_index, visibility_quad
+    use forcad_texture, only: surface_detail
+    use forcad_raster, only: face_raster, grid_lighting, ray_scene, render_grid
+    implicit none
+    type(visibility_index), target :: index
+    type(visibility_quad), allocatable :: faces(:)
+    type(ray_scene), target :: scene
+    type(surface_detail), target :: finish
+    type(grid_lighting) :: light
+    type(face_raster) :: buffer
+    real(dp) :: grid(3,4)
+    integer(int32) :: row(1)
+    logical :: ok
+
+    allocate(faces(1))
+    faces(1)%kind = 2
+    faces(1)%object = 1
+    faces(1)%xyz = reshape(real([0,-1,2, 1,-1,2, 1,0,2, 0,0,2], dp), [3,4])
+    call index%build(faces, ok)
+    if (.not. ok) error stop 'Invalid geometry'
+    allocate(scene%first(3,1), scene%faces(1))
+    scene%first(:,1) = [1,0,0]
+    scene%faces(1)%rgb = [255,0,0]
+
+    finish%reflection = 1
+    light = grid_lighting(1.0_dp, [0.0_dp,0.0_dp,0.0_dp], [0.0_dp,0.0_dp,0.0_dp], 0.0_dp, &
+        visibility=index, scene=scene, detail=finish)
+    grid = reshape(real([0,0,0, 1,0,0, 0,1,0, 1,1,0], dp), [3,4])
+    call buffer%initialize(1, 1, sample_count=1)
+    call render_grid(buffer, grid, 2, lighting=light)
+    call buffer%resolve_row(1, row)
+    print *, ibits(row(1), [16,8,0], 8)
+end program mirror
+```
+
+Set `scene%first(kind-1, object)` to the first finish in `scene%faces`. Reserve one entry per surface or mesh and six consecutive entries per volume in face order. Keep the index, scene and finish alive while drawing. Set `finish%ray_depth` from 1 to 4 to limit further hits.
+
+For a thin sheet, set `reflection = 0`, `transmission = 1` and `ior` to the refractive index. For a closed solid, index all six faces, set `light%receiver = 3`, supply its positive `light%object` ID and use `finish%boundary = 1`. The linear RGB `tint` is the fraction left after one `absorption_distance` in model units. Zero distance disables absorption. Check `buffer%unsupported_boundary` after rendering for unresolved crossings. See [Reflect and transmit the scene](studio.html#reflect-and-transmit-the-scene) for the limits.
 
 ## Sample the environment
 

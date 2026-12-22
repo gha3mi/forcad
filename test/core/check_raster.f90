@@ -247,6 +247,7 @@ contains
             group='forcad_raster',res=ok,expected=.true.)
         ti=ti+1
         call check_visibility(ut,ti)
+        call check_ray_optics(ut,ti)
         call check_grid_lighting(ut,ti)
         call check_surface_material(ut,ti)
         call check_material_light(ut,ti)
@@ -262,6 +263,7 @@ contains
         call check_texture(ut,ti)
         call check_surface_detail(ut,ti)
         call check_optics(ut,ti)
+        call check_scene_rays(ut,ti)
         call check_projections(ut,ti)
         call check_patch_attachment(ut,ti)
         call check_shared_placement(ut,ti)
@@ -271,6 +273,154 @@ contains
             group='forcad_raster',res=band%ready(),expected=.false.)
         ti=ti+1
     end subroutine run_raster_tests
+
+    subroutine check_scene_rays(ut,ti)
+        use forcad_visibility, only: visibility_index,visibility_quad
+        use forcad_environment, only: environment_cache,environment_settings,prepare_environment
+        use forcad_raster, only: face_raster,grid_lighting,render_grid,transfer_linear,ray_scene
+        use forcad_texture, only: surface_detail,raster_texture,raster_mapping,bind_texture
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(visibility_index),target :: index
+        type(visibility_quad),allocatable :: walls(:)
+        type(ray_scene),target :: scene
+        type(environment_cache),target :: sky
+        type(environment_settings) :: settings
+        type(surface_detail),target :: detail
+        type(grid_lighting) :: light
+        type(face_raster) :: buffer
+        type(raster_texture) :: images(1)
+        real(real64) :: grid(3,4)
+        integer :: color(3),other(3),status
+        logical :: ok
+
+        grid(1,:)=[0,1,0,1]
+        grid(2,:)=[0,0,1,1]
+        grid(3,:)=0
+        light%scale=1
+        light%base=0
+        light%tint=0
+        light%amount=0
+        light%light%hdr=.true.
+        light%light%transfer=transfer_linear
+        light%light%intensity=0
+        light%detail=>detail
+        light%visibility=>index
+        light%scene=>scene
+        light%object=1
+        allocate(scene%first(3,1),scene%faces(1),scene%details(1),scene%bindings(1))
+        scene%first(:,1)=[1,0,0]
+        scene%faces(1)%material=1
+        scene%faces(1)%width=2
+        scene%faces(1)%rgb=0
+        settings%enabled=.true.
+        settings%background=.true.
+        settings%horizon=1
+        settings%ground=1
+        settings%zenith=[0,0,1]
+        call prepare_environment(settings,sky,ok)
+        light%environment=>sky
+        detail%reflection=1
+        call render(color)
+        call check('A mirror miss returns sky radiance without a second output transform',ok.and.all(color==[0,0,255]))
+
+        call wall(2.0_real64,2)
+        allocate(images(1)%pixels(1,1),source=int(z'ff0000',int32))
+        call images(1)%prepare(status)
+        call bind_texture(scene%bindings(1),1,raster_mapping(),[2,2])
+        scene%faces(1)%binding=1
+        scene%details(1)%channel(4)=5
+        scene%details(1)%specular=0
+        call render(color)
+        call check('A nearby textured emitter replaces the reflected sky',status==0.and.all(color==[255,0,0]))
+        light%light%hdr=.false.
+        call render(color)
+        call check('A mirror also resolves a nearby emitter in CAD output',color(1)>150.and.maxval(color(2:))==0)
+        light%light%hdr=.true.
+        scene%details(1)=surface_detail(reflection=1.0_real64)
+        scene%faces(1)%binding=0
+        detail%ray_depth=1
+        call render(color)
+        detail%ray_depth=2
+        call render(other)
+        call check('The ray budget stops a second mirror at its local finish',maxval(color)<30.and.all(other==255))
+
+        light%receiver=3
+        detail=surface_detail(transmission=1.0_real64,ior=1.0_real64,absorption_distance=1.0_real64)
+        detail%tint=[0.5_real64,0.25_real64,1.0_real64]
+        call index%clear()
+        call render(color)
+        call check('Thin sheets transmit without a fictitious absorption path',all(color==255).and..not.buffer%unsupported_boundary)
+        detail%boundary=1
+        call render(color)
+        call check('A missing exit preserves the local finish and reports an open boundary', &
+            buffer%unsupported_boundary.and.maxval(color)<30)
+        call wall(1.0_real64,3)
+        call render(color)
+        call check('A back face shaded before its opaque front does not report a missing exit',.not.buffer%unsupported_boundary)
+        ! Tiny reprojection error on a face at the world origin must not
+        ! turn the entry itself into an apparently valid exit.
+        light%camera%center(3)=100
+        grid(3,:)=-100+8*spacing(100.0_real64)
+        call wall(0.0_real64,3)
+        call render(color)
+        call check('A closed ray cannot exit through its own rounded entry point',buffer%unsupported_boundary)
+        light%camera%center(3)=0
+        grid(3,:)=0
+        call wall(-1.0_real64,3)
+        call render(color)
+        call wall(-2.0_real64,3)
+        call render(other)
+        call check('Doubling the path length squares the surviving fraction of each linear channel', &
+            maxval(abs(color-[128,64,255]))<=1.and.maxval(abs(other-[64,16,255]))<=1.and..not.buffer%unsupported_boundary)
+        call wall(-1.0_real64,2)
+        call render(color)
+        call check('Another object before the volume exit is an unsupported nested medium',buffer%unsupported_boundary)
+        detail=surface_detail(ior=1.0_real64,ray_depth=1)
+        ok=detail%valid().and..not.detail%active()
+        detail%ray_depth=5
+        ok=ok.and..not.detail%valid()
+        detail=surface_detail(ior=0.99_real64)
+        ok=ok.and..not.detail%valid()
+        detail=surface_detail(transmission=1.01_real64)
+        call check('Core validates the scene ray budget and physical ranges',ok.and..not.detail%valid())
+
+    contains
+        subroutine wall(z,kind)
+            real(real64),intent(in) :: z
+            integer,intent(in) :: kind
+            logical :: ready
+
+            allocate(walls(1))
+            walls(1)%kind=kind
+            walls(1)%object=1
+            walls(1)%face=1
+            walls(1)%cell=1
+            walls(1)%xyz(1,:)=[-1,2,2,-1]
+            walls(1)%xyz(2,:)=[-2,-2,1,1]
+            walls(1)%xyz(3,:)=z
+            call index%build(walls,ready)
+            if(.not.ready)error stop 'Scene ray test wall could not be indexed'
+        end subroutine
+
+        subroutine render(rgb)
+            integer,intent(out) :: rgb(3)
+            integer(int32) :: pixel(1)
+
+            call buffer%initialize(1,1,sample_count=4,display=light%light)
+            call render_grid(buffer,grid,2,lighting=light,images=images)
+            call buffer%resolve_row(1,pixel)
+            rgb=ibits(pixel(1),[16,8,0],8)
+        end subroutine
+
+        subroutine check(name,passed)
+            character(*),intent(in) :: name
+            logical,intent(in) :: passed
+
+            call ut%test(ti)%check(name=name,group='forcad_raster',res=passed,expected=.true.)
+            ti=ti+1
+        end subroutine
+    end subroutine check_scene_rays
 
     subroutine check_optics(ut,ti)
         use forcad_raster, only: face_raster,grid_lighting,render_grid,transfer_linear
@@ -420,7 +570,8 @@ contains
         call scene%nearest(origin,up,far,7,zero,hit)
         ok=valid.and.scene%count()==20.and..not.allocated(faces).and.hit%kind==4.and.hit%object==3.and.hit%face==6.and. &
             hit%part==12.and.hit%cell==24.and.maxval(abs(hit%uv-half))<1.0e-12_real64
-        call ut%test(ti)%check(name='A warped mesh face retains bilinear depth, cell, part and face identity', &
+        ok=ok.and.all(hit%xyz==next(3)%xyz).and.norm2(hit%normal*sqrt(3*one)-[-1,-1,1])<1.0e-12_real64
+        call ut%test(ti)%check(name='A warped mesh keeps native corners, bilinear depth and normal, cell, part and face identity', &
             group='forcad_visibility',res=ok.and.abs(hit%distance-1.5_real64)<1.0e-12_real64,expected=.true.)
         ti=ti+1
         ok=.not.scene%blocked(origin,up,far,3,zero).and.scene%blocked(origin,up,far,4,zero)
@@ -462,6 +613,105 @@ contains
             expected=.true.)
         ti=ti+1
     end subroutine check_visibility
+
+    subroutine check_ray_optics(ut,ti)
+        use forcad_visibility, only: visibility_index,visibility_quad,visibility_hit,refract_ray,absorption_factor
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(visibility_index) :: scene
+        type(visibility_quad),allocatable :: faces(:),next(:)
+        type(visibility_hit) :: hit
+        real(real64),parameter :: zero=0,one=1,half=0.5_real64,far=huge(one),tol=1.0e-12_real64
+        real(real64),parameter :: up(3)=[zero,zero,one],tint(3)=[0.25_real64,one,zero]
+        real(real64) :: origin(3),ray(3),outgoing(3),fresnel,factor(3)
+        logical :: ok,valid,tir
+        integer :: i
+
+        ! The common edge at x=0 spans two branches of the index.
+        allocate(faces(8))
+        do i=1,size(faces)
+            faces(i)%kind=3
+            faces(i)%object=merge(1,2,i<=4)
+            faces(i)%cell=i
+            faces(i)%xyz(1,:)=[0,1,1,0]+i-5
+            faces(i)%xyz(2,:)=[0,0,1,1]
+            faces(i)%xyz(3,:)=one
+        end do
+        faces(5)%xyz(3,:)=one+2*epsilon(one)
+        faces(6)%xyz(3,:)=[1,2,2,1]
+        next=faces
+        call scene%build(faces,valid)
+        call scene%nearest([-one,half,zero],up,far,7,zero,hit)
+        ok=valid.and.hit%object==1.and..not.hit%ambiguous
+        call scene%nearest([zero,half,zero],up,far,7,zero,hit)
+        call ut%test(ti)%check(name='A smooth cell seam is unique but coincident volume IDs are ambiguous across branches', &
+            group='forcad_visibility',res=ok.and.hit%object==1.and.hit%ambiguous,expected=.true.)
+        ti=ti+1
+        call scene%nearest([one,half,zero],up,far,7,zero,hit)
+        ok=hit%object==2.and.hit%ambiguous
+        next(5)%xyz(3,:)=one+1.0e-9_real64
+        call scene%refit(next,valid)
+        call scene%nearest([zero,half,zero],up,far,7,zero,hit)
+        call ut%test(ti)%check(name='Conflicting normals make a crossing ambiguous while a thin gap preserves the nearest face', &
+            group='forcad_visibility',res=ok.and.valid.and.hit%object==1.and..not.hit%ambiguous,expected=.true.)
+        ti=ti+1
+
+        allocate(faces(2))
+        faces(1)%object=1
+        faces(1)%xyz(1,:)=[-half,half,half,-half]
+        faces(1)%xyz(2,:)=[-half,-half,half,half]
+        faces(1)%xyz(3,:)=faces(1)%xyz(1,:)
+        faces(2)%object=2
+        faces(2)%xyz(1,:)=-1.0e-6_real64
+        faces(2)%xyz(2,:)=faces(1)%xyz(1,:)
+        faces(2)%xyz(3,:)=faces(1)%xyz(2,:)
+        do i=1,2
+            faces(i)%xyz=faces(i)%xyz+1.0e6_real64
+        end do
+        call scene%build(faces,valid)
+        origin=1.0e6_real64+up
+        call scene%nearest(origin,-up,far,7,zero,hit)
+        ok=valid.and.hit%object==1.and..not.hit%ambiguous
+        origin=origin-hit%distance*up
+        ray=-up+2*dot_product(up,hit%normal)*hit%normal
+        call scene%nearest(origin,ray,far,7,zero,hit)
+        call ut%test(ti)%check(name='A translated mirror reflects a ray to a nearby target without hitting itself', &
+            group='forcad_visibility',res=ok.and.hit%object==2.and.abs(hit%distance-1.0e-6_real64)<1.0e-10_real64,expected=.true.)
+        ti=ti+1
+
+        call refract_ray(-up,up,one/1.5_real64,outgoing,fresnel,tir)
+        ok=.not.tir.and.norm2(outgoing+up)<tol.and.abs(fresnel-0.04_real64)<tol
+        ray=[half,zero,-sqrt(3*one)*half]
+        call refract_ray(ray,-up,one/1.5_real64,outgoing,fresnel,tir)
+        ok=ok.and..not.tir.and.norm2(outgoing-[one,zero,-sqrt(8*one)]/3)<tol
+        call ut%test(ti)%check(name='Glass obeys Snell and Fresnel at normal and oblique incidence with either winding', &
+            group='forcad_visibility',res=ok.and.abs(fresnel-0.04152262597582155_real64)<tol,expected=.true.)
+        ti=ti+1
+        ray=[sqrt(3*one)*half,zero,-half]
+        call refract_ray(ray,up,1.5_real64,outgoing,fresnel,tir)
+        call ut%test(ti)%check(name='Total internal reflection returns a unit mirror ray and full reflected energy', &
+            group='forcad_visibility',res=tir.and.fresnel==one.and.norm2(outgoing-ray-up)<tol,expected=.true.)
+        ti=ti+1
+        ray=[one,zero,zero]
+        call refract_ray(ray,up,one,outgoing,fresnel,tir)
+        ok=.not.tir.and.fresnel==zero.and.all(outgoing==ray)
+        call refract_ray(ray,up,nearest(one,-one),outgoing,fresnel,tir)
+        call ut%test(ti)%check(name='Grazing refraction remains finite at and just below matched indices', &
+            group='forcad_visibility',res=ok.and..not.tir.and.fresnel==one.and.abs(norm2(outgoing)-one)<tol,expected=.true.)
+        ti=ti+1
+
+        factor=absorption_factor(tint,one,2*one)
+        ok=norm2(factor-[half,one,zero])<tol
+        factor=absorption_factor(tint,4*one,2*one)
+        call ut%test(ti)%check(name='Half and double the absorption distance give square root and squared tint', &
+            group='forcad_visibility',res=ok.and.norm2(factor-tint*tint)<tol,expected=.true.)
+        ti=ti+1
+        ok=all(absorption_factor(tint,zero,one)==one).and.all(absorption_factor(tint,one,zero)==one)
+        factor=absorption_factor(tint,far,tiny(one))
+        call ut%test(ti)%check(name='Disabled absorption and extreme optical lengths keep black and clear channels finite', &
+            group='forcad_visibility',res=ok.and.all(factor==[zero,one,zero]),expected=.true.)
+        ti=ti+1
+    end subroutine check_ray_optics
 
     subroutine check_grid_lighting(ut,ti)
         use forcad_raster, only: grid_lighting
