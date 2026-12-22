@@ -2218,7 +2218,16 @@ contains
         use forcad_visibility, only: visibility_index,visibility_quad
         use forcad_lights, only: light_source,prepare_lights,prepared_lights,light_point,light_rectangle,light_disk
         use forcad_raster, only: face_raster,render_grid,grid_lighting,shade_grid_colors,mesh_shadow_color
+        use forcad_raster, only: raster_sample_counts,raster_order,prepare_raster_order,group_visible_samples
+        use forcad_raster, only: raster_texture,raster_mapping,texture_binding,bind_texture
         type(unit_tests),intent(inout) :: ut
+        type(raster_order),allocatable :: order
+        type(raster_texture) :: image(1)
+        type(texture_binding) :: texture
+        real(real64) :: cover(3,4),hidden(3,4)
+        integer(int32) :: reference(9)
+        integer,parameter :: band(2)=[4,6]
+        integer :: samples
         integer,intent(inout) :: ti
         type(face_raster) :: buffer
         type(visibility_index),target :: scene
@@ -2251,6 +2260,53 @@ contains
             group='forcad_lights',res=ok.and.valid.and.pixels(2)==pixels(8).and.pixels(2)/=pixels(5).and. &
             buffer%depth_at(4.5_real64,4.5_real64)==0,expected=.true.)
         ti=ti+1
+
+        ! The foreground hides the original lighting sample at x=3.25.
+        ! Other samples of the same pixel still show the lower receiver.
+        call scene%take_faces(faces)
+        faces(1)%xyz(1,:)=[3.5_real64,6*one,6*one,3.5_real64]
+        call scene%build(faces,valid)
+        cover=grid
+        cover(1,[2,4])=3.5_real64
+        cover(3,:)=2
+        hidden=grid
+        hidden(3,:)=-1
+        image(1)%pixels=reshape([16711680,65280,255,16777215],[2,2])
+        call image(1)%prepare()
+        call bind_texture(texture,1,raster_mapping(),[2,2])
+        ok=valid
+        do samples=1,size(raster_sample_counts)
+            call buffer%initialize(9,9,rows=band,sample_count=raster_sample_counts(samples))
+            call buffer%cover_full_frame()
+            call render_grid(buffer,hidden,2,band,lighting=lighting)
+            call render_grid(buffer,grid,2,band,lighting=lighting,texture=texture,images=image)
+            call render_grid(buffer,cover,2,band,lighting=lighting)
+            call buffer%resolve_row(2,reference)
+            call buffer%initialize(9,9,rows=band,sample_count=raster_sample_counts(samples))
+            call buffer%cover_full_frame()
+            call prepare_raster_order(buffer,order,band,3)
+            order%index=1
+            call render_grid(buffer,hidden,2,band,order,lighting)
+            order%index=2
+            call render_grid(buffer,grid,2,band,order,lighting,texture=texture,images=image)
+            order%index=3
+            call render_grid(buffer,cover,2,band,order,lighting)
+            call group_visible_samples(order)
+            ok=ok.and..not.order%pending(1).and.order%pending(2).and.order%pending(3)
+            order%index=2
+            call render_grid(buffer,grid,2,band,order,lighting,texture=texture,images=image)
+            order%index=3
+            call render_grid(buffer,cover,2,band,order,lighting)
+            call buffer%resolve_row(2,pixels)
+            ok=ok.and.all(pixels==reference).and..not.order%pending(2).and..not.order%pending(3)
+            ok=ok.and.buffer%depth_at(2*one,4*one)==2.and.buffer%depth_at(5*one,4*one)==0
+        end do
+        call ut%test(ti)%check(name='Deferred shadows preserve partial coverage, texture and depth at every sample count', &
+            group='forcad_raster',res=ok,expected=.true.)
+        ti=ti+1
+        call scene%take_faces(faces)
+        faces(1)%xyz(1,:)=[3,6,6,3]
+        call scene%build(faces,valid)
 
         grid(:2,:)=grid(:2,:)+4.5_real64
         lighting%light%hdr=.true.

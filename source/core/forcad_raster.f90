@@ -20,7 +20,7 @@ module forcad_raster
     public :: raster_texture,raster_mapping,move_texture,texture_binding,bind_texture
     public :: projection_name,projection_code,projection_lengths,projection_uv,projection_planar,projection_cylindrical, &
         projection_spherical,projection_box,projection_triplanar,projection_uvw,valid_uvw_extent,patch_texture_frame
-    public :: bounds_occluded, shade_grid_colors, prepare_raster_order
+    public :: bounds_occluded, shade_grid_colors, prepare_raster_order, group_visible_samples
     public :: display_input,display_color,display_row,environment_row
     public :: mesh_shadow_color,projected_face_light,shade_sample_grid,render_grid
     public :: quad_may_cover_sample, projected_face_hit
@@ -123,6 +123,15 @@ module forcad_raster
     type, public :: raster_order
         integer :: index=0
         integer,private,allocatable :: owner(:,:,:)
+        ! Optional band-local visibility buffer. Keep the winning cell and
+        ! the first sample that would have shaded it in the immediate path.
+        integer,private,allocatable :: head(:)
+        integer,private,allocatable :: cells(:,:,:)
+        integer(int8),private,allocatable :: trigger(:,:,:)
+        integer,private :: base=0
+        logical,private :: resolve=.false.
+    contains
+        procedure :: pending => pending_grid
     end type raster_order
 
     type, public :: face_raster
@@ -1351,8 +1360,9 @@ contains
         end if
     end function raster_rows
 
-    subroutine prepare_raster_order(self,order,rows)
+    subroutine prepare_raster_order(self,order,rows,batches)
         class(face_raster),intent(in) :: self
+        integer,optional,intent(in) :: batches
         type(raster_order),allocatable,intent(out) :: order
         integer,intent(in),optional :: rows(2)
         integer :: active(2),status
@@ -1367,7 +1377,68 @@ contains
             return
         end if
         order%owner=0
+        ! Opt in only for opaque grids with stable, unique indices. If this
+        ! extra allocation fails, retain normal depth testing and shading.
+        if(.not.present(batches))return
+        if(batches<1.or.size(order%owner,kind=int64)>huge(0))return
+        allocate(order%cells(self%samples,self%extent(1),active(1):active(2)),stat=status)
+        if(status/=0)return
+        allocate(order%trigger(self%samples,self%extent(1),active(1):active(2)),stat=status)
+        if(status==0)allocate(order%head(batches),stat=status)
+        if(status/=0)then
+            deallocate(order%cells)
+            if(allocated(order%trigger))deallocate(order%trigger)
+            return
+        end if
+        ! Negative marks an immediate grid, zero a deferred grid with no winners.
+        order%head=-1
     end subroutine prepare_raster_order
+
+    pure logical function pending_grid(self,group) result(pending)
+        class(raster_order),intent(in) :: self
+        integer,intent(in) :: group
+
+        pending=.false.
+        if(.not.self%resolve)return
+        if(group>0.and.group<=size(self%head))pending=self%head(group)>0
+    end function pending_grid
+
+    subroutine group_visible_samples(order)
+        !! Finish opaque coverage before shading the same grids. Reuse the
+        !! tie-breaker array as links, in scanline order within each grid.
+        type(raster_order),intent(inout) :: order
+        integer :: x,y,s,i,group
+
+        if(.not.allocated(order%head).or.order%resolve)return
+        if(all(order%head<0))return
+        order%resolve=.true.
+        i=size(order%owner)
+        do y=ubound(order%owner,3),lbound(order%owner,3),-1
+            do x=size(order%owner,2),1,-1
+                do s=size(order%owner,1),1,-1
+                    group=order%owner(s,x,y)
+                    if(group>0.and.group<=size(order%head))then
+                        if(order%head(group)>=0)then
+                            order%owner(s,x,y)=order%head(group)
+                            order%head(group)=i
+                        end if
+                    end if
+                    i=i-1
+                end do
+            end do
+        end do
+    end subroutine
+
+    pure subroutine visible_sample(order,x,y,s)
+        type(raster_order),intent(in) :: order
+        integer,intent(out) :: x,y,s
+        integer :: pixel,i
+        i=order%head(order%index)-1
+        s=mod(i,size(order%owner,1))+1
+        pixel=i/size(order%owner,1)
+        x=mod(pixel,size(order%owner,2))+1
+        y=pixel/size(order%owner,2)+lbound(order%owner,3)
+    end subroutine
 
     subroutine shaded_grid(self,points,colors,width,rows,order)
         class(face_raster),intent(inout) :: self
@@ -1394,6 +1465,8 @@ contains
         integer,intent(in),optional :: rows(2)
         type(raster_order),optional,intent(inout) :: order
         integer,parameter :: slots=256
+        logical :: defer,resolve
+        integer :: ix,iy,sample
         integer :: offsets(4),column_offsets(4),start,base,vertices(4),active(2),keys(slots),k,slot
         real(dp) :: cache(3,slots),pos(3,4),lower(2),upper(2)
         integer :: first(2),last(2)
@@ -1420,6 +1493,24 @@ contains
             if(size(order%owner,1)/=self%samples.or.size(order%owner,2)/=self%extent(1))return
             if(lbound(order%owner,3)>active(1).or.ubound(order%owner,3)<active(2))return
         end if
+        resolve=.false.
+        defer=.false.
+        if(present(order))then
+            resolve=order%resolve
+            if(resolve)then
+                if(.not.order%pending(order%index))return
+                if(.not.(surface%shadows.or.surface%detailed))return
+            else if(allocated(order%head))then
+                ! Keep variable opacity and transmission on the immediate path.
+                ! Hidden transmissive surfaces may report unsupported boundaries.
+                defer=surface%shadows.or.surface%detailed
+                if(order%index<1.or.order%index>size(order%head))defer=.false.
+                if(surface%detailed)then
+                    if(lighting%detail%channel(3)>0.or.lighting%detail%transmission>0)defer=.false.
+                end if
+                if(defer)order%head(order%index)=0
+            end if
+        end if
         if(present(ticks))then
             shading=0
             call system_clock(started)
@@ -1435,61 +1526,89 @@ contains
         ymax=self%origin(2)+active(2)*real(self%pixel_step,dp)
         limit=huge(1.0_dp)
         if(self%camera%distance>0)limit=self%camera%distance-self%camera%near
-        do start=1,size(points,2)-width,width
-            if(maxval(points(2,start:start+2*width-1))<ymin.or.minval(points(2,start:start+2*width-1))>ymax)then
-                if(self%camera%distance<=0)cycle
-                if(maxval(points(3,start:start+2*width-1))<=limit)cycle
-            end if
-            do base=start,start+width-2
+        if(resolve)then
+            ! Visit only cells that won samples. The original grid and vertex
+            ! cache still supply normals, including neighbors outside the band.
+            do while(order%head(order%index)>0)
+                call visible_sample(order,ix,iy,sample)
+                base=order%cells(sample,ix,iy)
+                if(base<1.or.base>=size(points,2)-width)return
+                start=base-mod(base-1,width)
                 vertices=base+offsets
                 quad=points(:,vertices)
-                ! Reuse the screen bounds for band culling, sample coverage and rasterization.
-                if(self%camera%distance>0.and.maxval(quad(3,:))>limit)then
-                    if(minval(quad(3,:))>limit)cycle
-                    bounds=projected_bounds(self%camera,quad)
-                    lower=bounds(:2)
-                    upper=bounds(3:)
-                else
-                    lower(2)=minval(quad(2,:))
-                    upper(2)=maxval(quad(2,:))
-                    if(upper(2)<ymin.or.lower(2)>ymax)cycle
-                    lower(1)=minval(quad(1,:))
-                    upper(1)=maxval(quad(1,:))
-                end if
-                if(upper(1)<xmin.or.lower(1)>xmax)cycle
-                if(.not.bounds_may_cover_sample(self,lower,upper))cycle
-                if(.not.visible_quad(self,quad,rows,pos,lower,upper,first,last))cycle
-                if(present(lighting))then
-                    if(present(ticks))call system_clock(lit_start)
-                    do k=1,4
-                        slot=1+mod(vertices(k)-1,slots)
-                        if(keys(slot)/=vertices(k))then
-                            cache(:,slot)=lit_vertex(points,vertices(k),base-start+column_offsets(k),width, &
-                                lighting,surface,surface%shadows.or.surface%detailed)
-                            keys(slot)=vertices(k)
-                        end if
-                        rgb(:,k)=cache(:,slot)
-                    end do
-                    if(present(ticks))then
-                        call system_clock(lit_end)
-                        shading=shading+(lit_end-lit_start)
-                    end if
-                else
-                    rgb=colors(:,vertices)
-                end if
-                if(.not.all(ieee_is_finite(rgb)))cycle
-                if(present(texture).and.present(images))then
-                    call textured_fill(self,pos,lower,upper,first,last,255,rgb,texture,images,quad,base,overlay,order, &
-                        lighting,surface)
-                else
-                    call fill_quad(self,pos,lower,upper,first,last,255,rgb(:,1),overlay,rgb,order,lighting=lighting,surface=surface,images=images)
-                end if
+                call local_quad(self,quad,pos)
+                lower=0
+                upper=0
+                first=1
+                last=1
+                order%base=base
+                call paint_cell()
             end do
-        end do
+        else
+            do start=1,size(points,2)-width,width
+                if(maxval(points(2,start:start+2*width-1))<ymin.or.minval(points(2,start:start+2*width-1))>ymax)then
+                    if(self%camera%distance<=0)cycle
+                    if(maxval(points(3,start:start+2*width-1))<=limit)cycle
+                end if
+                do base=start,start+width-2
+                    vertices=base+offsets
+                    quad=points(:,vertices)
+                    ! Reuse the screen bounds for band culling, sample coverage and rasterization.
+                    if(self%camera%distance>0.and.maxval(quad(3,:))>limit)then
+                        if(minval(quad(3,:))>limit)cycle
+                        bounds=projected_bounds(self%camera,quad)
+                        lower=bounds(:2)
+                        upper=bounds(3:)
+                    else
+                        lower(2)=minval(quad(2,:))
+                        upper(2)=maxval(quad(2,:))
+                        if(upper(2)<ymin.or.lower(2)>ymax)cycle
+                        lower(1)=minval(quad(1,:))
+                        upper(1)=maxval(quad(1,:))
+                    end if
+                    if(upper(1)<xmin.or.lower(1)>xmax)cycle
+                    if(.not.bounds_may_cover_sample(self,lower,upper))cycle
+                    if(.not.visible_quad(self,quad,rows,pos,lower,upper,first,last))cycle
+                    if(defer)order%base=base
+                    call paint_cell()
+                end do
+            end do
+        end if
+        if(present(order))order%base=0
         if(present(ticks))then
             call system_clock(finished)
             ticks=ticks+[finished-started-shading,shading]
         end if
+    contains
+        subroutine paint_cell()
+            if(present(lighting))then
+                if(present(ticks))call system_clock(lit_start)
+                do k=1,4
+                    slot=1+mod(vertices(k)-1,slots)
+                    if(keys(slot)/=vertices(k))then
+                        cache(:,slot)=lit_vertex(points,vertices(k),base-start+column_offsets(k),width, &
+                            lighting,surface,surface%shadows.or.surface%detailed)
+                        keys(slot)=vertices(k)
+                    end if
+                    rgb(:,k)=cache(:,slot)
+                end do
+                if(present(ticks))then
+                    call system_clock(lit_end)
+                    shading=shading+(lit_end-lit_start)
+                end if
+            else
+                rgb=colors(:,vertices)
+            end if
+            if(.not.resolve.and..not.all(ieee_is_finite(rgb)))return
+            if(defer)then
+                call fill_quad(self,pos,lower,upper,first,last,255,rgb(:,1),overlay,order=order)
+            else if(present(texture).and.present(images))then
+                call textured_fill(self,pos,lower,upper,first,last,255,rgb,texture,images,quad,base,overlay,order, &
+                    lighting,surface)
+            else
+                call fill_quad(self,pos,lower,upper,first,last,255,rgb(:,1),overlay,rgb,order,lighting=lighting,surface=surface,images=images)
+            end if
+        end subroutine paint_cell
     end subroutine render_grid
 
     pure real(dp) function depth_ceiling(lo,hi) result(ceiling)
@@ -1758,11 +1877,18 @@ contains
         if(any(first>last))return
         if(span_occluded(self,first,last,minval(points(3,:)),maxval(points(3,:))))return
         visible=.true.
+        call local_quad(self,points,pos)
+    end function visible_quad
+
+    pure subroutine local_quad(self,points,pos)
+        class(face_raster),intent(in) :: self
+        real(dp),intent(in) :: points(3,4)
+        real(dp),intent(out) :: pos(3,4)
         pos(1,:)=points(1,:)-self%origin(1)
         pos(2,:)=points(2,:)-self%origin(2)
         pos(3,:)=points(3,:)
         if(self%pixel_step/=1)pos(:2,:)=pos(:2,:)/self%pixel_step
-    end function visible_quad
+    end subroutine
 
     subroutine draw_quad(self,points,opacity,rgb,rows,colors,texture,base,images,lighting)
         type(grid_lighting),optional,intent(in) :: lighting
@@ -1868,7 +1994,8 @@ contains
         integer :: edges(4),ix,jx,k,scan_rows,count
         integer :: x,y,s
         integer(int32) :: fragment
-        logical :: hit,smooth,per_pixel,lit,detailed
+        logical :: hit,smooth,per_pixel,lit,detailed,recording,resolve,stored
+        integer :: trigger,prev_x,prev_y
         real(dp) :: illumination(3),opacity,points(3,4)
         integer :: coverage
         integer(int32) :: ink
@@ -1879,6 +2006,12 @@ contains
         if(present(surface))then
             detailed=surface%detailed
             per_pixel=surface%shadows.or.detailed
+        end if
+        recording=.false.
+        resolve=.false.
+        if(present(order))then
+            resolve=order%resolve
+            recording=order%base>0.and..not.resolve.and..not.present(colors)
         end if
         coverage=alpha
         ink=overlay
@@ -1912,7 +2045,7 @@ contains
             crossing=.not.camera_visible(self%camera,zmax)
             call undo_divide(self%camera,pos,self%principal,linear)
             linear_map=quad_map(linear)
-        else if(.not.per_pixel.and.map%det/=0)then
+        else if(.not.recording.and..not.per_pixel.and.map%det/=0)then
             slope=[map%u(3)*map%v(2)-map%v(3)*map%u(2),map%u(1)*map%v(3)-map%v(1)*map%u(3)]/map%det
             if(abs(map%uv(3)-dot_product(slope,map%uv(:2)))<=64*epsilon(1.0_dp)*maxval(abs(pos(3,:))))then
                 vdet=cross2(map%uv(:2),map%v(:2))
@@ -1926,6 +2059,39 @@ contains
                     return
                 end if
             end if
+        end if
+        if(resolve)then
+            ! A later grid may cover the first subsample but leave others
+            ! visible. Reconstruct illumination at the original location.
+            prev_x=0
+            prev_y=0
+            do while(order%head(order%index)>0)
+                call visible_sample(order,x,y,s)
+                if(order%cells(s,x,y)/=order%base)exit
+                order%head(order%index)=order%owner(s,x,y)
+                if(x/=prev_x.or.y/=prev_y)then
+                    trigger=order%trigger(s,x,y)
+                    xy=real([x-1,y-1],dp)+self%offsets(:,trigger)
+                    call sample_position()
+                    call illuminate()
+                    prev_x=x
+                    prev_y=y
+                end if
+                shade=illumination
+                ! Plain albedo varies across the pixel even when light is shared.
+                if(present(pattern).and..not.detailed)then
+                    xy=real([x-1,y-1],dp)+self%offsets(:,s)
+                    call sample_position()
+                    shade=texture_color(pattern,texels,uv,shade,linear_light=allocated(self%radiance))
+                end if
+                if(allocated(self%radiance))then
+                    depth=self%depth(s,x,y)
+                    call store_radiance(self,s,x,y,depth,ink,255,linear=shade)
+                else
+                    self%colors(s,x,y)=fragment_color(shade,255)
+                end if
+            end do
+            return
         end if
         padding=self%sample_margin+128*epsilon(1.0_dp)*max(abs(lower),abs(upper))
         lower=lower-padding
@@ -1967,6 +2133,7 @@ contains
             end if
             do x=ix,jx
                 lit=.false.
+                trigger=0
                 do s=1,self%samples
                     if(self%depth(s,x,y)>zmax)cycle
                     xy=real([x-1,y-1],dp)+self%offsets(:,s)
@@ -1975,19 +2142,22 @@ contains
                         offset=dot_product(axis,xy-pos(:2,1))
                         if(offset<strip_min.or.offset>strip_max)cycle
                     end if
-                    if(perspective)then
-                        call perspective_sample(linear_map,self%camera,xy-self%principal,uv,depth,hit)
-                    else
-                        call quad_point(map,xy,uv,depth,hit,.true.)
-                    end if
+                    call sample_position()
                     if(.not.hit.or.depth<self%depth(s,x,y))cycle
+                    if(recording)then
+                        if(trigger==0)trigger=s
+                        call store_sample(self%depth(s,x,y),self%colors(s,x,y),s,x,y,depth,0_int32,255,order,stored)
+                        if(.not.stored)cycle
+                        order%cells(s,x,y)=order%base
+                        order%trigger(s,x,y)=int(trigger,int8)
+                        cycle
+                    end if
                     if(smooth)then
                         if(per_pixel)then
                             ! Evaluate the finish and visibility together once per pixel and quad.
                             ! Coverage, depth and geometric picking keep the original samples.
                             if(.not.lit)then
-                                call shade_fragment(shading,uv,[self%origin+xy*self%pixel_step,depth],surface,lighting, &
-                                    frame,pattern,texels,data,illumination,opacity,images,self%unsupported_boundary)
+                                call illuminate()
                                 if(detailed)then
                                     coverage=nint(alpha*opacity)
                                     if(overlay/=0)ink=selection_ink(lighting,coverage)
@@ -2015,6 +2185,19 @@ contains
                 end do
             end do
         end do
+    contains
+        subroutine sample_position()
+            if(perspective)then
+                call perspective_sample(linear_map,self%camera,xy-self%principal,uv,depth,hit)
+            else
+                call quad_point(map,xy,uv,depth,hit,.true.)
+            end if
+        end subroutine sample_position
+
+        subroutine illuminate()
+            call shade_fragment(shading,uv,[self%origin+xy*self%pixel_step,depth],surface,lighting, &
+                frame,pattern,texels,data,illumination,opacity,images,self%unsupported_boundary)
+        end subroutine illuminate
     end subroutine fill_quad
 
     subroutine section_polygon(self,points,rgb)

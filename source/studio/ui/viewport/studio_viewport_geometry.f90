@@ -15,7 +15,7 @@ module studio_viewport_geometry
     use studio_textures, only: texture_exists
     use studio_materials, only: studio_material,same_illumination
     use forcad_raster, only: texture_binding,bind_texture,raster_light,display_row
-    use forcad_raster, only: render_grid,grid_lighting,shade_grid_colors,bounds_occluded,raster_order,prepare_raster_order
+    use forcad_raster, only: render_grid,grid_lighting,shade_grid_colors,bounds_occluded,raster_order,prepare_raster_order,group_visible_samples
     use, intrinsic :: iso_fortran_env, only: int8,int64
     use qt, only: QColor,QPainter,QPen,Qt_NoPen
     use studio_state, only: studio_t,dp,mesh_lattice,viewport_wireframe,scene_patch_drawn,studio_mesh_count,viewport_stages_t,viewport_radiance_t
@@ -342,9 +342,9 @@ contains
             end do
             !$omp end parallel do
         end if
+        mesh_group=batch_count
         if(s%mesh_shaded)then
             allocate(selected_mesh(studio_mesh_count(s)))
-            mesh_group=batch_count
             do part=1,size(selected_mesh)
                 selected_mesh(part)=mesh_in_selection(s,part)
             end do
@@ -594,39 +594,42 @@ contains
             type(viewport_depth_t),intent(inout) :: buffer
             integer,optional,intent(in) :: rows(2)
             type(raster_order),allocatable :: order
-            integer :: group,index,i
-            type(grid_lighting) :: lighting
+            integer :: group,index,i,grids
 
             if(present(grid_ticks))grid_ticks=0
-            if(allocated(face_order))call prepare_raster_order(buffer,order,rows)
-            do i=1,batch_count
+            grids=mesh_group
+            if(allocated(face_order))then
+                call prepare_raster_order(buffer,order,rows,merge(grids,0,associated(visibility)))
+            end if
+            do i=1,grids
                 group=i
                 if(allocated(order))then
-                    if(i<=size(face_order))group=face_order(i)
+                    group=face_order(i)
                     order%index=group
                 end if
+                associate(batch=>batches(group))
+                    if(batch%last>=batch%first)cycle
+                    if(present(rows))then
+                        if(outside_band(batch,rows,0.0_dp))cycle
+                    end if
+                    associate(b=>patch_bounds(batch%face,batch%object))
+                        if(bounds_occluded(buffer,[b%lower,b%far],[b%upper,b%near],rows))cycle
+                    end associate
+                    call paint_grid(buffer,batch,order,rows,grid_ticks)
+                end associate
+            end do
+            if(allocated(order).and.associated(visibility))then
+                ! Finish opaque CAD before mesh ink and the sorted transparency pass.
+                call group_visible_samples(order)
+                do group=1,grids
+                    if(.not.order%pending(group))cycle
+                    order%index=group
+                    call paint_grid(buffer,batches(group),order,rows,grid_ticks)
+                end do
+            end if
+            do group=grids+1,batch_count
                 if(present(rows))then
                     if(outside_band(batches(group),rows,0.0_dp))cycle
-                end if
-                if(batches(group)%object/=0)then
-                    associate(batch=>batches(group),patch=>objects(batches(group)%object))
-                        if(batch%last>=batch%first)cycle
-                        associate(b=>patch_bounds(batch%face,batch%object))
-                            if(bounds_occluded(buffer,[b%lower,b%far],[b%upper,b%near],rows))cycle
-                            lighting=face_lighting(s,patch,batch%face,camera,key,sources,visibility,environment,associated(batch%texture))
-                            lighting%detail=>batch%detail
-                            lighting%scene=>tracer
-                            lighting%object=patch%variant
-                            if(patch%kind==2)then
-                                call render_grid(buffer,patch%points,batch%width,rows,order,lighting, &
-                                    texture=batch%texture,images=s%document%scene%textures%items,ticks=grid_ticks)
-                            else
-                                call render_grid(buffer,patch%boundary(batch%face)%points,batch%width,rows,order,lighting, &
-                                    texture=batch%texture,images=s%document%scene%textures%items,ticks=grid_ticks)
-                            end if
-                        end associate
-                    end associate
-                    cycle
                 end if
                 do index=batches(group)%first,batches(group)%last
                     if(translucent_faces)then
@@ -636,6 +639,29 @@ contains
                 end do
             end do
         end subroutine paint_opaque_faces
+
+        subroutine paint_grid(buffer,batch,order,rows,grid_ticks)
+            type(viewport_depth_t),intent(inout) :: buffer
+            type(face_batch),intent(in) :: batch
+            type(raster_order),optional,intent(inout) :: order
+            integer,optional,intent(in) :: rows(2)
+            integer(int64),optional,intent(inout) :: grid_ticks(2)
+            type(grid_lighting) :: lighting
+
+            associate(patch=>objects(batch%object))
+                lighting=face_lighting(s,patch,batch%face,camera,key,sources,visibility,environment,associated(batch%texture))
+                lighting%detail=>batch%detail
+                lighting%scene=>tracer
+                lighting%object=patch%variant
+                if(patch%kind==2)then
+                    call render_grid(buffer,patch%points,batch%width,rows,order,lighting, &
+                        texture=batch%texture,images=s%document%scene%textures%items,ticks=grid_ticks)
+                else
+                    call render_grid(buffer,patch%boundary(batch%face)%points,batch%width,rows,order,lighting, &
+                        texture=batch%texture,images=s%document%scene%textures%items,ticks=grid_ticks)
+                end if
+            end associate
+        end subroutine paint_grid
 
         logical function outside_band(group,rows,margin) result(outside)
             type(face_batch),intent(in) :: group

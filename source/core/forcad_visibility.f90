@@ -617,9 +617,9 @@ contains
         logical,intent(out) :: blocked
         type(visibility_hit),optional,intent(out) :: hit
         ! At most 30 distinct interleaved bits, then balanced splits of tied keys.
-        integer :: stack(30+bit_size(0)),n,i,j,k,x,y,z,child
+        integer :: stack(30+bit_size(0)),n,i,j,k,x,y,z
         real(dp) :: inverse(3),start,finish,a,b,tol,roundoff,depth,uv(2),p(3,4),scale
-        real(dp) :: near(3),far(3)
+        real(dp) :: near(3),far(3),ray_x,ray_y,origin_x,origin_y,origin_z,inv_z
         real(dp),parameter :: margin=256*epsilon(1.0_dp)
         logical :: found,parallel,negative(3)
 
@@ -644,70 +644,78 @@ contains
         finish=limit
         parallel=any(inverse==0)
         negative=inverse<0
+        ! Reuse the same dominant-axis shear for every candidate face.
+        ray_x=ray(x)
+        ray_y=ray(y)
+        inv_z=inverse(z)
+        origin_z=origin(z)
+        origin_x=origin(x)
+        origin_y=origin(y)
+
         n=1
         stack(1)=1
         search: do while(n>0)
             i=stack(n)
             n=n-1
-            associate(node=>self%nodes(i))
-                if(iand(node%mask,mask)==0)cycle search
-                ! Test all three slabs with the same signs for the entire ray.
-                near=(merge(node%hi,node%lo,negative)-origin)*inverse
-                far=(merge(node%lo,node%hi,negative)-origin)*inverse
-                if(parallel)then
-                    do k=1,3
-                        if(inverse(k)/=0)cycle
-                        if(origin(k)<node%lo(k).or.origin(k)>node%hi(k))cycle search
-                        near(k)=start
-                        far(k)=finish
-                    end do
-                end if
-                a=max(start,near(1),near(2),near(3))
-                b=min(finish,far(1),far(2),far(3))
-                if(a>b)cycle search
-                child=node%first
-                if(node%axis/=0)then
-                    k=node%axis
-                    if(ray(k)>=0)then
-                        stack(n+1:n+2)=[node%last,child]
-                    else
-                        stack(n+1:n+2)=[child,node%last]
+            descent: do
+                associate(node=>self%nodes(i))
+                    if(iand(node%mask,mask)==0)exit descent
+                    ! Test all three slabs with the same signs for the entire ray.
+                    near=(merge(node%hi,node%lo,negative)-origin)*inverse
+                    far=(merge(node%lo,node%hi,negative)-origin)*inverse
+                    if(parallel)then
+                        do k=1,3
+                            if(inverse(k)/=0)cycle
+                            if(origin(k)<node%lo(k).or.origin(k)>node%hi(k))exit descent
+                            near(k)=start
+                            far(k)=finish
+                        end do
                     end if
-                    n=n+2
-                    cycle search
-                end if
-                do j=node%first,node%last
-                    associate(q=>self%faces(self%order(j)))
-                        if(.not.btest(mask,q%kind-2))cycle
-                        ! Shear onto the plane perpendicular to the dominant axis.
-                        ! Negative ray distance lets the shared solver select the
-                        ! first root beyond the surface, even on a folded quad.
-                        p(3,:)=(origin(z)-q%xyz(z,:))*inverse(z)
-                        ! A bilinear patch lies inside its projected corner bounds.
-                        ! Leave room for the solver's edge tolerance on both parameters.
-                        p(1,:)=q%xyz(x,:)-origin(x)+ray(x)*p(3,:)
-                        a=minval(p(1,:))
-                        b=maxval(p(1,:))
-                        if(a>margin*abs(b).or.b< -margin*abs(a))cycle
-                        p(2,:)=q%xyz(y,:)-origin(y)+ray(y)*p(3,:)
-                        a=minval(p(2,:))
-                        b=maxval(p(2,:))
-                        if(a>margin*abs(b).or.b< -margin*abs(a))cycle
-                        scale=maxval(abs(p))
-                        tol=tolerance+max(roundoff,32*epsilon(1.0_dp)*min(self%scale,scale))
-                        if(tol>=finish)cycle
-                        if(scale>1.0e60_dp.or.scale<1.0e-60_dp)then
-                            if(scale<tiny(1.0_dp))cycle
-                            p(:2,:)=p(:2,:)/scale
-                        end if
-                        call quad_point(quad_map(p),[0.0_dp,0.0_dp],uv,depth,found,.false.,-tol)
-                        if(.not.found.or.-depth>=finish)cycle
-                        blocked=.true.
-                        if(.not.present(hit))return
-                        call record_hit(q,ray,uv,-depth,roundoff,limit,hit,finish)
-                    end associate
-                end do
-            end associate
+                    a=max(start,near(1),near(2),near(3))
+                    b=min(finish,far(1),far(2),far(3))
+                    if(a>b)exit descent
+                    if(node%axis/=0)then
+                        ! Follow the near child directly. Only the deferred sibling needs a stack slot.
+                        k=node%axis
+                        n=n+1
+                        i=merge(node%first,node%last,ray(k)>=0)
+                        stack(n)=merge(node%last,node%first,ray(k)>=0)
+                        cycle descent
+                    end if
+                    do j=node%first,node%last
+                        associate(q=>self%faces(self%order(j)))
+                            if(.not.btest(mask,q%kind-2))cycle
+                            ! Shear onto the plane perpendicular to the dominant axis.
+                            ! Negative ray distance lets the shared solver select the
+                            ! first root beyond the surface, even on a folded quad.
+                            p(3,:)=(origin_z-q%xyz(z,:))*inv_z
+                            ! A bilinear patch lies inside its projected corner bounds.
+                            ! Leave room for the solver's edge tolerance on both parameters.
+                            p(1,:)=q%xyz(x,:)-origin_x+ray_x*p(3,:)
+                            a=minval(p(1,:))
+                            b=maxval(p(1,:))
+                            if(a>margin*abs(b).or.b< -margin*abs(a))cycle
+                            p(2,:)=q%xyz(y,:)-origin_y+ray_y*p(3,:)
+                            a=minval(p(2,:))
+                            b=maxval(p(2,:))
+                            if(a>margin*abs(b).or.b< -margin*abs(a))cycle
+                            scale=maxval(abs(p))
+                            tol=tolerance+max(roundoff,32*epsilon(1.0_dp)*min(self%scale,scale))
+                            if(tol>=finish)cycle
+                            if(scale>1.0e60_dp.or.scale<1.0e-60_dp)then
+                                if(scale<tiny(1.0_dp))cycle
+                                p(:2,:)=p(:2,:)/scale
+                            end if
+                            call quad_point(quad_map(p),[0.0_dp,0.0_dp],uv,depth,found,.false.,-tol)
+                            if(.not.found.or.-depth>=finish)cycle
+                            blocked=.true.
+                            if(.not.present(hit))return
+                            call record_hit(q,ray,uv,-depth,roundoff,limit,hit,finish)
+                        end associate
+                    end do
+                end associate
+                exit descent
+            end do descent
         end do search
     end subroutine
 
