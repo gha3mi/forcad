@@ -49,6 +49,7 @@ module studio_viewport_geometry
     end type screen_bounds
 
     type :: face_batch
+        ! A zero first index denotes an opaque CAD grid, drawn without an explicit quad list.
         integer :: first,last
         real(dp) :: ymin,ymax
         integer :: object=0,face=0,width=0,opacity=255,material=0
@@ -171,12 +172,11 @@ contains
         integer(int64) :: grid_face_count,raster_start,raster_end
         integer(int64),allocatable :: band_ticks(:,:)
         integer :: batch_count,mesh_group,mesh_count,group,mapped_faces
-        integer :: axes(2),face_counts(2),opacity
         integer :: capacity,used,transparent_count,object,part,side,primitive,counts(3),lower(2),upper(2),pixel_step
         integer :: threads,bands,band,band_height,extent(2),job
         integer,allocatable :: band_order(:)
         integer :: samples,last_curve,shaded
-        logical :: failed,has_sections,capture,parallel,mapped_alpha,ray_work
+        logical :: failed,has_sections,capture,parallel,ray_work
         real(dp) :: bias,mesh_spacing,patch_y(2,size(objects))
         logical :: cad_fill(size(objects)),wireframe,overview,light,motion,translucent_faces
         logical,allocatable :: selected_mesh(:)
@@ -246,48 +246,12 @@ contains
         light=viewport_preview_raster(s)
         mesh_spacing=merge(9.0_dp,4.0_dp,motion)
         if(any(objects%kind==2))call index_smooth_joins(s,smooth_edges)
-        capacity=0
-        mapped_alpha=.false.
-        if(s%display%render.and.allocated(s%document%scene%library%items))then
-            mapped_alpha=any(s%document%scene%library%items%detail%channel(3)>0)
-        end if
-
-        do object=1,size(objects)
-            associate(patch=>objects(object))
-                if(.not.cad_fill(object).or.patch%kind==1)cycle
-                if(patch%selected.and..not.s%layers(1))cycle
-                if(patch%opaque.and..not.mapped_alpha)cycle
-                do side=1,merge(6,1,patch%kind==3)
-                    opacity=face_opacity(patch,side)
-                    if(opacity==0)cycle
-                    if(opacity==255)then
-                        if(.not.maps_opacity(face_material(patch,side)))cycle
-                    end if
-                    call projected_face_axes(patch,side,axes,face_counts)
-                    capacity=capacity+product(face_counts-1)
-                end do
-            end associate
-        end do
-        if(s%mesh_shaded)then
-            allocate(mesh_first(size(parts)+1))
-            do part=1,size(parts)
-                mesh_first(part)=capacity+1
-                if(allocated(parts(part)%section_faces))cycle
-                counts=parts(part)%upper-parts(part)%lower
-                select case(s%document%meshes(parts(part)%mesh)%kind)
-                case(2); capacity=capacity+counts(1)*counts(2)
-                case(3); capacity=capacity+2*(counts(1)*counts(2)+(counts(1)+counts(2))*counts(3))
-                case default
-                    cycle
-                end select
-            end do
-            mesh_first(size(parts)+1)=capacity+1
-        end if
-        allocate(quads(capacity),batches(6*count(cad_fill.and.objects%kind==3)+count(cad_fill.and.objects%kind==2)+size(parts)))
+        allocate(batches(6*count(cad_fill.and.objects%kind==3)+count(cad_fill.and.objects%kind==2)+size(parts)))
         grid_face_count=0
         batch_count=0
         shaded=0
         mapped_faces=0
+        capacity=0
         used=0
         last_curve=0
         do object=1,size(objects)
@@ -299,10 +263,10 @@ contains
                 end if
                 if(patch%selected.and..not.s%layers(1))cycle
                 if(patch%kind==2)then
-                    call stage_face(patch%points,patch,1,object)
+                    call stage_face(patch,1,object)
                 else
                     do side=1,6
-                        call stage_face(patch%boundary(side)%points,patch,side,object)
+                        call stage_face(patch,side,object)
                     end do
                 end if
             end associate
@@ -343,13 +307,40 @@ contains
         if((ray_work.or..not.light).and.batch_count>=64.and.grid_face_count>=parallel_face_count)then
             call order_grid_faces()
         end if
+        if(s%mesh_shaded)then
+            allocate(mesh_first(size(parts)+1))
+            do part=1,size(parts)
+                mesh_first(part)=capacity+1
+                if(allocated(parts(part)%section_faces))cycle
+                counts=parts(part)%upper-parts(part)%lower
+                select case(s%document%meshes(parts(part)%mesh)%kind)
+                case(2); capacity=capacity+counts(1)*counts(2)
+                case(3); capacity=capacity+2*(counts(1)*counts(2)+(counts(1)+counts(2))*counts(3))
+                case default
+                    cycle
+                end select
+            end do
+            mesh_first(size(parts)+1)=capacity+1
+        end if
+        allocate(quads(capacity))
         if(shaded>0)then
-            ! Only explicit CAD faces need vertex colors. Most faces use the depth pass.
+            ! Transparent faces can be clustered together in the scene. Distribute
+            ! short runs so one worker does not shade an entire assembly.
             allocate(shading(shaded))
-            !$omp parallel do if(threads>1.and.grid_face_count+used>=parallel_face_count.and.(ray_work.or..not.light)) &
-            !$omp num_threads(threads) schedule(guided) default(none) shared(batch_count)
+            !$omp parallel do if(threads>1.and.grid_face_count+capacity>=parallel_face_count.and.(ray_work.or..not.light)) &
+            !$omp num_threads(threads) schedule(dynamic,32) default(none) shared(batch_count,batches,objects) reduction(+:used)
             do group=1,batch_count
-                call shade_batch(group)
+                associate(batch=>batches(group))
+                    if(batch%first==0)cycle
+                    associate(patch=>objects(batch%object))
+                        if(patch%kind==3)then
+                            call shade_batch(group,patch%boundary(batch%face)%points)
+                        else
+                            call shade_batch(group,patch%points)
+                        end if
+                    end associate
+                    used=used+(batch%last-batch%first+1)
+                end associate
             end do
             !$omp end parallel do
         end if
@@ -416,18 +407,19 @@ contains
         if(ray_work.and.grid_face_count+used>=parallel_face_count)parallel=.true.
         if(parallel.or.key%hdr)then
             ! Keep the extra multisample storage local to each band, even for small HDR images.
-            ! Full ray and high-AA bands have much more work per pixel. Use
-            ! more, thinner bands for these, leaving small frames serial.
+            ! Dense geometry can occupy a small part of a fitted view. Keep
+            ! enough bands for all workers even when the frame is short.
             threads=1
-            if(parallel)threads=viewport_thread_count(extent(2),merge(16,64,trace.or.shadows.or.samples>4))
-            band_height=min(max(1,rows_per_band*4/max(4,samples)),(extent(2)+2*threads-1)/(2*threads))
+            if(parallel)threads=viewport_thread_count(extent(2), &
+                merge(16,64,trace.or.shadows.or.samples>4.or.grid_face_count>=parallel_raster_work))
+            band_height=min(max(1,rows_per_band*4/max(4,samples)),1+(extent(2)-1)/(2*threads))
             bands=1+(extent(2)-1)/band_height
             call frame%create(extent)
             if(associated(frame%pixels))then
                 if(capture)call reserve_radiance(radiance)
                 if(transparent_count>0)call index_transparent_faces()
                 if(present(stages))allocate(band_ticks(size(stages%bands),bands))
-                if(threads>1.and.associated(visibility).and.batch_count>0)call order_bands()
+                if(threads>1.and.(ray_work.or.grid_face_count>=parallel_raster_work))call order_bands()
                 !$omp parallel do default(none) schedule(dynamic,1) num_threads(threads) shared(bands,band_height,extent,band_order) &
                 !$omp private(band) reduction(.or.:failed,unsupported)
                 do job=1,bands
@@ -639,7 +631,7 @@ contains
                     order%index=group
                 end if
                 associate(batch=>batches(group))
-                    if(batch%last>=batch%first)cycle
+                    if(batch%first/=0)cycle
                     if(present(rows))then
                         if(outside_band(batch,rows,0.0_dp))cycle
                     end if
@@ -830,11 +822,10 @@ contains
             if(id>0)maps_opacity=s%document%scene%library%items(id)%detail%channel(3)>0
         end function maps_opacity
 
-        subroutine stage_face(points,patch,face,object_index)
-            real(dp),intent(in) :: points(:,:)
+        subroutine stage_face(patch,face,object_index)
             type(projected_patch),intent(in) :: patch
             integer,intent(in) :: face,object_index
-            integer :: axes(2),face_counts(2),before,alpha,id,image
+            integer :: axes(2),face_counts(2),first,alpha,id,image
 
             alpha=255
             if(.not.patch%opaque)alpha=face_opacity(patch,face)
@@ -845,19 +836,21 @@ contains
                 if(any(bounds%upper<0.0_dp).or.any(bounds%lower>[width,height]))return
             end associate
             id=face_material(patch,face)
-            before=used
+            first=0
             if(alpha==255.and..not.maps_opacity(id))then
                 grid_face_count=grid_face_count+product(int(face_counts-1,int64))
             else
-                call append_face(camera,quads,used,points,face_counts,[width,height],face,object_index,patch%selected)
-                if(used==before)return
+                ! Reserve disjoint ranges in draw order. Workers populate and
+                ! shade these faces together, clipping within their own range.
+                first=capacity+1
+                capacity=capacity+product(face_counts-1)
                 if(.not.allocated(shade_index))allocate(shade_index(6,size(objects)))
                 shaded=shaded+1
                 shade_index(face,object_index)=shaded
             end if
             batch_count=batch_count+1
             associate(bounds=>patch_bounds(face,object_index))
-                batches(batch_count)=face_batch(before+1,used,bounds%lower(2),bounds%upper(2))
+                batches(batch_count)=face_batch(first,first-1,bounds%lower(2),bounds%upper(2))
             end associate
             batches(batch_count)%object=object_index
             batches(batch_count)%face=face
@@ -1054,16 +1047,22 @@ contains
             end if
         end subroutine
 
-        subroutine shade_batch(index)
+        subroutine shade_batch(index,points)
             integer,intent(in) :: index
-            integer :: patch_id,face,axes(2),face_counts(2)
-
+            real(dp),contiguous,intent(in) :: points(:,:)
+            integer :: patch_id,face,axes(2),face_counts(2),first,n
             type(grid_lighting) :: lighting
 
             patch_id=batches(index)%object
-            if(batches(index)%last<batches(index)%first)return
             face=batches(index)%face
             associate(patch=>objects(patch_id),colors=>shading(shade_index(face,patch_id)))
+                call projected_face_axes(patch,face,axes,face_counts)
+                first=batches(index)%first
+                n=0
+                call append_face(camera,quads(first:first+product(face_counts-1)-1),n,points,face_counts, &
+                    [width,height],face,patch_id,patch%selected)
+                batches(index)%last=first-1+n
+                if(n==0)return
                 colors%opacity=batches(index)%opacity
                 colors%batch=index
                 lighting=face_lighting(s,patch,face,camera,key,sources,visibility,environment,associated(batches(index)%texture))
@@ -1071,12 +1070,7 @@ contains
                 lighting%scene=>tracer
                 lighting%object=patch%variant
                 if((key%hdr.and.lighting%amount>0).or.associated(lighting%detail))colors%overlay=lighting
-                call projected_face_axes(patch,face,axes,face_counts)
-                if(patch%kind==3)then
-                    call shade_grid_colors(patch%boundary(face)%points,face_counts,lighting,colors%rgb)
-                else
-                    call shade_grid_colors(patch%points,face_counts,lighting,colors%rgb)
-                end if
+                call shade_grid_colors(points,face_counts,lighting,colors%rgb)
             end associate
         end subroutine shade_batch
 
@@ -1414,7 +1408,7 @@ contains
                     if(maxval(y)<0.0_dp.or.minval(y)>bottom)cycle
                 end if
                 used=used+1
-                quads(used)=screen_quad(vertices,side,object,0.25_dp*sum(points(3,vertices)),selected)
+                quads(used)=screen_quad(vertices,side,object,0.25_dp*sum(points(3,vertices)),selected,0,0)
             end do
         end do
     end subroutine append_face

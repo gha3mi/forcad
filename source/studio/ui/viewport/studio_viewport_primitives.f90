@@ -19,7 +19,7 @@ module studio_viewport_primitives
         integer :: vertices(4), face, object
         real(dp) :: depth
         logical :: selected
-        integer :: mesh_part=0, mesh_cell=0
+        integer :: mesh_part, mesh_cell
     end type screen_quad
 
 contains

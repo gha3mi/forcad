@@ -94,6 +94,24 @@ contains
             group='forcad_raster',res=ok,expected=.true.)
         ti=ti+1
 
+        ! With four samples the left edge passes through the first column
+        ! of sample centers and the right edge through the second.
+        face(1,:)=[5.25_real64,5.75_real64,5.75_real64,5.25_real64]
+        face(2,:)=[0,0,3,3]
+        face(3,:)=2
+        ok=.true.
+        do winding=1,2
+            call buffer%initialize(12,3,sample_count=4)
+            call buffer%cover_full_frame()
+            call buffer%flat_quad(face,color,255)
+            call buffer%resolve_row(2,pixels)
+            ok=ok.and.ibits(pixels(6),24,8)==128.and.count(pixels/=0)==1
+            face=face(:,[1,4,3,2])
+        end do
+        call ut%test(ti)%check(name='Single-column planar faces preserve half-open sample coverage in either winding', &
+            group='forcad_raster',res=ok,expected=.true.)
+        ti=ti+1
+
         call buffer%initialize(12,4,sample_count=3)
         call ut%test(ti)%check(name='Unsupported raster sampling does not allocate a partial frame', &
             group='forcad_raster',res=buffer%ready(),expected=.false.)

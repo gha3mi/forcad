@@ -1837,9 +1837,17 @@ contains
                 hi=maxval(sx)
                 do lane=0,self%samples_per_row-1
                     s=row+lane
-                    first_x=2+floor(max(real(first(1)-2,dp),min(real(last(1),dp),lo-self%offsets(1,s))))
-                    last_x=1+floor(max(real(first(1)-2,dp),min(real(last(1)-1,dp),hi-self%offsets(1,s))))
-                    if(first_x>last_x)cycle
+                    ! For a single column the half-open span is just a sample
+                    ! test. Subtract the same offsets as the general scanline.
+                    if(first(1)==last(1))then
+                        first_x=first(1)
+                        if(lo-self%offsets(1,s)>=first_x-1.or.hi-self%offsets(1,s)<first_x-1)cycle
+                        last_x=first_x
+                    else
+                        first_x=2+floor(max(real(first(1)-2,dp),min(real(last(1),dp),lo-self%offsets(1,s))))
+                        last_x=1+floor(max(real(first(1)-2,dp),min(real(last(1)-1,dp),hi-self%offsets(1,s))))
+                        if(first_x>last_x)cycle
+                    end if
                     d=pos(3,1)+(first_x-1+self%offsets(1,s)-pos(1,1))*slope(1)+(sy-pos(2,1))*slope(2)
                     if(present(shading))then
                         do x=first_x,last_x
