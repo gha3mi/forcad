@@ -30,6 +30,9 @@ module forcad_visibility
     integer,parameter :: face_bytes=storage_size(visibility_quad())/8,node_bytes=storage_size(bounds_node())/8
     integer,parameter :: leaf_limit=6
     integer,parameter :: order_bytes=storage_size(0)/8
+    integer,parameter :: max_roots=24
+    ! At most 30 distinct interleaved bits, then balanced splits of tied keys.
+    integer,parameter :: tree_depth=30+bit_size(0)
     public :: visibility_storage
 
     type,public :: visibility_index
@@ -50,6 +53,7 @@ module forcad_visibility
         procedure :: nearest => nearest_hit
         procedure :: blocked => is_blocked
         procedure :: trace_shadow
+        procedure :: trace_shadows
     end type
 
     type :: projected_quad
@@ -590,6 +594,99 @@ contains
         call traverse(self,origin,ray,limit,mask,tolerance,blocked,leaf=leaf)
     end subroutine
 
+    pure subroutine trace_shadows(self,origin,rays,limits,mask,tolerance,blocked)
+        !! Test a bundle of finite shadow segments from one surface point.
+        !! Only the broad phase is shared. Each ray keeps its own direction,
+        !! distance limit and native bilinear intersection tests.
+        class(visibility_index),intent(in) :: self
+        real(dp),intent(in) :: origin(3),limits(:),rays(3,size(limits)),tolerance
+        integer,intent(in) :: mask
+        logical,intent(out) :: blocked(size(limits))
+        integer :: i,n,leaf,roots(max_roots)
+
+        blocked=.false.
+        if(size(limits)==0.or.self%used==0.or..not.allocated(self%faces).or.iand(mask,7)==0)return
+        if(.not.all(ieee_is_finite(origin)))return
+        n=1
+        roots(1)=1
+        ! Keep small batches on the scalar path. Invalid samples are rejected
+        ! individually there, without affecting the bounds of their neighbors.
+        if(size(limits)>=8.and.self%used>1)then
+            if(all(ieee_is_finite(rays)).and.all(ieee_is_finite(limits)))then
+                call shadow_roots(self,origin,rays,maxval(limits),mask,roots,n)
+                if(n==0)return
+            end if
+        end if
+        leaf=0
+        do i=1,size(limits)
+            call traverse(self,origin,rays(:,i),limits(i),mask,tolerance,blocked(i),leaf=leaf,roots=roots(:n))
+        end do
+    end subroutine
+
+    pure subroutine shadow_roots(self,origin,rays,limit,mask,roots,count)
+        ! Enclose every ray at distance t by [origin+t*low, origin+t*high].
+        ! A box can be discarded only if no positive t overlaps all three slabs.
+        class(visibility_index),intent(in) :: self
+        real(dp),intent(in) :: origin(3),rays(:,:),limit
+        integer,intent(in) :: mask
+        integer,intent(out) :: roots(max_roots),count
+        integer :: stack(tree_depth),i,k,n
+        real(dp) :: low(3),high(3),inv_low(3),inv_high(3),enter,leave,width
+
+        low=minval(rays,dim=2)
+        high=maxval(rays,dim=2)
+        width=maxval(high-low)
+        inv_low=0
+        inv_high=0
+        do k=1,3
+            if(abs(low(k))>=tiny(1.0_dp))inv_low(k)=1/low(k)
+            if(abs(high(k))>=tiny(1.0_dp))inv_high(k)=1/high(k)
+        end do
+        count=0
+        stack(1)=1
+        n=1
+        do while(n>0)
+            i=stack(n)
+            n=n-1
+            associate(node=>self%nodes(i))
+                if(iand(node%mask,mask)==0)cycle
+                enter=0
+                leave=limit
+                do k=1,3
+                    if(inv_low(k)>0)then
+                        enter=max(enter,(node%lo(k)-origin(k))*inv_high(k))
+                        leave=min(leave,(node%hi(k)-origin(k))*inv_low(k))
+                    else if(inv_high(k)<0)then
+                        enter=max(enter,(node%hi(k)-origin(k))*inv_low(k))
+                        leave=min(leave,(node%lo(k)-origin(k))*inv_high(k))
+                    else
+                        ! Opposite or parallel directions have no shared exit.
+                        enter=max(enter,(node%lo(k)-origin(k))*inv_high(k),(node%hi(k)-origin(k))*inv_low(k))
+                    end if
+                end do
+                if(enter>leave)cycle
+                ! Hand divergent subtrees to the exact per-ray search before
+                ! the bundle spreads over many unrelated leaves.
+                if(node%axis==0.or.enter*width>maxval(node%hi-node%lo)/8)then
+                    if(count==size(roots))then
+                        ! A wide or highly overlapping bundle can always start at the root.
+                        count=1
+                        roots(1)=1
+                        return
+                    end if
+                    count=count+1
+                    roots(count)=i
+                else
+                    ! Collect far branches first so the ray stack visits near ones first.
+                    k=node%axis
+                    stack(n+1)=merge(node%first,node%last,low(k)+high(k)>=0)
+                    stack(n+2)=merge(node%last,node%first,low(k)+high(k)>=0)
+                    n=n+2
+                end if
+            end associate
+        end do
+    end subroutine
+
     pure subroutine nearest_hit(self,origin,ray,limit,mask,tolerance,hit)
         !! Return the closest positive intersection, including its native UV.
         !! Mask bits 0, 1 and 2 admit surfaces, volumes and meshes respectively.
@@ -653,15 +750,15 @@ contains
         finish=hit%distance+min(limit-hit%distance,tie)
     end subroutine
 
-    pure subroutine traverse(self,origin,ray,limit,mask,tolerance,blocked,hit,leaf)
+    pure subroutine traverse(self,origin,ray,limit,mask,tolerance,blocked,hit,leaf,roots)
         class(visibility_index),intent(in) :: self
         real(dp),intent(in) :: origin(3),ray(3),limit,tolerance
         integer,intent(in) :: mask
         logical,intent(out) :: blocked
         type(visibility_hit),optional,intent(out) :: hit
         integer,optional,intent(inout) :: leaf
-        ! At most 30 distinct interleaved bits, then balanced splits of tied keys.
-        integer :: stack(30+bit_size(0)),n,i,j,k,x,y,z
+        integer,optional,intent(in) :: roots(:)
+        integer :: stack(tree_depth),remaining,n,i,j,k,x,y,z
         real(dp) :: inverse(3),start,finish,a,b,tol,roundoff,depth,uv(2),p(3,4),scale
         real(dp) :: near(3),far(3),ray_x,ray_y,origin_x,origin_y,origin_z,inv_z
         real(dp),parameter :: margin=256*epsilon(1.0_dp)
@@ -696,19 +793,26 @@ contains
         origin_x=origin(x)
         origin_y=origin(y)
 
-        n=1
-        stack(1)=1
+        n=0
+        remaining=1
+        if(present(roots))remaining=size(roots)
         ! Only an any-hit query can return early. A hint is never trusted
         ! as a result, even if it came from this ray index before a refit.
         if(present(leaf).and..not.present(hit))then
             if(leaf>self%used/2.and.leaf<=self%used.and.self%used>1)then
-                n=2
+                n=n+1
                 stack(n)=leaf
             end if
         end if
-        search: do while(n>0)
-            i=stack(n)
-            n=n-1
+        search: do while(n>0.or.remaining>0)
+            if(n>0)then
+                i=stack(n)
+                n=n-1
+            else
+                i=1
+                if(present(roots))i=roots(remaining)
+                remaining=remaining-1
+            end if
             descent: do
                 associate(node=>self%nodes(i))
                     if(iand(node%mask,mask)==0)exit descent

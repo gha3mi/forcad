@@ -1,7 +1,7 @@
 module forcad_raster
     use forcad_environment, only: environment_cache
     use forcad_visibility, only: visibility_hit,refract_ray,absorption_factor,visibility_index,projected_quad,quad_map,cross2,quad_point
-    use forcad_lights, only: prepared_lights,light_directional,light_spot,light_rectangle,light_disk
+    use forcad_lights, only: max_area_samples,prepared_lights,light_directional,light_spot,light_rectangle,light_disk
     use forcad_texture, only: raster_texture,raster_mapping,move_texture,texture_binding,bind_texture, &
         texture_quad,map_texture_quad,texture_color,srgb_to_linear,linear_to_srgb, &
         surface_detail,detail_frame,prepare_detail,sample_detail, &
@@ -685,9 +685,10 @@ contains
         type(surface_terms),intent(in) :: surface
         type(grid_lighting),intent(in) :: lighting
         real(dp),intent(in) :: normal(3),position(3),toward_eye(3)
-        real(dp) :: p(3),ray(3),distance2,cosine,attenuation,t,world(3),limit,weight,total
-        logical :: mesh,blocked
-        integer :: i,j,k
+        real(dp) :: p(3),ray(3),distance2,cosine,attenuation,t,world(3),limit,total
+        logical :: mesh,blocked,cast,hidden(max_area_samples)
+        integer :: i,j,k,n
+        real(dp) :: direction(3,max_area_samples),distance(max_area_samples),strength(max_area_samples),rays(3,max_area_samples)
 
         p=position
         if(lighting%camera%distance==0)p=view_position(lighting%camera,position)
@@ -699,6 +700,9 @@ contains
             j=i
             if(present(indices))j=indices(i)
             associate(light=>lighting%sources%items(j))
+                cast=surface%shadows
+                if(cast)cast=btest(light%receivers,receiver-2)
+                n=0
                 do k=1,light%samples
                     if(light%kind==light_directional)then
                         ray=-light%axis
@@ -734,32 +738,55 @@ contains
                         end if
                     end if
                     blocked=.false.
-                    if(surface%shadows)then
-                        if(btest(light%receivers,receiver-2))then
-                            if(present(blocker))then
-                                call lighting%visibility%trace_shadow(world,matmul(transpose(lighting%camera%basis),ray), &
-                                    limit,light%casters,light%tolerance,blocked,blocker(1+mod(j-1,size(blocker))))
-                            else
-                                blocked=lighting%visibility%blocked(world,matmul(transpose(lighting%camera%basis),ray), &
-                                    limit,light%casters,light%tolerance)
-                            end if
+                    if(cast)then
+                        if(light%samples>=8)then
+                            ! Keep accepted samples in quadrature order, including for
+                            ! back-facing, cropped or partially shadowed emitters.
+                            n=n+1
+                            direction(:,n)=ray
+                            distance(n)=limit
+                            strength(n)=attenuation
+                            rays(:,n)=matmul(transpose(lighting%camera%basis),ray)
+                            cycle
+                        end if
+                        if(present(blocker))then
+                            call lighting%visibility%trace_shadow(world,matmul(transpose(lighting%camera%basis),ray), &
+                                limit,light%casters,light%tolerance,blocked,blocker(1+mod(j-1,size(blocker))))
+                        else
+                            blocked=lighting%visibility%blocked(world,matmul(transpose(lighting%camera%basis),ray), &
+                                limit,light%casters,light%tolerance)
                         end if
                     end if
-                    if(mesh)then
-                        ! Mesh fills are display ink. Preserve their hue and the ambient
-                        ! contribution instead of applying the material response to them.
-                        weight=attenuation*sum(light%rgb)
-                        total=total+weight
-                        if(blocked)sum_rgb=sum_rgb+weight
-                        cycle
-                    end if
-                    if(blocked)cycle
-                    sum_rgb=sum_rgb+attenuation*light%rgb*varying_light(surface,normal,ray,toward_eye, &
-                        surface%source_diffuse,surface%source_reflection,1.0_dp)
+                    call contribute(ray,attenuation,light%rgb,blocked,sum_rgb,total)
                 end do
+                if(n>0)then
+                    call lighting%visibility%trace_shadows(world,rays(:,:n),distance(:n),light%casters,light%tolerance,hidden(:n))
+                    do k=1,n
+                        call contribute(direction(:,k),strength(k),light%rgb,hidden(k),sum_rgb,total)
+                    end do
+                end if
             end associate
         end do
         if(mesh)sum_rgb=1-sum_rgb/(3+total)
+    contains
+        pure subroutine contribute(dir,factor,color,occluded,sum_rgb,total)
+            real(dp),intent(in) :: dir(3),factor,color(3)
+            logical,intent(in) :: occluded
+            real(dp),intent(inout) :: sum_rgb(3),total
+            real(dp) :: weight
+
+            if(mesh)then
+                ! Mesh fills are display ink. Preserve their hue and the ambient
+                ! contribution instead of applying the material response to them.
+                weight=factor*sum(color)
+                total=total+weight
+                if(occluded)sum_rgb=sum_rgb+weight
+                return
+            end if
+            if(occluded)return
+            sum_rgb=sum_rgb+factor*color*varying_light(surface,normal,dir,toward_eye, &
+                surface%source_diffuse,surface%source_reflection,1.0_dp)
+        end subroutine
     end subroutine
 
     pure function mesh_shadow_color(points,rgb,lighting) result(color)

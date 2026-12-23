@@ -695,6 +695,8 @@ contains
         real(real64),parameter :: zero=0,one=1,half=0.5_real64,thin=1.0e-9_real64
         real(real64),parameter :: up(3)=[zero,zero,one],far=huge(one)
         real(real64) :: origin(3),ray(3)
+        real(real64) :: rays(3,56),limits(56)
+        logical :: hidden(56),expected(56)
         logical :: ok,valid,blocked
         integer :: i,leaf,first_leaf
 
@@ -832,6 +834,35 @@ contains
         end do
         call ut%test(ti)%check(name='Spatial ordering preserves exact hits, masks and identity for coincident keys', &
             group='forcad_visibility',res=ok.and.scene%count()==4103,expected=.true.)
+        ti=ti+1
+
+        ! Compare to independent rays, including a parallel slab, mixed signs,
+        ! multiple blocking leaves and a light exactly at the receiver distance.
+        origin=[zero,half,zero]
+        do i=1,size(limits)
+            ray=[real(i-28,real64)/4,zero,-one]
+            rays(:,i)=ray/norm2(ray)
+            limits(i)=merge(one,2*norm2(ray),mod(i,3)==0)
+            expected(i)=scene%blocked(origin,rays(:,i),limits(i),5,zero)
+        end do
+        call scene%trace_shadows(origin,rays,limits,5,zero,hidden)
+        call ut%test(ti)%check(name='Shared shadow search preserves each light distance, caster mask and blocking leaf', &
+            group='forcad_visibility',res=any(expected).and..not.all(expected).and.all(hidden.eqv.expected),expected=.true.)
+        ti=ti+1
+
+        ! A narrow beam only reaches the end of the tree. Alternate illuminated
+        ! and blocked segments, then test invalid input without losing valid rays.
+        origin=[2001+half,half,zero]
+        do i=1,size(limits)
+            rays(:,i)=[thin*i,-thin*i,-one]
+            limits(i)=merge(2*one,one,mod(i,2)==0)
+        end do
+        call scene%trace_shadows(origin,rays,limits,7,zero,hidden)
+        ok=all(hidden.eqv.(limits>one))
+        rays(3,2)=ieee_value(one,ieee_quiet_nan)
+        call scene%trace_shadows(origin,rays,limits,7,zero,hidden)
+        call ut%test(ti)%check(name='A bad shadow sample does not change neighboring rays',group='forcad_visibility', &
+            res=ok.and..not.hidden(2).and.all(hidden(3:).eqv.(limits(3:)>one)),expected=.true.)
         ti=ti+1
 
         ! All keys tie. Traverse the tree from the far end of the sorted range.
