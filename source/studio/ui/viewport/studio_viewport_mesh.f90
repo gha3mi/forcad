@@ -251,7 +251,6 @@ contains
         type(studio_mesh_part),intent(in) :: piece
         type(mesh_display_part),intent(inout) :: buffer
         integer(int64),intent(inout) :: budget,bytes
-        type(exterior_quad) :: quad
         integer(int64) :: required,faces
         integer :: n(3),span(3),side,base,step(2),extent(2),i,j,k,id,cell,inside,nodes(4),status,vertices
         real(dp) :: normal(3),origin(3),orientation
@@ -261,7 +260,7 @@ contains
         span=n-1
         vertices=size(piece%points,1)-product(n-2)
         faces=2_int64*(int(span(1),int64)*span(2)+int(span(3),int64)*sum(span(:2)))
-        required=faces*(storage_size(quad)/8)+ &
+        required=faces*(storage_size(buffer%faces)/8)+ &
             int(vertices,int64)*(storage_size(0)/8)
         if(required>budget.or.vertices<=0.or.faces>huge(1))return
         allocate(buffer%nodes(vertices),stat=status)

@@ -31,7 +31,7 @@ module studio_render
     use qt, only: QBrush, QColor, QFont, QFontMetrics, QImage, QPainter, QPainter_Antialiasing, &
         QPainter_SmoothPixmapTransform, QPainter_TextAntialiasing, QPen, QTimer, QWidget, &
         Qt_DashLine, Qt_DotLine, Qt_NoBrush, Qt_NoPen, Qt_SolidLine
-    use studio_state, only: studio_t, dp, axis_rgb, viewport_workload_t, viewport_stages_t, viewport_radiance_t, paint_display, paint_scene
+    use studio_state, only: studio_t, callback_workspace, dp, axis_rgb, viewport_workload_t, viewport_stages_t, viewport_radiance_t, paint_display, paint_scene
     implicit none(type, external)
     private
     public :: connect_canvases, paint_surface, paint_domain, paint_basis
@@ -113,25 +113,37 @@ contains
     subroutine paint_surface(painter,data)
         type(QPainter), intent(inout) :: painter
         class(*), intent(inout), optional :: data
-        real(dp) :: w,h
+        real(dp) :: w,h,previous_ms,elapsed
+        integer(int64) :: last,now,rate
+        type(studio_t),pointer :: s
 
-        select type(s=>data)
-        type is(studio_t)
-            w=real(s%surface%width(),dp)
-            h=real(s%surface%height(),dp)
-            call paint_viewport_frame(painter,s,w,h)
-            call painter%setRenderHint(QPainter_Antialiasing)
-            call painter%setRenderHint(QPainter_TextAntialiasing)
-            call paint_viewport_hud(painter,s)
-            call paint_viewport_selection(painter,s)
-            if(s%display%geometry.and.allocated(s%deformation%draft))call paint_lattice(painter,s)
-            call paint_studio_ai_cursor(painter,s,4)
-        end select
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        last=s%last_frame
+        previous_ms=merge(s%canvas_gesture%frame_time_ms,0.0_dp,s%viewport_frame_is_preview)
+        w=real(s%surface%width(),dp)
+        h=real(s%surface%height(),dp)
+        call paint_viewport_frame(painter,s,w,h)
+        call painter%setRenderHint(QPainter_Antialiasing)
+        call painter%setRenderHint(QPainter_TextAntialiasing)
+        call paint_viewport_hud(painter,s)
+        call paint_viewport_selection(painter,s)
+        if(s%display%geometry.and.allocated(s%deformation%draft))call paint_lattice(painter,s)
+        call paint_studio_ai_cursor(painter,s,4)
+        ! Include the final image transfer and overlays in the frame
+        ! budget. Repaints and unfinished passes do not advance last_frame.
+        if(s%last_frame/=last.and.s%viewport_frame_is_preview)then
+            call system_clock(now,rate)
+            elapsed=s%canvas_gesture%frame_time_ms
+            if(rate>0)elapsed=elapsed+1000.0_dp*real(now-s%last_frame,dp)/real(rate,dp)
+            s%navigation_scale=s%viewport_quality%next_scale(s%navigation_scale,elapsed, &
+                s%options%value(opt_minimum),previous_ms)
+        end if
     end subroutine paint_surface
 
     subroutine paint_viewport_frame(painter,s,w,h)
         type(QPainter),intent(inout) :: painter
-        type(studio_t),intent(inout) :: s
+        type(studio_t),intent(inout),target :: s
         real(dp),intent(in) :: w,h
         type(QPainter) :: frame_painter
         type(QImage) :: canvas
@@ -321,12 +333,6 @@ contains
             call system_clock(finished)
             if(rate>0)then
                 s%canvas_gesture%frame_time_ms=1000.0_dp*real(finished-started,dp)/real(rate,dp)
-                ! A yielded frame can span several paint events. Update feedback
-                ! only after completion, never from a HUD repaint or a still.
-                if(s%viewport_frame_is_preview)then
-                    s%navigation_scale=s%viewport_quality%next_scale(s%navigation_scale,s%canvas_gesture%frame_time_ms, &
-                        s%options%value(opt_minimum))
-                end if
                 if(s%frames_drawn==0)then
                     s%first_frame=finished
                     if(s%last_frame>0.and.started-s%last_frame<rate/4)then

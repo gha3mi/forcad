@@ -1073,6 +1073,10 @@ contains
         use studio_viewport_deformation, only: cancel_lattice_drag
         use studio_deformation_edit, only: apply_deformation_edit,create_deformed_copy
         use studio_viewport_deformation, only: linked_lattice_page
+        type :: lattice_field
+            character(:),allocatable :: text
+        end type
+        type(lattice_field) :: fields(4)
         character(:),allocatable :: error,inputs(:)
         integer :: assembly,kind,id,i,n
         type(debug) :: issue
@@ -1085,10 +1089,14 @@ contains
         if(s%deformation%page%currentIndex()==linked_lattice_page)then
             associate(e=>s%deformation)
                 kind=e%draft%kind
-                n=maxval([(len(e%field(i)%text()),i=1,4)])
-                allocate(character(n)::inputs(4))
-                do i=1,4
-                    inputs(i)=e%field(i)%text()
+                n=0
+                do i=1,size(fields)
+                    fields(i)%text=e%field(i)%text()
+                    n=max(n,len(fields(i)%text))
+                end do
+                allocate(character(n)::inputs(size(fields)))
+                do i=1,size(fields)
+                    inputs(i)=fields(i)%text
                 end do
                 call create_deformed_copy(s%document,e%draft,e%active,e%mode%currentIndex(),inputs,e%unit,id,error,issue)
             end associate

@@ -320,7 +320,7 @@ Open **View → Sampling**. Changes take effect in the viewport. The NURBS geome
 | **Render AA** | 4× | Set antialiasing separately for **Render**. Both AA controls support powers of two from 1× to 64×. |
 | **Target** | 60 fps | Set the desired frame rate for **Auto FPS**. Larger scenes may run below this rate. |
 
-For complex scenes, enable **View → Auto FPS**. Studio uses recent frame times to adjust display detail while orbiting, panning or zooming. It restores the chosen settings when movement stops. Leave **Auto FPS** off for fixed quality during navigation.
+For complex scenes, enable **View → Auto FPS**. Studio adjusts detail during orbit, pan and zoom using the time to draw the scene and its overlays. It limits the response to a single slow frame and restores detail gradually as frames get faster. When movement stops, the view returns to full quality. Leave **Auto FPS** off for fixed quality during navigation.
 
 The Assistant uses the same controls. For example, `set_workspace` accepts `{"spacing_px":5,"tolerance_px":0.25,"adaptive":true,"samples_per_pixel":2,"render_samples_per_pixel":4,"target_fps":60,"auto_fps":true}`. Omit any settings to keep their current values.
 

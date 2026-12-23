@@ -27,11 +27,11 @@ contains
 
     ! Use only completed navigation frames. A dead band avoids toggling
     ! resolution on timing noise. Return to full detail more gradually.
-    pure real(dp) function next_scale(self,scale,milliseconds,minimum_percent) result(next)
+    pure real(dp) function next_scale(self,scale,milliseconds,minimum_percent,previous_ms) result(next)
         class(quality_settings_t),intent(in) :: self
         real(dp),intent(in) :: scale,milliseconds
-        real(dp),intent(in),optional :: minimum_percent
-        real(dp) :: ratio,limit
+        real(dp),intent(in),optional :: minimum_percent,previous_ms
+        real(dp) :: ratio,limit,prior
 
         next=1.0_dp
         if(.not.self%auto_fps)return
@@ -40,10 +40,23 @@ contains
         next=min(scale,limit)
         if(.not.ieee_is_finite(milliseconds).or.milliseconds<=0)return
         ratio=min(milliseconds,1000.0_dp)*0.001_dp*self%target_fps
+        ! A single fast frame after a reduction is insufficient evidence
+        ! to increase detail. Dampen isolated stalls before reducing it again.
+        if(present(previous_ms))then
+            if(ieee_is_finite(previous_ms).and.previous_ms>0.0_dp)then
+                prior=min(previous_ms,1000.0_dp)*0.001_dp*self%target_fps
+                if(ratio<0.80_dp)then
+                    ratio=max(ratio,prior)
+                    if(ratio>=0.80_dp)return
+                else if(ratio>1.12_dp.and.prior<=1.12_dp)then
+                    ratio=min(ratio,1.44_dp)
+                end if
+            end if
+        end if
         if(ratio>1.12_dp)then
-            next=min(limit,scale*min(2.0_dp,sqrt(ratio)))
+            next=min(limit,next*min(2.0_dp,sqrt(ratio)))
         else if(ratio<0.80_dp)then
-            next=max(1.0_dp,next*max(0.80_dp,sqrt(ratio)))
+            next=max(1.0_dp,next*max(0.90_dp,sqrt(ratio)))
         end if
     end function next_scale
 

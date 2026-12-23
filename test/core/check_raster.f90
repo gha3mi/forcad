@@ -76,6 +76,39 @@ contains
             res=ok.and.abs(buffer%depth_at(3.5_real64,3.5_real64)-2)<1.0e-12_real64,expected=.true.)
         ti=ti+1
 
+        ! A warped, cropped grid with a horizontal edge directly through
+        ! sample centers. The top and bottom must have one owner at a join.
+        face(1,:)=[-1,12,11,0]
+        face(2,:)=[0.25_real64,0.25_real64,4.25_real64,4.25_real64]
+        face(3,:)=[0,2,5,-1]
+        ok=.true.
+        do winding=1,2
+            call buffer%initialize(12,5,sample_count=2)
+            call buffer%cover_full_frame()
+            call buffer%shaded_quad(face,spread(color,2,4),255)
+            do y=1,5
+                call buffer%resolve_row(y,pixels)
+                ok=ok.and.ibits(pixels(4),24,8)==merge(128,255,y==1.or.y==5)
+            end do
+            face=face(:,[1,4,3,2])
+        end do
+        call ut%test(ti)%check(name='Warped grid scanlines preserve sample ownership at horizontal edges', &
+            group='forcad_raster',res=ok,expected=.true.)
+        ti=ti+1
+
+        face(1,:)=[0.0_real64,0.5_real64,0.5_real64,0.0_real64]
+        face(2,:)=[0,0,1,1]
+        face(3,:)=1
+        call buffer%initialize(12,1,sample_count=2)
+        call buffer%cover_full_frame()
+        call buffer%flat_quad(face,[0,253,254]*1.0_real64,255)
+        face(1,:)=face(1,:)+0.5_real64
+        call buffer%flat_quad(face,[255,254,1]*1.0_real64,255)
+        call buffer%resolve_row(1,pixels)
+        call ut%test(ti)%check(name='Two opaque samples round odd channel sums up independently', &
+            group='forcad_raster',res=pixels(1)==int(z'FF80FE80',int32),expected=.true.)
+        ti=ti+1
+
         face(1,:)=[0,4,0,0]
         face(2,:)=[0,0,0,4]
         face(3,:)=[0,1,1,0]

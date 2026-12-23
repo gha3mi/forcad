@@ -168,11 +168,11 @@ contains
         call check('Undo of a partial batch restores only the successful slots',undone%changed.and. &
             document_undo_stamp(s%document)==edited.and..not.document_mesh_valid(s%document,1).and. &
             .not.document_mesh_valid(s%document,2).and.s%document%meshes(3)%content_revision==independent)
-        call check_mesh_parameters()
+        call run_rules()
         call clear_document_history(s%document)
         call s%window%delete()
     contains
-        subroutine check_mesh_parameters()
+        subroutine run_rules()
             use qt,only: QJsonDocument,QJsonDocument_fromJson,QJsonObject
             use studio_mcp_mesh,only: mesh_plan,prepare_mesh
             use studio_parametric,only: manage_parameter

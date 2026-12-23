@@ -346,8 +346,12 @@ contains
         ! Use the same depth and worker scheduling as full detail for these scenes.
         ray_work=associated(visibility)
         threads=viewport_thread_count(max(batch_count,size(parts)),64)
-        if((ray_work.or..not.light).and.batch_count>=64.and.grid_face_count>=parallel_face_count)then
-            call order_grid_faces()
+        pixel_step=viewport_raster_step(s,upper-lower)
+        extent=1+(upper-lower-1)/pixel_step
+        if(batch_count>=64.and.grid_face_count>=parallel_face_count)then
+            ! When a reduced frame has more quads than pixels, bin the
+            ! batches directly in scene order instead of sorting by depth.
+            if(ray_work.or..not.light.or.grid_face_count<product(int(extent,int64)))call order_grid_faces()
         end if
         if(s%mesh_shaded)then
             allocate(mesh_first(size(parts)+1),edges(size(parts)))
@@ -460,10 +464,8 @@ contains
         end if
 
         display_quads=grid_face_count+used
-        pixel_step=viewport_raster_step(s,upper-lower)
         samples=viewport_sample_count(s)
         has_sections=any([(allocated(parts(part)%section_faces),part=1,size(parts))])
-        extent=1+(upper-lower-1)/pixel_step
         bias=0.85_dp/camera%scale
         translucent_faces=allocated(shading).or.(size(parts)>0.and.s%mesh_view==mesh_lattice)
         transparent_count=0
@@ -487,8 +489,10 @@ contains
         ! A quad requires four corner transforms even when it covers few
         ! pixels. Account for this cost in dense fitted views and for extra AA.
         dense=grid_face_count+used>=parallel_raster_work/max(4,samples)
+        ! Reducing pixel density leaves the grid and edge traversal work intact.
+        if(light)dense=dense.or.batch_count>=parallel_face_count
         parallel=(pixel_step==1.or.grid_face_count+used>=parallel_face_count).and. &
-            (product(real(upper-lower,dp))>=parallel_raster_work.or.(.not.light.and.dense))
+            (product(real(upper-lower,dp))>=parallel_raster_work.or.dense)
         if(ray_work.and.grid_face_count+used>=parallel_face_count)parallel=.true.
         if(parallel.or.key%hdr.or.ray_work)then
             ! Keep the extra multisample storage local to each band, even for small HDR images.
@@ -664,7 +668,7 @@ contains
             cost=0
             ! Keep a bounded, stable list of opaque candidates per band. A
             ! scene of tall overlapping faces can use the original linear scan.
-            if(allocated(face_order).and.mesh_group>=parallel_face_count.and.bands>2)then
+            if(mesh_group>=parallel_face_count.and.bands>2)then
                 allocate(span(2,mesh_group),stat=status)
                 if(status==0)then
                     span(1,:)=1
@@ -703,7 +707,8 @@ contains
             if(status/=0)return
             cursor=band_start(:bands)
             do i=1,mesh_group
-                group=face_order(i)
+                group=i
+                if(allocated(face_order))group=face_order(i)
                 do row=span(1,group),span(2,group)
                     slot=cursor(row)
                     band_faces(slot)=group
@@ -813,7 +818,7 @@ contains
             if(allocated(face_order))then
                 call prepare_raster_order(buffer,order,rows,merge(grids,0,associated(visibility)))
             end if
-            indexed=present(rows).and.allocated(order).and.allocated(band_faces)
+            indexed=present(rows).and.allocated(band_faces).and.(allocated(order).or..not.allocated(face_order))
             begin=1
             finish=grids
             if(indexed)then
@@ -900,19 +905,28 @@ contains
             type(viewport_depth_t),intent(inout) :: buffer
             integer,optional,intent(in) :: rows(2)
             integer :: index,suppressed
-            real(dp) :: ymin,ymax
+            real(dp) :: ymin,ymax,margin
 
+            margin=max(cad_margin,0.5_dp*pixel_step+1)
             if(present(rows))then
-                ymin=lower(2)+(rows(1)-1)*real(pixel_step,dp)-cad_margin
-                ymax=lower(2)+rows(2)*real(pixel_step,dp)+cad_margin
+                ymin=lower(2)+(rows(1)-1)*real(pixel_step,dp)-margin
+                ymax=lower(2)+rows(2)*real(pixel_step,dp)+margin
             end if
             do index=1,size(objects)
-                if(.not.cad_fill(index).or.objects(index)%kind==1)cycle
+                ! Check the compact bounds before loading a projected patch.
                 if(present(rows))then
                     if(patch_y(2,index)<ymin.or.patch_y(1,index)>ymax)cycle
                 end if
+                if(.not.cad_fill(index).or.objects(index)%kind==1)cycle
                 suppressed=0
-                if(objects(index)%kind==2.and.objects(index)%variant>0.and.allocated(smooth_edges))suppressed=smooth_edges(objects(index)%variant)
+                if(objects(index)%kind==2)then
+                    ! Only skip a whole surface when even its widest biased
+                    ! stroke is hidden. Partial occlusion still tests each sample.
+                    associate(b=>patch_bounds(1,index))
+                        if(bounds_occluded(buffer,[b%lower-margin,b%far],[b%upper+margin,b%near+bias],rows))cycle
+                    end associate
+                    if(objects(index)%variant>0.and.allocated(smooth_edges))suppressed=smooth_edges(objects(index)%variant)
+                end if
                 call draw_patch_lines(s,objects(index),bias,camera,suppressed,buffer,rows,bounds=patch_bounds(1,index))
             end do
         end subroutine paint_patch_edges
@@ -1674,7 +1688,7 @@ contains
         integer :: first,last,stride
         type(screen_bounds) :: grid
         integer :: edge,step,sides(2),vertex,alpha,hover(2),pen_alpha,edge_alpha
-        logical :: selected,emphasized,prehighlight,edges,wireframe,closed(3),highlight
+        logical :: selected,emphasized,prehighlight,edges,wireframe,closed(3),highlight,features
 
         hover=0
         pen_ink=0.0_dp; pen_width=0.0_dp; pen_alpha=-1
@@ -1702,7 +1716,12 @@ contains
             end if
             return
         end if
-        if(.not.(edges.or.selected.or.any(hover/=0).or.patch%feature/=0.or.any(patch%selected_features/=0)))return
+        features=highlight.and.(patch%feature/=0.or.any(patch%selected_features/=0))
+        if(.not.(edges.or.selected.or.any(hover/=0).or.features))return
+        if(.not.(wireframe.or.selected.or.features.or.any(hover/=0)))then
+            if(patch%kind==2.and.iand(suppressed_edges,15)==15)return
+            if(s%options%value(opt_edge_alpha)==0)return
+        end if
         closed=.false.
         if(edges.and..not.wireframe.and.any(patch%counts(:patch%kind)>=4))then
             ! Surface bounds already cover this grid. Volumes have separate face grids.
@@ -1726,11 +1745,13 @@ contains
         end if
         do edge=1,edge_total(patch%kind)
             call projected_edge_range(patch,edge,sides,first,last,stride)
-            emphasized=feature_selected(patch,pick_edge,edge)
-            if(sides(1)>0)emphasized=emphasized.or.feature_selected(patch,pick_face,sides(1))
-            if(sides(2)>0)emphasized=emphasized.or.feature_selected(patch,pick_face,sides(2))
-            if(patch%kind==2)emphasized=emphasized.or.feature_selected(patch,pick_face,1)
-            emphasized=emphasized.and.highlight
+            emphasized=.false.
+            if(features)then
+                emphasized=feature_selected(patch,pick_edge,edge)
+                if(sides(1)>0)emphasized=emphasized.or.feature_selected(patch,pick_face,sides(1))
+                if(sides(2)>0)emphasized=emphasized.or.feature_selected(patch,pick_face,sides(2))
+                if(patch%kind==2)emphasized=emphasized.or.feature_selected(patch,pick_face,1)
+            end if
             prehighlight=all(hover==[pick_edge,edge]).or.(hover(1)==pick_face.and.any(sides==hover(2)))
             if(patch%kind==2)prehighlight=prehighlight.or.hover(1)==pick_face
             if(.not.(edges.or.selected.or.prehighlight.or.emphasized))cycle
@@ -1759,6 +1780,7 @@ contains
                 call draw_path(patch%points(:,first:last:stride),ink,alpha,width)
             end if
         end do
+        if(.not.features.and.hover(1)/=pick_vertex)return
         do vertex=1,2**patch%kind
             emphasized=highlight.and.feature_selected(patch,pick_vertex,vertex)
             if(.not.emphasized.and..not.all(hover==[pick_vertex,vertex]))cycle

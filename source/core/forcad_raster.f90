@@ -1718,7 +1718,10 @@ contains
                             upper(1)=maxval(quad(1,:))
                         end if
                         if(upper(1)<xmin.or.lower(1)>xmax)cycle
-                        if(.not.bounds_may_cover_sample(self,lower,upper))cycle
+                        ! With one sample, the span test below already checks the exact center.
+                        if(self%samples>1)then
+                            if(.not.bounds_may_cover_sample(self,lower,upper))cycle
+                        end if
                         if(.not.visible_quad(self,quad,rows,pos,lower,upper,first,last))cycle
                         if(defer)order%base=base
                         call paint_cell()
@@ -1920,7 +1923,8 @@ contains
         end associate
     end subroutine
 
-    subroutine planar_fill(self,pos,first,last,slope,alpha,fragment,map,shading,order,pattern,texels)
+    subroutine convex_fill(self,pos,first,last,slope,alpha,fragment,map,planar,shading,order,pattern,texels)
+        logical,intent(in) :: planar
         type(texture_quad),intent(in),optional :: pattern
         integer(int32),intent(in),optional,contiguous :: texels(:,:)
         class(face_raster),intent(inout) :: self
@@ -1933,11 +1937,13 @@ contains
         real(dp) :: uv(2),hit_depth,sample_depth,shade(3)
         integer(int32) :: ink
         logical :: hit
-        real(dp) :: sx(2),sy,d,lo,hi,ceiling
+        real(dp) :: sx(2),sy,d,lo,hi,depth_limit
         integer :: row,lane,s,x,y,first_x,last_x,side,next,sides(4),n,k
-        real(dp) :: ymin(4),ymax(4),dxdy(4),xmin(4)
+        real(dp) :: ymin(4),ymax(4),dxdy(4),xmin(4),pad,zmax,span_pad
 
-        ceiling=depth_ceiling(minval(pos(3,:)),maxval(pos(3,:)))
+        zmax=maxval(pos(3,:))
+        depth_limit=depth_ceiling(minval(pos(3,:)),zmax)
+        pad=self%sample_margin+128*epsilon(1.0_dp)*maxval(abs(pos(:2,:)))
         do side=1,4
             next=mod(side,4)+1
             if(pos(2,side)<=pos(2,next))then
@@ -1961,15 +1967,42 @@ contains
                     n=n+1
                     sides(n)=side
                 end do
-                if(n/=2)cycle
-                do k=1,2
-                    side=sides(k)
-                    sx(k)=xmin(side)+(sy-ymin(side))*dxdy(side)
-                end do
-                lo=minval(sx)
-                hi=maxval(sx)
+                if(.not.planar.and.any(abs(sy-pos(2,:))<=pad))then
+                    ! A nearly horizontal edge or a vertex can belong to either
+                    ! scanline. Test the whole row with the native quad solver.
+                    lo=first(1)-1
+                    hi=last(1)
+                else
+                    if(n/=2)cycle
+                    do k=1,2
+                        side=sides(k)
+                        sx(k)=xmin(side)+(sy-ymin(side))*dxdy(side)
+                    end do
+                    lo=minval(sx)
+                    hi=maxval(sx)
+                    if(.not.planar)then
+                        span_pad=pad*(1+maxval(abs(dxdy(sides(:2)))))
+                        lo=lo-span_pad
+                        hi=hi+span_pad
+                    end if
+                end if
                 do lane=0,self%samples_per_row-1
                     s=row+lane
+                    if(.not.planar)then
+                        ! For warped faces the span only rejects outside samples.
+                        ! Retain bilinear depth, edge ownership and interpolation.
+                        first_x=1+ceiling(max(real(first(1)-1,dp),min(real(last(1),dp),lo-self%offsets(1,s))))
+                        last_x=1+floor(max(real(first(1)-2,dp),min(real(last(1)-1,dp),hi-self%offsets(1,s))))
+                        do x=first_x,last_x
+                            if(self%depth(s,x,y)>zmax)cycle
+                            call quad_point(map,[x-1+self%offsets(1,s),sy],uv,hit_depth,hit,.true.)
+                            if(.not.hit.or.hit_depth<self%depth(s,x,y))cycle
+                            ink=fragment
+                            if(present(shading))ink=fragment_color(interpolate_shading(shading,uv),alpha)
+                            call store_sample(self%depth(s,x,y),self%colors(s,x,y),s,x,y,hit_depth,ink,alpha,order)
+                        end do
+                        cycle
+                    end if
                     ! For a single column the half-open span is just a sample
                     ! test. Subtract the same offsets as the general scanline.
                     if(first(1)==last(1))then
@@ -1984,7 +2017,7 @@ contains
                     d=pos(3,1)+(first_x-1+self%offsets(1,s)-pos(1,1))*slope(1)+(sy-pos(2,1))*slope(2)
                     if(present(shading))then
                         do x=first_x,last_x
-                            sample_depth=min(d,ceiling)
+                            sample_depth=min(d,depth_limit)
                             d=d+slope(1)
                             if(sample_depth<self%depth(s,x,y))cycle
                             call quad_point(map,[x-1+self%offsets(1,s),sy],uv,hit_depth,hit,.false.)
@@ -2003,14 +2036,14 @@ contains
                     ! Test the output mode once per span for solid mesh and CAD colors.
                     if(allocated(self%radiance))then
                         do x=first_x,last_x
-                            sample_depth=min(d,ceiling)
+                            sample_depth=min(d,depth_limit)
                             d=d+slope(1)
                             if(sample_depth<self%depth(s,x,y))cycle
                             call store_radiance(self,s,x,y,sample_depth,fragment,alpha,order)
                         end do
                     else
                         do x=first_x,last_x
-                            sample_depth=min(d,ceiling)
+                            sample_depth=min(d,depth_limit)
                             d=d+slope(1)
                             if(sample_depth<self%depth(s,x,y))cycle
                             call store_sample(self%depth(s,x,y),self%colors(s,x,y),s,x,y,sample_depth,fragment,alpha,order)
@@ -2019,7 +2052,7 @@ contains
                 end do
             end do
         end do
-    end subroutine planar_fill
+    end subroutine convex_fill
 
     logical function visible_quad(self,points,rows,pos,lower,upper,first,last) result(visible)
         class(face_raster),intent(inout) :: self
@@ -2152,7 +2185,7 @@ contains
         type(quad_shading) :: shading
         real(dp) :: uv(2),depth,xy(2),zmax,slope(2),jac(4),vdet,shade(3)
         real(dp) :: axis(2),diagonal(2),offsets(4),strip_min,strip_max,strip_pad,offset
-        logical :: use_strip,perspective,crossing
+        logical :: use_strip,perspective,crossing,planar
         real(dp) :: lower(2),upper(2),padding(2)
         real(dp) :: t(4),span(4),sy,lo,hi
         integer :: edges(4),ix,jx,k,scan_rows,count
@@ -2211,16 +2244,20 @@ contains
             linear_map=quad_map(linear)
         else if(.not.recording.and..not.per_pixel.and.map%det/=0)then
             slope=[map%u(3)*map%v(2)-map%v(3)*map%u(2),map%u(1)*map%v(3)-map%v(1)*map%u(3)]/map%det
-            if(abs(map%uv(3)-dot_product(slope,map%uv(:2)))<=64*epsilon(1.0_dp)*maxval(abs(pos(3,:))))then
+            planar=abs(map%uv(3)-dot_product(slope,map%uv(:2)))<=64*epsilon(1.0_dp)*maxval(abs(pos(3,:)))
+            if(planar.or.(last(1)-first(1)>=3.and..not.present(pattern).and..not.allocated(self%radiance)))then
                 vdet=cross2(map%uv(:2),map%v(:2))
                 jac=[map%det,map%det-map%a,map%det+vdet,map%det-map%a+vdet]
                 if(all(jac>=0).or.all(jac<=0))then
-                    if(smooth)then
-                        call planar_fill(self,pos,first,last,slope,alpha,overlay,map,shading,order,pattern,texels)
-                    else
-                        call planar_fill(self,pos,first,last,slope,alpha,fragment,map,order=order)
+                    ! Leave nearly collapsed warped projections to the general path.
+                    if(planar.or.minval(abs(jac))>sqrt(epsilon(1.0_dp))*maxval(abs(jac)))then
+                        if(smooth)then
+                            call convex_fill(self,pos,first,last,slope,alpha,overlay,map,planar,shading,order,pattern,texels)
+                        else
+                            call convex_fill(self,pos,first,last,slope,alpha,fragment,map,planar,order=order)
+                        end if
+                        return
                     end if
-                    return
                 end if
             end if
         end if
@@ -2473,7 +2510,7 @@ contains
         integer,optional,intent(in) :: rows(2)
         integer(int32) :: fragment
         integer :: alpha,node,active(2)
-        real(dp) :: radius,ymin,ymax
+        real(dp) :: radius,ymin,ymax,xmin,xmax
 
         alpha=min(opacity,255)
         if(.not.self%ready().or.alpha<=0.or.width<=0.0_dp.or.size(points,2)==0)return
@@ -2484,8 +2521,11 @@ contains
         active=raster_rows(self,rows)
         ymin=self%origin(2)+(active(1)-1-radius-1.0_dp)*self%pixel_step
         ymax=self%origin(2)+(active(2)+radius+1.0_dp)*self%pixel_step
+        xmin=self%origin(1)-(radius+1)*self%pixel_step
+        xmax=self%origin(1)+(self%extent(1)+radius+1)*self%pixel_step
         do node=1,size(points,2)-1
-            if(max(points(2,node),points(2,node+1))<ymin.or.min(points(2,node),points(2,node+1))>ymax)then
+            if(max(points(2,node),points(2,node+1))<ymin.or.min(points(2,node),points(2,node+1))>ymax.or. &
+                max(points(1,node),points(1,node+1))<xmin.or.min(points(1,node),points(1,node+1))>xmax)then
                 if(self%camera%distance<=0)cycle
                 if(camera_visible(self%camera,max(points(3,node),points(3,node+1))))cycle
             end if
@@ -2803,7 +2843,7 @@ contains
         class(face_raster),intent(in) :: self
         integer,intent(in) :: row
         integer(int32),intent(out) :: pixels(:)
-        integer(int32) :: pixel
+        integer(int32) :: pixel,a,b
         integer :: y,x,i,alpha,rgb(3),width
 
         width=self%last(1)-self%first(1)+1
@@ -2830,6 +2870,16 @@ contains
             x=self%first(1)+i-1
             associate(samples=>self%colors(:,x,y))
                 pixel=samples(1)
+                if(self%samples==2)then
+                    a=pixel
+                    b=samples(2)
+                    ! Opaque pairs need no unpremultiplication. Round each
+                    ! channel up on a half, without carries between bytes.
+                    if(ibits(iand(a,b),24,8)==255)then
+                        pixels(i)=ior(a,b)-shiftr(iand(ieor(a,b),int(z'00FEFEFE',int32)),1)
+                        cycle
+                    end if
+                end if
                 if(all(samples==pixel))then
                     pixels(i)=pixel
                 else

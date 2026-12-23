@@ -364,7 +364,7 @@ contains
         integer :: i,id,unit,status
         logical :: ok,used(1025)
 
-        image%pixels=reshape([11,22,33,44,55,66],[3,2])
+        allocate(image%pixels,source=reshape([11,22,33,44,55,66],[3,2]))
         call copy_texture(store,image,id,error)
         if(len(error)/=0)error stop error
         image%pixels(1,1)=99

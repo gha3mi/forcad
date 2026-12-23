@@ -108,6 +108,14 @@ contains
         call ut%test(ti)%check(name="The Auto FPS floor limits the resolution drop",group="studio_sampling", &
             res=custom%next_scale(2.0_dp,800.0_dp,50.0_dp)==2.0_dp.and.custom%next_scale(1.0_dp,800.0_dp,100.0_dp)==1.0_dp,expected=.true.)
         ti=ti+1
+        call ut%test(ti)%check(name="One fast frame does not undo a navigation quality adjustment",group="studio_sampling", &
+            res=custom%next_scale(2.0_dp,7.0_dp,previous_ms=28.0_dp)==2.0_dp.and. &
+                custom%next_scale(2.0_dp,7.0_dp,previous_ms=8.0_dp)<2.0_dp,expected=.true.)
+        ti=ti+1
+        call ut%test(ti)%check(name="Auto FPS damps single stalls and reacts to sustained slow frames",group="studio_sampling", &
+            res=custom%next_scale(1.0_dp,100.0_dp,previous_ms=20.0_dp)<1.5_dp.and. &
+                custom%next_scale(1.0_dp,100.0_dp,previous_ms=60.0_dp)==2.0_dp,expected=.true.)
+        ti=ti+1
         near = display_sample_counts(base, 1, error, 1.0e8_dp, max_points=4096, quality=custom)
         call ut%test(ti)%check(name="An enlarged display budget refines a close curve beyond 1025 samples", group="studio_sampling", &
             res=near(1)>1025.and.near(1)<=4096.and.mod(near(1)-1,n-1)==0, expected=.true.)
