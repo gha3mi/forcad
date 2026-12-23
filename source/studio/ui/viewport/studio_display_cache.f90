@@ -1,7 +1,7 @@
 module studio_display_cache
     use, intrinsic :: iso_c_binding, only: c_double
     use, intrinsic :: iso_fortran_env, only: int64
-    use qt, only: QThread,QTimer
+    use qt, only: QThread,QTimer,QImage
     use forcad_camera, only: viewport_camera
     use forcad_raster, only: ray_scene,raster_light
     use forcad_progressive, only: progressive_image
@@ -106,7 +106,25 @@ module studio_display_cache
         integer :: unit=-1
     end type
 
+    type :: vertex_colors
+        real(c_double),allocatable :: rgb(:,:)
+    end type
+
+    ! Only owned data survives a yield to Qt. In particular,
+    ! no borrowed texture, grid, painter or document pointer survives a paint.
+    type,public :: viewport_pass
+        type(QImage) :: layer
+        logical,allocatable :: done(:)
+        type(vertex_colors),allocatable :: colors(:)
+        integer(int64) :: started=0,work(6)=0,ticks(4)=0,revisions(3)=0
+        logical :: preview=.false.
+        integer :: origin(2)=0,step=0,rows=0
+        logical :: unsupported=.false.
+    end type
+
     type :: viewport_display_cache
+        type(viewport_pass),allocatable :: pass
+        logical :: capturing=.false.
         type(viewport_light_cache),allocatable :: lights
         integer(int64) :: document=-1_int64
         integer :: next_rank=1,next_variant=1
@@ -120,8 +138,18 @@ module studio_display_cache
         type(visibility_job),pointer :: rays=>null()
         integer(int64) :: ray_bytes=0
         type(display_sample_batch),pointer :: batch=>null()
+    contains
+        procedure :: discard_pass
     end type viewport_display_cache
 contains
+
+    subroutine discard_pass(self)
+        class(viewport_display_cache),intent(inout) :: self
+
+        if(.not.allocated(self%pass))return
+        call self%pass%layer%delete()
+        deallocate(self%pass)
+    end subroutine
 
     subroutine resolve_visibility(cache)
         class(viewport_shadow_cache),intent(inout) :: cache

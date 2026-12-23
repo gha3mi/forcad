@@ -1798,6 +1798,7 @@ contains
                 call check('Enabling shadows builds the shared index for the visible model',ok)
                 if(.not.ok)error stop 'Missing shadow index'
                 call check_shadow_worker()
+                call check_light_navigation()
                 call w%widgets%viewport_switch(3)%click()
                 call QApplication_processEvents()
                 ok=.not.w%display%render.and..not.allocated(w%display_cache%lights).and..not.allocated(w%radiance)
@@ -1912,6 +1913,41 @@ contains
             call check('A detached shadow build never publishes an outdated scene or its diagnostic',pending.and.ok)
         end subroutine
 
+        subroutine check_light_navigation()
+            use studio_display_refinement, only: display_refinement_pending,prepare_viewport_capture
+            use studio_viewport_camera, only: settle_camera_frame
+            integer :: faces
+            logical :: original,ok
+
+            call prepare_viewport_capture(w)
+            original=w%interactive_quality
+            w%interactive_quality=.true.
+            faces=w%display_cache%lights%shadows%index%count()
+            call w%zoom_quality_timer%start(60000)
+            call w%surface%update()
+            call w%surface%repaint()
+            ok=w%viewport_frame_is_preview.and.w%display_cache%lights%prepared%receivers==0
+            if(ok)ok=allocated(w%display_cache%lights%shadows)
+            if(ok)ok=w%display_cache%lights%shadows%index%count()==faces
+            call check('Fast Navigation keeps the ray index and skips shadow rays during motion',ok)
+            call w%zoom_quality_timer%stop()
+            call settle_camera_frame(w)
+            call prepare_viewport_capture(w)
+            call check('Settling restores all shadow receivers without editing the project light', &
+                .not.w%viewport_frame_is_preview.and.w%display_cache%lights%prepared%receivers/=0.and. &
+                w%document%scene%lights%items(w%material%source_id)%value%shadows)
+            w%interactive_quality=original
+
+            ! Stand in for a paused frame without relying on the speed of this CPU.
+            allocate(w%display_cache%pass)
+            w%display_cache%pass%layer=QImage(2,2)
+            ok=display_refinement_pending(w)
+            call w%surface%update()
+            call prepare_viewport_capture(w)
+            call check('A scene edit discards incomplete pixels before a viewport capture', &
+                ok.and..not.allocated(w%display_cache%pass).and..not.w%surface%boolProperty('studioSceneNeedsPaint'))
+        end subroutine
+
         subroutine check_viewport_capture()
             use studio_live_viewport, only: save_viewport_image
             type(QImage) :: image
@@ -1919,6 +1955,7 @@ contains
             character(:),allocatable :: path
             logical :: ok
 
+            call wait_for_paint()
             path=directory//'viewport-cache.png'
             call w%viewport_frame%fill(QColor(241,2,239))
             ok=save_viewport_image(w,path,240)
@@ -1992,6 +2029,16 @@ contains
             end associate
         end subroutine
 
+        subroutine wait_for_paint()
+            integer :: i
+            do i=1,500
+                call QApplication_processEvents()
+                if(.not.allocated(w%display_cache%pass).and..not.w%surface%boolProperty('studioSceneNeedsPaint'))return
+                call QThread_msleep(1)
+            end do
+            error stop 'Viewport did not finish painting'
+        end subroutine
+
         subroutine edit_display_output()
             use forcad_raster, only: transfer_linear,transfer_srgb
             integer(int64) :: before,revision
@@ -2001,29 +2048,25 @@ contains
             revision=w%document%scene%catalog(3)%entries(box)%revision
             associate(m=>w%material,light=>w%document%scene%light)
                 call m%mode%setCurrentText('Output')
-                call QApplication_processEvents()
-                call QApplication_processEvents()
+                call wait_for_paint()
                 call check('Compact output controls start in CAD mode',m%display_output%isVisible().and. &
                     m%display_output%currentText()=='CAD'.and..not.m%light(9)%isEnabled().and.w%window%width()==800.and. &
                     m%light(12)%x()+m%light(12)%width()<=m%pages(9)%width())
                 call m%display_output%setCurrentText('HDR linear')
                 call check('HDR output is opt-in and keeps the point light',light%hdr.and.light%transfer==transfer_linear.and. &
                     light%point.and.light%range==20.and.m%light(9)%isEnabled().and.document_undo_stamp(w%document)/=before)
-                call QApplication_processEvents()
-                call QApplication_processEvents()
+                call wait_for_paint()
                 call check('An HDR frame is retained for output edits',allocated(w%radiance))
                 call m%light(9)%setText('1.5')
                 call key(m%light(9),Qt_Key_Return)
-                call QApplication_processEvents()
-                call QApplication_processEvents()
+                call wait_for_paint()
                 reused=.false.
                 if(allocated(w%radiance))reused=w%radiance%reused
                 call check('White balance reuses the visible linear frame',reused)
                 call m%mode%setCurrentText('Sources')
                 call m%source_kind%setCurrentText('Directional')
                 call m%source_add%click()
-                call QApplication_processEvents()
-                call QApplication_processEvents()
+                call wait_for_paint()
                 reused=.true.
                 if(allocated(w%radiance))reused=w%radiance%reused
                 call check('Adding a project light invalidates cached HDR lighting',m%source_id>0.and..not.reused)
@@ -2046,12 +2089,10 @@ contains
                 call key(m%light(1),Qt_Key_Return)
                 call check('Exposure keeps HDR settings without touching geometry',light%hdr.and.light%transfer==transfer_srgb.and. &
                     light%white_balance(1)==1.5_rk.and.light%exposure==-2.and.w%document%scene%catalog(3)%entries(box)%revision==revision)
-                call QApplication_processEvents()
-                call QApplication_processEvents()
+                call wait_for_paint()
                 call m%light(2)%setText('2')
                 call key(m%light(2),Qt_Key_Return)
-                call QApplication_processEvents()
-                call QApplication_processEvents()
+                call wait_for_paint()
                 reused=.true.
                 if(allocated(w%radiance))reused=w%radiance%reused
                 call check('Changing the light intensity reshades the visible faces',light%intensity==2.and..not.reused)

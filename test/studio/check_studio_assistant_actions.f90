@@ -153,6 +153,7 @@ contains
         call check('The approved operation commits exactly once',result%boolValue('ok').and. &
             single_patch_count(2,w%document%patches)==initial+1)
         call result%delete()
+        call check_capture(.true.)
         call material_operations()
         call submit('{"command":"model.move","arguments":{"offset":[0,0,5]}}')
         call wait_for_review()
@@ -171,6 +172,7 @@ contains
         call check('Automatic approval performs the same construction',result%boolValue('ok').and. &
             single_patch_count(2,w%document%patches)==initial+1)
         call result%delete()
+        call check_capture(.false.)
         call submit('{"command":"model.undo"}')
         call receive()
         call check('Automatically approved edits undo as one step',result%boolValue('ok').and.document_undo_stamp(w%document)==before)
@@ -190,6 +192,37 @@ contains
             ti=ti+1
         end subroutine check
 
+
+        subroutine check_capture(reviewed)
+            logical,intent(in) :: reviewed
+            character(:),allocatable :: path
+            logical :: exists
+            integer :: unit
+            integer(int64) :: stamp
+
+            stamp=document_undo_stamp(w%document)
+            path=directory//'settled.png'
+            ! Hold the refinement timer across one mailbox poll, independent of CPU speed.
+            if(reviewed)then
+                call submit('{"command":"project.screenshot","arguments":{"path":"settled.png"}}')
+                call wait_for_review()
+                call decide_studio_mcp_approval(.true.)
+            else
+                error=submit_mcp_request(mailbox,session,'{"tool":"export_file","arguments":{"path":"settled.png"}}')
+                if(len(error)>0)error stop error
+            end if
+            call w%display_cache%timer%start(60000)
+            call QThread_msleep(100)
+            call QApplication_processEvents()
+            inquire(file=path,exist=exists)
+            call w%display_cache%timer%stop()
+            call receive()
+            call check(trim(merge('Reviewed ','Automatic',reviewed))//' capture waits for refinement and leaves Undo unchanged', &
+                .not.exists.and.result%boolValue('ok').and.document_undo_stamp(w%document)==stamp)
+            call result%delete()
+            open(newunit=unit,file=path,status='old',access='stream',form='unformatted')
+            close(unit,status='delete')
+        end subroutine check_capture
 
         subroutine source_operations()
             use qt,only: QJsonArray

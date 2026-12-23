@@ -5,7 +5,7 @@ module studio_live_viewport
     use studio_system_memory, only: operation_memory_budget
     use forcad_raster, only: environment_row
     use studio_viewport_depth, only: viewport_image_t
-    use studio_display_cache,only: viewport_light_cache
+    use studio_display_cache,only: viewport_light_cache,viewport_pass
     use studio_display_refinement,only: prepare_viewport_capture
     use studio_viewport_camera, only: viewport_thread_count
     use forcad_camera, only: camera_visible,clip_projected_segment,clip_projected_polygon,camera_ray
@@ -105,7 +105,7 @@ contains
 
         current=.false.
         if(s%viewport_frame%isNull().or.s%viewport_frame_is_preview.or.viewport_navigation_active(s))return
-        if(s%surface%boolProperty('studioSceneNeedsPaint'))return
+        if(s%surface%boolProperty('studioSceneNeedsPaint').or.allocated(s%display_cache%pass))return
         if(s%display_cache%dirty.or.s%display_cache%redraw_requested.or.associated(s%display_cache%rays))return
         if(s%viewport_frame_scale/=s%surface%devicePixelRatio())return
         current=all(nint([s%surface%width(),s%surface%height()]*s%viewport_frame_scale)== &
@@ -166,7 +166,8 @@ contains
         call image%delete()
     end function save_viewport_image
 
-    subroutine paint_live_viewport(painter,s,width,height,frame_camera,paths,workload,stages,radiance,lights)
+    subroutine paint_live_viewport(painter,s,width,height,frame_camera,paths,workload,stages,radiance,lights,pass)
+        type(viewport_pass),optional,intent(inout) :: pass
         type(viewport_light_cache),optional,target,intent(inout) :: lights
         type(viewport_light_cache),target :: local_lights
         type(viewport_light_cache),pointer :: cache
@@ -189,7 +190,12 @@ contains
         logical :: active_visible,preview,navigating,empty
 
         if(present(frame_camera))frame_camera=0.0_dp
-        if(.not.prepare_camera(s,camera,empty))return
+        if(.not.prepare_camera(s,camera,empty))then
+            if(present(pass))then
+                if(allocated(pass%done))deallocate(pass%done)
+            end if
+            return
+        end if
         if(present(frame_camera))frame_camera=[camera%screen,camera%scale]
         cache=>local_lights
         if(present(lights))cache=>lights
@@ -200,6 +206,9 @@ contains
             cache%sky_failed=.false.
         end if
         if(empty.and..not.(s%display%geometry.and.allocated(s%tool%grid%points)))then
+            if(present(pass))then
+                if(allocated(pass%done))deallocate(pass%done)
+            end if
             if(s%world_grid)then
                 call painter%save()
                 call paint_ground_grid(painter,s,camera,width)
@@ -279,7 +288,18 @@ contains
         if(s%mesh_view==mesh_layer)call paint_mesh_layer_guides(camera,painter,s,mesh_parts,navigating=navigating)
         if(present(stages))call system_clock(start)
         call paint_viewport_geometry(painter,s,camera,objects,mesh_parts,nint(width),nint(height),mesh_coverage,navigating, &
-            display_quads,stages,radiance,cache)
+            display_quads,stages,radiance,cache,pass)
+        if(present(pass))then
+            if(allocated(pass%done))then
+                if(present(stages))then
+                    call system_clock(split)
+                    stages%geometry=split-start-stages%raster
+                end if
+                call painter%restore()
+                call painter%restore()
+                return
+            end if
+        end if
         if(present(stages))call system_clock(split)
         if(present(workload))then
             workload%projected_points=patch_points

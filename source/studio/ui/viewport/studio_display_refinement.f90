@@ -196,7 +196,8 @@ contains
     logical function display_refinement_pending(s) result(pending)
         type(studio_t),intent(in) :: s
 
-        pending=associated(s%display_cache%rays).or.associated(s%display_cache%batch).or.s%display_cache%redraw_requested
+        pending=allocated(s%display_cache%pass).or.associated(s%display_cache%rays).or. &
+            associated(s%display_cache%batch).or.s%display_cache%redraw_requested
         if(.not.s%display_cache%timer%isNull())pending=pending.or.s%display_cache%timer%isActive()
     end function display_refinement_pending
 
@@ -280,14 +281,17 @@ contains
 
         ! Flush only this widget, never dispatch another Assistant request or
         ! edit from a nested event loop. The first paint may start a new build.
+        s%display_cache%capturing=.true.
         call collect_visibility(s)
         if(s%display_cache%redraw_requested.and.panel_scrolling(s))call s%surface%update()
-        if(s%surface%boolProperty('studioSceneNeedsPaint').or.s%display_cache%redraw_requested)call s%surface%repaint()
+        if(s%surface%boolProperty('studioSceneNeedsPaint').or.s%display_cache%redraw_requested.or. &
+           allocated(s%display_cache%pass))call s%surface%repaint()
         if(associated(s%display_cache%rays))then
             call collect_visibility(s)
             if(panel_scrolling(s))call s%surface%update()
             call s%surface%repaint()
         end if
+        s%display_cache%capturing=.false.
     end subroutine
 
     subroutine refine_display(data)
@@ -322,6 +326,8 @@ contains
             end if
             call collect_samples(s,changed)
             if(changed)then
+                ! A batch may replace grids between two raster packets.
+                call s%display_cache%discard_pass()
                 s%display_cache%dirty=.true.
                 if(s%viewport_quality==quality_fine)then
                     call system_clock(now,rate)
@@ -688,6 +694,7 @@ contains
                 call cache%timer%delete()
             end if
             if(.not.cache%panel_scroll_timer%isNull())call cache%panel_scroll_timer%delete()
+            call cache%discard_pass()
             cache%redraw_requested=.false.
             call collect_visibility(s,discard=.true.)
             if(.not.associated(cache%batch))return

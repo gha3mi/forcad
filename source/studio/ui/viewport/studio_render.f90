@@ -1,4 +1,5 @@
 module studio_render
+    use studio_edit_history,only: document_undo_stamp
     use studio_signals, only: connect_notification
     use, intrinsic :: iso_fortran_env, only: int64
     use studio_viewport_deformation, only: paint_lattice
@@ -6,7 +7,7 @@ module studio_render
     use studio_live_viewport, only: backdrop,paint_live_viewport,paint_viewport_hud
     use studio_progressive, only: output_active,stop_output,output_changed,redisplay_output
     use studio_camera_controls,only: sync_camera_bar
-    use studio_display_cache,only: viewport_light_cache
+    use studio_display_cache,only: viewport_light_cache,viewport_pass
     use studio_lights,only: light_slots
     use studio_viewport_geometry,only: scene_rays
     use studio_interface_display,only: interface_path
@@ -25,7 +26,7 @@ module studio_render
         control_selection_handler, selection_handler, transform_handler, viewport_context_handler, region_selection_handler
     use studio_theme, only: studio_active_edge, studio_frame_edge
     use qt, only: QBrush, QColor, QFont, QFontMetrics, QImage, QPainter, QPainter_Antialiasing, &
-        QPainter_SmoothPixmapTransform, QPainter_TextAntialiasing, QPen, QTimer, &
+        QPainter_SmoothPixmapTransform, QPainter_TextAntialiasing, QPen, QTimer, QWidget, &
         Qt_DashLine, Qt_DotLine, Qt_NoBrush, Qt_NoPen, Qt_SolidLine
     use studio_state, only: studio_t, dp, axis_rgb, viewport_workload_t, viewport_stages_t, viewport_radiance_t, paint_display, paint_scene
     implicit none(type, external)
@@ -130,6 +131,8 @@ contains
         type(studio_t),intent(inout) :: s
         real(dp),intent(in) :: w,h
         type(QPainter) :: frame_painter
+        type(QImage) :: canvas
+        type(viewport_pass),allocatable :: pass
         type(interface_path),allocatable :: paths(:)
         real(dp) :: scale,camera(3)
         integer :: pixels(2),request
@@ -137,7 +140,7 @@ contains
         type(viewport_stages_t),allocatable :: stages
         type(viewport_radiance_t),allocatable :: radiance
         type(viewport_light_cache),allocatable,target :: lights
-        integer(int64) :: started,finished,rate
+        integer(int64) :: started,finished,rate,revisions(3)
         logical :: rebuild,sky_failed,unsupported,tracing
         character(:),allocatable :: previous_warning
 
@@ -158,6 +161,7 @@ contains
             end if
         end if
         if(rebuild)then
+            call s%display_cache%discard_pass()
             if(paint_resize_preview(painter,s,w,h))return
             call s%viewport_frame%delete()
             s%viewport_frame=QImage(pixels(1),pixels(2))
@@ -167,7 +171,15 @@ contains
 
         call request_display_refinement(s)
         request=s%surface%intProperty('studioSceneNeedsPaint',0)
-        if(rebuild.or.request/=0.or.refined_frame_ready(s))then
+        ! A newer camera, model or sampling grid supersedes an unfinished
+        ! frame. Plain QWidget updates (HUD, panel exposes) keep its work.
+        if(allocated(s%display_cache%pass))then
+            revisions=[s%document%document_revision,document_undo_stamp(s%document),s%document%mesh_generation]
+            if(any(revisions/=s%display_cache%pass%revisions).or. &
+                (s%display_cache%pass%preview.neqv.viewport_navigation_active(s)))request=paint_scene
+            if(request/=0.or.refined_frame_ready(s))call s%display_cache%discard_pass()
+        end if
+        if(rebuild.or.request/=0.or.refined_frame_ready(s).or.allocated(s%display_cache%pass))then
             if(output_active(s))then
                 if(allocated(s%display_cache%lights%output%image%rgb))call stop_output(s,redraw=.false.)
             end if
@@ -187,7 +199,23 @@ contains
             s%display_cache%redraw_requested=.false.
             call system_clock(started,rate)
             if(allocated(s%frame_stages))call move_alloc(s%frame_stages,stages)
-            if(.not.s%viewport_frame%isNull())frame_painter=QPainter(s%viewport_frame)
+            call move_alloc(s%display_cache%pass,pass)
+            if(.not.allocated(pass).and..not.s%display_cache%capturing.and..not.s%display_cache%timer%isNull())then
+                allocate(pass)
+                pass%started=started
+                pass%preview=s%viewport_frame_is_preview
+                pass%revisions=[s%document%document_revision,document_undo_stamp(s%document),s%document%mesh_generation]
+            end if
+            if(allocated(pass))then
+                canvas=QImage(pixels(1),pixels(2))
+                if(.not.canvas%isNull())then
+                    frame_painter=QPainter(canvas)
+                else
+                    call pass%layer%delete()
+                    deallocate(pass)
+                end if
+            end if
+            if(.not.allocated(pass).and..not.s%viewport_frame%isNull())frame_painter=QPainter(s%viewport_frame)
             if(frame_painter%isActive())then
                 call frame_painter%scale(scale,scale)
                 call backdrop(frame_painter,w,h,viewport=.true.)
@@ -208,7 +236,45 @@ contains
                     sky_failed=lights%sky_failed
                 end if
                 call paint_live_viewport(frame_painter,s,w,h,frame_camera=camera,paths=paths, &
-                    workload=workload,stages=stages,radiance=radiance,lights=lights)
+                    workload=workload,stages=stages,radiance=radiance,lights=lights,pass=pass)
+                call frame_painter%end()
+                call s%surface%setProperty('studioSceneNeedsPaint',0)
+                if(allocated(pass))then
+                    started=pass%started
+                    if(allocated(stages))then
+                        stages%mesh=stages%mesh+pass%ticks(1)
+                        stages%patches=stages%patches+pass%ticks(2)
+                        stages%geometry=stages%geometry+pass%ticks(3)
+                        stages%raster=stages%raster+pass%ticks(4)
+                        stages%bands=stages%bands+pass%work
+                        pass%ticks=[stages%mesh,stages%patches,stages%geometry,stages%raster]
+                        pass%work=stages%bands
+                    end if
+                    if(allocated(pass%done))then
+                        ! Return to the ordinary Qt event loop. Never run callbacks
+                        ! with a painter, OpenMP team or scene borrow still active.
+                        call canvas%delete()
+                        ! Hit paths belong to the previous camera until all bands finish.
+                        if(allocated(s%interface_paths))deallocate(s%interface_paths)
+                        call move_alloc(pass,s%display_cache%pass)
+                        call move_alloc(lights,s%display_cache%lights)
+                        call move_alloc(radiance,s%radiance)
+                        call move_alloc(stages,s%frame_stages)
+                        call painter%drawImage(0.0_dp,0.0_dp,w,h,s%viewport_frame)
+                        ! Show progress on the widget only, never on a saved image.
+                        call system_clock(finished)
+                        if(rate>0.and.finished-started>=rate/4.and..not.s%display_cache%pass%layer%isNull())then
+                            associate(done=>s%display_cache%pass%done)
+                                call painter%fillRect(0.0_dp,h-2.0_dp,w*count(done)/size(done),2.0_dp,QColor(71,206,190))
+                            end associate
+                        end if
+                        call s%surface%QWidget%update()
+                        return
+                    end if
+                    call pass%layer%delete()
+                    call s%viewport_frame%delete()
+                    s%viewport_frame=canvas
+                end if
                 if(allocated(lights))then
                     if(lights%sky_failed.and..not.sky_failed)then
                         call s%status%showMessage('Could not display the environment. Check the HDR image and available memory.', &
@@ -231,10 +297,12 @@ contains
                 if(allocated(radiance))then
                     if(radiance%valid)call move_alloc(radiance,s%radiance)
                 end if
-                call frame_painter%end()
-                call s%surface%setProperty('studioSceneNeedsPaint',0)
             else
                 call frame_painter%end()
+                if(allocated(pass))then
+                    call pass%layer%delete()
+                    call canvas%delete()
+                end if
                 call backdrop(painter,w,h,viewport=.true.)
                 call paint_live_viewport(painter,s,w,h,paths=paths,workload=workload,stages=stages)
                 call s%viewport_frame%delete()
@@ -285,7 +353,9 @@ contains
                     if(allocated(cache%shadows))bytes=bytes+cache%shadows%index%bytes()
                 end associate
             end if
-            if(allocated(s%radiance))bytes=bytes+size(s%radiance%pixels,kind=int64)*(storage_size(s%radiance%pixels)/8)
+            if(allocated(s%radiance))then
+                if(allocated(s%radiance%pixels))bytes=bytes+size(s%radiance%pixels,kind=int64)*(storage_size(s%radiance%pixels)/8)
+            end if
             if(.not.s%viewport_frame%isNull())bytes=bytes+4_int64*s%viewport_frame%width()*s%viewport_frame%height()
             call s%status%setPerformance(fps,s%canvas_gesture%frame_time_ms,real(bytes,dp)/1048576)
         end select

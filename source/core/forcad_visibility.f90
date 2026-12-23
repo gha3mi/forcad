@@ -285,7 +285,7 @@ contains
         type(visibility_quad),allocatable,intent(inout) :: quads(:)
         logical,intent(out) :: ok
         integer,intent(out),optional :: allocation_status
-        integer :: n,status,leaf,first_leaf
+        integer :: n,status,first_leaf
         real(dp) :: lo(3),span(3)
         logical :: valid
 
@@ -312,8 +312,7 @@ contains
             self%used=size(self%nodes)
             ! All parents precede their children, so reverse refit stays linear.
             first_leaf=1+self%used/2
-            leaf=first_leaf
-            call build_leaves(self,1,n,leaf,lo,span)
+            call build_leaves(self,first_leaf,lo,span)
             call link_nodes(self%nodes,first_leaf,self%used,1)
             self%scale=maxval(self%nodes(1)%hi-self%nodes(1)%lo)
         end if
@@ -441,28 +440,46 @@ contains
         parent%axis=maxloc(parent%hi-parent%lo,dim=1)
     end subroutine
 
-    recursive subroutine build_leaves(self,first,last,leaf,lo,span)
+    subroutine build_leaves(self,first_leaf,lo,span)
         class(visibility_index),intent(inout) :: self
-        integer,intent(in) :: first,last
-        integer,intent(inout) :: leaf
+        integer,intent(in) :: first_leaf
         real(dp),intent(in) :: lo(3),span(3)
-        integer :: middle
+        integer :: first,last,i,leaf,code,next,change,best,stop,leaves,n
 
-        if(last-first>=leaf_limit)then
-            middle=first+(last-first+1)/2
-            call build_leaves(self,first,middle-1,leaf,lo,span)
-            call build_leaves(self,middle,last,leaf,lo,span)
-            return
-        end if
-        associate(node=>self%nodes(leaf))
-            node%first=first
-            node%last=last
-            call enclose(node,self%faces,self%order)
-            ! The leaf axis field is scratch until linked. Recompute just one
-            ! key per leaf so the radix buffers can be released before allocation.
-            node%axis=spatial_key(self%faces(self%order(first)),lo,span)
-        end associate
-        leaf=leaf+1
+        ! Avoid spanning a large spatial gap with a single leaf. Each cut
+        ! owns a disjoint window around its equal-count position. Choose the
+        ! largest Morton jump there, keeping the tree storage unchanged.
+        n=size(self%order)
+        leaves=self%used-first_leaf+1
+        first=1
+        do leaf=first_leaf,self%used
+            last=n
+            if(leaf<self%used)then
+                i=leaf-first_leaf+1
+                last=int(int(i,int64)*n/leaves)
+                stop=int((2_int64*i+1)*n/(2_int64*leaves))
+                i=int((2_int64*i-1)*n/(2_int64*leaves))+1
+                best=0
+                code=spatial_key(self%faces(self%order(i)),lo,span)
+                do while(i<=stop)
+                    next=spatial_key(self%faces(self%order(i+1)),lo,span)
+                    change=ieor(code,next)
+                    if(change>best)then
+                        best=change
+                        last=i
+                    end if
+                    code=next
+                    i=i+1
+                end do
+            end if
+            associate(node=>self%nodes(leaf))
+                node%first=first
+                node%last=last
+                call enclose(node,self%faces,self%order)
+                node%axis=spatial_key(self%faces(self%order(first)),lo,span)
+            end associate
+            first=last+1
+        end do
     end subroutine
 
     recursive subroutine link_nodes(nodes,first,last,index)

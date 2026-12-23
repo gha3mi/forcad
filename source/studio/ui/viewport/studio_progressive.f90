@@ -132,7 +132,7 @@ contains
         cache=>s%display_cache%lights
         job=>cache%output
         associate(image=>job%image)
-            if(s%surface%boolProperty('studioSceneNeedsPaint'))then
+            if(s%surface%boolProperty('studioSceneNeedsPaint').or.allocated(s%display_cache%pass))then
                 call s%output_timer%start(20)
                 return
             end if

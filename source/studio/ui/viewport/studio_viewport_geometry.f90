@@ -2,7 +2,7 @@ module studio_viewport_geometry
     use forcad_camera, only: camera_visible,view_position,conservative_bounds=>projected_bounds
     use forcad_utils, only: quad_grid_offsets,coordinate_frame
     use forcad_lights,only: light_source,prepared_lights,prepare_lights,same_source
-    use studio_display_cache,only: viewport_light_cache
+    use studio_display_cache,only: viewport_light_cache,viewport_pass
     use studio_visibility, only: prepare_visibility
     use forcad_environment, only: environment_cache
     use forcad_visibility, only: visibility_index
@@ -82,7 +82,8 @@ contains
         end do
     end subroutine mark_unmeshed_patches
 
-    subroutine prepare_view_lights(s,camera,cache)
+    subroutine prepare_view_lights(s,camera,cache,interactive)
+        logical,intent(in) :: interactive
         type(studio_t),intent(in) :: s
         type(viewport_camera),intent(in) :: camera
         type(viewport_light_cache),intent(inout) :: cache
@@ -103,6 +104,9 @@ contains
                 if(lights%items(i)%name=='')cycle
                 k=k+1
                 source=world_light(lights%items(i),s%document%frames)
+                ! Preserve the light itself during Fast Navigation. Core already
+                ! integrates finite emitters cheaply when shadows are disabled.
+                if(interactive)source%shadows=.false.
                 if(.not.changed)changed=.not.same_source(source,cache%inputs(k))
                 cache%inputs(k)=source
             end do
@@ -132,7 +136,8 @@ contains
     end function
 
     subroutine paint_viewport_geometry(painter,s,camera,objects,parts,width,height,mesh_coverage,navigating, &
-            display_quads,stages,radiance,lights)
+            display_quads,stages,radiance,lights,pass)
+        type(viewport_pass),optional,intent(inout) :: pass
         type(viewport_light_cache),optional,target,intent(inout) :: lights
         type(viewport_light_cache),target :: local_lights
         type(viewport_light_cache),pointer :: cache_lights
@@ -174,7 +179,10 @@ contains
         integer(int64),allocatable :: band_ticks(:,:)
         integer :: batch_count,mesh_group,mesh_count,group,mapped_faces
         integer :: capacity,used,transparent_count,object,part,side,primitive,counts(3),lower(2),upper(2),pixel_step
-        integer :: threads,bands,band,band_height,extent(2),job
+        integer :: threads,bands,band,band_height,extent(2),job,first,light_samples
+        integer(int64) :: deadline,now,rate
+        logical :: interactive,resume,slice_colors
+        logical,allocatable :: complete(:)
         integer,allocatable :: band_order(:)
         integer :: samples,last_curve,shaded
         logical :: failed,has_sections,capture,parallel,ray_work
@@ -193,9 +201,11 @@ contains
         shade_mesh=.false.
         shadows=.false.
         trace=.false.
+        interactive=present(pass).and.viewport_navigation_active(s).and..not.allocated(cache_lights%output)
+        if(present(pass))call move_alloc(pass%done,complete)
         last_anchor=0
         if(s%display%render.and.light_slots(s%document%scene%lights)>0)then
-            call prepare_view_lights(s,camera,cache_lights)
+            call prepare_view_lights(s,camera,cache_lights,interactive)
             if(cache_lights%prepared%count()>0)sources=>cache_lights%prepared
             shadows=cache_lights%prepared%receivers/=0
         end if
@@ -281,6 +291,7 @@ contains
         end if
         ! The same world index serves shadows, reflections and solid exits.
         if(allocated(cache_lights%output))trace=.true.
+        if(interactive)trace=.false.
         if(shadows.or.trace)then
             if(.not.allocated(cache_lights%shadows))allocate(cache_lights%shadows)
             call prepare_visibility(s,cache_lights%shadows,shadow_ready,cache_lights%visibility_warning, &
@@ -314,7 +325,7 @@ contains
                 mesh_light%visibility=>visibility
                 mesh_light%receiver=4
             end if
-        else
+        else if(.not.interactive)then
             if(allocated(cache_lights%shadows))deallocate(cache_lights%shadows)
         end if
         if(mapped_faces>0)call bind_visible_textures()
@@ -341,15 +352,50 @@ contains
             mesh_first(size(parts)+1)=capacity+1
         end if
         allocate(quads(capacity))
+        ! Give the event loop a turn between expensive groups. At least
+        ! one unfinished job always runs, even if preparation used the budget.
+        deadline=0
+        first=1
+        if(present(pass).and..not.s%display_cache%capturing)then
+            call system_clock(now,rate)
+            if(rate>0)deadline=now+max(1_int64,rate/merge(12,5,ray_work))
+        end if
         if(shaded>0)then
-            ! Transparent faces can be clustered together in the scene. Distribute
-            ! short runs so one worker does not shade an entire assembly.
+            ! Keep the vertex colors across packets, but rebind lighting and
+            ! texture pointers from the current scene on every paint.
             allocate(shading(shaded))
+            if(present(pass))then
+                if(allocated(pass%colors))then
+                    if(size(pass%colors)==shaded)then
+                        do group=1,shaded
+                            call move_alloc(pass%colors(group)%rgb,shading(group)%rgb)
+                        end do
+                    end if
+                    deallocate(pass%colors)
+                end if
+            end if
+            ! Translucent surfaces shade their vertices before rasterization.
+            ! A layer is allocated only after this first stage has finished.
+            slice_colors=.false.
+            if(deadline/=0.and.ray_work)slice_colors=pass%layer%isNull()
+            if(slice_colors)then
+                if(.not.allocated(complete))allocate(complete(batch_count),source=batches(:batch_count)%first==0)
+                first=findloc(complete,.false.,dim=1)
+            else if(present(pass))then
+                if(pass%layer%isNull().and.allocated(complete))deallocate(complete)
+            end if
             !$omp parallel do if(threads>1.and.grid_face_count+capacity>=parallel_face_count.and.(ray_work.or..not.light)) &
-            !$omp num_threads(threads) schedule(dynamic,32) default(none) shared(batch_count,batches,objects) reduction(+:used)
+            !$omp num_threads(threads) schedule(dynamic,1) default(none) shared(batch_count,batches,objects) &
+            !$omp shared(slice_colors,first,complete,deadline) reduction(+:used)
             do group=1,batch_count
                 associate(batch=>batches(group))
                     if(batch%first==0)cycle
+                    if(slice_colors)then
+                        if(.not.complete(group).and.group>first)then
+                            if(time_up(deadline))cycle
+                        end if
+                        complete(group)=.true.
+                    end if
                     associate(patch=>objects(batch%object))
                         if(patch%kind==3)then
                             call shade_batch(group,patch%boundary(batch%face)%points)
@@ -361,6 +407,13 @@ contains
                 end associate
             end do
             !$omp end parallel do
+            if(slice_colors)then
+                if(.not.all(complete))then
+                    call suspend_frame()
+                    return
+                end if
+                deallocate(complete)
+            end if
         end if
         mesh_group=batch_count
         if(s%mesh_shaded)then
@@ -423,7 +476,7 @@ contains
         parallel=(pixel_step==1.or.grid_face_count+used>=parallel_face_count).and. &
             (product(real(upper-lower,dp))>=parallel_raster_work.or.(.not.light.and.grid_face_count+used>=parallel_raster_work))
         if(ray_work.and.grid_face_count+used>=parallel_face_count)parallel=.true.
-        if(parallel.or.key%hdr)then
+        if(parallel.or.key%hdr.or.ray_work)then
             ! Keep the extra multisample storage local to each band, even for small HDR images.
             ! Dense geometry can occupy a small part of a fitted view. Keep
             ! enough bands for all workers even when the frame is short.
@@ -431,21 +484,68 @@ contains
             if(parallel)threads=viewport_thread_count(extent(2), &
                 merge(16,64,trace.or.shadows.or.samples>4.or.grid_face_count>=parallel_raster_work))
             band_height=min(max(1,rows_per_band*4/max(4,samples)),1+(extent(2)-1)/(2*threads))
+            ! Keep a single expensive band short enough to yield even on a
+            ! single worker. Band boundaries do not change sample positions.
+            if(ray_work.and.present(pass))then
+                light_samples=0
+                if(associated(sources))light_samples=sum(sources%items%samples)
+                band_height=min(band_height,max(1,128/max(16,light_samples)))
+            end if
             bands=1+(extent(2)-1)/band_height
-            call frame%create(extent)
+            resume=.false.
+            if(present(pass))then
+                if(allocated(complete).and..not.pass%layer%isNull())then
+                    resume=pass%rows==band_height.and.pass%step==pixel_step.and.all(pass%origin==lower).and. &
+                        all(extent==[pass%layer%width(),pass%layer%height()])
+                    if(.not.resume)call pass%layer%delete()
+                end if
+            end if
+            if(resume)then
+                call frame%create(extent,pass%layer)
+                unsupported=pass%unsupported
+            else
+                call frame%create(extent)
+                if(allocated(complete))deallocate(complete)
+                allocate(complete(bands),source=.false.)
+            end if
             if(associated(frame%pixels))then
                 if(capture)call reserve_radiance(radiance)
                 if(transparent_count>0)call index_transparent_faces()
-                if(present(stages))allocate(band_ticks(size(stages%bands),bands))
+                if(present(stages))allocate(band_ticks(size(stages%bands),bands),source=0_int64)
                 if(threads>1.and.(ray_work.or.grid_face_count>=parallel_raster_work))call order_bands()
+                first=1
+                if(resume.and.deadline/=0)then
+                    do first=1,bands
+                        band=first
+                        if(allocated(band_order))band=band_order(first)
+                        if(.not.complete(band))exit
+                    end do
+                end if
                 !$omp parallel do default(none) schedule(dynamic,1) num_threads(threads) shared(bands,band_height,extent,band_order) &
-                !$omp private(band) reduction(.or.:failed,unsupported)
-                do job=1,bands
+                !$omp shared(first,complete,deadline) private(band) reduction(.or.:failed,unsupported)
+                do job=first,bands
                     band=job
                     if(allocated(band_order))band=band_order(job)
+                    if(complete(band))cycle
+                    if(deadline/=0.and.job>first)then
+                        if(time_up(deadline))cycle
+                    end if
                     call paint_band(failed,unsupported,band,[(band-1)*band_height+1,min(band*band_height,extent(2))])
+                    complete(band)=.true.
                 end do
                 !$omp end parallel do
+                if(present(pass).and..not.failed)then
+                    if(.not.all(complete))then
+                        if(present(stages))call finish_raster()
+                        call suspend_frame()
+                        pass%layer=frame%image
+                        pass%origin=lower
+                        pass%step=pixel_step
+                        pass%rows=band_height
+                        pass%unsupported=unsupported
+                        return
+                    end if
+                end if
                 if(.not.failed)call frame%draw(painter,lower,extent,pixel_step)
             else
                 failed=.true.
@@ -464,6 +564,24 @@ contains
         cache_lights%unsupported_boundary=unsupported
         if(present(stages))call finish_raster()
     contains
+        logical function time_up(limit)
+            integer(int64),intent(in) :: limit
+            integer(int64) :: clock
+            call system_clock(clock)
+            time_up=clock>=limit
+        end function
+
+        subroutine suspend_frame()
+            integer :: i
+            if(shaded>0)then
+                allocate(pass%colors(shaded))
+                do i=1,shaded
+                    call move_alloc(shading(i)%rgb,pass%colors(i)%rgb)
+                end do
+            end if
+            call move_alloc(complete,pass%done)
+        end subroutine
+
         subroutine redisplay(cache)
             type(viewport_radiance_t),intent(inout) :: cache
             integer :: row,span(2)
@@ -1088,7 +1206,10 @@ contains
                 lighting%scene=>tracer
                 lighting%object=patch%variant
                 if((key%hdr.and.lighting%amount>0).or.associated(lighting%detail))colors%overlay=lighting
-                call shade_grid_colors(points,face_counts,lighting,colors%rgb)
+                if(allocated(colors%rgb))then
+                    if(size(colors%rgb,2)/=product(face_counts))deallocate(colors%rgb)
+                end if
+                if(.not.allocated(colors%rgb))call shade_grid_colors(points,face_counts,lighting,colors%rgb)
             end associate
         end subroutine shade_batch
 

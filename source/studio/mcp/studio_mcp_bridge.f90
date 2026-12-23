@@ -345,6 +345,9 @@ contains
                 if(require_approval)then
                     payload=read_request(fd,request_file)
                     if(queue_approval(fd,payload,rejection,diagnostic))return
+                else if(wait_for_capture(fd))then
+                    status=close_file(fd)
+                    return
                 end if
                 status=rename_child(fd,request_file,fd,running_file,0_c_int)
                 if(status==0)then
@@ -360,6 +363,36 @@ contains
             if(count>=calls_per_tick.or.session%root_fd<0)exit
         end do
     end subroutine poll_session
+
+    logical function wait_for_capture(directory) result(waiting)
+        use studio_display_refinement, only: display_refinement_pending
+        use studio_command_registry, only: commands,command_index
+        integer(c_int),intent(in) :: directory
+        type(QJsonObject) :: args
+        character(:),allocatable :: name
+        integer :: i
+
+        ! Leave a PNG request unclaimed until the normal paint loop settles.
+        ! Polling continues to check project identity, approval and cancellation.
+        waiting=.false.
+        if(workspace%surface%isNull().or.workspace%home_active)return
+        if(.not.workspace%surface%isVisible().or.workspace%window%isMinimized())return
+        if(.not.display_refinement_pending(workspace).and..not.workspace%surface%boolProperty('studioSceneNeedsPaint'))return
+        ! Inspect the envelope only. Validation and dispatch still happen
+        ! on the claimed payload, without rebuilding the schema on every tick.
+        call read_envelope(read_request(directory,request_file),name,args)
+        if(len(name)==0)return
+        select case(name)
+        case('export_file')
+            waiting=studio_exchange_suffix(args%stringValue('path'))=='.png'
+        case('execute')
+            i=command_index(args%stringValue('command'))
+            if(i>0)waiting=commands(i)%extension=='.png'
+        case default
+            waiting=.false.
+        end select
+        call args%delete()
+    end function wait_for_capture
 
     function pending_studio_mcp_approval(ticket,details,effect) result(summary)
         character(:),allocatable,intent(out),optional :: details
@@ -539,6 +572,9 @@ contains
         else if(pending%selection_dependent)then
             if(.not.selection_current())rejection='The selection changed while waiting for approval. Inspect the selection and ask again.'
         end if
+        if(len(rejection)==0)then
+            if(wait_for_capture(directory))return
+        end if
         status=rename_child(directory,request_file,directory,running_file,0_c_int)
         if(status==0)then
             call deliver_request(directory,.true.,pending%payload,rejection,denied=pending%decision==approval_denied.and..not.expired)
@@ -620,11 +656,20 @@ contains
         character(:),allocatable,intent(out) :: problem
         character(:),allocatable,intent(out) :: name
         type(QJsonObject),intent(out) :: args
+
+        problem=''
+        call read_envelope(payload,name,args)
+        if(len(name)>0)call prepare_operation(workspace,name,args,problem)
+    end subroutine decode_request
+
+    subroutine read_envelope(payload,name,args)
+        character(*),intent(in) :: payload
+        character(:),allocatable,intent(out) :: name
+        type(QJsonObject),intent(out) :: args
         type(QJsonDocument) :: document
         type(QJsonObject) :: request
 
         name=''
-        problem=''
         document=QJsonDocument_fromJson(payload)
         if(document%isObject())then
             request=document%object()
@@ -636,8 +681,7 @@ contains
             call request%delete()
         end if
         call document%delete()
-        if(len(name)>0)call prepare_operation(workspace,name,args,problem)
-    end subroutine decode_request
+    end subroutine read_envelope
 
     function read_request(directory,file) result(payload)
         integer(c_int),intent(in) :: directory
