@@ -112,7 +112,7 @@ contains
     logical function switch_enabled(s,id) result(enabled)
         use studio_interface_display,only: show_continuity,show_issues
         use studio_assistant,only: studio_assistant_is_visible
-        use studio_commands,only: geometry_edges_command,interactive_quality_command,world_grid_command,physical_knots_command, &
+        use studio_commands,only: geometry_edges_command,auto_fps_command,world_grid_command,physical_knots_command, &
             shaded_layer_command,wireframe_layer_command,control_net_layer_command,viewport_layer_base,viewport_layer_count, &
             mesh_shaded_command,geometry_display_command,meshes_display_command,render_display_command,mesh_pick_command,interface_guides_command,interface_issues_command, &
             patch_colors_command,parameter_grid_command,basis_support_command,basis_legend_command,basis_probe_command, &
@@ -123,8 +123,8 @@ contains
         select case(id)
         case(geometry_edges_command)
             enabled=s%geometry_edges
-        case(interactive_quality_command)
-            enabled=s%interactive_quality
+        case(auto_fps_command)
+            enabled=s%viewport_quality%auto_fps
         case(world_grid_command)
             enabled=s%world_grid
         case(physical_knots_command)

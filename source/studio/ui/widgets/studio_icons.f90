@@ -27,7 +27,7 @@ module studio_icons
     integer, parameter, public :: icon_camera_front=125, icon_camera_back=126, icon_camera_left=127, icon_camera_right=128
     integer, parameter, public :: icon_camera_top=129, icon_camera_bottom=130
     integer, parameter, public :: icon_bounding_face=131, icon_bounding_edge=132, icon_bounding_vertex=133, icon_generate_mesh=134
-    integer, parameter, public :: icon_scene_filter=135, icon_chevron_up=136, icon_fast_shaded=137
+    integer, parameter, public :: icon_scene_filter=135, icon_chevron_up=136, icon_auto_fps=137
     integer, parameter, public :: icon_fullscreen=138
     integer, parameter, public :: icon_face_grid=141, icon_isolate=142, icon_paste=143
     integer,parameter,public :: icon_mirror=145,icon_linear_pattern=146,icon_circular_pattern=147,icon_fillet=148,icon_chamfer=149
@@ -271,7 +271,7 @@ contains
             call solid(p,aqua)
             call p%drawRect(1,22,6,6)
             call p%drawRect(25,17,6,6)
-        case(icon_fast_shaded)
+        case(icon_auto_fps)
             call p%save()
             call p%translate(8,1)
             call p%scale(0.76_dp,0.76_dp)

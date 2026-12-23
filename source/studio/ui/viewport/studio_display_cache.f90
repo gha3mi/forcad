@@ -48,7 +48,7 @@ module studio_display_cache
 
     type :: display_view
         integer(int64) :: revisions(3)=-1_int64
-        integer :: visible_count=-1,quality=0,point_limit=0
+        integer :: visible_count=-1,point_limit=0
         logical :: mesh_interior=.false.
         real(c_double) :: tolerance=0.0_c_double
         real(c_double) :: projection(17)=0.0_c_double, clip(4)=0.0_c_double
@@ -140,7 +140,7 @@ module studio_display_cache
         type(vertex_colors),allocatable :: colors(:)
         type(projected_patch),allocatable :: objects(:)
         type(projected_mesh_part),allocatable :: meshes(:)
-        logical,allocatable :: coverage(:,:),selected(:,:)
+        logical,allocatable :: coverage(:,:)
         integer(int64) :: patch_points=0
         integer(int64) :: started=0,work(6)=0,ticks(4)=0,revisions(3)=0
         logical :: preview=.false.

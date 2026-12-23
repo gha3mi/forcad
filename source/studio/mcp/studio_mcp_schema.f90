@@ -120,18 +120,19 @@ module studio_mcp_schema
         '"pick_mode":{"type":"string","enum":["automatic","face","edge","vertex","control","multipatch"]},'// &
         '"snap":{"type":"string","enum":["off","vertex","closest","grid"]},"grid_plane":{"type":"string","enum":["XY","XZ","YZ"]},"grid_step":{"type":"number","exclusiveMinimum":0,"description":"Grid spacing in model units."},'//control_constraint//','// &
         '"domain_tool":{"type":"string","enum":["probe","select_knot","insert_knot","remove_knot","split"]},'// &
-        '"viewport_quality":{"type":"string","enum":["fast","balanced","fine","presentation","custom"]},'// &
-        '"spacing_px":{"type":"number","exclusiveMinimum":0,"description":"Base grid spacing. Individual settings select custom quality."},'// &
+        '"spacing_px":{"type":"number","exclusiveMinimum":0,"description":"Base display grid spacing in pixels."},'// &
         '"tolerance_px":{"type":"number","exclusiveMinimum":0,"description":"Display error target for adaptive refinement."},'// &
+        '"auto_fps":{"type":"boolean","description":"Adjust detail only during camera navigation."},'// &
+        '"target_fps":{"type":"number","exclusiveMinimum":0},"render_samples_per_pixel":{"type":"integer","enum":[1,2,4,8,16,32,64]},'// &
         '"samples_per_pixel":{"type":"integer","enum":[1,2,4,8,16,32,64]},"adaptive":{"type":"boolean"},'// &
-        '"display_style":{"type":"string","enum":["shaded","shaded_edges","wireframe","fast_shaded"]},"panels":{"type":"object",'// &
+        '"display_style":{"type":"string","enum":["shaded","shaded_edges","wireframe"]},"panels":{"type":"object",'// &
         '"properties":{"scene":{"type":"boolean"},"inspector":{"type":"boolean"},"parameter_space":{"type":"boolean'// &
         '"},"basis_plot":{"type":"boolean"},"assistant":{"type":"boolean"}},"required":[],'// &
         '"additionalProperties":false},"inspector":{"type":"object","properties":{"selection_probe":{"type":"boolea'// &
         'n"},"diagnostics":{"type":"boolean"}},"required":[],"additionalProperties":false},'// &
         '"display":{"type":"object","properties":{"edges":{"type":"boolean","description":"Boundary overlay in Shaded mode"},"shaded":{"type":"boolean"},"wireframe":{"type":"boolean"},'// &
         '"control_net":{"type":"boolean"},"control_points":{"type":"boolean"},"parameter_lines":{"type":"boolean"},'// &
-        '"knot_boundaries":{"type":"boolean"},"ground_grid":{"type":"boolean"},"interactive":{"type":"boolean"},'// &
+        '"knot_boundaries":{"type":"boolean"},"ground_grid":{"type":"boolean"},'// &
         '"mesh_shading":{"type":"boolean"},"geometry":{"type":"boolean"},"meshes":{"type":"boolean"},"render":{"type":"boolean"},"mesh_picking":{"type":"boolean"}},"required":[],'// &
         '"additionalProperties":false},"domain":{"type":"object","properties":{"grid":{"type":"boolean"},'// &
         '"knots":{"type":"boolean"},"elements":{"type":"boolean"},"basis_support":{"type":"boolean"},'// &

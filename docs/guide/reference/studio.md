@@ -76,8 +76,8 @@ Under **View → Presets**, choose **Controls** to show the control lattice on s
 | Continuous shaded faces | **View → Shaded** |
 | Show or hide patch boundaries | Toggle **View → Edges** in **Shaded** mode. **Wireframe** always draws the outlines and remembers your shaded edge setting. |
 | Geometry outlines | **View → Wireframe** |
-| Adjust viewport detail | **View → Quality**. Choose **Fast** for large scenes, **Balanced** for everyday work, **Fine** for smoother curves or **Presentation** for close-ups. |
-| Keep navigation responsive | Enable **Fast navigation** for a lighter preview during orbit, pan and zoom. The viewport restores the selected quality when movement stops. |
+| Adjust viewport detail | Open **View → Sampling** to set spacing, tolerance and antialiasing. |
+| Keep navigation responsive | Turn on **Auto FPS** to adjust detail during orbit, pan and zoom. Full detail returns when the camera stops. |
 | Interior mesh cells | [**Mesh → Cell layer**](../how-to/inspect-mesh-interior.html) |
 
 Use the eye beside a Scene row to toggle visibility. **View → Translucent** lets you see overlapping geometry.
@@ -305,16 +305,22 @@ Change the parameter to update every use. To edit the value directly again, choo
 
 ### Customize viewport quality
 
-On the **View** tab, click the current preset under **Quality** (for example **Balanced**). The bar below the ribbon shows the preset name beside the slider. Drag the slider or use the arrow keys to change presets. Editing a setting switches the label to **Custom** and updates the viewport. Return to **Custom** to recall your last values.
+Open **View → Sampling**. Changes take effect in the viewport. The NURBS geometry, mesh connectivity and picking stay unchanged.
 
-| Setting | Effect |
-| --- | --- |
-| **Spacing** | Target spacing in pixels for the base surface and volume display grids. Smaller values retain more detail on distant patches. |
-| **Adaptive** | Refine curved geometry as it grows on screen. Custom can refine beyond Presentation, subject to viewport size and available memory. Switch this off to use the base samples. |
-| **Tolerance** | Target screen error in pixels for adaptive refinement. Smaller values make close-ups smoother. |
-| **AA** (antialiasing) | Use 1×, 2×, 4×, 8×, 16×, 32× or 64× samples per pixel on shaded faces and meshes. Higher settings take longer to draw. |
+| Setting | Initial value | What to adjust |
+| --- | --- | --- |
+| **Spacing** | 5 px | Increase the spacing to draw fewer samples on small or distant patches. Decrease it to retain more detail. |
+| **Adaptive** | On | Refine curved areas as they grow on screen, within the available display memory. Turn it off to use only the base grid. |
+| **Tolerance** | 0.25 px | Lower the target screen error for smoother close-ups. Applies when **Adaptive** is on. |
+| **AA** | 2× | Increase samples per pixel to smooth edges while modeling or inspecting meshes. Use 1× to disable antialiasing. |
+| **Render AA** | 4× | Set antialiasing separately for **Render**. Both AA controls support powers of two from 1× to 64×. |
+| **Target** | 60 fps | Set the desired frame rate for **Auto FPS**. Larger scenes may run below this rate. |
 
-ForCAD Studio remembers these settings when launched without arguments. Command-line captures start at **Balanced**. Display settings leave the geometry, mesh cells and picking unchanged.
+For complex scenes, enable **View → Auto FPS**. Studio uses recent frame times to adjust display detail while orbiting, panning or zooming. It restores the chosen settings when movement stops. Leave **Auto FPS** off for fixed quality during navigation.
+
+The Assistant uses the same controls. For example, `set_workspace` accepts `{"spacing_px":5,"tolerance_px":0.25,"adaptive":true,"samples_per_pixel":2,"render_samples_per_pixel":4,"target_fps":60,"auto_fps":true}`. Omit any settings to keep their current values.
+
+Studio remembers these preferences when launched without arguments. Command-line captures use the initial values.
 
 While a project is open, the status bar shows viewport performance just before **Messages**. **fps** measures the frame rate during consecutive redraws. A dash means there are too few frames to measure a rate. **ms** is the time to render the last frame. **Cache** measures the memory used by the viewport image, refined display grids, HDR buffer and shadow index. Compact windows keep the value in MiB and omit the Cache label. Home hides the readout.
 

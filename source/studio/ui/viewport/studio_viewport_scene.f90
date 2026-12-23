@@ -9,8 +9,6 @@ module studio_viewport_scene
     use studio_state, only: live_patch_grid
     use studio_display_cache, only: projected_patch,cluster_width
     use studio_edit_history,only: document_undo_stamp
-    use studio_commands, only: quality_balanced,quality_fast
-    use studio_display_sampling_policy, only: quality_settings,quality_settings_t
     use studio_display_refinement, only: display_grid_current
     use studio_commands, only: parameter_lines_layer
     use, intrinsic :: iso_fortran_env,only: int64
@@ -103,7 +101,7 @@ contains
         end do
     end subroutine
 
-    subroutine project_scene(s,camera,objects,preview,clip,display,highlights,covered,source_selected,snap_targets,projected_points,indexed)
+    subroutine project_scene(s,camera,objects,preview,clip,display,highlights,covered,snap_targets,projected_points,indexed)
         type(studio_t), intent(in) :: s
         type(viewport_camera), intent(in) :: camera
         type(projected_patch), allocatable, intent(out) :: objects(:)
@@ -112,14 +110,12 @@ contains
         logical,intent(in),optional :: display,highlights,snap_targets,indexed
         integer(int64),intent(out),optional :: projected_points
         logical,intent(in),optional :: covered(:,:)
-        logical,allocatable,intent(out),optional :: source_selected(:,:)
         integer,allocatable :: targets(:,:),edit_slots(:)
         real(dp),allocatable :: screen_spans(:)
         type(patch_display_selection),allocatable :: selection(:,:)
         integer(int64) :: point_count
         integer :: kind,variant,n,side,i,threads
         real(dp) :: bounds(4),span,spacing
-        type(quality_settings_t) :: options
         logical :: moving,refined,preview_active,rendering,mark_selection,light
 
         logical :: snapping,edited
@@ -134,11 +130,10 @@ contains
         if(present(display))rendering=display
         mark_selection=.true.
         if(present(highlights))mark_selection=highlights
-        light=rendering.and.(viewport_preview_raster(s).or.(s%viewport_style==viewport_wireframe.and.s%viewport_quality<=quality_balanced))
-        options=quality_settings(merge(quality_fast,s%viewport_quality,light),s%custom_quality)
-        spacing=options%spacing
-        if(present(covered).or.present(source_selected))call build_patch_selection(s,selection)
-        if(present(source_selected))source_selected=selection%patch.or.selection%member
+        light=rendering.and.viewport_preview_raster(s)
+        spacing=s%viewport_quality%spacing
+        if(light)spacing=min(spacing,huge(spacing)/4)*s%navigation_scale
+        if(present(covered))call build_patch_selection(s,selection)
         edit_kind=0
         if(rendering.and.s%display%geometry)then
             if(allocated(s%deformation%draft))then

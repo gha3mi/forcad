@@ -36,7 +36,6 @@ module studio_viewport_geometry
     real(dp),parameter :: hover_ink(3)=[196.0_dp,230.0_dp,244.0_dp]
     real(dp),parameter :: mesh_ink(3)=[205.0_dp,164.0_dp,103.0_dp]
     integer,parameter :: shared_mesh_opacity(*)=[180,233,249,253]
-    integer,parameter :: dense_preview_patches=1024
     integer,parameter :: parallel_face_count=256,parallel_raster_work=150000,rows_per_band=32
 
     type :: shared_placement
@@ -109,7 +108,7 @@ contains
                 if(lights%items(i)%name=='')cycle
                 k=k+1
                 source=world_light(lights%items(i),s%document%frames)
-                ! Preserve the light itself during Fast Navigation. Core already
+                ! Preserve the light itself during navigation. Core already
                 ! integrates finite emitters cheaply when shadows are disabled.
                 if(interactive)source%shadows=.false.
                 if(.not.changed)changed=.not.same_source(source,cache%inputs(k))
@@ -140,7 +139,7 @@ contains
         end associate
     end function
 
-    subroutine paint_viewport_geometry(painter,s,camera,objects,parts,width,height,mesh_coverage,navigating, &
+    subroutine paint_viewport_geometry(painter,s,camera,objects,parts,width,height,mesh_coverage, &
             display_quads,stages,radiance,lights,pass)
         type(viewport_pass),optional,intent(inout) :: pass
         type(viewport_light_cache),optional,target,intent(inout) :: lights
@@ -160,7 +159,6 @@ contains
         type(projected_mesh_part),intent(in) :: parts(:)
         integer,intent(in) :: width,height
         logical,intent(in),optional :: mesh_coverage(:,:)
-        logical,intent(in),optional :: navigating
         integer(int64),intent(out) :: display_quads
         type(viewport_image_t) :: frame
         type(raster_light) :: key
@@ -192,8 +190,8 @@ contains
         integer,allocatable :: band_order(:),band_start(:),band_faces(:)
         integer :: samples,last_curve,shaded
         logical :: failed,has_sections,capture,parallel,ray_work
-        real(dp) :: bias,mesh_spacing,patch_y(2,size(objects))
-        logical :: cad_fill(size(objects)),wireframe,overview,light,motion,translucent_faces
+        real(dp) :: bias,patch_y(2,size(objects))
+        logical :: cad_fill(size(objects)),wireframe,light,translucent_faces
         logical,allocatable :: selected_mesh(:)
         logical,allocatable :: coverage(:,:)
 
@@ -217,13 +215,11 @@ contains
         end if
         display_quads=0_int64
         if(size(objects)+size(parts)==0)return
-        motion=.false.
-        if(present(navigating))motion=navigating
         key=raster_light()
         if(s%display%render)key=s%document%scene%light
         capture=.false.
         if(present(radiance))then
-            capture=key%hdr.and..not.motion.and.s%viewport_style/=viewport_wireframe
+            capture=key%hdr.and.s%viewport_style/=viewport_wireframe
             if(capture.and.radiance%valid)then
                 call redisplay(radiance)
                 if(radiance%reused)return
@@ -262,7 +258,6 @@ contains
         ! Project the world-space source once. Opaque bands and transparent faces share this snapshot.
         if(key%point)key%position=project_vertex(camera,key%position)
         light=viewport_preview_raster(s)
-        mesh_spacing=merge(9.0_dp,4.0_dp,motion)
         if(any(objects%kind==2))call index_smooth_joins(s,smooth_edges)
         allocate(batches(6*count(cad_fill.and.objects%kind==3)+count(cad_fill.and.objects%kind==2)+size(parts)))
         grid_face_count=0
@@ -428,22 +423,19 @@ contains
                 selected_mesh(part)=mesh_in_selection(s,part)
             end do
             !$omp parallel do if(threads>1.and.capacity>=parallel_face_count) num_threads(threads) schedule(guided) &
-            !$omp default(none) shared(parts,quads,mesh_first,edges,batches,mesh_group,mesh_bounds,camera,s,selected_mesh,selection,motion,light,mesh_spacing,width,height) &
-            !$omp private(overview,mesh_count,group) reduction(+:used)
+            !$omp default(none) shared(parts,quads,mesh_first,edges,batches,mesh_group,mesh_bounds,camera,s,selected_mesh,selection,width,height) &
+            !$omp private(mesh_count,group) reduction(+:used)
             do part=1,size(parts)
                 group=mesh_group+part
                 batches(group)=face_batch(mesh_first(part),mesh_first(part)-1,mesh_bounds(part)%lower(2),mesh_bounds(part)%upper(2))
                 if(mesh_first(part)==mesh_first(part+1))cycle
                 mesh_count=0
                 associate(piece=>parts(part))
-                    overview=light.and.(motion.or.s%mesh_view/=mesh_lattice).and. &
-                        .not.allocated(selection(part)%selected).and. &
-                        .not.all(s%canvas_gesture%viewport_mesh_hover(:2)==[piece%mesh,piece%part])
                     call add_mesh_faces(camera,quads(mesh_first(part):mesh_first(part+1)-1),mesh_count,s,piece,part, &
-                        selected_mesh(piece%mesh),overview,mesh_spacing,[width,height], &
+                        selected_mesh(piece%mesh),[width,height], &
                         [mesh_bounds(part)%lower,mesh_bounds(part)%upper])
                     batches(group)%last=mesh_first(part)+mesh_count-1
-                    if(mesh_count>0.and..not.(motion.or.light.or.allocated(selection(part)%selected)))then
+                    if(mesh_count>0.and..not.allocated(selection(part)%selected))then
                         if(.not.all(s%canvas_gesture%viewport_mesh_hover(:2)==[piece%mesh,piece%part]))then
                             call index_mesh_edges(piece,quads(mesh_first(part):batches(group)%last),edges(part))
                         end if
@@ -457,10 +449,6 @@ contains
 
         display_quads=grid_face_count+used
         pixel_step=viewport_raster_step(s,upper-lower)
-        if(pixel_step==1.and.s%interactive_quality.and..not.motion.and.viewport_navigation_active(s))then
-            if(count(cad_fill.and.objects%kind>1)>=dense_preview_patches)pixel_step=2
-        end if
-        if(motion)pixel_step=pixel_step+1
         samples=viewport_sample_count(s)
         has_sections=any([(allocated(parts(part)%section_faces),part=1,size(parts))])
         extent=1+(upper-lower-1)/pixel_step
@@ -935,12 +923,8 @@ contains
             integer,optional,intent(in) :: rows(2)
             integer :: index,dim,strides(3)
             real(dp) :: ink(3),thickness,offset
-            logical :: highlighted
 
             associate(piece=>parts(part))
-                highlighted=allocated(selection(part)%selected).or. &
-                    all(s%canvas_gesture%viewport_mesh_hover(:2)==[piece%mesh,piece%part])
-                if(motion.and..not.(highlighted.or.piece%overlay))return
                 if(allocated(edges(part)%uses))then
                     dim=s%document%meshes(piece%mesh)%kind
                     strides=[1,piece%counts(1),product(piece%counts(:2))]
@@ -1380,12 +1364,8 @@ contains
             associate(piece=>parts(quad%mesh_part))
                 picked=cell_selected(quad%mesh_part,quad%mesh_cell)
                 hovered=all(s%canvas_gesture%viewport_mesh_hover==[piece%mesh,piece%part,quad%mesh_cell])
-                if(motion.and..not.(picked.or.hovered.or.piece%overlay))return
                 points=piece%points(:,quad%vertices)
             end associate
-            if(light.and..not.(hovered.or.picked).and.quad%mesh_cell>0)then
-                if(maxval(maxval(points(:2,:),dim=2)-minval(points(:2,:),dim=2))<=3.0_dp*pixel_step)return
-            end if
             call mesh_edge_style(parts(quad%mesh_part),line_rgb,thickness,offset)
             if(hovered)then
                 line_rgb=hover_ink

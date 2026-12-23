@@ -2,7 +2,7 @@ module studio_workspace_preferences
     use studio_commands, only: workspace_panels
     use studio_preferences, only: workspace_preferences_t, read_preferences, write_preferences
     use studio_single_patch, only: active_patch_id, set_active_patch
-    use studio_state, only: studio_t
+    use studio_state, only: studio_t, dp
     implicit none(type, external)
     private
     public :: restore_preferences, save_preferences, apply_viewport_preferences
@@ -14,8 +14,7 @@ contains
         workspace%viewport_style=values%viewport_style
         workspace%geometry_edges=values%geometry_edges
         workspace%viewport_quality=values%viewport_quality
-        workspace%custom_quality=values%custom_quality
-        workspace%interactive_quality=values%interactive_quality
+        workspace%navigation_scale=1.0_dp
     end subroutine apply_viewport_preferences
 
     subroutine restore_preferences(workspace,file_name,restored)
@@ -118,7 +117,5 @@ contains
         values%viewport_style=workspace%viewport_style
         values%geometry_edges=workspace%geometry_edges
         values%viewport_quality=workspace%viewport_quality
-        values%custom_quality=workspace%custom_quality
-        values%interactive_quality=workspace%interactive_quality
     end function workspace_settings
 end module studio_workspace_preferences

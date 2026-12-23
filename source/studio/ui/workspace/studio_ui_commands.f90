@@ -834,13 +834,9 @@ contains
             call sync_controls(s)
             if(s%viewport_style==viewport_shaded)call s%surface%update()
             return
-        case(shaded_display_command,shaded_edges_display_command,wireframe_display_command,fast_shaded_display_command)
+        case(shaded_display_command,shaded_edges_display_command,wireframe_display_command)
             s%viewport_style=merge(viewport_wireframe,viewport_shaded,command==wireframe_display_command)
             if(command==shaded_edges_display_command)s%geometry_edges=.true.
-            if(command==fast_shaded_display_command)then
-                s%geometry_edges=.false.
-                call set_viewport_quality(s,quality_fast)
-            end if
             if(s%viewport_style/=viewport_wireframe)s%layers(1)=.true.
             call sync_controls(s)
             call s%status%showMessage('3D display · '//trim(viewport_style_names(s%viewport_style)),2500)
@@ -857,14 +853,8 @@ contains
             call sync_controls(s)
             call s%surface%update()
             return
-        case(interactive_quality_command)
-            call set_interactive_quality(s,.not.s%interactive_quality)
-            call sync_quality_controls(s)
-            if(s%interactive_quality)then
-                call s%status%showMessage('Reduced navigation detail enabled',2500)
-            else
-                call s%status%showMessage('Using selected quality during navigation',2500)
-            end if
+        case(auto_fps_command)
+            call toggle_auto_fps(s)
             return
         case(world_grid_command)
             s%world_grid=.not.s%world_grid

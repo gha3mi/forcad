@@ -9,9 +9,10 @@ program studio_benchmark
     use forcad_texture, only: max_ray_depth
     use forcad_lights, only: max_area_samples
     use studio_state, only: studio_t,dp,initialize_state,scene_patch_drawn
-    use studio_presentation_text, only: studio_version,integer_text
+    use studio_presentation_text, only: studio_version,integer_text,number_text
     use studio_ui, only: build_ui,load_project_workspace,has_visible_meshes
-    use studio_commands, only: quality_presentation,viewport_shaded
+    use studio_commands, only: viewport_shaded
+    use studio_display_sampling_policy, only: quality_settings_t
     use studio_viewport_camera, only: viewport_sample_count,viewport_raster_step,zoom_live_viewport, &
         sync_viewport_orientation,set_viewport_lens
     use studio_viewport_scene, only: pick_scene_patch
@@ -32,6 +33,8 @@ program studio_benchmark
 
     integer,parameter :: frames=9,columns=9,rows=6
     type(studio_t),target :: scene
+    type(quality_settings_t) :: quality
+    integer :: still_samples
     type(QApplication) :: app
     type(QTemporaryDir) :: directory
     character(:),allocatable :: project,project_name,filter,csv,capture,error,csv_prefix,csv_suffix,stages
@@ -76,8 +79,8 @@ program studio_benchmark
     end if
     scene%display%render=render.or.hdr.or.sky.or.len(panorama)>0.or.projection>=0.or.len(light)>0.or. &
         source_count>0.or.reflection+transmission>0
-    scene%interactive_quality=.false.
-    scene%viewport_quality=quality_presentation
+    scene%viewport_quality=quality
+    still_samples=viewport_sample_count(scene)
     scene%viewport_style=viewport_shaded
     scene%geometry_edges=.true.
     call settle()
@@ -91,7 +94,10 @@ program studio_benchmark
     camera=[scene%yaw,scene%pitch,scene%zoom,scene%pan_x,scene%pan_y]
     call describe_project()
     call open_outputs()
-    print '(a)',compiler_version(),'Presentation, Fast Navigation off, OMP_NUM_THREADS='//trim(threads)
+    print '(a)',compiler_version(),'OMP_NUM_THREADS='//trim(threads)
+    print '(a)', 'Spacing '//number_text(quality%spacing)//' px, tolerance '//number_text(quality%tolerance)// &
+        ' px, samples/pixel '//integer_text(still_samples)//', adaptive '//trim(merge('on ','off',quality%adaptive))
+    if(quality%auto_fps)print '(a)','Auto FPS target '//number_text(quality%target_fps)
     print '(a,i0,a,i0,a,i0,a,i0)', 'Viewport ',width,' x ',height,'   Visible patches ',sum(patches),'   Repeats ',repeats
     print '(2a,3(a,i0))','Project ',project_name,'   Curves ',patches(1),'   Surfaces ',patches(2),'   Volumes ',patches(3)
     print '(a)', 'View     Action     Frames   Median ms      P95 ms          FPS'
@@ -152,6 +158,7 @@ contains
             if(key=='--help')then
                 print '(a)', 'studio_benchmark [--project FILE] [--case all|fit|close] [--repeat N]', &
                     '                 [--csv NEW_FILE] [--stages NEW_FILE] [--capture NEW_DIRECTORY] [--render] [--meshes|--meshes-only]', &
+                    '                 [--spacing PX] [--tolerance PX] [--aa 1|2|4|8|16|32|64] [--no-adaptive] [--auto-fps FPS]', &
                     '                 [--texture uv|planar|cylindrical|spherical|box|triplanar|uvw]', &
                     '                 [--detail] [--field] [--patch-local] [--light camera|point] [--lights N] [--hdr] [--perspective]', &
                     '                 [--reflection 1..100] [--transmission 1..100] [--closed] [--ray-depth 1..8]', &
@@ -161,11 +168,21 @@ contains
                     'Stage CSV reports wall times and separate band_* totals summed across concurrent workers.'
                 stop
             end if
+            if(key=='--no-adaptive')then
+                quality%adaptive=.false.
+                i=i+1
+                cycle
+            end if
             if(key=='--shadows'.or.key=='--sky'.or.key=='--detail'.or.key=='--closed')then
                 if(key=='--closed')closed=.true.
                 if(key=='--detail')detail=.true.
                 if(key=='--sky')sky=.true.
-                if(key=='--shadows')shadows=.true.
+                if(key=='--no-adaptive')then
+                quality%adaptive=.false.
+                i=i+1
+                cycle
+            end if
+            if(key=='--shadows')shadows=.true.
                 i=i+1
                 cycle
             end if
@@ -181,6 +198,22 @@ contains
             value=argument(i+1)
             if(len(value)==0.or.index(value,'--')==1)error stop 'Missing option value'
             select case(key)
+            case('--spacing','--tolerance','--auto-fps','--aa')
+                if(verify(value,'0123456789.eE+-')/=0)error stop 'Expected a numeric quality setting'
+                select case(key)
+                case('--spacing')
+                    read(value,*,iostat=io)quality%spacing
+                case('--tolerance')
+                    read(value,*,iostat=io)quality%tolerance
+                case('--auto-fps')
+                    read(value,*,iostat=io)quality%target_fps
+                    quality%auto_fps=.true.
+                case default ! --aa
+                    read(value,*,iostat=io)quality%samples
+                    if(io==0)quality%render_samples=quality%samples
+                end select
+                if(io/=0)error stop 'Invalid numeric quality setting'
+                if(.not.quality%valid())error stop 'Invalid quality setting (see --help)'
             case('--reflection','--transmission','--ray-depth')
                 if(verify(value,'0123456789')/=0)error stop 'Expected an integer optical setting'
                 read(value,*,iostat=io)n
@@ -470,7 +503,8 @@ contains
         csv_suffix=','//quoted(compiler_options())//','//quoted(studio_version)//','//quoted(project_name)//','
         write(unit,'(a)')'compiler,omp_num_threads,width,height,view,action,rep,frame,elapsed_ms,render_ms,peak_mib,'// &
             'options,studio_version,project,visible_curves,visible_surfaces,visible_volumes,'// &
-            'mesh_visible,repeats,frames_per_action,samples_per_pixel,start_scale,projected_points,display_quads'
+            'mesh_visible,repeats,frames_per_action,samples_per_pixel,start_scale,projected_points,display_quads,'// &
+            'spacing_px,tolerance_px,adaptive,target_fps,frame_samples_per_pixel,pixel_step'
     end subroutine open_outputs
 
     function quoted(text) result(field)
@@ -520,6 +554,7 @@ contains
                 end do
                 if(action==1)call mouse(QEvent_MouseButtonRelease,x,y,Qt_RightButton,Qt_NoButton)
                 call settle()
+                if(rep==0.and.len(capture)>0)call save_frame(view,'rest-'//trim(actions(action)),1)
             end do
             call sample_picks(picks)
             if(rep==0)then
@@ -545,11 +580,14 @@ contains
             call QApplication_processEvents()
             call system_clock(now)
             if(now-start>300*rate)call fail('Timed out waiting for viewport refinement')
-            if(now-start>=rate/2.and..not.display_refinement_pending(scene).and. &
+            if(now-start>=rate/2.and..not.display_refinement_pending(scene).and..not.scene%viewport_frame_is_preview.and. &
                 .not.scene%surface%boolProperty('studioSceneNeedsPaint'))exit
             call QThread_msleep(5)
         end do
         if(scene%viewport_frame%isNull())call fail('No viewport frame')
+        if(viewport_sample_count(scene)/=still_samples.or.viewport_raster_step(scene,[width,height])/=1)then
+            call fail('Viewport did not restore full detail')
+        end if
         if(sky.or.len(panorama)>0)then
             if(.not.allocated(scene%display_cache%lights))call fail('No environment lighting')
             associate(cache=>scene%display_cache%lights)
@@ -612,8 +650,8 @@ contains
             call QThread_msleep(1)
         end do
         ms=1000.0_dp*real(now-start,dp)/rate
-        if(scene%viewport_quality/=quality_presentation.or.scene%interactive_quality.or.scene%viewport_frame_is_preview.or. &
-            viewport_sample_count(scene)/=4.or.viewport_raster_step(scene,[width,height])/=1)then
+        if(.not.quality%auto_fps.and.(scene%viewport_frame_is_preview.or. &
+            scene%frame_workload%samples/=still_samples.or.scene%frame_workload%pixel_step/=1))then
             call fail('Viewport quality changed')
         end if
     end subroutine measure_frame
@@ -671,10 +709,12 @@ contains
         integer,intent(in) :: rep,i
         real(dp),intent(in) :: ms
 
-        write(unit,'(a,2(i0,","),a,2(i0,","),2(f0.6,","),f0.3,a,7(i0,","),f0.6,2(",",i0))')csv_prefix,width,height,view//','//action//',', &
+        write(unit,'(a,2(i0,","),a,2(i0,","),2(f0.6,","),f0.3,a,7(i0,","),f0.6,2(",",i0),6(",",g0))')csv_prefix,width,height,view//','//action//',', &
             rep,i,ms,scene%canvas_gesture%frame_time_ms,real(benchmark_peak_bytes(),dp)/1048576,csv_suffix, &
-            patches,merge(1,0,mesh_visible),repeats,frames,viewport_sample_count(scene),start_scale, &
-            scene%frame_workload%projected_points,scene%frame_workload%display_quads
+            patches,merge(1,0,mesh_visible),repeats,frames,still_samples,start_scale, &
+            scene%frame_workload%projected_points,scene%frame_workload%display_quads, &
+            quality%spacing,quality%tolerance,merge(1,0,quality%adaptive),merge(quality%target_fps,0.0_dp,quality%auto_fps), &
+            scene%frame_workload%samples,scene%frame_workload%pixel_step
     end subroutine record
 
     subroutine record_stages(view,action,rep,i,ms)

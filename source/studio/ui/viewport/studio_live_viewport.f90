@@ -21,7 +21,7 @@ module studio_live_viewport
     use qt, only: QLinearGradient,QPainter_TextAntialiasing,QPainter_SmoothPixmapTransform, &
         QColor, QFont, QImage, QPainter, QPainterPath, QPen, QPainter_Antialiasing, Qt_AlignCenter, Qt_DashLine, Qt_DotLine, &
         Qt_NoPen, Qt_SolidLine
-    use studio_state, only: studio_t, dp,mesh_layer,mesh_lattice,viewport_wireframe,viewport_workload_t,viewport_stages_t,viewport_radiance_t
+    use studio_state, only: studio_t, dp,mesh_layer,viewport_wireframe,viewport_workload_t,viewport_stages_t,viewport_radiance_t
     use studio_construction_draft, only: draft_outline
     use studio_edit_history, only: document_undo_stamp
     use studio_commands, only: parameter_lines_layer
@@ -186,8 +186,8 @@ contains
         real(dp), allocatable :: slice(:,:)
         integer(int64) :: patch_points,display_quads,start,split,finish
         integer :: counts(3), dimension, object, side,opacity
-        logical,allocatable :: show_guides(:),mesh_coverage(:,:),mesh_sources_selected(:,:)
-        logical :: active_visible,preview,navigating,empty,resume
+        logical,allocatable :: show_guides(:),mesh_coverage(:,:)
+        logical :: active_visible,preview,empty,resume
 
         if(present(frame_camera))frame_camera=0.0_dp
         if(.not.prepare_camera(s,camera,empty))then
@@ -226,9 +226,7 @@ contains
             call move_alloc(pass%objects,objects)
             call move_alloc(pass%meshes,mesh_parts)
             call move_alloc(pass%coverage,mesh_coverage)
-            call move_alloc(pass%selected,mesh_sources_selected)
             patch_points=pass%patch_points
-            navigating=dense_mesh_navigation(s,mesh_parts)
             if(present(stages))split=start
         else
             call project_visible_meshes(s,camera,preview,mesh_parts,clip=[0.0_dp,0.0_dp,width,height],display=indexed)
@@ -240,13 +238,12 @@ contains
                     end associate
                 end do
             end if
-            navigating=dense_mesh_navigation(s,mesh_parts)
             call mesh_covered_patches(s,mesh_coverage)
             if(present(stages))call system_clock(split)
-            if((navigating.or.s%viewport_style/=viewport_wireframe).and.s%selected_multipatch==0.and. &
+            if(s%viewport_style/=viewport_wireframe.and.s%selected_multipatch==0.and. &
                 .not.(s%physical_knots.or.s%layers(2)).and.any(mesh_coverage))then
                 call project_scene(s,camera,objects,preview,clip=[0.0_dp,0.0_dp,width,height],display=.true., &
-                    covered=mesh_coverage,source_selected=mesh_sources_selected,projected_points=patch_points,indexed=indexed)
+                    covered=mesh_coverage,projected_points=patch_points,indexed=indexed)
             else
                 call project_scene(s,camera,objects,preview,clip=[0.0_dp,0.0_dp,width,height],display=.true.,projected_points=patch_points,indexed=indexed)
             end if
@@ -299,16 +296,15 @@ contains
         if(s%viewport_style==viewport_wireframe.or.viewport_sample_count(s)==1)then
             call painter%setRenderHint(QPainter_Antialiasing,.false.)
         end if
-        if(s%mesh_view==mesh_layer)call paint_mesh_layer_guides(camera,painter,s,mesh_parts,navigating=navigating)
+        if(s%mesh_view==mesh_layer)call paint_mesh_layer_guides(camera,painter,s,mesh_parts)
         if(present(stages))call system_clock(start)
-        call paint_viewport_geometry(painter,s,camera,objects,mesh_parts,nint(width),nint(height),mesh_coverage,navigating, &
+        call paint_viewport_geometry(painter,s,camera,objects,mesh_parts,nint(width),nint(height),mesh_coverage, &
             display_quads,stages,radiance,cache,pass)
         if(present(pass))then
             if(allocated(pass%done))then
                 call move_alloc(objects,pass%objects)
                 call move_alloc(mesh_parts,pass%meshes)
                 call move_alloc(mesh_coverage,pass%coverage)
-                call move_alloc(mesh_sources_selected,pass%selected)
                 pass%patch_points=patch_points
                 if(present(stages))then
                     call system_clock(split)
@@ -331,7 +327,7 @@ contains
             if(show_guides(object))call paint_scene_lines(camera,painter,s,objects(object))
         end do
         if(s%physical_knots.and.s%display%geometry)call paint_physical_knot_grid(painter,s,camera,objects,preview,show_guides)
-        call paint_mesh_details(camera,painter,s,mesh_parts,navigating=navigating,source_selected=mesh_sources_selected)
+        call paint_mesh_details(camera,painter,s,mesh_parts)
         if(s%display%geometry.and.s%selected_multipatch>0)call paint_interfaces(camera,painter,s,objects,show_guides,paths)
         if(allocated(s%refinement_preview_patches))call paint_refinement_preview(camera,painter,s,objects,show_guides)
         call painter%restore()
@@ -1028,38 +1024,6 @@ contains
             call marker_painter%end()
         end subroutine render_marker
     end subroutine paint_control_points
-
-    logical function dense_mesh_navigation(s,parts) result(active)
-        type(studio_t),intent(in) :: s
-        type(projected_mesh_part),intent(in) :: parts(:)
-        real(dp),parameter :: preview_face_budget=8192.0_dp
-        real(dp) :: span(3),faces
-        integer :: i
-
-        active=.false.
-        if(size(parts)==0)return
-        if(.not.viewport_navigation_active(s))return
-        faces=0.0_dp
-        do i=1,size(parts)
-            associate(part=>parts(i))
-                span=real(part%upper-part%lower,dp)
-                select case(s%document%meshes(part%mesh)%kind)
-                case(1)
-                    faces=faces+span(1)
-                case(2)
-                    faces=faces+span(1)*span(2)
-                case(3)
-                    faces=faces+2.0_dp*(span(1)*span(2)+(span(1)+span(2))*span(3))
-                    if(s%mesh_view==mesh_lattice)faces=faces+product(span+1.0_dp)
-                case default
-                    continue
-                end select
-            end associate
-            if(faces<preview_face_budget)cycle
-            active=.true.
-            return
-        end do
-    end function dense_mesh_navigation
 
     subroutine paint_ground_grid(painter,s,camera,width)
         use forcad, only: plane_axes

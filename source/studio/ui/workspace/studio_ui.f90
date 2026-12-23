@@ -5,7 +5,7 @@ module studio_ui
     use studio_project_widgets, only: build_project_home, choose_iges_unit, sync_home_density
     use studio_theme, only: apply_studio_theme, studio_tooltip, studio_command_tooltip
     use studio_status_hints, only: set_status_hint,watch_status_hint
-    use studio_quality_controls, only: set_viewport_quality,sync_quality_controls
+    use studio_quality_controls, only: toggle_auto_fps,sync_quality_controls
     use studio_ribbon, only: build_ribbon, &
         parameter_directions,camera_commands,camera_names
     use, intrinsic :: iso_c_binding, only: c_associated
@@ -64,7 +64,7 @@ module studio_ui
     use studio_measure_dialog, only: show_geometry_measure
     use studio_commands, only: measure_geometry_command, extract_section_command, extract_face_command, &
         geometry_edges_command,viewport_wireframe,viewport_style_names, &
-        shaded_display_command,shaded_edges_display_command,fast_shaded_display_command,quality_fast,viewport_shaded,control_structure_command
+        shaded_display_command,shaded_edges_display_command,viewport_shaded,control_structure_command
     use studio_state, only: mesh_presentation_names
     use studio_commands, only: parameter_lines_layer, viewport_layer_count, default_viewport_layers, display_layer_presets
     use studio_commands, only: close_panel_command_base, toggle_panel_command_base, workspace_panels, shaded_layer_command, wireframe_layer_command, control_net_layer_command, &
@@ -77,7 +77,7 @@ module studio_ui
         fit_selection_command, inspect_patch_command, toggle_patch_inspection_command, viewport_layer_base, basis_legend_command, &
         basis_probe_command, world_grid_command, fit_around_panels_command, domain_details_command, &
         domain_reset_command, domain_probe_command, basis_functions_command, basis_derivative_command, &
-        domain_zoom_out_command, domain_zoom_in_command, apply_interval_command, refine_command, interactive_quality_command, &
+        domain_zoom_out_command, domain_zoom_in_command, apply_interval_command, refine_command, auto_fps_command, &
         domain_select_command, domain_insert_command, domain_remove_command,domain_split_command, translate_geometry_command, &
         affine_geometry_command, transform_exact_base, transform_apply_command, transform_done_command, &
         primitive_command, construction_command, project_duplicate_command, project_rename_command, &
@@ -122,7 +122,7 @@ module studio_ui
     use studio_forcad, only: primitive_names
     use studio_construction, only: construction_names
     use studio_parameter_editor, only: edit_single_patch_knot_values, parse_parameter_number, number_text, parameter_number_pattern
-    use studio_viewport_camera, only: fit_workspace_selection,set_interactive_quality,set_viewport_orientation
+    use studio_viewport_camera, only: fit_workspace_selection,set_viewport_orientation
     use studio_knot_interaction, only: connect_knot_interactions
     use studio_live_viewport, only: zoom_live_viewport, frame_workspace_scene, &
         fit_around_panels, fit_framed_scene_in_clear_area, workspace_view_bounds, workspace_view_hit, &

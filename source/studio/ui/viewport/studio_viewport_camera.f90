@@ -7,8 +7,6 @@ module studio_viewport_camera
     use studio_icons, only: line_icon,camera_icons,icon_orbit
     use studio_status_hints, only: set_status_hint
     use studio_state, only: studio_t, dp, studio_mesh_count, mesh_layer, mesh_lattice, scene_patch_drawn, scene_mesh_drawn
-    use studio_commands, only: quality_fast
-    use studio_display_sampling_policy, only: quality_settings,quality_settings_t
     use studio_selection, only: selection_target_t, selection_patch, selection_assembly, selection_control, selection_mesh
     use studio_workspace_selection, only: selection_mesh_records
     use studio_scene, only: scene_yaw, scene_pitch,view_basis, frame_studio_scene, studio_scene_control_position
@@ -24,7 +22,7 @@ module studio_viewport_camera
     public :: camera_projection,world_camera_angles,viewport_orientation,grid_plane_names,camera_keys
     public :: set_grid_plane,set_camera_reference
     public :: camera_names, camera_icons, set_viewport_orientation, sync_viewport_orientation,look_normal_to_frame
-    public :: connect_viewport_zoom_quality,set_interactive_quality,viewport_zoom_active,viewport_sample_count,viewport_raster_step
+    public :: connect_viewport_zoom_quality,viewport_zoom_active,viewport_sample_count,viewport_raster_step
     public :: settle_camera_frame,camera_drag_active
     public :: viewport_thread_count,project_vertices,project_mesh_vertices
     public :: project_viewport_box,viewport_clip_intersects,viewport_preview_raster,viewport_navigation_active
@@ -39,7 +37,7 @@ module studio_viewport_camera
         'Isometric view','Front view','Back view','Left view','Right view','Top view','Bottom view']
     character(2),parameter :: grid_plane_names(3)=['XY','XZ','YZ']
     character(9),parameter :: camera_keys(7)=[character(9)::'isometric','front','back','left','right','top','bottom']
-    integer, parameter :: zoom_quality_idle_ms=200, interactive_raster_area=300000
+    integer, parameter :: zoom_quality_idle_ms=200
 
     public :: gizmo_screen_axes,screen_drag_offset
     real(dp),parameter,public :: min_axis_projection=0.18_dp
@@ -785,7 +783,7 @@ contains
         type is(studio_t)
             ! A slow paint can consume the entire idle interval. Give queued wheel
             ! events one short turn before launching the full-detail redraw.
-            if(s%viewport_frame_is_preview.and.s%interactive_quality.and. &
+            if(s%viewport_frame_is_preview.and.s%viewport_quality%auto_fps.and. &
                s%canvas_gesture%frame_time_ms>=zoom_quality_idle_ms)then
                 if(s%zoom_quality_timer%interval()==zoom_quality_idle_ms)then
                     call s%zoom_quality_timer%start(zoom_quality_idle_ms/4)
@@ -806,14 +804,6 @@ contains
         end if
     end subroutine settle_camera_frame
 
-    subroutine set_interactive_quality(s,enabled)
-        type(studio_t),intent(inout) :: s
-        logical,intent(in) :: enabled
-
-        s%interactive_quality=enabled
-        call s%surface%update()
-    end subroutine set_interactive_quality
-
     logical function viewport_zoom_active(s) result(active)
         type(studio_t),intent(in) :: s
 
@@ -823,11 +813,9 @@ contains
 
     integer function viewport_sample_count(s) result(samples)
         type(studio_t),intent(in) :: s
-        type(quality_settings_t) :: options
 
-        options=quality_settings(s%viewport_quality,s%custom_quality)
-        samples=options%samples
-        if(viewport_navigation_active(s).or.(s%interactive_quality.and.s%control_dragging))samples=1
+        samples=merge(s%viewport_quality%render_samples,s%viewport_quality%samples,s%display%render)
+        if(viewport_preview_raster(s))samples=1
     end function viewport_sample_count
 
     integer function viewport_thread_count(work,grain) result(threads)
@@ -860,19 +848,19 @@ contains
         integer,intent(in) :: extent(2)
 
         step=1
-        if(product(real(extent,dp))<=interactive_raster_area)return
-        if(viewport_preview_raster(s))step=2
+        if(viewport_navigation_active(s))step=max(1,min(minval(extent),nint(s%navigation_scale)))
     end function viewport_raster_step
 
     logical function viewport_preview_raster(s) result(preview)
         type(studio_t),intent(in) :: s
 
-        preview=s%viewport_quality==quality_fast.or.viewport_navigation_active(s)
+        preview=viewport_navigation_active(s).and.(s%navigation_scale>1.0_dp.or.s%display%render)
     end function viewport_preview_raster
 
     logical function viewport_navigation_active(s) result(active)
         type(studio_t),intent(in) :: s
-        active=s%interactive_quality.and.(viewport_zoom_active(s).or.camera_drag_active(s))
+        active=s%viewport_quality%auto_fps.and..not.s%display_cache%capturing.and. &
+            (viewport_zoom_active(s).or.camera_drag_active(s))
     end function viewport_navigation_active
 
     logical function camera_drag_active(s) result(active)

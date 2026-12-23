@@ -1,20 +1,18 @@
 module studio_quality_controls
-    use qt, only: QWidget,QToolButton,QPushButton,QLabel,QHBoxLayout,QVBoxLayout,QSlider,QCheckBox,Qt_Horizontal,QComboBox, &
+    use qt, only: QWidget,QToolButton,QPushButton,QLabel,QHBoxLayout,QVBoxLayout,QCheckBox,QComboBox, &
         QLineEdit,QRegularExpressionValidator,QShortcut,Qt_WidgetWithChildrenShortcut
     use forcad_raster, only: raster_sample_counts
-    use studio_display_sampling_policy, only: quality_settings_t,quality_settings
-    use studio_commands, only: viewport_quality_names,quality_fast,quality_custom
+    use studio_display_sampling_policy, only: quality_settings_t
     use studio_state, only: studio_t,sync_tool_row,dp
     use studio_tool_style, only: tool_row,tool_field,exit_quality
-    use studio_viewport_camera, only: set_interactive_quality
     use studio_parameter_editor, only: parameter_number_pattern,parse_parameter_number
     use studio_presentation_text, only: number_text,integer_text
     use studio_status_hints, only: set_status_hint
-    use studio_icons, only: line_icon,icon_quality,icon_fast_shaded
+    use studio_icons, only: line_icon,icon_quality,icon_auto_fps
     use studio_signals, only: connect_notification
     implicit none(type,external)
     private
-    public :: build_quality_controls,build_quality_bar,set_viewport_quality,sync_quality_controls
+    public :: build_quality_controls,build_quality_bar,set_viewport_quality,sync_quality_controls,toggle_auto_fps
 
 contains
 
@@ -37,21 +35,21 @@ contains
             call c%quality_button%setAccessibleName('Viewport quality settings')
             call c%quality_button%setCheckable(.true.)
             call c%quality_button%setIcon(line_icon(icon_quality))
-            call c%quality_button%setText(trim(viewport_quality_names(s%viewport_quality)))
+            call c%quality_button%setText('Sampling')
             call style_tile(c%quality_button,.true.)
-            call set_status_hint(c%quality_button,'Choose a quality preset or edit display sampling, refinement and antialiasing.')
+            call set_status_hint(c%quality_button,'Set display sampling, antialiasing and the navigation frame rate.')
             call c%quality_button%clicked%connect(toggle_bar,s)
             call column%addWidget(c%quality_button)
-            c%navigation_detail=QToolButton(group)
-            call c%navigation_detail%setObjectName('studioNavigationDetail')
-            call c%navigation_detail%setText('Fast navigation')
-            call c%navigation_detail%setAccessibleName('Fast navigation')
-            call c%navigation_detail%setIcon(line_icon(icon_fast_shaded))
-            call c%navigation_detail%setCheckable(.true.)
-            call style_tile(c%navigation_detail,.true.)
-            call set_status_hint(c%navigation_detail,'Reduce detail during orbit, pan and zoom. Restore the chosen quality when movement stops.')
-            call c%navigation_detail%clicked%connect(navigation_detail_clicked,s)
-            call column%addWidget(c%navigation_detail)
+            c%auto_fps=QToolButton(group)
+            call c%auto_fps%setObjectName('studioAutoFPS')
+            call c%auto_fps%setText('Auto FPS')
+            call c%auto_fps%setAccessibleName('Auto FPS')
+            call c%auto_fps%setIcon(line_icon(icon_auto_fps))
+            call c%auto_fps%setCheckable(.true.)
+            call style_tile(c%auto_fps,.true.)
+            call set_status_hint(c%auto_fps,'Adjust detail during orbit, pan and zoom to approach the target FPS. Restore full quality at rest.')
+            call c%auto_fps%clicked%connect(auto_fps_clicked,s)
+            call column%addWidget(c%auto_fps)
         end associate
     end subroutine build_quality_controls
 
@@ -62,7 +60,6 @@ contains
         type(QHBoxLayout) :: row
         type(QPushButton) :: close_button
         type(QShortcut) :: escape
-        integer :: i
 
         associate(c=>s%widgets%ribbon)
             c%quality_bar=QWidget(page)
@@ -70,25 +67,6 @@ contains
             call c%quality_bar%setProperty('liveTool',.true.)
             row=QHBoxLayout(c%quality_bar)
             call tool_row(row)
-            c%quality_preset=QLabel('',c%quality_bar)
-            call c%quality_preset%setObjectName('studioQualityPreset')
-            call c%quality_preset%setAccessibleName('Current viewport quality')
-            ! Reserve the longest preset so changing quality never moves the slider under the pointer.
-            call c%quality_preset%setMinimumWidth(maxval([(c%quality_preset%textWidth(trim(viewport_quality_names(i))), &
-                i=quality_fast,quality_custom)])+6)
-            call row%addWidget(c%quality_preset)
-            c%quality_slider=QSlider(Qt_Horizontal,c%quality_bar)
-            call c%quality_slider%setObjectName('studioViewportQuality')
-            call c%quality_slider%setAccessibleName('Viewport quality preset')
-            call c%quality_slider%setProperty('viewportSlider',.true.)
-            call c%quality_slider%setRange(quality_fast,quality_custom)
-            call c%quality_slider%setPageStep(1)
-            call c%quality_slider%setProperty('tracking',.false.)
-            call c%quality_slider%setMinimumSize(74,24)
-            call c%quality_slider%setMaximumWidth(164)
-            call set_status_hint(c%quality_slider,'Fast, Balanced, Fine, Presentation or Custom · Use the arrow keys to step')
-            call row%addWidget(c%quality_slider,2)
-            call row%addSpacing(4)
             c%quality_validator=QRegularExpressionValidator(parameter_number_pattern,c%quality_bar)
             call add_field(c%spacing,'Spacing','Target spacing for the base display grid in pixels · Smaller values retain more detail')
             c%adaptive=QCheckBox('Adaptive',c%quality_bar)
@@ -97,15 +75,9 @@ contains
             call row%addWidget(c%adaptive)
             call row%addSpacing(4)
             call add_field(c%tolerance,'Tolerance','Target display error in pixels · Smaller values refine curved areas more')
-            c%antialiasing=QComboBox(c%quality_bar)
-            call c%antialiasing%setObjectName('studioQualitySamples')
-            call c%antialiasing%setAccessibleName('Antialiasing samples per pixel')
-            call c%antialiasing%setFixedWidth(90)
-            do i=1,size(raster_sample_counts)
-                call c%antialiasing%addItem(integer_text(raster_sample_counts(i))//'× AA')
-            end do
-            call set_status_hint(c%antialiasing,'Antialiasing samples per pixel · Higher values smooth edges and take longer')
-            call row%addWidget(c%antialiasing)
+            call add_aa(c%antialiasing,'Samples','AA','Geometry and mesh')
+            call add_aa(c%render_aa,'RenderSamples','Render AA','Render')
+            call add_field(c%target_fps,'Target','Target frames per second during navigation with Auto FPS enabled','fps')
             call row%addStretch()
             close_button=QPushButton('',c%quality_bar)
             call close_button%setObjectName('studioQualityClose')
@@ -114,10 +86,9 @@ contains
             call s%strip%add_exit(close_button,exit_quality)
             call stack%addWidget(c%quality_bar)
             call sync_quality_controls(s)
-            call c%quality_slider%sliderMoved%connect(show_quality_preset,s)
-            call c%quality_slider%valueChanged%connect(quality_changed,s)
             call c%adaptive%clicked%connect(edit_quality,s)
             call connect_notification(c%antialiasing%currentIndexChanged,edit_quality,s)
+            call connect_notification(c%render_aa%currentIndexChanged,edit_quality,s)
             call close_button%clicked%connect(close_bar,s)
             escape=QShortcut('Esc',c%quality_bar)
             call escape%setContext(Qt_WidgetWithChildrenShortcut)
@@ -125,17 +96,38 @@ contains
         end associate
 
     contains
-        subroutine add_field(field,name,hint)
+        subroutine add_aa(combo,name,label,mode)
+            type(QComboBox),intent(out) :: combo
+            character(*),intent(in) :: name,label,mode
+            integer :: i
+
+            combo=QComboBox(s%widgets%ribbon%quality_bar)
+            call combo%setObjectName('studioQuality'//name)
+            call combo%setAccessibleName(mode//' antialiasing samples per pixel')
+            call set_status_hint(combo,mode//' samples per pixel · Higher values smooth edges and take longer')
+            do i=1,size(raster_sample_counts)
+                call combo%addItem(integer_text(raster_sample_counts(i))//'×')
+            end do
+            call row%addWidget(QLabel(label))
+            call combo%setFixedWidth(66)
+            call row%addWidget(combo)
+        end subroutine
+
+        subroutine add_field(field,name,hint,unit)
             type(QLineEdit),intent(out) :: field
             character(*),intent(in) :: name,hint
+            character(*),intent(in),optional :: unit
+            character(:),allocatable :: suffix
+            suffix='px'
+            if(present(unit))suffix=unit
             call row%addWidget(QLabel(name))
             field=QLineEdit(parent=s%widgets%ribbon%quality_bar)
             call field%setObjectName('studioQuality'//name)
-            call field%setAccessibleName(name//' in pixels')
+            call field%setAccessibleName(name//' in '//suffix)
             call set_status_hint(field,hint)
             call tool_field(field)
             call row%addWidget(field,1)
-            call row%addWidget(QLabel('px'))
+            call row%addWidget(QLabel(suffix))
             call connect_notification(field%textChanged,edit_quality,s)
             call field%editingFinished%connect(finish_quality,s)
         end subroutine add_field
@@ -147,7 +139,7 @@ contains
         type is(studio_t)
             call sync_quality_controls(s)
             call sync_tool_row(s)
-            if(s%widgets%ribbon%quality_button%isChecked())call s%widgets%ribbon%quality_slider%setFocus()
+            if(s%widgets%ribbon%quality_button%isChecked())call s%widgets%ribbon%spacing%setFocus()
         end select
     end subroutine toggle_bar
 
@@ -161,90 +153,87 @@ contains
         end select
     end subroutine close_bar
 
-    subroutine show_quality_preset(value,data)
-        integer,intent(in) :: value
+    subroutine auto_fps_clicked(data)
         class(*),intent(inout),optional :: data
         select type(s=>data)
         type is(studio_t)
-            call s%widgets%ribbon%quality_button%setText(trim(viewport_quality_names(value)))
-            call s%widgets%ribbon%quality_preset%setText(trim(viewport_quality_names(value)))
+            call toggle_auto_fps(s)
         end select
-    end subroutine show_quality_preset
+    end subroutine
 
-    subroutine quality_changed(value,data)
-        integer,intent(in) :: value
-        class(*),intent(inout),optional :: data
-        select type(s=>data)
-        type is(studio_t)
-            if(.not.s%widgets%ribbon%syncing_quality)call set_viewport_quality(s,value)
-        end select
-    end subroutine quality_changed
+    subroutine toggle_auto_fps(s)
+        type(studio_t),intent(inout) :: s
+        type(quality_settings_t) :: options
 
-    subroutine navigation_detail_clicked(data)
-        class(*),intent(inout),optional :: data
-        select type(s=>data)
-        type is(studio_t)
-            call set_interactive_quality(s,s%widgets%ribbon%navigation_detail%isChecked())
-        end select
-    end subroutine navigation_detail_clicked
+        options=s%viewport_quality
+        options%auto_fps=.not.options%auto_fps
+        call set_viewport_quality(s,options)
+    end subroutine
+
+    logical function read_quality(s,options) result(valid)
+        type(studio_t),intent(in) :: s
+        type(quality_settings_t),intent(out) :: options
+        integer :: index,render_index
+
+        valid=.false.
+        associate(c=>s%widgets%ribbon)
+            if(.not.parse_parameter_number(c%quality_validator,c%spacing%text(),options%spacing))return
+            if(.not.parse_parameter_number(c%quality_validator,c%tolerance%text(),options%tolerance))return
+            if(.not.parse_parameter_number(c%quality_validator,c%target_fps%text(),options%target_fps))return
+            index=c%antialiasing%currentIndex()+1
+            render_index=c%render_aa%currentIndex()+1
+            if(min(index,render_index)<1.or.max(index,render_index)>size(raster_sample_counts))return
+            options%samples=raster_sample_counts(index)
+            options%render_samples=raster_sample_counts(render_index)
+            options%adaptive=c%adaptive%isChecked()
+            options%auto_fps=s%viewport_quality%auto_fps
+            valid=options%valid()
+        end associate
+    end function
 
     subroutine edit_quality(data)
         class(*),intent(inout),optional :: data
         type(quality_settings_t) :: options
-        integer :: index
-
         select type(s=>data)
         type is(studio_t)
-            associate(c=>s%widgets%ribbon)
-                if(c%syncing_quality)return
-                if(.not.parse_parameter_number(c%quality_validator,c%spacing%text(),options%spacing))return
-                if(.not.parse_parameter_number(c%quality_validator,c%tolerance%text(),options%tolerance))return
-                index=c%antialiasing%currentIndex()+1
-                if(index<1.or.index>size(raster_sample_counts))return
-                options%samples=raster_sample_counts(index)
-                options%adaptive=c%adaptive%isChecked()
-                if(.not.options%valid())return
-                call set_viewport_quality(s,quality_custom,options,editing=.true.)
-            end associate
+            if(s%widgets%ribbon%syncing_quality)return
+            if(read_quality(s,options))call set_viewport_quality(s,options,editing=.true.)
         end select
-    end subroutine edit_quality
+    end subroutine
 
     subroutine finish_quality(data)
         class(*),intent(inout),optional :: data
-        real(dp) :: value
-        logical :: valid
-
+        type(quality_settings_t) :: options
         select type(s=>data)
         type is(studio_t)
-            associate(c=>s%widgets%ribbon)
-                if(c%syncing_quality)return
-                valid=parse_parameter_number(c%quality_validator,c%spacing%text(),value)
-                if(valid)valid=value>0
-                if(valid)valid=parse_parameter_number(c%quality_validator,c%tolerance%text(),value)
-                if(valid)valid=value>0
-                if(.not.valid)call s%status%showMessage('Spacing and tolerance must be positive pixel values. Restored the last valid settings.', &
-                    3500,warning=.true.,record=.false.)
-            end associate
+            if(s%widgets%ribbon%syncing_quality)return
+            if(.not.read_quality(s,options))call s%status%showMessage( &
+                'Spacing, tolerance and target FPS must be positive. Restored the last valid settings.', &
+                3500,warning=.true.,record=.false.)
             call sync_quality_controls(s)
         end select
-    end subroutine finish_quality
+    end subroutine
 
-    subroutine set_viewport_quality(s,quality,custom,editing)
+    subroutine set_viewport_quality(s,options,editing)
         type(studio_t),intent(inout) :: s
-        integer,intent(in) :: quality
-        type(quality_settings_t),intent(in),optional :: custom
+        type(quality_settings_t),intent(in) :: options
         logical,intent(in),optional :: editing
+        logical :: repaint
 
-        if(quality<quality_fast.or.quality>quality_custom)return
-        if(quality==s%viewport_quality.and..not.present(custom))return
-        if(present(custom))then
-            if(.not.custom%valid())return
-            s%custom_quality=custom
-        end if
-        s%viewport_quality=quality
+        if(.not.options%valid())return
+        associate(old=>s%viewport_quality)
+            repaint=old%spacing/=options%spacing.or.old%tolerance/=options%tolerance.or. &
+                (old%adaptive.neqv.options%adaptive).or. &
+                merge(old%render_samples/=options%render_samples,old%samples/=options%samples,s%display%render)
+            if((old%auto_fps.neqv.options%auto_fps).or.old%target_fps/=options%target_fps)then
+                s%navigation_scale=1.0_dp
+                repaint=repaint.or.s%viewport_frame_is_preview
+            end if
+            old=options
+        end associate
         call sync_quality_controls(s,editing)
-        call s%surface%update()
-    end subroutine set_viewport_quality
+        if(repaint)call s%surface%update()
+    end subroutine
 
     function pixel_text(value) result(text)
         real(dp),intent(in) :: value
@@ -268,20 +257,20 @@ contains
         keep_text=.false.
         if(present(editing))keep_text=editing
         associate(c=>s%widgets%ribbon)
-            if(c%quality_slider%isNull().or.c%syncing_quality)return
+            if(c%quality_button%isNull().or.c%syncing_quality)return
             c%syncing_quality=.true.
-            call c%quality_slider%setValue(s%viewport_quality)
-            call show_quality_preset(s%viewport_quality,s)
-            call c%navigation_detail%setChecked(s%interactive_quality)
+            call c%auto_fps%setChecked(s%viewport_quality%auto_fps)
             if(.not.c%quality_bar%isNull())then
-                options=quality_settings(s%viewport_quality,s%custom_quality)
+                options=s%viewport_quality
                 if(.not.keep_text)then
                     call c%spacing%setText(pixel_text(options%spacing))
                     call c%tolerance%setText(pixel_text(options%tolerance))
+                    call c%target_fps%setText(pixel_text(options%target_fps))
                 end if
                 call c%adaptive%setChecked(options%adaptive)
                 call c%tolerance%setEnabled(options%adaptive)
                 call c%antialiasing%setCurrentIndex(findloc(raster_sample_counts,options%samples,dim=1)-1)
+                call c%render_aa%setCurrentIndex(findloc(raster_sample_counts,options%render_samples,dim=1)-1)
             end if
             c%syncing_quality=.false.
         end associate

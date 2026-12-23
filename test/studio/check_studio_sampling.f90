@@ -6,8 +6,7 @@ module forcad_test_studio_sampling
     use studio_display_refinement, only: reuse_samples
     use studio_display_cache, only: display_cache_entry
     use, intrinsic :: iso_c_binding, only: dp => c_double
-    use studio_commands, only: quality_fast,quality_balanced,quality_fine,quality_presentation,quality_custom
-    use studio_display_sampling_policy, only: display_sampling_error, display_sample_counts, quality_settings_t, quality_settings
+    use studio_display_sampling_policy, only: display_sampling_error, display_sample_counts, quality_settings_t
     implicit none
     private
     public :: run_studio_sampling_tests
@@ -23,7 +22,7 @@ contains
         logical :: reused
         integer, parameter :: n = 17, face_points(3)=[27,15,45]
         real(dp) :: points(3, n), error(3), u, saddle(3, 4)
-        integer :: i, j, base(3), near(3), far(3), levels(3,4)
+        integer :: i, j, base(3), near(3), far(3)
 
         entry%counts=[5,9,3]
         do i=1,6
@@ -73,34 +72,34 @@ contains
             res=mod(near(1)-1, base(1)-1), expected=0)
         ti = ti + 1
         call ut%test(ti)%check(name="Scrolling within the hysteresis band retains detail", group="studio_sampling", &
-            res=display_sample_counts(base, 1, error, 0.40_dp/error(1), previous=[33, 1, 1]), expected=[33, 1, 1])
+            res=display_sample_counts(base, 1, error, 0.28_dp/error(1), previous=[33, 1, 1]), expected=[33, 1, 1])
         ti = ti + 1
         near = display_sample_counts(base, 1, error, 1.0e8_dp, max_points=64)
         call ut%test(ti)%check(name="Zoom respects the requested display budget", group="studio_sampling", &
             res=near(1) > n .and. near(1) <= 64, expected=.true.)
         ti = ti + 1
-        do i = quality_fast, quality_presentation
-            levels(:,i) = display_sample_counts(base, 1, error, 0.6_dp/error(1), quality=i)
-        end do
-        call ut%test(ti)%check(name="Fast uses the original curve samples", group="studio_sampling", &
-            res=levels(:,quality_fast), expected=base)
+        far = display_sample_counts(base, 1, error, 0.6_dp/error(1))
+        call ut%test(ti)%check(name="Omitted settings use the same numeric defaults as Studio", group="studio_sampling", &
+            res=display_sample_counts(base, 1, error, 0.6_dp/error(1), quality=custom), expected=far)
         ti = ti + 1
-        call ut%test(ti)%check(name="Each quality level adds visible curve detail", group="studio_sampling", &
-            res=all(levels(1,2:)>levels(1,:3)), expected=.true.)
+        custom%tolerance=0.02_dp
+        near = display_sample_counts(base, 1, error, 0.6_dp/error(1), quality=custom)
+        call ut%test(ti)%check(name="A smaller error target adds samples", group="studio_sampling", &
+            res=near(1)>far(1), expected=.true.)
         ti = ti + 1
-        call ut%test(ti)%check(name="Balanced preserves the default display tolerance", group="studio_sampling", &
-            res=levels(:,quality_balanced), expected=display_sample_counts(base, 1, error, 0.6_dp/error(1)))
+        call ut%test(ti)%check(name="Fixed quality ignores frame time", group="studio_sampling", &
+            res=custom%next_scale(1.0_dp,80.0_dp)==1.0_dp, expected=.true.)
         ti = ti + 1
-        near = display_sample_counts(base, 1, error, 1.0e8_dp, max_points=64, quality=quality_presentation)
-        call ut%test(ti)%check(name="Presentation respects the display budget", group="studio_sampling", &
-            res=near(1)<=64, expected=.true.)
+        custom%auto_fps=.true.
+        custom%target_fps=50.0_dp
+        call ut%test(ti)%check(name="Auto FPS responds to sustained cost and ignores small fluctuations", group="studio_sampling", &
+            res=custom%next_scale(1.0_dp,80.0_dp)==2.0_dp.and.custom%next_scale(2.0_dp,21.0_dp)==2.0_dp.and. &
+            custom%next_scale(2.0_dp,10.0_dp)<2.0_dp, expected=.true.)
         ti = ti + 1
-        custom = quality_settings(quality_presentation)
-        near = display_sample_counts(base, 1, error, 0.6_dp/error(1), quality=quality_custom, custom=custom)
-        call ut%test(ti)%check(name="Custom tolerance matches Presentation at the same target", group="studio_sampling", &
-            res=near, expected=levels(:,quality_presentation))
+        call ut%test(ti)%check(name="Auto FPS keeps detail within bounds", group="studio_sampling", &
+            res=custom%next_scale(4.0_dp,800.0_dp)==4.0_dp.and.custom%next_scale(1.0_dp,2.0_dp)==1.0_dp, expected=.true.)
         ti = ti + 1
-        near = display_sample_counts(base, 1, error, 1.0e8_dp, max_points=4096, quality=quality_custom, custom=custom)
+        near = display_sample_counts(base, 1, error, 1.0e8_dp, max_points=4096, quality=custom)
         call ut%test(ti)%check(name="An enlarged display budget refines a close curve beyond 1025 samples", group="studio_sampling", &
             res=near(1)>1025.and.near(1)<=4096.and.mod(near(1)-1,n-1)==0, expected=.true.)
         ti = ti + 1
@@ -113,7 +112,7 @@ contains
             res=viewport_thread_count(63,64)==1.and.viewport_thread_count(65,64)<=2, expected=.true.)
         ti = ti + 1
         custom%adaptive = .false.
-        near = display_sample_counts(base, 1, error, 1.0e8_dp, previous=near, quality=quality_custom, custom=custom)
+        near = display_sample_counts(base, 1, error, 1.0e8_dp, previous=near, quality=custom)
         call ut%test(ti)%check(name="Disabling adaptive refinement restores the base sampling", group="studio_sampling", &
             res=near, expected=base)
         ti = ti + 1

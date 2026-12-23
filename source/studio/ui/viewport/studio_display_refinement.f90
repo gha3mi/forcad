@@ -1,9 +1,8 @@
 module studio_display_refinement
     use, intrinsic :: iso_fortran_env, only: int64
     use qt, only: QTimer,QAbstractScrollArea,QScrollArea,QScrollBar,QWidget,QtfEventFilter,QThread_create,QThread_isInterruptionRequested
-    use studio_state, only: callback_workspace,studio_t,dp,scene_patch_drawn,viewport_wireframe
+    use studio_state, only: callback_workspace,studio_t,dp,scene_patch_drawn
     use studio_signals, only: connect_notification
-    use studio_commands, only: quality_fast,quality_balanced,quality_fine,quality_presentation,quality_custom
     use studio_display_cache, only: visibility_job,display_cache_entry,display_sample_job,display_sample_batch,display_view
     use forcad_visibility, only: visibility_storage
     use studio_edit_history, only: document_undo_stamp
@@ -25,7 +24,6 @@ module studio_display_refinement
 
     integer,parameter :: settle_ms=90,worker_poll_ms=24,assessment_yield_ms=4,panel_scroll_idle_ms=160
     integer,parameter :: batch_point_budget=131072,assessment_count=64
-    real(dp),parameter :: minimum_adaptive_zoom=1.05_dp
 
 contains
 
@@ -75,7 +73,7 @@ contains
 
         select type(s=>data)
         type is(studio_t)
-            if(s%viewport_quality<quality_presentation.or.s%display_cache%panel_scroll_timer%isNull())return
+            if(s%display_cache%panel_scroll_timer%isNull())return
             call s%display_cache%panel_scroll_timer%start(panel_scroll_idle_ms)
         end select
     end subroutine on_panel_scroll
@@ -93,7 +91,7 @@ contains
         type(studio_t),intent(in) :: s
 
         active=.false.
-        if(s%viewport_quality<quality_presentation.or.s%display_cache%panel_scroll_timer%isNull())return
+        if(s%display_cache%panel_scroll_timer%isNull())return
         active=s%display_cache%panel_scroll_timer%isActive()
     end function panel_scrolling
 
@@ -130,9 +128,7 @@ contains
     logical function refinement_available(s) result(available)
         type(studio_t),intent(in) :: s
 
-        available=s%display%geometry.and..not.s%home_active.and.s%viewport_quality/=quality_fast
-        if(s%viewport_quality==quality_custom)available=available.and.s%custom_quality%adaptive
-        if(s%viewport_quality==quality_balanced)available=available.and.s%zoom>minimum_adaptive_zoom.and.s%viewport_style/=viewport_wireframe
+        available=s%display%geometry.and..not.s%home_active.and.s%viewport_quality%adaptive
     end function refinement_available
 
     logical function prepare_refinement_view(s,camera) result(ready)
@@ -162,12 +158,11 @@ contains
         incoming%clip=[0.0_dp,0.0_dp,real(s%surface%width(),dp),real(s%surface%height(),dp)]
         ! Exterior grid overlays reuse the settled CAD sampling.
         incoming%mesh_interior=mesh_exposes_interior(s,3)
-        incoming%quality=s%viewport_quality
-        if(s%viewport_quality==quality_custom)incoming%tolerance=s%custom_quality%tolerance
+        incoming%tolerance=s%viewport_quality%tolerance
         incoming%visible_count=studio_scene_count(s%document%scene)
 
         associate(cache=>s%display_cache,view=>s%display_cache%view)
-            changed=view%quality/=incoming%quality.or.view%tolerance/=incoming%tolerance.or. &
+            changed=view%tolerance/=incoming%tolerance.or. &
                 any(view%revisions/=incoming%revisions).or.any(view%projection/=incoming%projection).or. &
                 any(view%clip/=incoming%clip).or.(view%mesh_interior.neqv.incoming%mesh_interior).or. &
                 view%visible_count/=incoming%visible_count.or.view%isolation%count()/=s%isolation%count()
@@ -329,7 +324,7 @@ contains
                 ! A batch may replace grids between two raster packets.
                 call s%display_cache%discard_pass()
                 s%display_cache%dirty=.true.
-                if(s%viewport_quality==quality_fine)then
+                if(s%canvas_gesture%frame_time_ms<settle_ms)then
                     call system_clock(now,rate)
                     if(now-s%display_cache%last_preview_redraw>=max(0.25_dp,0.004_dp*s%canvas_gesture%frame_time_ms)*rate)then
                         call queue_refined_frame(s)
@@ -549,7 +544,7 @@ contains
                             else
                                 counts=display_sample_counts(entry%base,rank,entry%error, &
                                     sampling_scale(camera,patch%controls),entry%counts, &
-                                    max_points=cache%view%point_limit,quality=s%viewport_quality,custom=s%custom_quality)
+                                    max_points=cache%view%point_limit,quality=s%viewport_quality)
                                 if(all(counts==entry%base))then
                                     if(allocated(entry%grids(1)%points))then
                                         cache%grid_bytes=cache%grid_bytes-grid_bytes(entry)
@@ -711,7 +706,7 @@ contains
                         else if(ready)then
                             wanted=display_sample_counts(entry%base,job%kind,entry%error, &
                                 sampling_scale(camera,s%document%scene%catalog(job%kind)%entries(job%variant)%patch%controls),entry%counts, &
-                                max_points=cache%view%point_limit,quality=s%viewport_quality,custom=s%custom_quality)
+                                max_points=cache%view%point_limit,quality=s%viewport_quality)
                             if(all(wanted==job%counts))then
                                 entry%attempted=job%counts
                                 if(job%valid)then

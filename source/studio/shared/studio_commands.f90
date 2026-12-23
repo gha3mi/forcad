@@ -58,7 +58,6 @@ module studio_commands
     integer, parameter, public :: clean_display_command = 180
     integer, parameter, public :: control_structure_command = 181
     integer, parameter, public :: wireframe_display_command = 182
-    integer, parameter, public :: fast_shaded_display_command = 183
     integer, parameter, public :: shaded_edges_display_command = 184
     integer, parameter, public :: shaded_display_command = 185
     integer, parameter, public :: geometry_edges_command = 186
@@ -68,8 +67,6 @@ module studio_commands
         shaded_display_command,wireframe_display_command]
     character(len=18), parameter, public :: viewport_style_names(viewport_style_count)=[character(len=18):: &
         'Shaded','Wireframe']
-    integer, parameter, public :: quality_fast=1, quality_balanced=2, quality_fine=3, quality_presentation=4, quality_custom=5
-    character(12), parameter, public :: viewport_quality_names(5)=[character(12)::'Fast','Balanced','Fine','Presentation','Custom']
     integer, parameter, public :: find_command = 190
     integer, parameter, public :: show_assistant_command = 191
     integer, parameter, public :: edit_controls_command = 192
@@ -189,7 +186,7 @@ module studio_commands
     integer, parameter, public :: copy_geometry_command = 352
     integer, parameter, public :: paste_geometry_command = 353
     integer, parameter, public :: close_project_tab_command = 354
-    integer, parameter, public :: interactive_quality_command = 355
+    integer, parameter, public :: auto_fps_command = 355
     integer, parameter, public :: mesh_sizing_command = 356
     integer, parameter, public :: pick_multipatch_command = 357
     integer, parameter, public :: insert_assembly_knot_command = 358

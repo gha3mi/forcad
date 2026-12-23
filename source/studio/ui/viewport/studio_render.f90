@@ -13,7 +13,7 @@ module studio_render
     use studio_lights,only: light_slots
     use studio_viewport_geometry,only: scene_rays
     use studio_interface_display,only: interface_path
-    use studio_viewport_camera, only: connect_viewport_zoom_quality,viewport_navigation_active,viewport_camera,prepare_camera
+    use studio_viewport_camera, only: viewport_sample_count,viewport_raster_step,connect_viewport_zoom_quality,viewport_navigation_active,viewport_camera,prepare_camera
     use studio_viewport_selection, only: paint_viewport_selection
     use studio_single_patch,only: sample_basis_plot
     use studio_forcad,only: rk
@@ -313,10 +313,17 @@ contains
             end if
             call move_alloc(paths,s%interface_paths)
             if(allocated(stages))call move_alloc(stages,s%frame_stages)
+            workload%samples=viewport_sample_count(s)
+            workload%pixel_step=viewport_raster_step(s,pixels)
             s%frame_workload=workload
             call system_clock(finished)
             if(rate>0)then
                 s%canvas_gesture%frame_time_ms=1000.0_dp*real(finished-started,dp)/real(rate,dp)
+                ! A yielded frame can span several paint events. Update feedback
+                ! only after completion, never from a HUD repaint or a still.
+                if(s%viewport_frame_is_preview)then
+                    s%navigation_scale=s%viewport_quality%next_scale(s%navigation_scale,s%canvas_gesture%frame_time_ms)
+                end if
                 if(s%frames_drawn==0)then
                     s%first_frame=finished
                     if(s%last_frame>0.and.started-s%last_frame<rate/4)then
@@ -370,7 +377,7 @@ contains
 
         select type(s=>data)
         type is(studio_t)
-            if(s%interactive_quality.and.s%canvas_gesture%frame_time_ms>=viewport_resize_budget_ms)then
+            if(s%viewport_quality%auto_fps.and.s%canvas_gesture%frame_time_ms>=viewport_resize_budget_ms)then
                 call s%viewport_resize_timer%start(viewport_resize_idle_ms)
             end if
         end select
@@ -393,7 +400,7 @@ contains
         real(dp) :: factor,origin(2),extent(2)
 
         painted=.false.
-        if(.not.s%interactive_quality.or..not.s%viewport_resize_timer%isActive())return
+        if(.not.s%viewport_quality%auto_fps.or..not.s%viewport_resize_timer%isActive())return
         if(s%viewport_frame%isNull().or.s%viewport_frame_camera(3)<=0.0_dp)return
         if(s%surface%boolProperty('studioSceneNeedsPaint'))return
         if(.not.prepare_camera(s,camera))return

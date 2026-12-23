@@ -29,13 +29,15 @@ module forcad_test_studio_widgets
     use studio_signals, only: connect_notification
     use studio_canvas_construction, only: finish_canvas_construction, construction_click, construction_move, &
         construction_release, cancel_canvas_construction
-    use studio_commands, only: studio_samples, viewport_shaded, viewport_wireframe, quality_presentation, quality_custom, &
+    use studio_display_sampling_policy, only: quality_settings_t
+    use studio_quality_controls, only: set_viewport_quality
+    use studio_commands, only: studio_samples, viewport_shaded, viewport_wireframe, &
         color_command, lighting_command, find_command, multipatch_ribbon_tab, interface_guides_command, interface_issues_command, undo_patch_command, &
         show_inspector_command, toggle_panel_command_base, toggle_inspector_command, canvas_command, deform_command, &
         primitive_command, redo_patch_command, extract_patch_command, extract_section_command, mirror_command, &
         linear_pattern_command, circular_pattern_command, fillet_command, chamfer_command, units_command, select_tool_command, &
         clear_selection_command, fit_scene_command, fit_around_panels_command, project_show_all_command, grid_snap, &
-        home_command, resume_project_command, grid_spacing_command, view_ribbon_tab, project_ribbon_tab, quality_balanced, &
+        home_command, resume_project_command, grid_spacing_command, view_ribbon_tab, project_ribbon_tab, &
         frame_choice_command, construction_command, inspect_design_command, loft_command, project_rename_command, &
         model_ribbon_tab, measure_geometry_command, apply_interval_command, mesh_sizing_command, reset_controls_command, &
         toggle_patch_inspection_command, mesh_ribbon_tab, show_knots_command, domain_probe_command, domain_split_command, &
@@ -1185,12 +1187,17 @@ contains
         end subroutine
 
         subroutine quality_controls()
+            type(quality_settings_t) :: previous
+            logical :: render
             type(QJsonObject) :: args,result,workspace
             character(:),allocatable :: error
             integer(int64) :: before
             integer :: top,height
             logical :: ok
 
+            previous=w%viewport_quality
+            render=w%display%render
+            w%display%render=.false.
             before=document_undo_stamp(w%document)
             call w%widgets%ribbon_tabs%setCurrentIndex(view_ribbon_tab)
             call QApplication_processEvents()
@@ -1198,48 +1205,57 @@ contains
             height=w%columns%height()
             associate(c=>w%widgets%ribbon)
                 call c%quality_button%click()
-                call c%quality_slider%setValue(quality_presentation)
                 call QApplication_processEvents()
                 call check('Viewport settings use the existing row without shifting panels', &
-                    c%quality_preset%text()=='Presentation'.and.c%quality_bar%isVisible().and..not.w%frame_row%isVisible().and.w%columns%y()==top.and.w%columns%height()==height)
+                    c%quality_bar%isVisible().and..not.w%frame_row%isVisible().and.w%columns%y()==top.and.w%columns%height()==height)
                 call c%spacing%setText('2.25')
                 call c%tolerance%setText('0.075')
                 call c%antialiasing%setCurrentIndex(3)
-                call check('Editing quality switches to Custom and applies numeric values', &
-                    c%quality_preset%text()=='Custom'.and.w%viewport_quality==quality_custom.and. &
-                    c%quality_slider%value()==quality_custom.and. &
-                    w%custom_quality%spacing==2.25_rk.and.w%custom_quality%tolerance==0.075_rk.and.viewport_sample_count(w)==8)
+                call check('Numeric sampling settings apply to the viewport', &
+                    w%viewport_quality%spacing==2.25_rk.and.w%viewport_quality%tolerance==0.075_rk.and.viewport_sample_count(w)==8)
                 call c%adaptive%click()
-                call c%quality_slider%setValue(quality_balanced)
-                ok=c%adaptive%isChecked().and.viewport_sample_count(w)==4
-                call c%quality_slider%setValue(quality_custom)
-                call check('Custom survives preset changes and respects Adaptive', &
+                call c%render_aa%setCurrentIndex(4)
+                w%display%render=.true.
+                ok=viewport_sample_count(w)==16
+                w%display%render=.false.
+                call check('Model and Render keep independent antialiasing and preserve disabled tolerance', &
                     ok.and..not.c%adaptive%isChecked().and..not.c%tolerance%isEnabled().and.viewport_sample_count(w)==8.and.c%tolerance%text()=='0.075')
                 call c%spacing%setText('0')
-                call check('Invalid spacing leaves the previous quality intact',w%custom_quality%spacing==2.25_rk)
+                call check('Invalid spacing leaves the previous quality intact',w%viewport_quality%spacing==2.25_rk)
                 args=QJsonObject()
                 result=QJsonObject()
                 call args%insert('spacing_px',3.5_rk)
                 call args%insert('samples_per_pixel',3)
                 call set_workspace(w,args,result,error)
                 call check('Unsupported antialiasing rejects the entire workspace edit', &
-                    len(error)>0.and.w%custom_quality%spacing==2.25_rk.and.viewport_sample_count(w)==8)
+                    len(error)>0.and.w%viewport_quality%spacing==2.25_rk.and.viewport_sample_count(w)==8)
                 call args%insert('samples_per_pixel',64)
+                call args%insert('target_fps',0.0_rk)
+                call set_workspace(w,args,result,error)
+                call check('Invalid FPS rejects the entire edit',len(error)>0.and.viewport_sample_count(w)==8)
+                call args%insert('target_fps',48.0_rk)
+                call args%insert('auto_fps',.true.)
                 call args%insert('adaptive',.true.)
                 call set_workspace(w,args,result,error)
                 workspace=result%objectValue('workspace')
-                call check('Assistant returns the same custom quality as the ribbon',len(error)==0.and. &
-                    workspace%stringValue('viewport_quality')=='custom'.and.workspace%intValue('samples_per_pixel')==64.and. &
+                call check('Assistant and ribbon share numeric settings',len(error)==0.and. &
+                    workspace%boolValue('auto_fps').and.c%auto_fps%isChecked().and. &
+                    w%viewport_quality%target_fps==48.0_rk.and.workspace%intValue('samples_per_pixel')==64.and. &
                     c%tolerance%isEnabled().and.c%spacing%text()=='3.5'.and.viewport_sample_count(w)==64)
                 call workspace%delete()
                 call result%delete()
                 call args%delete()
-                if(.not.w%interactive_quality)call c%navigation_detail%click()
-                w%control_dragging=.true.
+                call w%zoom_quality_timer%start(60000)
+                w%navigation_scale=2.0_rk
                 ok=viewport_sample_count(w)==1
+                call w%zoom_quality_timer%stop()
+                w%control_dragging=.true.
+                call check('Auto FPS affects only navigation and restores exact editing',ok.and.viewport_sample_count(w)==64)
                 w%control_dragging=.false.
-                call check('Fast navigation restores the selected antialiasing',ok.and.viewport_sample_count(w)==64)
-                call c%quality_slider%setValue(quality_balanced)
+                call c%auto_fps%click()
+                call check('Disabling Auto FPS clears feedback',.not.w%viewport_quality%auto_fps.and.w%navigation_scale==1.0_rk)
+                w%display%render=render
+                call set_viewport_quality(w,previous)
                 call w%widgets%ribbon_tabs%setCurrentIndex(project_ribbon_tab)
                 call QApplication_processEvents()
                 call check('Leaving View restores the working frame without an Undo step', &
@@ -1921,8 +1937,8 @@ contains
             logical :: original,ok
 
             call prepare_viewport_capture(w)
-            original=w%interactive_quality
-            w%interactive_quality=.true.
+            original=w%viewport_quality%auto_fps
+            w%viewport_quality%auto_fps=.true.
             faces=w%display_cache%lights%shadows%index%count()
             call w%zoom_quality_timer%start(60000)
             call w%surface%update()
@@ -1930,14 +1946,14 @@ contains
             ok=w%viewport_frame_is_preview.and.w%display_cache%lights%prepared%receivers==0
             if(ok)ok=allocated(w%display_cache%lights%shadows)
             if(ok)ok=w%display_cache%lights%shadows%index%count()==faces
-            call check('Fast Navigation keeps the ray index and skips shadow rays during motion',ok)
+            call check('Auto FPS keeps the ray index and skips shadow rays during motion',ok)
             call w%zoom_quality_timer%stop()
             call settle_camera_frame(w)
             call prepare_viewport_capture(w)
             call check('Settling restores all shadow receivers without editing the project light', &
                 .not.w%viewport_frame_is_preview.and.w%display_cache%lights%prepared%receivers/=0.and. &
                 w%document%scene%lights%items(w%material%source_id)%value%shadows)
-            w%interactive_quality=original
+            w%viewport_quality%auto_fps=original
 
             ! Stand in for a paused frame without relying on the speed of this CPU.
             allocate(w%display_cache%pass)
@@ -2865,11 +2881,11 @@ contains
             call set_panel_visibility(w,6,.false.)
             call set_panel_visibility(w,8,.false.)
             call QApplication_processEvents()
-            call w%command_ribbon%findChild('studioViewportQuality',control)
+            call w%command_ribbon%findChild('studioQualitySpacing',control)
             ok=control%isNull()
             call w%command_ribbon%findChild('studioVolumeMeshLayer',control)
             ok=ok.and.control%isNull()
-            call w%tool_strip%findChild('studioViewportQuality',control)
+            call w%tool_strip%findChild('studioQualitySpacing',control)
             ok=ok.and..not.control%isNull()
             call w%tool_strip%findChild('studioVolumeMeshLayer',control)
             call check('Quality and cell layer inputs belong only to the tool row',ok.and..not.control%isNull())
@@ -4378,21 +4394,24 @@ contains
 
         prefs%viewport_style = viewport_wireframe
         prefs%geometry_edges = .false.
-        prefs%viewport_quality = quality_custom
-        prefs%custom_quality%spacing = 2.25_c_double
-        prefs%custom_quality%tolerance = 0.075_c_double
-        prefs%custom_quality%samples = 8
-        prefs%custom_quality%adaptive = .false.
+        prefs%viewport_quality%spacing = 2.25_c_double
+        prefs%viewport_quality%tolerance = 0.075_c_double
+        prefs%viewport_quality%samples = 8
+        prefs%viewport_quality%render_samples = 16
+        prefs%viewport_quality%target_fps = 45.0_c_double
+        prefs%viewport_quality%auto_fps = .true.
+        prefs%viewport_quality%adaptive = .false.
         call write_preferences(prefs, path)
         call read_preferences(loaded, restored, path)
         call ut%test(ti)%check(name="Wireframe retains the shaded edge preference when reopened", group="studio_widgets", &
             res=restored .and. loaded%viewport_style==viewport_wireframe .and. .not.loaded%geometry_edges, expected=.true.)
         ti = ti + 1
         call apply_viewport_preferences(reopened,loaded)
-        call ut%test(ti)%check(name="Custom viewport values survive a settings round trip", group="studio_widgets", &
-            res=reopened%viewport_quality==quality_custom .and. reopened%custom_quality%spacing==2.25_c_double .and. &
-            reopened%custom_quality%tolerance==0.075_c_double .and. reopened%custom_quality%samples==8 .and. &
-            .not.reopened%custom_quality%adaptive, expected=.true.)
+        call ut%test(ti)%check(name="Numeric viewport values survive a settings round trip", group="studio_widgets", &
+            res=reopened%viewport_quality%spacing==2.25_c_double .and. &
+            reopened%viewport_quality%tolerance==0.075_c_double .and. reopened%viewport_quality%samples==8 .and. &
+            reopened%viewport_quality%render_samples==16.and.reopened%viewport_quality%target_fps==45.0_c_double.and. &
+            reopened%viewport_quality%auto_fps.and..not.reopened%viewport_quality%adaptive, expected=.true.)
         ti = ti + 1
     end subroutine check_edge_preferences
 
@@ -4447,7 +4466,6 @@ contains
 
     subroutine check_mapped_opacity(ut,ti)
         use studio_viewport_geometry, only: paint_viewport_geometry
-        use studio_commands, only: quality_fast
         use studio_viewport_scene, only: projected_patch
         use studio_viewport_mesh, only: projected_mesh_part
         use studio_textures, only: intern_texture
@@ -4532,7 +4550,7 @@ contains
             call image%delete()
 
             ! The opaque grid between translucent faces has no vertex color slot.
-            s%viewport_quality=quality_fast
+            s%viewport_quality=quality_settings_t(samples=1,render_samples=1,adaptive=.false.)
             scene%library%items(1)%detail%reflection=0
             do i=1,3
                 layers(i)=p
@@ -4674,7 +4692,7 @@ contains
 
         call initialize_state(studio)
         panel = QScrollArea()
-        studio%viewport_quality = quality_presentation
+        studio%viewport_quality = quality_settings_t(spacing=1.5_rk,tolerance=0.021875_rk,samples=4)
         studio%display_cache%panel_scroll_timer = QTimer(panel)
         studio%display_cache%redraw_requested = .true.
         call watch_panel_scroll(studio, panel)
@@ -4683,7 +4701,7 @@ contains
         call bar%setValue(12)
         deferred = .not.refined_frame_ready(studio)
         call studio%display_cache%panel_scroll_timer%stop()
-        call ut%test(ti)%check(name="Panel scrolling defers a pending Presentation frame until idle", &
+        call ut%test(ti)%check(name="Panel scrolling defers a pending refined frame until idle", &
             group="studio_widgets", res=deferred.and.refined_frame_ready(studio), expected=.true.)
         ti = ti + 1
         call panel%delete()
@@ -4721,7 +4739,7 @@ contains
         studio%widgets%ribbon_tabs=QTabWidget(studio%window)
         studio%surface%QtfWidget=QtfWidget(studio%window)
         call studio%surface%resize(640,480)
-        studio%viewport_quality=quality_presentation
+        studio%viewport_quality=quality_settings_t(spacing=1.5_rk,tolerance=0.021875_rk,samples=4)
         call connect_display_refinement(studio)
         call request_display_refinement(studio)
         hidden=last-n+1
@@ -4735,7 +4753,9 @@ contains
                 call request_display_refinement(studio)
                 replaced=.true.
             end if
-            if(studio%display_cache%redraw_requested)exit
+            ! A fast frame can be displayed between batches. Wait for the final grid.
+            if(studio%display_cache%redraw_requested.and..not.associated(studio%display_cache%batch).and. &
+                .not.studio%display_cache%timer%isActive())exit
             call system_clock(now)
             if(now-started>=10*rate)exit
             call QThread_msleep(1)
@@ -4750,7 +4770,7 @@ contains
                 complete=complete.and.entry%base(1)==2.and.entry%counts(1)>2.and.entry%error(1)>0.0_c_double
             end associate
         end do
-        call ut%test(ti)%check(name="Presentation refines every visible coarse curve after replacing an in-flight batch", &
+        call ut%test(ti)%check(name="Adaptive sampling refines every visible coarse curve after replacing an in-flight batch", &
             group="studio_widgets",res=complete,expected=.true.)
         ti=ti+1
         bytes=0
@@ -5216,7 +5236,7 @@ contains
         ok=ok.and.kind==3.and.copy==id
         call ut%test(ti)%check(name='An orbited local XZ view picks the original patch and exact hex',group='studio_widgets',res=ok,expected=.true.)
         ti=ti+1
-        state%viewport_quality=quality_presentation
+        state%viewport_quality=quality_settings_t(spacing=1.5_rk,tolerance=0.021875_rk,samples=4)
         state%mesh_view=mesh_exterior
         state%mesh_shaded=.true.
         call prepare_mesh_display(state)

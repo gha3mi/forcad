@@ -52,14 +52,12 @@ module studio_workspace_widgets
         type(QAction) :: parameters_ribbon
         type(QAction) :: profile_actions(4),measure_action,view_visibility_action
         type(QAction) :: fit_all_action,view_fit_action,fit_area_action
-        type(QSlider) :: quality_slider
-        type(QLabel) :: quality_preset
         type(QCheckBox) :: adaptive
-        type(QToolButton) :: quality_button,navigation_detail
+        type(QToolButton) :: quality_button,auto_fps
         type(QWidget) :: quality_bar
-        type(QLineEdit) :: spacing,tolerance
+        type(QLineEdit) :: spacing,tolerance,target_fps
         type(QRegularExpressionValidator) :: quality_validator
-        type(QComboBox) :: antialiasing
+        type(QComboBox) :: antialiasing,render_aa
         logical :: syncing_quality=.false.
         type(QAction) :: lens_action
         type(QWidget) :: lens_bar

@@ -12,9 +12,8 @@ module studio_mcp_view
         area_click, area_box, area_lasso
     use studio_progressive, only: output_active,output_state,start_output,stop_output
     use studio_quality_controls, only: set_viewport_quality
-    use studio_commands, only: quality_custom
-    use studio_display_sampling_policy, only: quality_settings_t,quality_settings
-    use studio_commands, only: fast_shaded_display_command,shaded_edges_display_command,geometry_edges_command
+    use studio_display_sampling_policy, only: quality_settings_t
+    use studio_commands, only: shaded_edges_display_command,geometry_edges_command
     use studio_assistant, only: studio_assistant_is_visible
     use studio_inspector, only: update_inspector_section
     use studio_canvas_input, only: min_domain_zoom,max_domain_zoom,domain_pitch_limit
@@ -31,7 +30,7 @@ module studio_mcp_view
         knots_u_command, viewport_layer_base, viewport_layer_count, viewport_style_names, viewport_style_commands, &
         physical_knots_command, world_grid_command, basis_functions_command, basis_derivative_command, &
         basis_legend_command, basis_probe_command, project_ribbon_tab, create_ribbon_tab, model_ribbon_tab, &
-        patch_ribbon_tab, multipatch_ribbon_tab, mesh_ribbon_tab, view_ribbon_tab, interactive_quality_command, &
+        patch_ribbon_tab, multipatch_ribbon_tab, mesh_ribbon_tab, view_ribbon_tab, &
         mesh_pick_command, mesh_shaded_command, geometry_display_command,meshes_display_command,render_display_command, select_tool_command, orbit_tool_command, &
         box_selection_command, lasso_selection_command, pick_mode_base, pick_controls_command, pick_multipatch_command, &
         snap_off_command, snap_vertex_command, snap_closest_command,snap_grid_command,control_drag_base, show_knots_command, domain_probe_command, domain_select_command
@@ -63,10 +62,9 @@ module studio_mcp_view
     integer, parameter :: panel_ids(*)=[1,8,5,6]
     character(15), parameter :: inspector_names(*)=[character(15)::'selection_probe','diagnostics']
     character(15), parameter :: display_names(*)=[character(15)::'shaded','wireframe','control_net','control_points', &
-        'parameter_lines','knot_boundaries','ground_grid','interactive','mesh_shading','geometry','mesh_picking','edges','meshes','render']
-    character(12), parameter :: display_styles(*)=[character(12)::'shaded','wireframe','shaded_edges','fast_shaded']
-    integer, parameter :: display_commands(*)=[viewport_style_commands,shaded_edges_display_command,fast_shaded_display_command]
-    character(12), parameter :: quality_keys(*)=[character(12)::'fast','balanced','fine','presentation','custom']
+        'parameter_lines','knot_boundaries','ground_grid','mesh_shading','geometry','mesh_picking','edges','meshes','render']
+    character(12), parameter :: display_styles(*)=[character(12)::'shaded','wireframe','shaded_edges']
+    integer, parameter :: display_commands(*)=[viewport_style_commands,shaded_edges_display_command]
     character(5), parameter :: section_axes(0:5)=[character(5)::'off','X','Y','Z','grid','fixed']
     character(6), parameter :: viewport_tools(*)=[character(6)::'select','orbit']
     character(5), parameter :: selection_tools(area_click:area_lasso)=[character(5)::'click','box','lasso']
@@ -78,8 +76,8 @@ module studio_mcp_view
     integer, parameter :: pick_commands(*)=[pick_mode_base,pick_mode_base+1,pick_mode_base+2,pick_mode_base+3, &
         pick_controls_command,pick_multipatch_command]
     integer, parameter :: snap_commands(*)=[snap_off_command,snap_vertex_command,snap_closest_command,snap_grid_command]
-    integer, parameter :: display_mesh_shading=9,display_geometry=10,display_mesh_picking=11,display_edges=12, &
-        display_meshes=13,display_render=14
+    integer, parameter :: display_mesh_shading=8,display_geometry=9,display_mesh_picking=10,display_edges=11, &
+        display_meshes=12,display_render=13
     character(16), parameter :: domain_names(*)=[character(16)::'grid','knots','elements','basis_support','selected_element']
     character(10), parameter :: basis_names(*)=[character(10)::'derivative','legend','probe']
     character(12), parameter :: scene_filters(*)=[character(12)::'all','geometry','multipatches','meshes','hidden', &
@@ -1125,7 +1123,7 @@ contains
         type(QTabWidget) :: tabs
         logical :: canvas, show_panels, geometry, meshes, customize
         type(quality_settings_t) :: options
-        integer :: i, tab, filter, axis, style, quality, viewport, selection, pick, snap, parameter_tool,constraint
+        integer :: i, tab, filter, axis, style, viewport, selection, pick, snap, parameter_tool,constraint
         integer :: plane
         real(dp) :: grid_step
         character(:),allocatable :: option
@@ -1134,11 +1132,10 @@ contains
         if(s%home_active.or.s%surface%isNull())return
         error='Supply workspace options for the ribbon, panels, canvas, Scene, display, selection, snap, or parameter tools.'
         if(.not.only_fields(args, '|tab|panels|canvas_only|scene_search|scene_filter|display|domain|basis|parameter_axis|inspector|'// &
-            'spacing_px|tolerance_px|samples_per_pixel|adaptive|'// &
-            'display_style|viewport_quality|viewport_tool|selection_tool|pick_mode|snap|grid_step|grid_plane|constraint|domain_tool|').or.args%isEmpty())return
+            'spacing_px|tolerance_px|samples_per_pixel|adaptive|auto_fps|target_fps|render_samples_per_pixel|'// &
+            'display_style|viewport_tool|selection_tool|pick_mode|snap|grid_step|grid_plane|constraint|domain_tool|').or.args%isEmpty())return
 
         style=workspace_choice(args,'display_style',display_styles)
-        quality=workspace_choice(args,'viewport_quality',quality_keys)
         viewport=workspace_choice(args,'viewport_tool',viewport_tools)
         selection=workspace_choice(args,'selection_tool',selection_tools)
         pick=workspace_choice(args,'pick_mode',pick_modes)
@@ -1155,12 +1152,19 @@ contains
         constraint=workspace_choice(args,'constraint',constraint_keys)
         parameter_tool=workspace_choice(args,'domain_tool',domain_tools)
         error='Choose display, viewport, selection, pick, snap and domain options from the values in the tool description.'
-        if(min(style,quality,viewport,selection,pick,snap,parameter_tool,constraint)<0)return
-        customize=args%contains('spacing_px').or.args%contains('tolerance_px').or.args%contains('samples_per_pixel').or.args%contains('adaptive')
+        if(min(style,viewport,selection,pick,snap,parameter_tool,constraint)<0)return
+        customize=args%contains('spacing_px').or.args%contains('tolerance_px').or.args%contains('samples_per_pixel').or.args%contains('adaptive').or. &
+            args%contains('render_samples_per_pixel').or.args%contains('auto_fps').or.args%contains('target_fps')
         if(customize)then
-            error='Use viewport_quality "custom" or omit it when supplying individual quality settings.'
-            if(quality>0.and.quality/=quality_custom)return
-            options=quality_settings(merge(quality,s%viewport_quality,quality>0),s%custom_quality)
+            options=s%viewport_quality
+            error='arguments.auto_fps: use true or false.'
+            if(.not.optional_boolean(args,'auto_fps'))return
+            if(args%contains('auto_fps'))options%auto_fps=args%boolValue('auto_fps')
+            error='arguments.target_fps: enter a positive frame rate.'
+            if(args%contains('target_fps'))then
+                if(.not.number_arg(args,'target_fps',options%target_fps))return
+                if(options%target_fps<=0)return
+            end if
             error='arguments.spacing_px: enter a positive display spacing in pixels.'
             if(args%contains('spacing_px'))then
                 if(.not.number_arg(args,'spacing_px',options%spacing))return
@@ -1176,6 +1180,9 @@ contains
             if(args%contains('adaptive'))options%adaptive=args%boolValue('adaptive')
             error='arguments.samples_per_pixel: choose 1, 2, 4, 8, 16, 32 or 64.'
             options%samples=bounded_integer(args,'samples_per_pixel',1,maxval(raster_sample_counts),fallback=options%samples)
+            if(.not.options%valid())return
+            error='arguments.render_samples_per_pixel: choose 1, 2, 4, 8, 16, 32 or 64.'
+            options%render_samples=bounded_integer(args,'render_samples_per_pixel',1,maxval(raster_sample_counts),fallback=options%render_samples)
             if(.not.options%valid())return
         end if
         error='Use Select mode for box or lasso selection.'
@@ -1273,11 +1280,7 @@ contains
         if(axis>0.and.axis/=s%knot_axis)call invoke_command(s,knots_u_command+axis-1)
         if(style>0.and.style/=s%viewport_style)call invoke_command(s,display_commands(style))
         if(needs_toggle(display(display_edges),s%geometry_edges))call invoke_command(s,geometry_edges_command)
-        if(customize)then
-            call set_viewport_quality(s,quality_custom,options)
-        else if(quality>0)then
-            call set_viewport_quality(s,quality)
-        end if
+        if(customize)call set_viewport_quality(s,options)
         if(geometry.neqv.s%display%geometry)call invoke_command(s,geometry_display_command)
         if(meshes.neqv.s%display%meshes)call invoke_command(s,meshes_display_command)
         if(needs_toggle(display(display_render),s%display%render))call invoke_command(s,render_display_command)
@@ -1292,7 +1295,6 @@ contains
         if(grid_step/=s%grid_spacing)call set_workspace_grid_spacing(s,grid_step)
         if(constraint>0.and.constraint-1/=s%control_constraint)call invoke_command(s,control_drag_base+constraint-1)
         if(snap>0.and.snap/=current_snap_mode(s))call invoke_command(s,snap_commands(snap))
-        if(needs_toggle(display(8),s%interactive_quality))call invoke_command(s,interactive_quality_command)
         if(needs_toggle(display(display_mesh_shading),s%mesh_shaded))call invoke_command(s,mesh_shaded_command)
         if(needs_toggle(display(display_mesh_picking),s%mesh_pick))call invoke_command(s,mesh_pick_command)
         if(parameter_tool>0.and.parameter_tool/=current_domain_tool(s))then
@@ -1408,12 +1410,14 @@ contains
         type(QJsonObject),intent(inout) :: result
         type(quality_settings_t) :: options
 
-        options=quality_settings(s%viewport_quality,s%custom_quality)
-        call result%insert('viewport_quality',trim(quality_keys(s%viewport_quality)))
+        options=s%viewport_quality
         call result%insert('spacing_px',options%spacing)
         call result%insert('tolerance_px',options%tolerance)
         call result%insert('samples_per_pixel',options%samples)
         call result%insert('adaptive',options%adaptive)
+        call result%insert('render_samples_per_pixel',options%render_samples)
+        call result%insert('auto_fps',options%auto_fps)
+        call result%insert('target_fps',options%target_fps)
     end subroutine describe_quality
 
     subroutine describe_workspace(s,result)
@@ -1455,7 +1459,7 @@ contains
         call insert_workspace_toggles(workspace,'inspector',inspector_names, &
             [(s%inspector%headers(i)%isChecked(),i=1,size(inspector_names))])
         call insert_workspace_toggles(workspace,'display',display_names, &
-            [s%layers,s%physical_knots,s%world_grid,s%interactive_quality,s%mesh_shaded,s%display%geometry,s%mesh_pick, &
+            [s%layers,s%physical_knots,s%world_grid,s%mesh_shaded,s%display%geometry,s%mesh_pick, &
              s%geometry_edges,s%display%meshes,s%display%render])
         call insert_workspace_toggles(workspace,'domain',domain_names,s%domain_layers)
         call insert_workspace_toggles(workspace,'basis',basis_names,[s%basis_derivative,s%basis_legend,s%basis_probe_guide])
@@ -1535,7 +1539,6 @@ contains
         call insert_numbers(view,'toward_camera',basis(3,:))
         call view%insert('zoom',s%zoom)
         call describe_quality(s,view)
-        call view%insert('interactive_quality',s%interactive_quality)
         call view%insert('geometry_edges',s%geometry_edges)
         call view%insert('display_style',trim(viewport_style_names(s%viewport_style)))
         call view%insert('pan_x',s%pan_x)

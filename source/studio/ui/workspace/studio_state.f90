@@ -18,7 +18,7 @@ module studio_state
     use studio_display_sampling_policy, only: quality_settings_t
     use studio_display_cache, only: viewport_display_cache
     use studio_commands, only: viewport_layer_count, default_viewport_layers, &
-        viewport_shaded,viewport_wireframe,quality_balanced
+        viewport_shaded,viewport_wireframe
     use qt, only: QAction, QDoubleSpinBox, QImage, QLabel, QMainWindow, QPushButton, QSplitter, &
         QStackedWidget, QTableWidget, QTimer, QToolButton, QWidget, Qt_NoButton, QtfWidget, qt_string
     use, intrinsic :: iso_c_binding, only: c_double
@@ -66,6 +66,7 @@ module studio_state
 
     type,public :: viewport_workload_t
         integer(int64) :: projected_points=0_int64,display_quads=0_int64
+        integer :: samples=1,pixel_step=1
     end type viewport_workload_t
 
     ! Optional benchmark counters in system clock ticks. Concurrent bands
@@ -559,17 +560,18 @@ module studio_state
         logical :: home_active=.false., resume_assistant=.false.
         logical :: project_io_busy=.false.
         logical :: geometry_edges=.true.
-        integer :: viewport_style=viewport_shaded,viewport_quality=quality_balanced
+        integer :: viewport_style=viewport_shaded
         logical :: layers(viewport_layer_count) = default_viewport_layers,temporary_points=.false.
         logical :: domain_layers(5) = [.true., .true., .true., .false., .false.]
         logical :: basis_legend=.true.,basis_probe_guide=.true.,basis_derivative=.false.
-        type(quality_settings_t) :: custom_quality
+        type(quality_settings_t) :: viewport_quality
+        real(dp) :: navigation_scale=1.0_dp
         type(QTimer) :: performance_timer
         type(viewport_workload_t) :: frame_workload
         type(viewport_stages_t),allocatable :: frame_stages
         integer(int64) :: first_frame=0_int64,last_frame=0_int64
         integer :: frames_drawn=0
-        logical :: world_grid=.true., interactive_quality=.true.
+        logical :: world_grid=.true.
         type(QTimer) :: zoom_quality_timer,viewport_hover_timer,viewport_resize_timer
         ! Parameter Space, its knot editor and the basis plot share this direction.
         integer :: entity_kind = 2, knot_axis = 1, surface_tool = 2
@@ -816,8 +818,8 @@ contains
         s%section=mesh_section_settings()
         s%viewport_style=viewport_shaded
         s%geometry_edges=.true.
-        s%viewport_quality=quality_balanced
-        s%custom_quality=quality_settings_t()
+        s%viewport_quality=quality_settings_t()
+        s%navigation_scale=1.0_dp
         s%physical_knots=.false.
         s%layers=default_viewport_layers
         s%temporary_points=.false.
@@ -825,7 +827,6 @@ contains
         s%domain_layers=[.true.,.true.,.true.,.false.,.false.]
         s%basis_legend=.true.; s%basis_probe_guide=.true.; s%basis_derivative=.false.
         s%world_grid=.true.
-        s%interactive_quality=.true.
         if(.not.s%zoom_quality_timer%isNull())call s%zoom_quality_timer%stop()
         s%entity_kind=2; s%knot_axis=1; s%surface_tool=2
         s%live_scene%valid=.false.; s%live_probe%valid=.false.; s%live_plot%valid=.false.

@@ -13,13 +13,13 @@ module studio_command_registry
         edit_multipatch_command, elevate_assembly_degree_command, elevate_degree_command, &
         export_fortran_command, export_iges_command, export_mesh_command, export_vtk_command, &
         extract_face_command, extract_patch_command, extract_section_command, extrude_command, &
-        fast_shaded_display_command, fill_surface_command, fill_volume_command, fillet_command, &
+        fill_surface_command, fill_volume_command, fillet_command, &
         fit_around_panels_command, fit_scene_command, fit_selection_command, frame_align_command, &
         frame_choice_command, frame_create_command, frame_normal_command, front_view_command, &
         fullscreen_command, generate_mesh_command, geometry_edges_command, grid_spacing_command, &
         home_command, import_iges_command, import_project_command, insert_assembly_knot_command, &
         insert_knot_command, inspect_patch_command, interaction_guide_command, &
-        interactive_quality_command, interface_guides_command, interface_issues_command, &
+        auto_fps_command, interface_guides_command, interface_issues_command, &
         camera_lens_command, lighting_command, &
         isometric_view_command, knots_u_command, knots_v_command, knots_w_command, &
         lasso_selection_command, left_view_command, linear_pattern_command, loft_command, &
@@ -55,7 +55,7 @@ module studio_command_registry
         icon_degree_reduce, icon_export, icon_extract_face, icon_extract_section, icon_face_grid, &
         icon_fit_panels, icon_fullscreen, icon_generate_mesh, icon_isolate, icon_lasso_selection, icon_chevron, icon_chevron_right, &
         icon_maximize, icon_measure, icon_mesh, icon_mesh_pick, icon_mesh_shaded, icon_paste, icon_refresh, &
-        icon_bounding_edge, icon_exit_isolation, icon_scene_reference, icon_screenshot, icon_settings, icon_fast_shaded, viewport_style_icons
+        icon_bounding_edge, icon_exit_isolation, icon_scene_reference, icon_screenshot, icon_settings, icon_auto_fps, viewport_style_icons
     use studio_icons, only: icon_save_as,icon_translucent,icon_parameter_panels,icon_interface_check,icon_clear_selection,icon_interfaces,icon_patch_colors,icon_interface_issues
     use studio_icons, only: icon_lens,icon_light
     use studio_icons, only: icon_control_points,icon_new_multipatch,icon_clean_display,icon_control_structure, &
@@ -286,12 +286,11 @@ module studio_command_registry
         command_entry(translucent_command, 'display.translucency', 'Translucent', edit_action, 'material color opaque transparent', glyph=icon_translucent), &
         command_entry(project_isolate_command, 'display.isolate', 'Isolate selection', view_action, 'hide other objects visibility scene', glyph=icon_isolate), &
         command_entry(project_show_all_command, 'display.show-all', 'Show all objects', edit_action, 'reveal unhide geometry and meshes visibility scene', caption='Show all', glyph=31), &
-        command_entry(interactive_quality_command, 'display.interactive', 'Fast navigation', view_action, 'viewport display antialiasing zoom performance', glyph=icon_settings, switch=.true.), &
+        command_entry(auto_fps_command, 'display.auto-fps', 'Auto FPS', view_action, 'viewport quality navigation zoom performance', glyph=icon_auto_fps, switch=.true.), &
         command_entry(clean_display_command, 'display.clean', 'Clean display', view_action, 'display preset shaded', glyph=icon_clean_display), &
         command_entry(control_structure_command, 'display.structure', 'Control structure', view_action, 'display preset net lattice polygon', min_dimension=1, glyph=icon_control_structure), &
         command_entry(shaded_display_command, 'display.shaded-faces', 'Shaded', view_action, 'display geometry faces', caption=trim(viewport_style_names(viewport_shaded)), glyph=viewport_style_icons(viewport_shaded)), &
         command_entry(geometry_edges_command, 'display.edges', 'Edges', view_action, 'show hide boundary outlines on shaded geometry', glyph=icon_bounding_edge, switch=.true.), &
-        command_entry(fast_shaded_display_command, 'display.fast-shaded', 'Fast Shaded', view_action, 'viewport display performance zoom', glyph=icon_fast_shaded), &
         command_entry(wireframe_display_command, 'display.wireframe', 'Wireframe', view_action, 'display geometry mesh edges', caption=trim(viewport_style_names(viewport_wireframe)), glyph=viewport_style_icons(viewport_wireframe)), &
         command_entry(project_hide_selection_command, 'display.hide-selection', 'Hide selection', edit_action, 'scene object visibility', caption='Hide selected', glyph=32), &
         command_entry(shaded_edges_display_command, 'display.shaded-edges', 'Show filled faces and geometry edges', view_action, glyph=8), &
