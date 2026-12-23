@@ -377,7 +377,7 @@ contains
         call check_project_lights(ut,ti)
         call test_shadow_shading(ut,ti)
         call check_environment(ut,ti)
-        call check_rgbe(ut,ti,output_dir//'panorama.hdr')
+        call check_rgbe(ut,ti,output_dir)
         call check_sky_shading(ut,ti)
         call check_hdr_display(ut,ti)
         call check_hdr_raster(ut,ti)
@@ -2648,19 +2648,20 @@ contains
         ti=ti+1
     end subroutine test_shadow_shading
 
-    subroutine check_rgbe(ut,ti,path)
+    subroutine check_rgbe(ut,ti,output_dir)
         use, intrinsic :: iso_fortran_env, only: real32,int8,int64
         use forcad_rgbe, only: read_rgbe,write_rgbe,valid_radiance
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
-        character(*),intent(in) :: path
+        character(*),intent(in) :: output_dir
         character(*),parameter :: lf=achar(10),header='#?RADIANCE'//lf//'FORMAT=32-bit_rle_rgbe'//lf//lf
         real(real32),allocatable :: pixels(:,:,:)
-        character(:),allocatable :: error
+        character(:),allocatable :: path,error
         integer(int64) :: needed
         integer :: unit,i,j,k
         logical :: ok
 
+        path=output_dir//'panorama.hdr'
         open(newunit=unit,file=path,status='replace',action='write',access='stream',form='unformatted')
         write(unit)header//'-Y 1 +X 8'//lf, int([2,2,0,8,-120,-64,8,1,2,3,4,5,6,7,8,-120,0,-120,-126],int8)
         close(unit)
@@ -2719,8 +2720,9 @@ contains
         call ut%test(ti)%check(name='Truncated, overrun and oversized HDR images leave no partial pixels', &
             group='forcad_rgbe',res=ok.and.len(error)>0.and..not.allocated(pixels),expected=.true.)
         ti=ti+1
-        open(newunit=unit,file=path,status='old')
-        close(unit,status='delete')
+
+        ! The writer requires a new file, independent of the malformed input above.
+        path=output_dir//'roundtrip.hdr'
         allocate(pixels(3,8,2),source=0.0_real32)
         pixels(:,2,2)=[2.5_real32,1.25_real32,0.5_real32]
         call write_rgbe(path,pixels,ok)
@@ -2730,8 +2732,6 @@ contains
         call ut%test(ti)%check(name='RGBE output retains highlights and black above and below the display range', &
             group='forcad_rgbe',res=ok,expected=.true.)
         ti=ti+1
-        open(newunit=unit,file=path,status='old')
-        close(unit,status='delete')
     end subroutine
 
     subroutine check_sky_shading(ut,ti)

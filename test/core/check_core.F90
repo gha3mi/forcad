@@ -56,8 +56,8 @@ program check_core
 #ifdef _WIN32
     call execute_command_line('rmdir /s /q "'//export_directory//'"', exitstat=status)
 #else
-    call execute_command_line('rm -f '//export_directory//'*.vtk '//export_directory//'*.iges && rmdir '//export_directory, &
-        exitstat=status)
+    call execute_command_line('rm -f '//export_directory//'*.vtk '//export_directory//'*.iges '// &
+        export_directory//'*.hdr && rmdir '//export_directory, exitstat=status)
 #endif
     if (status /= 0) error stop 'Could not clean up the Core test output directory'
     if (ti /= ntests + 1) error stop "check_core: incorrect test count"
