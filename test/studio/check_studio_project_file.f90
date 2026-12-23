@@ -681,6 +681,8 @@ contains
 
     subroutine check_environment(ut,ti,project)
         use, intrinsic :: iso_fortran_env, only: int8,int64,real32
+        use, intrinsic :: iso_c_binding, only: c_int
+        use studio_platform_files, only: current_directory,remove_child
         use studio_lights, only: environment_definition,same_lights,uses_environment,light_definition
         use studio_document, only: edit_environment,edit_light_source
         use studio_project_merge, only: merge_studio_document
@@ -754,8 +756,7 @@ contains
         sky=doc%scene%lights%environment
         changed=edit_environment(doc,sky,error,path=path)
         if(.not.changed)error stop error
-        open(newunit=unit,file=path,status='old')
-        close(unit,status='delete')
+        if(remove_child(current_directory,path,0_c_int)/=0)error stop 'Could not remove the test panorama'
         associate(image=>doc%scene%radiance)
             revision=image%revision
             call ut%test(ti)%check(name='Panorama samples retain values above display white',group='studio_project_file', &

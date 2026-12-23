@@ -194,10 +194,11 @@ contains
 
 
         subroutine check_capture(reviewed)
+            use, intrinsic :: iso_c_binding, only: c_int
+            use studio_platform_files, only: current_directory,remove_child
             logical,intent(in) :: reviewed
             character(:),allocatable :: path
             logical :: exists
-            integer :: unit
             integer(int64) :: stamp
 
             stamp=document_undo_stamp(w%document)
@@ -220,8 +221,7 @@ contains
             call check(trim(merge('Reviewed ','Automatic',reviewed))//' capture waits for refinement and leaves Undo unchanged', &
                 .not.exists.and.result%boolValue('ok').and.document_undo_stamp(w%document)==stamp)
             call result%delete()
-            open(newunit=unit,file=path,status='old',access='stream',form='unformatted')
-            close(unit,status='delete')
+            if(remove_child(current_directory,path,0_c_int)/=0)error stop 'Could not remove the test screenshot'
         end subroutine check_capture
 
         subroutine source_operations()
