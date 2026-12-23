@@ -8,7 +8,7 @@ module studio_mesh_operations
     use fordebug, only: debug,debug_error
     use studio_forcad, only: rk, resolve_mesh_interfaces, mesh_axis_conflict, estimate_forcad_mesh_cells
     use studio_geometry_operations, only: read_geometry_target
-    use studio_mesh, only: studio_mesh_t, mesh_sample_job, prepare_studio_mesh, sample_studio_mesh, stitch_studio_volume_mesh, move_studio_mesh, mesh_samples_fit
+    use studio_mesh, only: mesh_rule_t,studio_mesh_t, mesh_sample_job, prepare_studio_mesh, sample_studio_mesh, stitch_studio_volume_mesh, move_studio_mesh, mesh_samples_fit
     use studio_single_patch, only: copy_single_patch_geometry,next_patch_revision,single_patch_revision
     use studio_multipatch, only: multipatch_join
     use studio_multipatch_collection, only: count_multipatches, refresh_multipatch
@@ -272,7 +272,8 @@ contains
     end function mesh_target_fits_memory
 
     subroutine generate_document_mesh(document,source,cell_counts,conforming,selected_mesh,published,error,patch_cells, &
-        target_size,synchronize,diagnostic)
+        target_size,synchronize,diagnostic,rule)
+        type(mesh_rule_t),intent(in),optional :: rule
         type(studio_document_t), intent(inout) :: document
         type(mesh_source_t), intent(in) :: source
         integer, intent(in) :: cell_counts(:),selected_mesh
@@ -284,7 +285,7 @@ contains
         integer, intent(in), optional :: patch_cells(:,:)
         type(document_mesh_job) :: job
 
-        call prepare_document_mesh(document,source,cell_counts,conforming,job,error,patch_cells,target_size,synchronize)
+        call prepare_document_mesh(document,source,cell_counts,conforming,job,error,patch_cells,target_size,synchronize,rule)
         if(len(error)==0)then
             call sample_document_mesh(job)
             error=job%error
@@ -294,7 +295,8 @@ contains
     end subroutine generate_document_mesh
 
     subroutine prepare_document_mesh(document,source,cell_counts,conforming,job,error,patch_cells, &
-        target_size,synchronize)
+        target_size,synchronize,rule)
+        type(mesh_rule_t),intent(in),optional :: rule
         type(studio_document_t), intent(inout) :: document
         type(mesh_source_t), intent(in) :: source
         integer, intent(in) :: cell_counts(:)
@@ -368,7 +370,11 @@ contains
             call prepare_studio_mesh(kind,variant,0,source%members,patch_samples(:,1),job%sample,error,catalog=document%patches,diagnostic=job%diagnostic)
         end if
         if(len(error)>0)return
-        job%sample%mesh%per_patch_sizing=present(patch_cells).or.any(resolved/=requested)
+        if(present(rule))then
+            job%sample%mesh%rule=rule
+        else
+            job%sample%mesh%per_patch_sizing=present(patch_cells).or.any(resolved/=requested)
+        end if
         job%sample%mesh%construction_stamp=construction_stamp
         if(present(target_size))job%sample%mesh%target_size=real(target_size,rk)
         job%sample%mesh%synchronize=sync

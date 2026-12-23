@@ -168,9 +168,74 @@ contains
         call check('Undo of a partial batch restores only the successful slots',undone%changed.and. &
             document_undo_stamp(s%document)==edited.and..not.document_mesh_valid(s%document,1).and. &
             .not.document_mesh_valid(s%document,2).and.s%document%meshes(3)%content_revision==independent)
+        call check_mesh_parameters()
         call clear_document_history(s%document)
         call s%window%delete()
     contains
+        subroutine check_mesh_parameters()
+            use qt,only: QJsonDocument,QJsonDocument_fromJson,QJsonObject
+            use studio_mcp_mesh,only: mesh_plan,prepare_mesh
+            use studio_parametric,only: manage_parameter
+            use studio_project_file,only: save_project_document,open_project_document
+            use studio_document,only: studio_document_t
+            type(studio_document_t) :: loaded
+            type(mesh_plan) :: plan
+            type(QJsonDocument) :: json
+            type(QJsonObject) :: args
+            character(:),allocatable :: path
+            integer :: divisions
+
+            divisions=0
+            call manage_parameter(s%document,'create',divisions,'Cuts','3','number',unit_mm,changed,error)
+            if(.not.changed)error stop error
+            json=QJsonDocument_fromJson('{"target":{"kind":"mesh","id":3},"target_size":"Width/10"}')
+            args=json%object()
+            call prepare_mesh(s,args,plan,error,.true.)
+            if(len(error)>0)error stop error
+            call check('Mesh target lengths resolve in model units',plan%sizing%target_size==8.and.allocated(plan%sizing%rule))
+            call args%delete()
+            call json%delete()
+
+            json=QJsonDocument_fromJson('{"target":{"kind":"mesh","id":3},"cells":["2*Cuts",2,1]}')
+            args=json%object()
+            call prepare_mesh(s,args,plan,error,.false.)
+            call args%delete()
+            call json%delete()
+            if(len(error)>0)error stop error
+            call check('Assistant combines parameter expressions with fixed divisions',plan%total==12.and.allocated(plan%sizing%rule))
+            call generate_document_mesh(s%document,plan%source,plan%sizing%cells(:,1),.false.,3,publication,error,rule=plan%sizing%rule)
+            if(len(error)>0)error stop error
+            call check('The sampled mesh holds its source expressions',document_mesh_valid(s%document,3).and. &
+                s%document%meshes(3)%elements==12.and.allocated(s%document%meshes(3)%rule))
+            before=document_undo_stamp(s%document)
+            call manage_parameter(s%document,'set',divisions,'','2.25','number',unit_mm,changed,error)
+            call check('Non-integral mesh divisions roll back the edit',.not.changed.and.len(error)>0.and. &
+                document_undo_stamp(s%document)==before.and.document_mesh_valid(s%document,3))
+            call manage_parameter(s%document,'delete',divisions,'','','',unit_mm,changed,error)
+            call check('A linked mesh prevents deleting its parameter',.not.changed.and.len(error)>0.and. &
+                document_undo_stamp(s%document)==before.and.document_mesh_valid(s%document,3))
+            call manage_parameter(s%document,'rename',divisions,'Divisions','','',unit_mm,changed,error)
+            call check('Renaming alone leaves the mesh current',changed.and.document_mesh_valid(s%document,3))
+            call manage_parameter(s%document,'set',divisions,'','5','number',unit_mm,changed,error)
+            call check('A sizing edit invalidates unchanged source geometry',changed.and..not.document_mesh_valid(s%document,3))
+            path=directory//'/linked-mesh.fcad'
+            call save_project_document(s%document,path,error)
+            if(len(error)>0)error stop error
+            call open_project_document(loaded,path,error)
+            if(len(error)>0)error stop error
+            call check('A stale mesh retains its link after reopening',.not.document_mesh_valid(loaded,3).and. &
+                allocated(loaded%meshes(3)%rule))
+            call prepare_mesh_updates(loaded,.false.,batch)
+            call run_mesh_updates(batch)
+            call publish_mesh_updates(loaded,batch,0,ids,error)
+            if(len(error)>0)error stop error
+            call check('Update resolves the renamed parameter and preserves literal axes',document_mesh_valid(loaded,3).and. &
+                loaded%meshes(3)%elements==20.and.loaded%meshes(3)%rule%text(1)=='2*Divisions')
+            call undo_document_edit(s%document,undone)
+            call check('Undo restores linked sizing without resampling',undone%changed.and.document_mesh_valid(s%document,3))
+            call clear_document_history(loaded)
+        end subroutine
+
         subroutine picking()
             use studio_viewport_scene, only: pick_scene_patch, pick_face, opaque_patch_depth
             use studio_materials, only: material_library

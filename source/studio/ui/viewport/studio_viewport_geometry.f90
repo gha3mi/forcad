@@ -1,4 +1,7 @@
 module studio_viewport_geometry
+    use studio_view_options, only: view_fields,opt_edge_color,opt_edge_width,opt_edge_alpha,opt_mesh_color,opt_mesh_width, &
+        opt_mesh_alpha,opt_select_color,opt_select_width,opt_select_alpha
+    use studio_viewport_mesh, only: mesh_ink_rgb,mesh_selection_rgb,mesh_alpha
     use forcad_camera, only: camera_visible,view_position,conservative_bounds=>projected_bounds
     use forcad_utils, only: quad_grid_offsets,coordinate_frame
     use forcad_lights,only: light_source,prepared_lights,prepare_lights,same_source
@@ -32,10 +35,9 @@ module studio_viewport_geometry
     private
     public :: paint_viewport_geometry,scene_rays
 
-    real(dp),parameter :: edge_ink(3)=[47.0_dp,66.0_dp,80.0_dp],selection_ink(3)=[130.0_dp,235.0_dp,255.0_dp]
+    real(dp),parameter :: dark_mesh_ink(3)=[47.0_dp,66.0_dp,80.0_dp]
     real(dp),parameter :: hover_ink(3)=[196.0_dp,230.0_dp,244.0_dp]
     real(dp),parameter :: mesh_ink(3)=[205.0_dp,164.0_dp,103.0_dp]
-    integer,parameter :: shared_mesh_opacity(*)=[180,233,249,253]
     integer,parameter :: parallel_face_count=256,parallel_raster_work=150000,rows_per_band=32
 
     type :: shared_placement
@@ -189,8 +191,9 @@ contains
         logical,allocatable :: complete(:)
         integer,allocatable :: band_order(:),band_start(:),band_faces(:)
         integer :: samples,last_curve,shaded
-        logical :: failed,has_sections,capture,parallel,ray_work
-        real(dp) :: bias,patch_y(2,size(objects))
+        logical :: failed,has_sections,capture,parallel,ray_work,dense
+        real(dp) :: bias,patch_y(2,size(objects)),cad_margin,mesh_margin,transparency
+        integer :: shared_mesh_opacity(4),copies
         logical :: cad_fill(size(objects)),wireframe,light,translucent_faces
         logical,allocatable :: selected_mesh(:)
         logical,allocatable :: coverage(:,:)
@@ -215,6 +218,14 @@ contains
         end if
         display_quads=0_int64
         if(size(objects)+size(parts)==0)return
+        ! A shared edge can appear in up to four quads. Match repeated alpha
+        ! composition in the single grid pass, without extra work per edge.
+        transparency=1-s%options%alpha(opt_mesh_alpha)/255.0_dp
+        do copies=1,size(shared_mesh_opacity)
+            shared_mesh_opacity(copies)=nint(255*(1-transparency**copies))
+        end do
+        cad_margin=1+max(4.0_dp,0.5_dp*s%options%value(opt_edge_width),4*s%options%value(opt_select_width))
+        mesh_margin=1+max(1.0_dp,0.425_dp*s%options%value(opt_mesh_width),0.925_dp*s%options%value(opt_select_width))
         key=raster_light()
         if(s%display%render)key=s%document%scene%light
         capture=.false.
@@ -253,7 +264,8 @@ contains
         end if
         call index_mesh_cell_selection(s,parts,selection)
         allocate(patch_bounds(6,size(objects)),mesh_bounds(size(parts)))
-        call viewport_geometry_bounds(camera,objects,parts,[width,height],lower,upper,patch_y,patch_bounds,mesh_bounds)
+        call viewport_geometry_bounds(camera,objects,parts,[width,height],lower,upper,patch_y,patch_bounds,mesh_bounds, &
+            1+max(cad_margin,mesh_margin))
         if(any(lower>=upper))return
         ! Project the world-space source once. Opaque bands and transparent faces share this snapshot.
         if(key%point)key%position=project_vertex(camera,key%position)
@@ -472,8 +484,11 @@ contains
         failed=.false.
         unsupported=.false.
         if(present(stages))call system_clock(raster_start)
+        ! A quad requires four corner transforms even when it covers few
+        ! pixels. Account for this cost in dense fitted views and for extra AA.
+        dense=grid_face_count+used>=parallel_raster_work/max(4,samples)
         parallel=(pixel_step==1.or.grid_face_count+used>=parallel_face_count).and. &
-            (product(real(upper-lower,dp))>=parallel_raster_work.or.(.not.light.and.grid_face_count+used>=parallel_raster_work))
+            (product(real(upper-lower,dp))>=parallel_raster_work.or.(.not.light.and.dense))
         if(ray_work.and.grid_face_count+used>=parallel_face_count)parallel=.true.
         if(parallel.or.key%hdr.or.ray_work)then
             ! Keep the extra multisample storage local to each band, even for small HDR images.
@@ -481,7 +496,7 @@ contains
             ! enough bands for all workers even when the frame is short.
             threads=1
             if(parallel)threads=viewport_thread_count(extent(2), &
-                merge(16,64,trace.or.shadows.or.samples>4.or.grid_face_count>=parallel_raster_work))
+                merge(16,64,trace.or.shadows.or.samples>4.or.dense))
             band_height=min(max(1,rows_per_band*4/max(4,samples)),1+(extent(2)-1)/(2*threads))
             ! Keep a single expensive band short enough to yield even on a
             ! single worker. Band boundaries do not change sample positions.
@@ -511,7 +526,7 @@ contains
                 if(capture)call reserve_radiance(radiance)
                 if(transparent_count>0)call index_transparent_faces()
                 if(present(stages))allocate(band_ticks(size(stages%bands),bands),source=0_int64)
-                if(threads>1.and.(ray_work.or.grid_face_count>=parallel_raster_work))call order_bands()
+                if(threads>1.and.(ray_work.or.dense))call order_bands()
                 first=1
                 if(resume.and.deadline/=0)then
                     do first=1,bands
@@ -734,7 +749,7 @@ contains
             do i=1,last_curve
                 if(.not.cad_fill(i).or.objects(i)%kind/=1)cycle
                 if(present(rows))then
-                    if(patch_y(2,i)<ymin-5.0_dp.or.patch_y(1,i)>ymax+5.0_dp)cycle
+                    if(patch_y(2,i)<ymin-cad_margin.or.patch_y(1,i)>ymax+cad_margin)cycle
                 end if
                 call draw_patch_lines(s,objects(i),0.0_dp,camera,0,buffer,rows)
             end do
@@ -888,8 +903,8 @@ contains
             real(dp) :: ymin,ymax
 
             if(present(rows))then
-                ymin=lower(2)+(rows(1)-1)*real(pixel_step,dp)-5.0_dp
-                ymax=lower(2)+rows(2)*real(pixel_step,dp)+5.0_dp
+                ymin=lower(2)+(rows(1)-1)*real(pixel_step,dp)-cad_margin
+                ymax=lower(2)+rows(2)*real(pixel_step,dp)+cad_margin
             end if
             do index=1,size(objects)
                 if(.not.cad_fill(index).or.objects(index)%kind==1)cycle
@@ -911,7 +926,7 @@ contains
                 group=mesh_group+piece
                 if(batches(group)%first>batches(group)%last)cycle
                 if(present(rows))then
-                    if(outside_band(batches(group),rows,2.0_dp*pixel_step))cycle
+                    if(outside_band(batches(group),rows,max(mesh_margin,2.0_dp*pixel_step)))cycle
                 end if
                 call paint_mesh_edges(buffer,piece,batches(group)%first,batches(group)%last,rows)
             end do
@@ -928,6 +943,7 @@ contains
                 if(allocated(edges(part)%uses))then
                     dim=s%document%meshes(piece%mesh)%kind
                     strides=[1,piece%counts(1),product(piece%counts(:2))]
+                    if(shared_mesh_opacity(1)==0)return
                     call mesh_edge_style(piece,ink,thickness,offset)
                     call buffer%grid_edges(piece%points,edges(part)%uses,strides(:dim),ink,shared_mesh_opacity, &
                         thickness,offset,rows,edges(part)%targets)
@@ -950,8 +966,9 @@ contains
             if(piece%overlay)dark_ink=dot_product(piece%source_rgb,[299,587,114])>=120000
             ! Mesh chords and the sampled CAD skin differ slightly on bends.
             if(present(offset))offset=merge(2.5_dp/camera%scale,bias,piece%overlay)
-            ink=merge(edge_ink,mesh_ink,dark_ink)
-            width=merge(0.65_dp,0.85_dp,dark_ink)
+            ink=merge(dark_mesh_ink,mesh_ink,dark_ink)
+            if(s%options%value(opt_mesh_color)>=0)ink=s%options%rgb(opt_mesh_color)
+            width=merge(0.65_dp,0.85_dp,dark_ink)*s%options%value(opt_mesh_width)
         end subroutine
 
         ! Build once for all raster bands. Selection still draws individual cell outlines.
@@ -1346,7 +1363,7 @@ contains
                 end associate
             else
                 picked=cell_selected(quad%mesh_part,quad%mesh_cell)
-                color=mesh_face_color(camera,points,[1,2,3,4],camera%scale,quad%selected,picked,opacity,parts(quad%mesh_part)%source_rgb)
+                color=mesh_face_color(camera,points,[1,2,3,4],camera%scale,quad%selected,picked,opacity,parts(quad%mesh_part)%source_rgb,s%options)
                 rgb(:,1)=real([color%r,color%g,color%b],dp)
                 if(shade_mesh.and..not.picked)rgb(:,1)=mesh_shadow_color(points,rgb(:,1),mesh_light)
                 call buffer%flat_quad(points,rgb(:,1),opacity,rows)
@@ -1358,7 +1375,7 @@ contains
             integer,optional,intent(in) :: rows(2)
             type(screen_quad),intent(in) :: quad
             real(dp) :: points(3,4),line_rgb(3),thickness,offset
-            integer :: step,next
+            integer :: step,next,alpha
             logical :: picked,hovered
 
             associate(piece=>parts(quad%mesh_part))
@@ -1367,19 +1384,29 @@ contains
                 points=piece%points(:,quad%vertices)
             end associate
             call mesh_edge_style(parts(quad%mesh_part),line_rgb,thickness,offset)
-            if(hovered)then
-                line_rgb=hover_ink
-                thickness=1.5_dp
-            end if
-            if(picked)then
-                line_rgb=[252.0_dp,211.0_dp,255.0_dp]
-                thickness=1.85_dp
-            end if
+            alpha=shared_mesh_opacity(1)
+            call highlight_cell(picked,hovered,line_rgb,thickness,alpha,245)
             do step=1,4
                 next=mod(step,4)+1
-                call buffer%line(points(:,step),points(:,next),line_rgb,merge(245,180,picked),thickness,offset,rows)
+                call buffer%line(points(:,step),points(:,next),line_rgb,alpha,thickness,offset,rows)
             end do
         end subroutine paint_mesh_quad_edges
+
+        subroutine highlight_cell(picked,hovered,ink,thickness,alpha,selected_alpha)
+            logical,intent(in) :: picked,hovered
+            real(dp),intent(inout) :: ink(3),thickness
+            integer,intent(inout) :: alpha
+            integer,intent(in) :: selected_alpha
+
+            if(picked.and.s%options%value(opt_select_alpha)>0)then
+                ink=mesh_selection_rgb(s%options,[252,211,255])
+                thickness=1.85_dp*s%options%value(opt_select_width)
+                alpha=s%options%alpha(opt_select_alpha,selected_alpha)
+            else if(hovered)then
+                ink=hover_ink
+                thickness=1.5_dp
+            end if
+        end subroutine
 
         subroutine draw_sections(edges,buffer,rows)
             integer,optional,intent(in) :: rows(2)
@@ -1387,7 +1414,7 @@ contains
             logical,intent(in) :: edges
             real(dp) :: rgb(3),line_rgb(3),thickness
             type(QColor) :: color
-            integer :: part,face,vertex,next
+            integer :: part,face,vertex,next,alpha
             logical :: selected,picked,cell_hovered
 
             do part=1,size(parts)
@@ -1398,36 +1425,30 @@ contains
                         associate(poly=>piece%section_faces(face))
                             if(.not.poly%front.and..not.wireframe)cycle
                             if(present(rows).and.camera_visible(camera,maxval(poly%points(3,:poly%count))))then
-                                if(maxval(poly%points(2,:poly%count))<lower(2)+(rows(1)-1)*real(pixel_step,dp)-2*pixel_step)cycle
-                                if(minval(poly%points(2,:poly%count))>lower(2)+rows(2)*real(pixel_step,dp)+2*pixel_step)cycle
+                                if(maxval(poly%points(2,:poly%count))<lower(2)+(rows(1)-1)*real(pixel_step,dp)-max(mesh_margin,2.0_dp*pixel_step))cycle
+                                if(minval(poly%points(2,:poly%count))>lower(2)+rows(2)*real(pixel_step,dp)+max(mesh_margin,2.0_dp*pixel_step))cycle
                             end if
                             picked=cell_selected(part,poly%cell)
                             cell_hovered=all(s%canvas_gesture%viewport_mesh_hover==[piece%mesh,piece%part,poly%cell])
                             if(edges)then
-                                line_rgb=[208.0_dp,161.0_dp,100.0_dp]
-                                thickness=0.85_dp
+                                line_rgb=mesh_ink_rgb(s%options,[208,161,100])
+                                thickness=0.85_dp*s%options%value(opt_mesh_width)
+                                alpha=mesh_alpha(s%options,230)
                                 if(piece%source_rgb(1)>=0)call mesh_edge_style(piece,line_rgb,thickness)
-                                if(poly%side==0)line_rgb=[103.0_dp,210.0_dp,205.0_dp]
-                                if(cell_hovered)then
-                                    line_rgb=hover_ink
-                                    thickness=1.5_dp
-                                end if
-                                if(picked)then
-                                    line_rgb=[252.0_dp,211.0_dp,255.0_dp]
-                                    thickness=1.85_dp
-                                end if
+                                if(poly%side==0)line_rgb=mesh_ink_rgb(s%options,[103,210,205])
+                                call highlight_cell(picked,cell_hovered,line_rgb,thickness,alpha,230)
                                 if(wireframe)call painter%setPen(QPen(QColor(nint(line_rgb(1)),nint(line_rgb(2)), &
-                                    nint(line_rgb(3)),230),thickness))
+                                    nint(line_rgb(3)),alpha),thickness))
                                 do vertex=1,poly%count
                                     next=mod(vertex,poly%count)+1
                                     if(wireframe)then
                                         call draw_projected_path(painter,camera,poly%points(:,[vertex,next]))
                                     else
-                                        call buffer%line(poly%points(:,vertex),poly%points(:,next),line_rgb,230,thickness,bias,rows)
+                                        call buffer%line(poly%points(:,vertex),poly%points(:,next),line_rgb,alpha,thickness,bias,rows)
                                     end if
                                 end do
                             else
-                                color=mesh_section_color(camera,poly,camera%scale,selected,picked,255,piece%source_rgb)
+                                color=mesh_section_color(camera,poly,camera%scale,selected,picked,255,piece%source_rgb,s%options)
                                 rgb=real([color%r,color%g,color%b],dp)
                                 if(shade_mesh.and..not.picked)rgb=mesh_shadow_color(poly%points(:,:poly%count),rgb,mesh_light)
                                 call buffer%section_polygon(poly%points(:,:poly%count),rgb)
@@ -1502,7 +1523,8 @@ contains
         end subroutine mark_cell
     end subroutine index_mesh_cell_selection
 
-    subroutine viewport_geometry_bounds(camera,objects,parts,canvas,lower,upper,patch_y,patch_bounds,mesh_bounds)
+    subroutine viewport_geometry_bounds(camera,objects,parts,canvas,lower,upper,patch_y,patch_bounds,mesh_bounds,margin)
+        real(dp),intent(in) :: margin
         type(viewport_camera),intent(in) :: camera
         type(projected_patch),intent(in) :: objects(:)
         type(projected_mesh_part),intent(in) :: parts(:)
@@ -1544,8 +1566,8 @@ contains
             lo=min(lo,mesh_bounds(i)%lower)
             hi=max(hi,mesh_bounds(i)%upper)
         end do
-        lower=floor(min(real(canvas,dp),max(0.0_dp,lo-6.0_dp)))
-        upper=ceiling(min(real(canvas,dp),max(0.0_dp,hi+6.0_dp)))
+        lower=floor(min(real(canvas,dp),max(0.0_dp,lo-margin)))
+        upper=ceiling(min(real(canvas,dp),max(0.0_dp,hi+margin)))
     end subroutine viewport_geometry_bounds
 
     pure function projected_bounds(points,camera) result(bounds)
@@ -1628,8 +1650,8 @@ contains
         tint=0
         amount=0
         if(feature_selected(patch,pick_face,side))then
-            tint=selection_ink
-            amount=0.30_dp
+            tint=s%options%rgb(opt_select_color)
+            amount=0.30_dp*(s%options%value(opt_select_alpha)/100)
         else if(all(s%canvas_gesture%viewport_hover==[patch%kind,patch%variant,pick_face,side]))then
             tint=hover_ink
             amount=0.12_dp
@@ -1648,29 +1670,35 @@ contains
         real(dp),intent(in) :: bias
         integer,intent(in) :: suppressed_edges
         type(viewport_depth_t),intent(inout),optional :: buffer
-        real(dp) :: ink(3),width,pen_ink(3),pen_width,span(3),tolerance
+        real(dp) :: ink(3),width,pen_ink(3),pen_width,span(3),tolerance,edge_rgb(3)
         integer :: first,last,stride
         type(screen_bounds) :: grid
-        integer :: edge,step,sides(2),vertex,alpha,hover(2),pen_alpha
-        logical :: selected,emphasized,prehighlight,edges,wireframe,closed(3)
+        integer :: edge,step,sides(2),vertex,alpha,hover(2),pen_alpha,edge_alpha
+        logical :: selected,emphasized,prehighlight,edges,wireframe,closed(3),highlight
 
         hover=0
         pen_ink=0.0_dp; pen_width=0.0_dp; pen_alpha=-1
         if(all(s%canvas_gesture%viewport_hover(:2)==[patch%kind,patch%variant]))hover=s%canvas_gesture%viewport_hover(3:)
-        selected=(patch%selection_marked.and.patch%feature==0).or.patch%group_member
+        highlight=s%options%value(opt_select_alpha)>0
+        selected=highlight.and.((patch%selection_marked.and.patch%feature==0).or.patch%group_member)
         if(patch%group_member.and.s%join_view%group>0.and.s%join_view%group==s%selected_multipatch)selected=.false.
-        wireframe=s%viewport_style==viewport_wireframe.or.(patch%selected.and..not.s%layers(1))
+        wireframe=s%viewport_style==viewport_wireframe.or.(highlight.and.patch%selected.and..not.s%layers(1))
         edges=s%geometry_edges.or.wireframe
         if(patch%kind==1)then
             ink=real(default_material_rgb(:,1),dp)
             if(all(patch%material%rgb>=0))ink=real(patch%material%rgb,dp)
             if(hover(1)>0)ink=hover_ink
-            if(selected)ink=selection_ink
-            width=merge(3.0_dp,2.1_dp,selected)
+            alpha=patch%material%opacity
+            width=merge(5.0_dp,2.1_dp,patch%is_point)
+            if(selected)then
+                ink=s%options%rgb(opt_select_color)
+                alpha=s%options%alpha(opt_select_alpha,alpha)
+                width=merge(8.0_dp,3.0_dp,patch%is_point)*s%options%value(opt_select_width)
+            end if
             if(patch%is_point)then
-                call draw_path(patch%points(:,:1),ink,patch%material%opacity,merge(8.0_dp,5.0_dp,selected))
+                call draw_path(patch%points(:,:1),ink,alpha,width)
             else
-                call draw_path(patch%points,ink,patch%material%opacity,width)
+                call draw_path(patch%points,ink,alpha,width)
             end if
             return
         end if
@@ -1690,12 +1718,19 @@ contains
             tolerance=1.0e-7_dp*maxval(span)
             closed(:patch%kind)=[(smooth_closed_axis(patch,step,camera,tolerance),step=1,patch%kind)]
         end if
+        edge_rgb=s%options%rgb(opt_edge_color)
+        edge_alpha=s%options%alpha(opt_edge_alpha)
+        if(wireframe)then
+            if(s%options%value(opt_edge_color)==view_fields(opt_edge_color)%initial)edge_rgb=[165.0_dp,203.0_dp,222.0_dp]
+            if(patch%group_member.and.s%join_view%colors.and.s%join_view%group>0)edge_rgb=real(patch%material%rgb,dp)
+        end if
         do edge=1,edge_total(patch%kind)
             call projected_edge_range(patch,edge,sides,first,last,stride)
             emphasized=feature_selected(patch,pick_edge,edge)
             if(sides(1)>0)emphasized=emphasized.or.feature_selected(patch,pick_face,sides(1))
             if(sides(2)>0)emphasized=emphasized.or.feature_selected(patch,pick_face,sides(2))
             if(patch%kind==2)emphasized=emphasized.or.feature_selected(patch,pick_face,1)
+            emphasized=emphasized.and.highlight
             prehighlight=all(hover==[pick_edge,edge]).or.(hover(1)==pick_face.and.any(sides==hover(2)))
             if(patch%kind==2)prehighlight=prehighlight.or.hover(1)==pick_face
             if(.not.(edges.or.selected.or.prehighlight.or.emphasized))cycle
@@ -1707,21 +1742,16 @@ contains
                 end if
                 if(.not.selected.and.btest(suppressed_edges,edge-1))cycle
             end if
-            ink=edge_ink
-            alpha=180
-            width=0.95_dp
-            if(wireframe)then
-                ink=[165.0_dp,203.0_dp,222.0_dp]
-                if(patch%group_member.and.s%join_view%colors.and.s%join_view%group>0)ink=real(patch%material%rgb,dp)
-            end if
+            ink=edge_rgb
+            alpha=edge_alpha
+            width=s%options%value(opt_edge_width)
             if(prehighlight)then
                 ink=hover_ink; alpha=235; width=1.55_dp
             end if
-            if(selected)then
-                ink=selection_ink; alpha=215; width=1.45_dp
-            end if
-            if(emphasized)then
-                ink=selection_ink; alpha=255; width=2.5_dp
+            if(selected.or.emphasized)then
+                ink=s%options%rgb(opt_select_color)
+                alpha=s%options%alpha(opt_select_alpha,merge(255,215,emphasized))
+                width=merge(2.5_dp,1.45_dp,emphasized)*s%options%value(opt_select_width)
             end if
             if(patch%kind==3)then
                 call draw_path(patch%boundary(sides(1))%points(:,first:last:stride),ink,alpha,width)
@@ -1730,12 +1760,18 @@ contains
             end if
         end do
         do vertex=1,2**patch%kind
-            emphasized=feature_selected(patch,pick_vertex,vertex)
+            emphasized=highlight.and.feature_selected(patch,pick_vertex,vertex)
             if(.not.emphasized.and..not.all(hover==[pick_vertex,vertex]))cycle
             step=corner_sample(patch%counts,patch%kind,vertex)
             ink=hover_ink
-            if(emphasized)ink=selection_ink
-            call draw_path(patch%points(:,step:step),ink,255,merge(8.0_dp,6.0_dp,emphasized))
+            alpha=255
+            width=6.0_dp
+            if(emphasized)then
+                ink=s%options%rgb(opt_select_color)
+                alpha=s%options%alpha(opt_select_alpha)
+                width=8.0_dp*s%options%value(opt_select_width)
+            end if
+            call draw_path(patch%points(:,step:step),ink,alpha,width)
         end do
     contains
         subroutine draw_path(points,rgb,opacity,thickness)
@@ -1745,7 +1781,7 @@ contains
             integer :: n
 
             n=size(points,2)
-            if(n==0)return
+            if(n==0.or.opacity==0)return
             if(present(buffer))then
                 call buffer%polyline(points,rgb,opacity,thickness,bias,rows)
             else

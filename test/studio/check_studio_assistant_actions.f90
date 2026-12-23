@@ -1187,10 +1187,10 @@ contains
             call check('UVW needs a field instead of an imported image',.not.result%boolValue('ok').and. &
                 document_undo_stamp(w%document)==stamp)
             call result%delete()
-            call submit(start//'"action":"texture","name":"Base","field":"w*Finish/100","projection":"uvw"}}')
+            call submit(start//'"action":"texture","name":"Base","field":"w*Finish/100","field_resolution":64,"projection":"uvw"}}')
             call wait_for_review()
             call check('Volume field approval shows its expression and projection',index(review,'w*Finish/100')>0.and. &
-                index(review,'uvw')>0.and.document_undo_stamp(w%document)==stamp)
+                index(review,'uvw')>0.and.index(review,'64')>0.and.document_undo_stamp(w%document)==stamp)
             call decide_studio_mcp_approval(.true.)
             call receive()
             item=result%objectValue('material')
@@ -1200,6 +1200,7 @@ contains
             volume_stamp=document_undo_stamp(w%document)
             call check('UVW inspection exposes the driving Number and omits tile and frame settings', &
                 result%boolValue('ok').and.links%stringValue('projection')=='uvw'.and.inputs%intValue('Finish')==driver.and. &
+                links%intValue('field_resolution')==64.and.links%intValue('width')==384.and. &
                 .not.links%contains('scale').and..not.links%contains('repeat').and..not.links%contains('origin'))
             call inputs%delete()
             call links%delete()

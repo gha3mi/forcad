@@ -173,6 +173,7 @@ contains
         call check_partial_join_edit()
         call check_independent_joins()
         call check_deformation_ranks()
+        call check_linked_patterns()
         call check_planar_deformation_source()
 
     contains
@@ -1256,6 +1257,95 @@ contains
             request=geometry_pattern(mode=mirror_copy,direction=[0.0_rk,0.0_rk,0.0_rk])
             call pattern_geometry(document,selection_target_t(selection_patch,left,kind),request,added,error)
             call check('Invalid mirror preserves the document', len(error)>0 .and. document_undo_stamp(document)==before)
+        end subroutine
+
+        subroutine check_linked_patterns()
+            use studio_dimensions,only: dimension_edit,resolve_fields
+            use studio_parametric,only: create_design_patch,manage_parameter
+            use studio_fortran_export,only: export_project_fortran
+            use studio_patterns,only: pattern_parameter_value
+            use studio_scene,only: refresh_studio_scene
+            use studio_document,only: clear_document_history
+            type(studio_document_t) :: project,loaded
+            type(dimension_edit) :: box
+            type(selection_target_t) :: targets(1)
+            type(selection_target_t),allocatable :: added(:)
+            type(geometry_pattern) :: request
+            class(*),allocatable :: geom
+            integer :: pitch,turn,seed
+            integer(int64) :: before
+            real(rk) :: values(3),amount,xyz(3)
+            logical :: changed
+
+            call reset_project_document(project,.false.)
+            call set_document_project_directory(project,output_dir)
+            project%model_unit=unit_mm
+            box%shape=box_shape
+            box%kind=3
+            seed=project%patches%patch_count(3)+1
+            box%variant=seed
+            box%placement%origin(1)=10
+            call resolve_fields(project%patches%design,unit_mm,3,seed,[character(6)::'Width','Depth','Height'], &
+                [character(8)::'2','3','1'],unit_mm,box%fields,values,error)
+            call check_error()
+            call create_design_patch(project%patches,box,'Seed',error)
+            call check_error()
+            call refresh_studio_scene(project%scene,project%patches)
+            pitch=0
+            turn=0
+            call manage_parameter(project,'create',pitch,'Pitch','5','length',unit_mm,changed,error)
+            call check_error()
+            call manage_parameter(project,'create',turn,'Turn','90','angle',unit_mm,changed,error)
+            call check_error()
+            call pattern_parameter_value(project,'=Turn',.false.,amount,error)
+            call check('Spacing requires a Length parameter',len(error)>0)
+            call pattern_parameter_value(project,'=Pitch',.false.,amount,error)
+            call check_error()
+            targets(1)=selection_target_t(selection_patch,seed,3)
+            request=geometry_pattern(mode=linear_pattern,copies=2,direction=[0.0_rk,amount,0.0_rk])
+            before=document_undo_stamp(project)
+            call pattern_geometry(project,targets,request,added,error,parameter='Pitch')
+            call check_error()
+            call check('Two linear instances are linked to the design',project%patches%linked_feature(3,seed+1)>0.and. &
+                project%patches%linked_feature(3,seed+2)>0)
+            call undo_document_edit(project,undone)
+            call check('Undo removes both instances and the pattern together',undone%changed.and. &
+                project%patches%patch_count(3)==seed.and.document_undo_stamp(project)==before)
+            call check('Redo replays the linked pattern',redo_document_edit(project))
+            call manage_parameter(project,'set',pitch,'','7','length',unit_mm,changed,error)
+            call check_error()
+            call copy_single_patch_geometry(3,seed+2,geom,catalog=project%patches)
+            select type(geom)
+            type is(nurbs_volume)
+                xyz=geom%cmp_Xg([0.0_rk,0.0_rk,0.0_rk])
+            class default
+                error stop 'Missing linear pattern copy'
+            end select
+            call check('Changing pitch moves the second copy by two steps',maxval(abs(xyz-[10,14,0]))<1.0e-10_rk)
+
+            request=geometry_pattern(mode=circular_pattern,copies=1,direction=[0.0_rk,0.0_rk,1.0_rk],angle=90.0_rk)
+            call pattern_geometry(project,targets,request,added,error,parameter='Turn')
+            call check_error()
+            call save_project_document(project,output_dir//'linked-pattern.fcad',error)
+            call check_error()
+            call open_project_document(loaded,output_dir//'linked-pattern.fcad',error)
+            call check_error()
+            call check('Pattern links survive reopening',loaded%patches%linked_feature(3,seed+2)>0.and.loaded%patches%linked_feature(3,seed+3)>0)
+            call export_project_fortran(loaded,output_dir//'linked-pattern.f90',error)
+            call check_error()
+            turn=loaded%patches%design%model%id('Turn')
+            call manage_parameter(loaded,'set',turn,'','180','angle',unit_mm,changed,error)
+            call check_error()
+            call copy_single_patch_geometry(3,seed+3,geom,catalog=loaded%patches)
+            select type(geom)
+            type is(nurbs_volume)
+                xyz=geom%cmp_Xg([0.0_rk,0.0_rk,0.0_rk])
+            class default
+                error stop 'Missing circular pattern copy'
+            end select
+            call check('Changing the linked angle rotates about the chosen axis',changed.and.maxval(abs(xyz-[-10,0,0]))<1.0e-10_rk)
+            call clear_document_history(project)
+            call clear_document_history(loaded)
         end subroutine
 
         subroutine check_shared_pattern_sources()

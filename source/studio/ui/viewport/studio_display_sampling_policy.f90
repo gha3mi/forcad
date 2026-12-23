@@ -27,20 +27,23 @@ contains
 
     ! Use only completed navigation frames. A dead band avoids toggling
     ! resolution on timing noise. Return to full detail more gradually.
-    pure real(dp) function next_scale(self,scale,milliseconds) result(next)
+    pure real(dp) function next_scale(self,scale,milliseconds,minimum_percent) result(next)
         class(quality_settings_t),intent(in) :: self
         real(dp),intent(in) :: scale,milliseconds
-        real(dp) :: ratio
+        real(dp),intent(in),optional :: minimum_percent
+        real(dp) :: ratio,limit
 
         next=1.0_dp
         if(.not.self%auto_fps)return
-        next=scale
+        limit=4.0_dp
+        if(present(minimum_percent))limit=100.0_dp/max(1.0_dp,min(100.0_dp,minimum_percent))
+        next=min(scale,limit)
         if(.not.ieee_is_finite(milliseconds).or.milliseconds<=0)return
         ratio=min(milliseconds,1000.0_dp)*0.001_dp*self%target_fps
         if(ratio>1.12_dp)then
-            next=min(4.0_dp,scale*min(2.0_dp,sqrt(ratio)))
+            next=min(limit,scale*min(2.0_dp,sqrt(ratio)))
         else if(ratio<0.80_dp)then
-            next=max(1.0_dp,scale*max(0.80_dp,sqrt(ratio)))
+            next=max(1.0_dp,next*max(0.80_dp,sqrt(ratio)))
         end if
     end function next_scale
 

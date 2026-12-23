@@ -19,6 +19,7 @@ For a first assembly with known counts, [build a two-patch block and refine its 
 | Control | When to use it |
 | --- | --- |
 | **Cells** | Enter a count along each direction. **Mixed** keeps the individual counts. The model shows their range. |
+| **ƒx** | [Use parameter expressions](mesh-a-volume.html#drive-sizing-with-parameters) for counts across the assembly. Individual patch overrides use fixed counts. |
 | **All patches** | Choose **All patches** to edit the assembly together or select one member to edit its counts. |
 | **Size** | Enter a positive target length in the unit shown beside the field. **Size** applies to the whole assembly. |
 | **Coarser** and **Finer** | Use the grid buttons beside the inputs to adjust the selected member or all patches. **Finer** doubles each count. **Coarser** halves each count and rounds up. In **Size** mode they halve or double the length instead. |

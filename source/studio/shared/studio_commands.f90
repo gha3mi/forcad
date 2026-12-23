@@ -201,6 +201,7 @@ module studio_commands
     integer,parameter,public :: interface_guides_command=389,patch_colors_command=390,interface_issues_command=391
     integer,parameter,public :: inspect_design_command=392,edit_dimension_command=393
     integer,parameter,public :: camera_lens_command=394,lighting_command=395
+    integer,parameter,public :: interaction_options_command=398,appearance_options_command=399,snap_options_command=400
     integer,parameter,public :: meshes_display_command=396,render_display_command=397
     integer,parameter,public :: vertex_snap=2,closest_snap=3,grid_snap=4
     character(9),parameter,public :: control_drag_names(0:4)=[character(9)::"Free","X","Y","Z","XY plane"]

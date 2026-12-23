@@ -1,7 +1,7 @@
 module studio_mcp_transforms
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use, intrinsic :: iso_fortran_env, only: int64
-    use qt, only: QJsonArray, QJsonObject, QJsonValue_Array, QJsonValue_Double, QJsonValue_Object
+    use qt, only: QJsonValue_String,QJsonArray, QJsonObject, QJsonValue_Array, QJsonValue_Double, QJsonValue_Object
     use studio_deformation_edit, only: deformation_edit,edit_lattice_structure,apply_deformation_edit,preview_deformation_edit,pin_geometry_control
     use forcad, only: coordinate_frame,align_frames,geometry_pattern,mirror_copy,linear_pattern,circular_pattern,pattern_step,pattern_extent,pattern_full
     use studio_forcad, only: affine_transform_t, rotation_matrix
@@ -41,6 +41,7 @@ contains
         type(QJsonObject),intent(in) :: args
         type(QJsonObject),intent(inout) :: result
         character(:),allocatable,intent(out) :: error
+        character(:),allocatable :: parameter
         type(geometry_pattern) :: pattern
         type(selection_target_t),allocatable :: targets(:),added(:),refs(:)
         type(selection_set_t) :: sources
@@ -57,7 +58,7 @@ contains
             error='An on-screen preview is pending. Apply its preview_revision, revise the preview, or discard it before creating copies.'
             return
         end if
-        call read_pattern_placement(s,args,pattern,refs,error)
+        call read_pattern_placement(s,args,pattern,refs,error,parameter)
         if(len(error)>0)return
         if(args%contains('targets'))then
             if(.not.construction_targets(s,args,'targets',targets,error))return
@@ -74,9 +75,9 @@ contains
             call move_alloc(sources%items,targets)
         end if
         if(preview)then
-            call prepare_pattern_draft(s%document,targets,pattern,draft,error,issue,failed_copy)
+            call prepare_pattern_draft(s%document,targets,pattern,draft,error,issue,failed_copy,parameter)
         else
-            call pattern_geometry(s%document,targets,pattern,added,error,issue,failed_copy)
+            call pattern_geometry(s%document,targets,pattern,added,error,issue,failed_copy,parameter)
         end if
         if(len(error)>0)then
             if(.not.issue%ok)call describe_diagnostic(result,issue)
@@ -104,7 +105,8 @@ contains
         call objects%delete()
     end subroutine pattern_selected
 
-    subroutine read_pattern_placement(s,args,pattern,refs,error)
+    subroutine read_pattern_placement(s,args,pattern,refs,error,parameter)
+        use studio_patterns, only: pattern_parameter_value
         use forcad, only: pattern_displacement
         use studio_selection, only: selection_target_t
         use studio_construction, only: resolve_pattern_reference
@@ -114,6 +116,7 @@ contains
         type(QJsonObject),intent(in) :: args
         type(geometry_pattern),intent(out) :: pattern
         character(:),allocatable,intent(out) :: error
+        character(:),allocatable,intent(out) :: parameter
         character(*),parameter :: common='|op|targets|references|direction|frame|working_frame|unit|preview|'
         type(coordinate_frame) :: frame
         type(selection_target_t),allocatable,intent(out) :: refs(:)
@@ -122,6 +125,7 @@ contains
         integer :: axis,unit
         logical :: referenced
 
+        parameter=''
         select case(args%stringValue('op'))
         case('mirror')
             pattern%mode=mirror_copy
@@ -160,7 +164,14 @@ contains
                 pattern%angle=merge(-360.0_dp,360.0_dp,args%boolValue('reverse',.false.))
             else
                 error='arguments.angle: supply a signed angle in degrees for step or extent, and omit reverse.'
-                if(args%contains('reverse').or..not.number_arg(args,'angle',pattern%angle))return
+                if(args%contains('reverse'))return
+                if(args%valueType('angle')==QJsonValue_String)then
+                    parameter=args%stringValue('angle')
+                    call pattern_parameter_value(s%document,parameter,.true.,pattern%angle,error)
+                    if(len(error)>0)return
+                else if(.not.number_arg(args,'angle',pattern%angle))then
+                    return
+                end if
             end if
         end if
         error='Choose exactly one placement input: direction, plane, axis or references.'
@@ -219,8 +230,15 @@ contains
         if(pattern%mode==linear_pattern)then
             if(args%contains('distance').or.referenced.or.args%contains('axis'))then
                 error='arguments.distance: supply a signed distance along the nonzero direction in project or specified units.'
-                if(.not.number_arg(args,'distance',distance))return
-                pattern%direction=pattern_displacement(pattern%direction,model_length(distance,s%document%model_unit,unit))
+                if(args%valueType('distance')==QJsonValue_String)then
+                    parameter=args%stringValue('distance')
+                    call pattern_parameter_value(s%document,parameter,.false.,distance,error)
+                    if(len(error)>0)return
+                else
+                    if(.not.number_arg(args,'distance',distance))return
+                    distance=model_length(distance,s%document%model_unit,unit)
+                end if
+                pattern%direction=pattern_displacement(pattern%direction,distance)
             else
                 pattern%direction=model_length(pattern%direction,s%document%model_unit,unit)
             end if
@@ -231,6 +249,68 @@ contains
         end if
         error=''
     end subroutine read_pattern_placement
+
+    subroutine link_lattice(s,args,result,error)
+        use fordebug, only: debug
+        use studio_deformation_edit, only: create_deformed_copy
+        use studio_ui, only: prepare_workspace_deformation,show_workspace_copies
+        use studio_mcp_inspection, only: describe_diagnostic
+        use studio_selection, only: selection_target_t,selection_patch
+        use studio_presentation_text, only: number_text
+        type(studio_t),intent(inout),target :: s
+        type(QJsonObject),intent(in) :: args
+        type(QJsonObject),intent(inout) :: result
+        character(:),allocatable,intent(out) :: error
+        type(QJsonObject) :: request
+        type(QJsonArray) :: offset
+        type(mcp_coordinates) :: coordinates
+        type(deformation_edit) :: edit
+        type(debug) :: issue
+        character(:),allocatable :: target,inputs(:)
+        integer :: i,id,handle,row
+
+        error='Use linked_copy with an optional unit on one linked patch. Close the current deformation first.'
+        if(allocated(s%deformation%draft).or..not.only_fields(args,'|linked_copy|unit|'))return
+        call read_coordinates(args,s%document%frames,s%document%model_unit,coordinates,error)
+        if(len(error)>0)return
+        request=args%objectValue('linked_copy')
+        handle=bounded_integer(request,'handle',1,huge(1))
+        row=0
+        if(request%contains('row'))row=axis_number(request%stringValue('row'),'uvw')
+        offset=request%arrayValue('offset')
+        if(handle<1.or.offset%size()/=3.or.(row==0.and.request%contains('row')))then
+            error='Give a one-based handle, XYZ offset and optional U, V or W row.'
+        else
+            allocate(character(256)::inputs(4))
+            do i=1,3
+                if(offset%typeAt(i-1)==QJsonValue_String)then
+                    inputs(i)=offset%stringAt(i-1)
+                else
+                    inputs(i)=number_text(offset%doubleAt(i-1))
+                end if
+            end do
+            inputs(4)='1'
+            if(request%valueType('weight')==QJsonValue_String)then
+                inputs(4)=request%stringValue('weight')
+            else if(request%contains('weight'))then
+                inputs(4)=number_text(request%doubleValue('weight'))
+            end if
+        end if
+        call offset%delete()
+        call request%delete()
+        if(len(error)>0)return
+        call prepare_workspace_deformation(s,edit,target,error,issue)
+        if(len(error)==0)call create_deformed_copy(s%document,edit,handle,row,inputs,coordinates%unit,id,error,issue)
+        if(.not.issue%ok)call describe_diagnostic(result,issue)
+        if(len(error)>0)return
+        call show_workspace_copies(s,[selection_target_t(selection_patch,id,rank=edit%kind)])
+        call result%insert('changed',.true.)
+        call result%insert('target',target)
+        call result%insert('linked_copy',id)
+        call result%insert('lattice_frame',edit%frame_name)
+        call result%insert('draft_open',.false.)
+        call describe_selection(s,result)
+    end subroutine
 
     subroutine handle_deformation_request(s,args,result,error,inspect)
         use fordebug, only: debug
@@ -252,6 +332,10 @@ contains
         integer :: i,offset,control_limit,handle_offset,handle_limit
         logical :: changed,opened
 
+        if(.not.inspect.and.args%contains('linked_copy'))then
+            call link_lattice(s,args,result,error)
+            return
+        end if
         opened=allocated(s%deformation%draft)
         offset=-1
         mode='apply'

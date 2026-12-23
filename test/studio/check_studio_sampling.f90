@@ -3,7 +3,7 @@ module forcad_test_studio_sampling
     use, intrinsic :: iso_fortran_env, only: int64
     use studio_display_sampling_policy, only: refinement_point_limit
     use studio_viewport_camera, only: viewport_thread_count
-    use studio_display_refinement, only: reuse_samples
+    use studio_display_refinement, only: reuse_samples,reusable_face_pair
     use studio_display_cache, only: display_cache_entry
     use, intrinsic :: iso_c_binding, only: dp => c_double
     use studio_display_sampling_policy, only: display_sampling_error, display_sample_counts, quality_settings_t
@@ -24,11 +24,17 @@ contains
         real(dp) :: points(3, n), error(3), u, saddle(3, 4)
         integer :: i, j, base(3), near(3), far(3)
 
+        call check_resident_samples(ut,ti)
+
         entry%counts=[5,9,3]
         do i=1,6
-            allocate(entry%grids(i)%points(3,face_points((i+1)/2)))
+            allocate(entry%grids(i)%points(3,face_points(shiftr(i+1,1))))
             entry%grids(i)%points=spread([(real(j,dp),j=1,size(entry%grids(i)%points,2))],1,3)
         end do
+        call ut%test(ti)%check(name="Anisotropic refinement preserves only faces normal to the changed axis", &
+            group="studio_sampling",res=[reusable_face_pair(entry,[9,9,3]),reusable_face_pair(entry,[5,17,3]), &
+            reusable_face_pair(entry,[5,9,5]),reusable_face_pair(entry,[9,17,3])],expected=[1,2,3,0])
+        ti=ti+1
         reused=reuse_samples(entry,3,[4,5,3])
         call ut%test(ti)%check(name="Non-nested view changes retain the old grid until resampled", group="studio_sampling", &
             res=.not.reused.and.all(entry%counts==[5,9,3]),expected=.true.)
@@ -99,6 +105,9 @@ contains
         call ut%test(ti)%check(name="Auto FPS keeps detail within bounds", group="studio_sampling", &
             res=custom%next_scale(4.0_dp,800.0_dp)==4.0_dp.and.custom%next_scale(1.0_dp,2.0_dp)==1.0_dp, expected=.true.)
         ti = ti + 1
+        call ut%test(ti)%check(name="The Auto FPS floor limits the resolution drop",group="studio_sampling", &
+            res=custom%next_scale(2.0_dp,800.0_dp,50.0_dp)==2.0_dp.and.custom%next_scale(1.0_dp,800.0_dp,100.0_dp)==1.0_dp,expected=.true.)
+        ti=ti+1
         near = display_sample_counts(base, 1, error, 1.0e8_dp, max_points=4096, quality=custom)
         call ut%test(ti)%check(name="An enlarged display budget refines a close curve beyond 1025 samples", group="studio_sampling", &
             res=near(1)>1025.and.near(1)<=4096.and.mod(near(1)-1,n-1)==0, expected=.true.)
@@ -124,5 +133,61 @@ contains
             res=all(near(:2) > 2) .and. near(3) == 1, expected=.true.)
         ti = ti + 1
     end subroutine run_studio_sampling_tests
+
+    subroutine check_resident_samples(ut,ti)
+        use studio_forcad, only: rk,studio_native_patch,stage_studio_primitive, &
+            line_shape,rectangle_shape,box_shape,circle_shape,cylinder_shape
+        use studio_single_patch, only: studio_patch_catalog,publish_native_patches,read_single_patch_scene,single_patch_scene
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(studio_patch_catalog) :: catalog
+        type(single_patch_scene) :: scene
+
+        call sample(line_shape)
+        call ut%test(ti)%check(name="An affine line uses its two endpoints",group="studio_sampling", &
+            res=scene%sample_counts,expected=[2,1,1])
+        ti=ti+1
+        call sample(rectangle_shape)
+        call ut%test(ti)%check(name="A planar rectangle needs one native quad",group="studio_sampling", &
+            res=scene%sample_counts,expected=[2,2,1])
+        ti=ti+1
+        call sample(box_shape)
+        call ut%test(ti)%check(name="A box retains all eight corners",group="studio_sampling", &
+            res=scene%sample_counts,expected=[2,2,2])
+        ti=ti+1
+        call sample(circle_shape)
+        call ut%test(ti)%check(name="A rational circle keeps its dense sampling",group="studio_sampling", &
+            res=scene%sample_counts(1)>=81,expected=.true.)
+        ti=ti+1
+        call sample(cylinder_shape)
+        call ut%test(ti)%check(name="A cylinder uses endpoints only along the extrusion",group="studio_sampling", &
+            res=maxval(scene%sample_counts(:2))>=17.and.minval(scene%sample_counts(:2))==2,expected=.true.)
+        ti=ti+1
+        call sample(rectangle_shape,[81,81,1])
+        call ut%test(ti)%check(name="An explicit grid can exceed the automatic seed budget",group="studio_sampling", &
+            res=scene%sample_counts,expected=[81,81,1])
+        ti=ti+1
+        call sample(box_shape,[3,9,83])
+        call ut%test(ti)%check(name="Explicit resolution can concentrate points on one axis",group="studio_sampling", &
+            res=scene%sample_counts,expected=[3,9,83])
+        ti=ti+1
+    contains
+        subroutine sample(primitive,resolution)
+            integer,intent(in) :: primitive
+            integer,intent(in),optional :: resolution(3)
+            type(studio_native_patch) :: geometry(1)
+            integer :: kind,id,counts(3,1)
+            character(:),allocatable :: error
+
+            counts=0
+            if(present(resolution))counts(:,1)=resolution
+            call stage_studio_primitive(primitive,[0,0,0]*1.0_rk,[20,40,5]*1.0_rk,geometry(1),error)
+            if(len(error)>0)error stop error
+            call publish_native_patches(geometry,['Sampling'],kind,id,error,record=.false.,resolutions=counts,catalog=catalog)
+            if(len(error)>0)error stop error
+            call read_single_patch_scene(kind,scene,id,catalog)
+            if(.not.scene%valid)error stop 'Sampling failed.'
+        end subroutine sample
+    end subroutine check_resident_samples
 
 end module forcad_test_studio_sampling

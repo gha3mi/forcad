@@ -217,6 +217,9 @@ contains
         end do
 
         call source%line('    subroutine build_design()')
+        if(any(d%links(ids)%pattern))then
+            call source%line('        use forcad, only: geometry_pattern, linear_pattern, circular_pattern, pattern_step, pattern_extent')
+        end if
         call source%line('        type(parametric_model) :: design')
         call source%line('        type(coordinate_frame) :: frame')
         do kind=1,3
@@ -268,6 +271,8 @@ contains
     end subroutine
 
     subroutine write_feature(source,d,id,error)
+        use forcad,only: linear_pattern,pattern_step
+        use forcad_model_operations,only: pattern,instance,deformation
         use forcad_model_operations, only: work_frame,rectangle,circle,box,polyline,arc,cylinder,tube,extrusion,revolution,translation
         type(source_writer),intent(inout) :: source
         class(studio_design_t),intent(in) :: d
@@ -327,6 +332,21 @@ contains
             case(revolution)
                 op='revolve'
                 args=', '//profile//', '//vector(1)//', '//input(4)//', '//vector(5)
+            case(pattern)
+                op='pattern'
+                associate(p=>info%pattern)
+                    args=', '//profile//', geometry_pattern(mode='//trim(merge('linear_pattern  ','circular_pattern',p%mode==linear_pattern))// &
+                        ', copies='//integer_text(p%copies)//', spacing='//trim(merge('pattern_step  ','pattern_extent',p%spacing==pattern_step))// &
+                        '), direction='//vector(2)//', angle='//input(5)//', origin='//vector(6)
+                end associate
+            case(instance)
+                op='instance'
+                args=', '//profile//', '//integer_text(info%selector)
+            case(deformation)
+                op='deform'
+                args=', '//profile//', '//integer_text(info%selector)//', '//vector(5)//', nc=int('//vector(1)// &
+                    '), row=int('//input(4)//')'
+                if(size(info%inputs)==8)args=args//', handle_weight='//input(8)
             case(translation)
                 op='move'
                 args=', '//profile//', '//vector(1)

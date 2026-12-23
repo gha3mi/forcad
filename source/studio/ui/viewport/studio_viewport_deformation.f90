@@ -6,7 +6,7 @@ module studio_viewport_deformation
         QLabel,QPushButton,QCheckBox,QTimer_singleShot,QShortcut,Qt_WidgetWithChildrenShortcut, &
         QPainter,QColor,QPen,QFontMetrics,Qt_ElideMiddle
     use forcad, only: rk,coordinate_frame
-    use studio_deformation_edit, only: preview_deformation_edit,edit_lattice_structure,pin_geometry_control
+    use studio_deformation_edit, only: can_link_lattice,preview_deformation_edit,edit_lattice_structure,pin_geometry_control
     use studio_state, only: studio_t,viewport_deformation_editor,sync_tool_row
     use studio_tool_style, only: tool_row,tool_field,exit_deformation
     use qt_core, only: qt_slot
@@ -23,6 +23,7 @@ module studio_viewport_deformation
     private
     public :: build_deformation_controls,open_deformation_controls,close_deformation_controls,paint_lattice,press_lattice,drag_lattice
 
+    integer,parameter,public :: linked_lattice_page=3
     public :: finish_lattice_drag,sync_lattice_preview,cancel_lattice_drag,resize_lattice_fields
 
 contains
@@ -51,6 +52,7 @@ contains
             call e%page%addItem('Handles')
             call e%page%addItem('Knots')
             call e%page%addItem('Domain')
+            call e%page%addItem('Linked offsets')
             call set_status_hint(e%page,'Edit lattice handles, knots and degree, or the parameter domain')
             call body%addWidget(e%page)
             e%decimal=QRegularExpressionValidator(parameter_number_pattern,e%panel)
@@ -105,6 +107,11 @@ contains
             call e%pin%setAccessibleName('Pin controls')
             call set_status_hint(e%pin,'Pick a geometry control point to pin or release it.')
             call row%addWidget(e%pin)
+            e%linked_copy=QPushButton('Create copy')
+            call e%linked_copy%setObjectName('studioLinkedLattice')
+            call set_status_hint(e%linked_copy,'Create a linked copy using local offsets and a positive weight')
+            call e%linked_copy%clicked%connect(keep_editing,s)
+            call row%addWidget(e%linked_copy)
 
             call add_page(2)
             e%degree=QLabel('')
@@ -216,7 +223,8 @@ contains
                 e%sync=changing
             end if
             call e%coordinates%setFixedWidth(max(e%coordinates%textWidth('World'),e%coordinates%textWidth(text))+36)
-            call e%coordinates%setVisible(width>=900.or.e%coordinates%count()>1)
+            call e%coordinates%setVisible(e%page%currentIndex()/=linked_lattice_page.and. &
+                (width>=900.or.e%coordinates%count()>1))
         end associate
     end subroutine
 
@@ -236,6 +244,9 @@ contains
             call e%panel%setAccessibleName('Control lattice for '//name)
             call e%page%setCurrentIndex(0)
             call e%sections(1)%show()
+            call e%pin%show()
+            call e%drag_constraint%show()
+            call e%linked_copy%hide()
             call e%sections(2)%hide()
             call e%sections(3)%hide()
             call e%axis%setCurrentIndex(0)
@@ -409,17 +420,52 @@ contains
         end associate
     end subroutine
 
-    subroutine page_changed(i,data)
+    recursive subroutine page_changed(i,data)
         integer,intent(in) :: i
         class(*),optional,intent(inout) :: data
+        integer :: j
+        logical :: linked
         select type(s=>data)
         type is(studio_t)
-            if(s%deformation%sync.or..not.allocated(s%deformation%draft))return
-            call s%deformation%sections(1)%setVisible(i==0)
-            call s%deformation%sections(2)%setVisible(i==1)
-            call s%deformation%sections(3)%setVisible(i==2)
-            call s%deformation%axis%setVisible(i/=0)
-            call s%strip%scroll%setValue(0)
+            associate(e=>s%deformation)
+                if(e%sync.or..not.allocated(e%draft))return
+                linked=i==linked_lattice_page
+                if(linked)then
+                    if(.not.can_link_lattice(s%document,e%draft))then
+                        e%sync=.true.
+                        call e%page%setCurrentIndex(0)
+                        e%sync=.false.
+                        call s%status%showMessage('Linked offsets need a fresh lattice on one linked patch without pins.',5000)
+                        call e%sections(1)%show()
+                        call e%sections(2)%hide()
+                        call e%sections(3)%hide()
+                        call e%axis%hide()
+                        return
+                    end if
+                    e%sync=.true.
+                    call e%pin%setChecked(.false.)
+                    call e%drag_constraint%setCurrentIndex(0)
+                    do j=1,3
+                        call e%field(j)%setText('0')
+                        call set_status_hint(e%field(j),length_caption('Offset · '//e%draft%frame_name,e%unit)//' · Value or expression')
+                    end do
+                    call e%field(4)%setText('1')
+                    e%ready=.true.
+                    e%sync=.false.
+                else if(e%linked_copy%isVisible())then
+                    call sync_fields(s)
+                    call coordinate_hints(e)
+                end if
+                call e%sections(1)%setVisible(i==0.or.linked)
+                call e%sections(2)%setVisible(i==1)
+                call e%sections(3)%setVisible(i==2)
+                call e%axis%setVisible(i==1.or.i==2)
+                call e%linked_copy%setVisible(linked)
+                call e%pin%setVisible(.not.linked)
+                call e%drag_constraint%setVisible(.not.linked)
+                call resize_lattice_fields(s)
+                call s%strip%scroll%setValue(0)
+            end associate
         end select
     end subroutine
 
@@ -551,6 +597,10 @@ contains
         associate(e=>s%deformation)
             e%sync=.true.
             call e%index%setValue(e%active)
+            if(e%page%currentIndex()==linked_lattice_page)then
+                e%sync=.false.
+                return
+            end if
             xyz=e%draft%lattice%handle_position(e%active,handle_frame(e))
             do d=1,3
                 e%displayed(d)=display_length(xyz(d),s%document%model_unit,e%unit)
@@ -631,6 +681,7 @@ contains
         type is(studio_t)
             associate(e=>s%deformation)
                 if(e%sync.or..not.allocated(e%draft))return
+                if(e%page%currentIndex()==linked_lattice_page)return
                 do i=1,4
                     if(.not.parse_parameter_number(e%decimal,e%field(i)%text(),values(i)))then
                         e%ready=.false.
@@ -746,6 +797,8 @@ contains
                 state=.not.e%draft%pinned(hit)
                 call pin_geometry_control(e%draft,hit,state)
                 call refresh(s)
+            else if(e%page%currentIndex()==linked_lattice_page)then
+                call e%index%setValue(hit)
             else
                 e%drag_start=e%draft%lattice%volume
                 e%drag=.true.

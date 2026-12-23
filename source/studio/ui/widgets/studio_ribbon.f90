@@ -1,4 +1,5 @@
 module studio_ribbon
+    use studio_commands, only: interaction_options_command,appearance_options_command
     use studio_status_hints, only: set_status_hint, set_tab_status_hint, watch_status_hint, register_status_menu
     use qt, only: QAction,QComboBox,QWidget,QToolButton,QPushButton,QMenu,QLabel,QSize,QHBoxLayout,QVBoxLayout,QGridLayout,QTabWidget,QTabBar, &
         QSizePolicy_Fixed,QSizePolicy_Ignored,QScrollArea,Qt_ScrollBarAsNeeded,Qt_ScrollBarAlwaysOff, &
@@ -365,7 +366,9 @@ contains
             call ribbon_command(row,group,'Working folder…','',project_folder_command,82,'Folder','studioProjectFolderButton',column=column)
             call ribbon_command(row,group,'Project units','',units_command,84,'Units','studioProjectUnitsButton',column=column)
             call ribbon_menu(row,group,'Options',33,menu,'studioApplicationMenuButton', &
-                description='Reset the view and tools or restore the workspace defaults.')
+                description='Adjust viewport interaction and appearance or restore defaults.')
+            call menu_action(menu,s,interaction_options_command)
+            call menu_action(menu,s,appearance_options_command)
             call menu_action(menu,s,reset_controls_command)
             call menu_action(menu,s,reset_presentation_command)
             call groups%addStretch()

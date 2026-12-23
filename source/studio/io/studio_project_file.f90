@@ -6,7 +6,9 @@ module studio_project_file
     use studio_forcad, only: rk,studio_native_patch
     use studio_project_design, only: write_project_design,read_project_design,valid_design_frames
     use studio_dimensions, only: read_design_geometry
-    use studio_patch_stream, only: write_patch,read_patch,indexable_shape
+    use studio_patch_stream, only: write_patch,read_patch
+    use studio_system_memory, only: indexable_shape
+    use studio_single_patch, only: reference_grid_counts
     use studio_single_patch, only: studio_patch_catalog,allocate_studio_patch_catalog,stage_studio_patch, &
         install_studio_patch_catalog,studio_patch_is_staged,studio_patch_resolution,single_patch_count, &
         single_patch_available,active_patch_id,single_patch_name,copy_single_patch_geometry,single_patch_revision
@@ -17,7 +19,7 @@ module studio_project_file
         uses_environment,read_environment,write_environment
     use studio_materials, only: material_definition,material_count,material_slots,write_materials,read_materials, &
         resolve_materials,resolve_definition,resolve_field,material_is_driven,valid_links,read_light,write_light,same_light,has_position, &
-        same_output,display_version,uses_detail,detail_version,uses_optics,optics_version,valid_boundary,refresh_data_maps, &
+        same_output,display_version,uses_detail,detail_version,uses_optics,optics_version,mapping_version,first_mapping,valid_boundary,refresh_data_maps, &
         write_material_maps,read_material_maps
     use studio_textures, only: read_textures,write_textures,texture_count,texture_exists,texture_dimensions
     use studio_multipatch, only: multipatch_draft
@@ -27,7 +29,7 @@ module studio_project_file
     use studio_document, only: studio_document_t,reset_document_session,mark_document_saved,set_document_project_directory
     use studio_mesh, only: studio_mesh_t
     use studio_coordinate_frames, only: frame_collection,read_frames,write_frames
-    use studio_project_mesh, only: write_project_meshes,read_project_meshes,rebind_project_meshes
+    use studio_project_mesh, only: mesh_design_roots,write_project_meshes,read_project_meshes,rebind_project_meshes
     use studio_project_stream, only: write_text,read_text,remaining_file_units,integer_units
     use studio_project_folder, only: project_file_folder
     use qt, only: QDir_removeRecursively
@@ -60,7 +62,7 @@ module studio_project_file
 
     character(*), parameter :: signature='ForCAD Studio project'
     integer, parameter :: lights_version=14,shadows_version=15,environment_version=16
-    integer, parameter :: version=optics_version,endian_marker=int(z'01020304')
+    integer, parameter :: version=mapping_version,endian_marker=int(z'01020304')
     ! Versions 4 onward use the same per-patch appearance record.
     integer, parameter :: fields_by_version(version)=[5,5,7,spread(appearance_fields,1,version-3)]
 
@@ -180,7 +182,7 @@ contains
         type(light_set) :: lights
         integer,allocatable :: light_roots(:)
         integer(c_int) :: file
-        logical :: removed
+        logical :: removed,linked_meshes
 
         error='Select a valid project file path.'
         if(len_trim(path)==0.or.index(path,c_null_char)/=0)return
@@ -203,6 +205,8 @@ contains
             call resolve_lights(lights,unit=units_id,frames=frames,error=error,roots=light_roots)
         end if
         if(len(error)>0)return
+        call mesh_design_roots(meshes,catalog,units_id,light_roots,error,linked_meshes)
+        if(len(error)>0)return
         error='Could not create a temporary file next to the project.'
         templates=0
         if(present(include_templates))templates=merge(1,0,include_templates)
@@ -221,7 +225,7 @@ contains
         end if
         if(status==0)then
             error='Could not write this project.'
-            call write_document(unit,scene,collection,units_id,display_unit,templates,status,catalog,light_roots)
+            call write_document(unit,scene,collection,units_id,display_unit,templates,status,catalog,light_roots,linked_meshes)
             if(status==0)call write_project_meshes(unit,meshes,catalog,status)
             if(status==0.and.present(frames))then
                 if(frames%count()>0)call write_frames(unit,frames,status)
@@ -317,11 +321,12 @@ contains
         number=merge(8,0,has_position(scene%light))
         do i=1,material_slots(scene%library)
             associate(item=>scene%library%items(i))
-                if(uses_optics(item))then
-                    number=optics_version
+                if(any(item%bindings(first_mapping:)>0))then
+                    number=mapping_version
                     return
                 end if
-                if(uses_detail(item).or.item%encoded_field)number=detail_version
+                if(uses_optics(item))number=max(number,optics_version)
+                if(uses_detail(item).or.item%encoded_field)number=max(number,detail_version)
                 if(item%texture==0)cycle
                 if(item%anchor(1)>0)number=max(number,12)
                 if(item%mapping%patch_local)number=max(number,11)
@@ -343,6 +348,19 @@ contains
         type(studio_patch_catalog),intent(in),optional :: catalog
         integer :: kind,id
 
+        if(present(catalog))then
+            if(allocated(catalog%design))then
+                associate(d=>catalog%design)
+                    if(allocated(d%links))then
+                        id=d%model%definition_count()
+                        if(any(d%links(:id)%pattern).or.any(d%links(:id)%deformation))then
+                            number=version
+                            return
+                        end if
+                    end if
+                end associate
+            end if
+        end if
         number=image_version(scene)
         if(number>=detail_version)return
         if(uses_environment(scene%lights))then
@@ -373,13 +391,14 @@ contains
         end do
     end function document_version
 
-    subroutine write_document(unit,scene,collection,units_id,display_unit,templates,status,catalog,light_roots)
+    subroutine write_document(unit,scene,collection,units_id,display_unit,templates,status,catalog,light_roots,linked_meshes)
         integer, intent(in) :: unit,units_id,display_unit,templates
         type(studio_scene_t), intent(in) :: scene
         type(multipatch_collection), intent(in) :: collection
         integer, intent(out) :: status
         type(studio_patch_catalog), intent(in), optional :: catalog
         integer :: counts(3),selection(3),kind,variant,index,present_flag,material(appearance_fields)
+        logical,intent(in) :: linked_meshes
         integer,intent(in) :: light_roots(:)
         integer :: file_version,fields
         integer,allocatable :: bindings(:,:)
@@ -391,6 +410,7 @@ contains
         counts=[(single_patch_count(kind,catalog=catalog),kind=1,3)]
         selection=[(active_patch_id(kind,catalog=catalog),kind=1,3)]
         file_version=document_version(scene,counts,catalog)
+        if(linked_meshes)file_version=version
         if(.not.anchor_ids_in_range(scene,counts))return
         fields=fields_by_version(file_version)
         write(unit,iostat=status)signature,file_version,endian_marker,storage_size(0),storage_size(0.0_rk), &
@@ -503,6 +523,9 @@ contains
         end if
         if(len(project%error)==0)then
             call resolve_lights(project%scene%lights,project%patches%design,project%units,project%frames,project%error,roots=light_roots)
+        end if
+        if(len(project%error)==0)then
+            call mesh_design_roots(project%meshes,project%patches,project%units,light_roots,project%error)
         end if
         if(len(project%error)==0)then
             if(.not.valid_design_frames(project%patches,project%frames,light_roots))project%error='Invalid design bindings or working frames.'
@@ -724,7 +747,7 @@ contains
             end if
         end if
         if(any(record%resolution<0))return
-        if(.not.indexable_shape(max(17,record%resolution(:kind))))return
+        if(.not.indexable_shape(reference_grid_counts(kind,record%resolution)))return
         if(id>0)then
             call read_design_geometry(staged%design,id,kind,object,record%error)
             if(len(record%error)>0)return

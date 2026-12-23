@@ -94,7 +94,9 @@ module studio_single_patch
         character(:), allocatable :: name
     end type single_patch_controls
 
-    integer, parameter :: curve_samples=81, tensor_samples=17, plot_samples=81
+    integer, parameter :: tensor_intervals=16,curve_intervals=80
+    public :: reference_grid_counts
+    integer, parameter :: plot_samples=curve_intervals+1
 
     type :: patch_entry
         class(*), allocatable :: geometry
@@ -728,6 +730,17 @@ module studio_single_patch
 
 contains
 
+    ! Reference grid for stable hit testing and for respecting explicit sampling
+    ! requests. The resident display grid can use fewer points on straight axes.
+    pure function reference_grid_counts(rank,resolution) result(counts)
+        integer,intent(in) :: rank,resolution(3)
+        integer :: counts(3)
+        counts=1
+        counts(:rank)=tensor_intervals+1
+        if(rank==1)counts(1)=curve_intervals+1
+        where(resolution(:rank)>=2)counts(:rank)=resolution(:rank)
+    end function
+
     pure real(c_double) function control_snap_tolerance(origin,target) result(tolerance)
         real(c_double),intent(in) :: origin(3),target(3)
         real(c_double) :: magnitude,half_span
@@ -914,7 +927,8 @@ contains
         type(dimension_edit) :: edit
         integer,allocatable :: ids(:),users(:)
         logical,allocatable :: selected(:)
-        integer :: id,i,n
+        integer :: id,i,j,n
+        integer,allocatable :: instances(:)
         error=''
         if(.not.allocated(catalog%design))return
         ids=[(feature_handle(catalog,targets(1,i),targets(2,i)),i=1,size(targets,2))]
@@ -932,10 +946,16 @@ contains
             end do
             do i=1,n
                 call d%model%dependencies(d%model%name(ids(i)),users=users)
-                if(any(.not.selected(users)))then
+                do j=1,size(users)
+                    if(selected(users(j)))cycle
+                    if(d%links(users(j))%pattern)then
+                        ! A private pattern has no selectable geometry itself.
+                        call d%model%dependencies(d%model%name(users(j)),users=instances)
+                        if(all(selected(instances)))cycle
+                    end if
                     error='This profile drives other geometry. Detach the dependent feature or delete both together.'
                     return
-                end if
+                end do
             end do
             edit%freeze=.true.
             edit%outputs=ids(:n)

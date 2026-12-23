@@ -27,7 +27,7 @@ In [**Model → Measure**](../how-to/measure-geometry.html#find-a-closest-point)
 | [**Create → Boundary fill → Surface / Volume**](../how-to/fill-boundaries.html) | [Fill a block](../fortran/fill-from-boundaries.html) from four edges or six faces with `fill_matched_checked` or `fill_boundary`. |
 | [**Create → Fillet / Chamfer**](../how-to/round-profile-corner.html) | [Round or bevel profile corners](../fortran/round-a-profile-corner.html) with `fillet_corner` or `chamfer_corner`. |
 | [**Model → Copies → Mirror / Linear / Circular**](../how-to/pattern-geometry.html) | [Define a `geometry_pattern` and call `apply_pattern_placement` on each copy](../fortran/transform-a-patch.html#mirror-and-pattern-copies). |
-| [**Model → Deform**](../how-to/free-form-deformation.html) | [Fit and edit a NURBS control lattice](../fortran/free-form-deformation.html) with `nurbs_control_lattice%fit` and `%evaluate`, then update the patch with `modify_Xc`. |
+| [**Model → Deform**](../how-to/free-form-deformation.html) | [Fit and edit a NURBS control lattice](../fortran/free-form-deformation.html) with `nurbs_control_lattice%fit` and `%evaluate`, then update the patch with `modify_Xc`. For a linked copy, use `parametric_model%deform`. |
 | [**Model → Align frames**](../how-to/working-frame.html) | [Use `align_frames` with `transform`](../fortran/transform-a-patch.html#align-two-frames) to map the source origin and axes onto the target. |
 | [**Model → Move, Rotate, Scale**](../how-to/transform-a-patch.html) | [Apply a matrix and translation with `transform`](../fortran/transform-a-patch.html). |
 

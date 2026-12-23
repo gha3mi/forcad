@@ -125,7 +125,11 @@ contains
                 if(size(t%chosen)>0)caption=integer_text(size(t%chosen))//' selected · '//label
             end select
             call t%value%setAccessibleName(label)
-            call set_status_hint(t%value,label//' · Enter to finish · Esc to exit')
+            if(any(t%command==[linear_pattern_command,circular_pattern_command]))then
+                call set_status_hint(t%value,label//' · Enter a value or =Parameter for linked features.')
+            else
+                call set_status_hint(t%value,label//' · Enter to finish · Esc to exit')
+            end if
             call t%value%setVisible(t%value%isEnabled())
             call t%prompt%setText(caption)
         end associate
@@ -176,8 +180,8 @@ contains
         type(debug) :: issue
         integer :: kind,id,mode
         real(rk),allocatable :: trims(:,:,:)
-        real(rk) :: outgoing
-        character(:),allocatable :: error,name
+        real(rk) :: outgoing,literal
+        character(:),allocatable :: error,name,parameter
         associate(t=>s%tool)
             if(allocated(t%feature_draft))deallocate(t%feature_draft)
             t%ready=.false.
@@ -213,7 +217,11 @@ contains
                         pattern%angle=t%amount
                     end if
                 end select
-                call prepare_pattern_draft(s%document,t%sources,pattern,t%feature_draft,error,issue)
+                parameter=''
+                if(t%command/=mirror_command.and.pattern%spacing/=pattern_full)then
+                    if(.not.input_value(t%value,literal))parameter=t%value%text()
+                end if
+                call prepare_pattern_draft(s%document,t%sources,pattern,t%feature_draft,error,issue,parameter=parameter)
                 if(issue%has_error())then
                     call show_studio_diagnostic(s,issue,3000,'construct',error)
                     return

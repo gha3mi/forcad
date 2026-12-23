@@ -300,6 +300,76 @@ contains
         if(present(scene))scene%valid=valid
     end procedure can_sample_patch
 
+    ! The resident grid seeds screen-space refinement. Budget XYZ storage across
+    ! the patch, so a long, thin sweep need not lose samples along its path.
+    function base_sample_counts(patch) result(counts)
+        use forcad_utils, only: active_span_count
+        use studio_system_memory, only: indexable_shape
+        type(patch_entry), intent(in) :: patch
+        integer, parameter :: capacity=(tensor_intervals+1)**3
+        integer :: counts(3),axis,spans
+        integer(int64) :: intervals,budget
+        real(rk), allocatable :: points(:,:),weights(:)
+        logical :: linear(3)
+
+        counts=reference_grid_counts(patch%dimension,patch%resolution)
+        if(.not.indexable_shape(counts))then
+            counts=0
+            return
+        end if
+        budget=max(int(capacity,int64),product(int(counts,int64)))
+        linear=patch%resolution<2.and.patch%degree==1.and.patch%controls==2
+        if(any(linear).and.product(int(patch%controls,int64))<=capacity)then
+            if(get_native_controls(patch%geometry,product(patch%controls),points,weights))then
+                do axis=1,patch%dimension
+                    if(linear(axis))linear(axis)=uniform_translation(points,weights,product(patch%controls(:axis-1)))
+                end do
+            else
+                linear=.false.
+            end if
+        else
+            linear=.false.
+        end if
+
+        do axis=1,patch%dimension
+            if(patch%resolution(axis)>=2)cycle
+            if(linear(axis).or.patch%controls(axis)==1)then
+                counts(axis)=2
+            else
+                spans=active_span_count(patch%axes(axis)%knots,patch%controls(axis),patch%degree(axis))
+                ! Keep a dense seed for curved and rational directions. Additional
+                ! spans or high degree can hide changes between widely spaced nodes.
+                intervals=max(int(tensor_intervals,int64),2_int64*max(1,patch%degree(axis))*spans)
+                if(patch%dimension==1)intervals=max(intervals,int(curve_intervals,int64))
+                counts(axis)=int(min(int(capacity,int64),intervals+1))
+            end if
+        end do
+        do while(product(int(counts,int64))>budget)
+            axis=maxloc(counts,dim=1,mask=patch%resolution<2.and.counts>tensor_intervals+1)
+            if(axis==0)exit
+            counts(axis)=max(tensor_intervals+1,1+counts(axis)/2)
+        end do
+    end function base_sample_counts
+
+    ! Paired controls must move by the same vector with unchanged weights.
+    ! Degree one alone does not exclude a twisted bilinear face.
+    pure logical function uniform_translation(points,weights,stride) result(uniform)
+        real(rk), intent(in) :: points(:,:),weights(:)
+        integer, intent(in) :: stride
+        real(rk) :: delta(3)
+        integer :: first,i
+
+        uniform=.false.
+        delta=points(1+stride,:)-points(1,:)
+        do first=1,size(weights),2*stride
+            do i=first,first+stride-1
+                if(weights(i+stride)/=weights(i))return
+                if(any(points(i+stride,:)-points(i,:)/=delta))return
+            end do
+        end do
+        uniform=.true.
+    end function uniform_translation
+
     logical function sample_scene(patch,scene) result(valid)
         use fordebug, only: debug_error
         type(debug) :: issue
@@ -310,10 +380,8 @@ contains
 
         valid=.false.
         kind=patch%dimension
-        counts=1
-        counts(:kind)=tensor_samples
-        if(kind==1)counts(1)=curve_samples
-        where(patch%resolution(:kind)>=2)counts(:kind)=patch%resolution(:kind)
+        counts=base_sample_counts(patch)
+        if(any(counts<1))return
         if(present(scene))scene%sample_counts=counts
         ! A validation-only edit needs the sampling result, not copies of both grids.
         if(.not.present(scene).and.rk==c_double)then

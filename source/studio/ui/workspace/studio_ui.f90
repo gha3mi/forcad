@@ -1288,7 +1288,7 @@ module studio_ui
             type(material_detail_edit),intent(in),optional :: detail
         end subroutine set_workspace_material
 
-        module subroutine set_workspace_texture(s,changed,error,name,texture,mapping,image,field,multipatch_id,anchor_patch)
+        module subroutine set_workspace_texture(s,changed,error,name,texture,mapping,image,field,multipatch_id,anchor_patch,pixels)
             use forcad_raster, only: raster_mapping,raster_texture
             implicit none(type, external)
             type(studio_t),intent(inout),target :: s
@@ -1299,7 +1299,7 @@ module studio_ui
             type(raster_mapping),optional,intent(in) :: mapping
             class(raster_texture),optional,intent(inout) :: image
             character(*),optional,intent(in) :: field
-            integer,optional,intent(in) :: multipatch_id,anchor_patch
+            integer,optional,intent(in) :: multipatch_id,anchor_patch,pixels
         end subroutine set_workspace_texture
 
         module subroutine import_workspace_texture(s,path)

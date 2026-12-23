@@ -6,13 +6,13 @@ module studio_tool_style
 
     public :: tool_row,tool_field,tool_number,transform_pivot_selector,tool_strip_controls,tool_shortcuts
     integer,parameter,public :: exit_construction=1,exit_transform=2,exit_deformation=3,exit_control=4, &
-        exit_mesh=5,exit_join=6,exit_quality=7,exit_refinement=8,exit_copy=9,exit_align=10,exit_units=11,exit_fill=12,exit_coordinates=13,exit_material=14,exit_lens=15
+        exit_mesh=5,exit_join=6,exit_quality=7,exit_refinement=8,exit_copy=9,exit_align=10,exit_units=11,exit_fill=12,exit_coordinates=13,exit_material=14,exit_lens=15,exit_options=16
 
     type :: tool_strip_controls
         type(QHBoxLayout) :: layout
         type(QLabel) :: symbol
         type(QScrollBar) :: scroll
-        type(QPushButton) :: dismiss(exit_lens)
+        type(QPushButton) :: dismiss(exit_options)
         integer :: active=0,icon=0
     contains
         procedure :: add_exit

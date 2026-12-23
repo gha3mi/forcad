@@ -2,11 +2,11 @@
 ! Links use persistent project IDs. Resolved values stay out of the rendering loop.
 module studio_materials
     use, intrinsic :: iso_fortran_env, only: int64,file_storage_size,dp=>real64
-    use forcad_texture, only: surface_detail,same_detail,max_ray_depth
+    use forcad_texture, only: valid_uvw_extent,surface_detail,same_detail,max_ray_depth
     use forcad_raster, only: raster_light,raster_mapping,raster_texture,projection_uv,projection_uvw,projection_lengths
     use forcad, only: rk
     use forcad_parameters, only: field_input,valid_field_name,sample_field,field_references,rewrite_field
-    use studio_textures, only: texture_store,texture_count,intern_texture,filter_data_maps
+    use studio_textures, only: texture_store,texture_count,texture_dimensions,intern_texture,filter_data_maps
     use studio_dimensions, only: studio_design_t
     use studio_units, only: display_length
     use studio_project_stream, only: remaining_file_units,integer_units
@@ -26,11 +26,13 @@ module studio_materials
         real(rk) :: value=0
     end type
 
-    ! Links and literals use the same editor units. Only absorption distance
-    ! takes a Length. Map strengths and the refractive index are multipliers.
+    ! Links and literals use the same editor units. Tile units depend on projection.
     character(*),parameter,public :: material_channels(*)=[character(19)::'opacity','metallic','roughness', &
         'specular','anisotropy','clearcoat','roughness_scale','metallic_scale','opacity_scale','emission_scale', &
         'height_scale','normal_scale','reflection','transmission','ior','absorption_distance','tint_red','tint_green','tint_blue']
+    character(*),parameter,public :: linked_channels(*)=[character(19)::material_channels, &
+        'tile_u','tile_v','offset_u','offset_v','rotation']
+    integer,parameter,public :: first_mapping=size(material_channels)+1
     integer,parameter :: detail_count=size(material_channels)-3
     integer,parameter,public :: distance_channel=16
 
@@ -47,7 +49,7 @@ module studio_materials
         type(studio_material) :: value
         type(surface_detail) :: detail
         ! Persistent project parameter IDs. Zero means a literal.
-        integer :: bindings(size(material_channels))=0
+        integer :: bindings(size(linked_channels))=0
         integer :: texture=0
         type(raster_mapping) :: mapping
         ! A shared frame follows a catalog patch, never a group index or display order.
@@ -62,13 +64,13 @@ module studio_materials
     end type
 
     public :: uses_detail,detail_values,set_detail_value,has_detail_edit,apply_detail,refresh_data_maps
-    public :: generate_field,remap_field,clear_field,material_is_driven,resolve_field
+    public :: field_resolution,generate_field,remap_field,clear_field,material_is_driven,resolve_field
     public :: material_slots,material_count,material_id,valid_material_name,same_library,valid_links
     public :: write_materials,read_materials,import_materials,resolve_materials,resolve_definition,append_material
     public :: same_mapping,read_material_maps,write_material_maps,scaled_mapping
-    integer,parameter,public :: display_version=13,detail_version=17,optics_version=18
+    integer,parameter,public :: display_version=13,detail_version=17,optics_version=18,mapping_version=19
     public :: uses_optics,closed_transmission,valid_boundary
-    public :: has_position,valid_material_fields,material_parameter,same_light,same_output,same_illumination,write_light,read_light
+    public :: has_position,valid_material_fields,material_parameter,material_quantity,same_light,same_output,same_illumination,write_light,read_light
 
 contains
 
@@ -212,7 +214,7 @@ contains
         type(material_definition),intent(in) :: item
 
         ! Disabled channels can still have authored strengths and Number links.
-        uses_detail=any(item%bindings(4:)/=0).or..not.same_detail(item%detail,surface_detail())
+        uses_detail=any(item%bindings(4:first_mapping-1)/=0).or..not.same_detail(item%detail,surface_detail())
     end function
 
     pure logical function uses_optics(item)
@@ -221,7 +223,7 @@ contains
 
         ! Preserve dormant choices and links even when both ray weights are zero.
         associate(d=>item%detail)
-            uses_optics=any(item%bindings(13:)/=0).or.d%rays().or.d%ior/=defaults%ior.or. &
+            uses_optics=any(item%bindings(13:first_mapping-1)/=0).or.d%rays().or.d%ior/=defaults%ior.or. &
                 d%absorption_distance/=defaults%absorption_distance.or.any(d%tint/=defaults%tint).or. &
                 d%boundary/=defaults%boundary.or.d%ray_depth/=defaults%ray_depth
         end associate
@@ -336,7 +338,7 @@ contains
         error='Assign a project image or field before configuring material maps.'
         if(item%texture==0.and.(any(next%channel/=0).or..not.next%albedo))return
         item%detail=next
-        where(literal)item%bindings(4:)=0
+        where(literal)item%bindings(4:first_mapping-1)=0
         error=''
     end subroutine
 
@@ -462,17 +464,39 @@ contains
         end do
     end subroutine
 
-    logical function material_parameter(design,handle,channel) result(ok)
+    pure function material_quantity(channel,projection) result(quantity)
+        integer,intent(in) :: channel,projection
+        character(6) :: quantity
+        logical :: lengths(2)
+
+        select case(channel)
+        case(distance_channel)
+            quantity='Length'
+        case(first_mapping:first_mapping+1)
+            lengths=projection_lengths(projection)
+            quantity=merge('Length','Number',lengths(channel-first_mapping+1))
+        case(first_mapping+4)
+            quantity='Angle'
+        case default
+            quantity='Number'
+        end select
+    end function
+
+    logical function material_parameter(design,handle,channel,projection) result(ok)
         type(studio_design_t),intent(in) :: design
         integer,intent(in) :: handle
-        integer,optional,intent(in) :: channel
-        logical :: length
-        length=.false.
-        if(present(channel))length=channel==distance_channel
+        integer,optional,intent(in) :: channel,projection
+        integer :: mode
+        character(6) :: quantity
+
+        mode=projection_uv
+        if(present(projection))mode=projection
+        quantity='Number'
+        if(present(channel))quantity=material_quantity(channel,mode)
         ok=.false.
         if(handle<1.or.handle>design%model%definition_count())return
         associate(link=>design%links(handle))
-            ok=link%kind==0.and.link%independent.and..not.link%angle.and.(link%number.neqv.length)
+            ok=link%kind==0.and.link%independent.and.(link%angle.eqv.(quantity=='Angle')).and.(link%number.eqv.(quantity=='Number'))
         end associate
     end function
 
@@ -488,9 +512,22 @@ contains
         if(allocated(item%inputs))deallocate(item%inputs)
     end subroutine
 
+    ! A field has square tiles. The stored image height already carries the
+    ! per-face resolution across history, project reloads and domain changes.
+    pure integer function field_resolution(item,textures) result(resolution)
+        type(material_definition),intent(in) :: item
+        type(texture_store),intent(in) :: textures
+        integer :: dims(2)
+
+        resolution=256
+        if(item%field=='')return
+        dims=texture_dimensions(textures,item%texture)
+        if(dims(2)>0)resolution=dims(2)
+    end function
+
     ! A UVW field stores the six face tiles in one immutable image. The
     ! existing texture store therefore accounts for all faces as one edit.
-    subroutine bake_field(item,text,inputs,textures,error,used)
+    subroutine bake_field(item,text,inputs,textures,error,used,pixels)
         type(material_definition),intent(inout) :: item
         character(*),intent(in) :: text
         type(field_input),intent(in) :: inputs(:)
@@ -498,18 +535,33 @@ contains
         character(:),allocatable,intent(out) :: error
         integer,optional,allocatable,intent(out) :: used(:)
         type(raster_texture) :: tile
-        integer,parameter :: resolution=256
+        integer,optional,intent(in) :: pixels
+        integer :: resolution,width,status
         logical :: volume
 
+        resolution=field_resolution(item,textures)
+        if(present(pixels))resolution=pixels
+        error='Choose a field resolution between 1 and 1024 pixels per side.'
+        if(resolution<1.or.resolution>1024)return
         volume=item%mapping%projection==projection_uvw
-        allocate(tile%pixels(merge(6,1,volume)*resolution,resolution))
+        width=merge(6,1,volume)*resolution
+        if(volume)then
+            error='Volume UVW requires a power of two from 2 to 1024 pixels per face.'
+            if(.not.valid_uvw_extent([width,resolution]))return
+        end if
+        allocate(tile%pixels(width,resolution),stat=status)
+        if(status/=0)then
+            error='Could not allocate the field. Reduce its resolution or free memory.'
+            return
+        end if
         call sample_field(text,tile%pixels,error,inputs=inputs,used=used,volume=volume)
         if(len(error)==0)call intern_texture(textures,tile,item%texture,error)
     end subroutine bake_field
 
     ! Changing domains must not silently turn a project Number named W
     ! into a coordinate or bind an existing W coordinate to a project Number.
-    subroutine remap_field(item,textures,error)
+    subroutine remap_field(item,textures,error,pixels)
+        integer,optional,intent(in) :: pixels
         type(material_definition),intent(inout) :: item
         type(texture_store),intent(inout) :: textures
         character(:),allocatable,intent(out) :: error
@@ -518,12 +570,13 @@ contains
 
         text=item%field
         call field_arguments(item,inputs)
-        call bake_field(item,text,inputs,textures,error)
+        call bake_field(item,text,inputs,textures,error,pixels=pixels)
     end subroutine remap_field
 
     ! Compile against the available dimensionless Numbers only on a formula edit.
     ! For subsequent updates the persistent IDs avoid scanning all project objects.
-    subroutine generate_field(item,text,design,textures,error)
+    subroutine generate_field(item,text,design,textures,error,pixels)
+        integer,optional,intent(in) :: pixels
         type(material_definition),intent(inout) :: item
         character(*),intent(in) :: text
         class(studio_design_t),optional,intent(in) :: design
@@ -553,7 +606,7 @@ contains
                 ids(n)=design%persistent_id(i)
             end do
         end if
-        call bake_field(item,text,inputs(:n),textures,error,used)
+        call bake_field(item,text,inputs(:n),textures,error,used,pixels)
         if(len(error)>0)return
         call clear_field(item)
         item%field=text
@@ -695,24 +748,46 @@ contains
         real(rk) :: value
         real(dp) :: amount
         integer :: i,handle,powers(2)
+        character(6) :: quantity
         logical :: found
 
         error=''
         do i=1,size(item%bindings)
             if(item%bindings(i)==0)cycle
-            error='Material “'//trim(item%name)//'” needs a project '//merge('Length','Number',i==distance_channel)// &
-                ' parameter for '//trim(material_channels(i))//'.'
+            if(i>=first_mapping)then
+                error='Choose a tiled texture before linking its mapping.'
+                if(item%texture<=0.or.item%mapping%projection==projection_uvw)return
+            end if
+            quantity=material_quantity(i,item%mapping%projection)
+            error='Material “'//trim(item%name)//'” needs a project '//trim(quantity)//' parameter for '//trim(linked_channels(i))//'.'
             if(.not.present(design))return
             handle=design%local_handle(item%bindings(i))
-            if(.not.material_parameter(design,handle,i))return
+            if(.not.material_parameter(design,handle,i,item%mapping%projection))return
             call design%model%read_parameter(handle,value,found,powers)
             if(.not.found)return
             amount=real(value,dp)
-            if(i==distance_channel)then
+            if(quantity=='Angle')then
+                if(any(powers/=[0,1]))return
+                amount=amount*(180.0_dp/acos(-1.0_dp))
+            else if(quantity=='Length')then
                 if(any(powers/=0).and.any(powers/=[1,0]))return
                 amount=display_length(amount,design%unit,model_unit)
             else if(any(powers/=0))then
                 return
+            end if
+            if(i>=first_mapping)then
+                select case(i-first_mapping)
+                case(0:1)
+                    item%mapping%scale(i-first_mapping+1)=amount
+                case(2:3)
+                    item%mapping%offset(i-first_mapping-1)=amount
+                case default
+                    item%mapping%rotation=amount
+                end select
+                error='Use positive tile sizes and finite offsets and rotation.'
+                if(.not.item%mapping%valid())return
+                error=''
+                cycle
             end if
             if(.not.valid_channel(i,amount))then
                 error='Material “'//trim(item%name)//'” requires '//trim(material_channels(i))//' between '
@@ -805,6 +880,7 @@ contains
             return
         end if
         if(item%texture<0)return
+        if(any(item%bindings(first_mapping:)>0).and.(item%texture==0.or.item%mapping%projection==projection_uvw))return
         if(item%texture==0.and.(item%field/=''.or.any(item%detail%channel/=0).or..not.item%detail%albedo))return
         if(item%texture>0)then
             if(.not.item%mapping%valid())return
@@ -846,13 +922,20 @@ contains
                     write(unit,iostat=status)merge(1,0,d%albedo),d%channel,d%strength,d%specular,d%anisotropy, &
                         d%clearcoat,library%items(i)%bindings(4:12)
                     if(status==0.and.version>=optics_version)write(unit,iostat=status)d%reflection,d%transmission, &
-                        d%ior,d%absorption_distance,d%tint,d%boundary,d%ray_depth,library%items(i)%bindings(13:)
+                        d%ior,d%absorption_distance,d%tint,d%boundary,d%ray_depth,library%items(i)%bindings(13:first_mapping-1)
                 end associate
             else if(version>=detail_version)then
                 write(unit,iostat=status)-1
             end if
             if(status/=0)return
             if(id==0)cycle
+            if(version>=mapping_version)then
+                write(unit,iostat=status)library%items(i)%bindings(first_mapping:)
+                if(status/=0)return
+            else if(any(library%items(i)%bindings(first_mapping:)>0))then
+                status=1
+                return
+            end if
             associate(m=>library%items(i)%mapping)
                 if(any(library%items(i)%anchor/=0))then
                     status=1
@@ -918,7 +1001,7 @@ contains
                         read(unit,iostat=status)d%channel,d%strength,d%specular,d%anisotropy,d%clearcoat, &
                             library%items(i)%bindings(4:12)
                         if(status==0.and.version>=optics_version)read(unit,iostat=status)d%reflection,d%transmission, &
-                            d%ior,d%absorption_distance,d%tint,d%boundary,d%ray_depth,library%items(i)%bindings(13:)
+                            d%ior,d%absorption_distance,d%tint,d%boundary,d%ray_depth,library%items(i)%bindings(13:first_mapping-1)
                     end associate
                     if(status/=0)return
                     status=1
@@ -927,6 +1010,12 @@ contains
                 end if
             end if
             if(id==0)cycle
+            if(version>=mapping_version)then
+                read(unit,iostat=status)library%items(i)%bindings(first_mapping:)
+                if(status/=0)return
+                status=1
+                if(any(library%items(i)%bindings(first_mapping:)<0))return
+            end if
             associate(m=>library%items(i)%mapping)
                 read(unit,iostat=status)m%projection,wrap,m%scale,m%offset,m%rotation,m%origin,m%x,m%y
                 if(status/=0)return
@@ -949,6 +1038,7 @@ contains
                     if(.not.valid_anchor(library%items(i)%anchor))return
                 end if
                 if(m%projection==projection_uvw.and.version<10)return
+                if(m%projection==projection_uvw.and.any(library%items(i)%bindings(first_mapping:)>0))return
             end associate
             status=0
             if(version<8)cycle

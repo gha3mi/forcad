@@ -4,7 +4,7 @@ module studio_mcp_effects
     use studio_state, only: studio_t,studio_mesh_count
     use studio_document, only: document_display_name
     use studio_multipatch_collection, only: count_multipatches
-    use studio_materials, only: material_id,material_channels,material_parameter
+    use studio_materials, only: material_id,material_channels,material_parameter,linked_channels,material_quantity
     use studio_scene, only: project_geometry_targets,project_patch_exists,get_studio_material,material_targets
     use studio_single_patch, only: single_patch_name
     use studio_selection, only: selection_target_t,selection_patch,selection_assembly,selection_mesh
@@ -476,7 +476,7 @@ contains
         character(:),allocatable :: text,prior,action,label,scope,key
         type(surface_detail) :: detail
         real(dp) :: values(size(material_channels)-3)
-        integer :: rgb(3),opacity,metallic,roughness,id,i,channel
+        integer :: rgb(3),opacity,metallic,roughness,id,i,channel,projection,slot
         logical :: show_previous
 
         action=args%stringValue('action')
@@ -514,6 +514,7 @@ contains
                 end if
                 text=text//field(args,'texture_id','Project image')
             end if
+            text=text//field(args,'field_resolution','Field pixels per side')
             text=text//field(args,'projection')//field(args,'patch_local')//field(args,'frame')//field(args,'working_frame')// &
                 field(args,'multipatch_id','Multipatch')//field(args,'anchor_patch','Anchor patch')// &
                 field(args,'scale','Tile size')//field(args,'offset','Offset in tiles')//field(args,'rotation','Degrees')//field(args,'repeat')
@@ -534,15 +535,22 @@ contains
                 text='Unbind '//key//' and keep its value'
             else
                 text='Bind '//key//' to parameter #'//integer_text(id)
+                slot=material_id(s%document%scene%library,label)
+                projection=0
+                if(slot>0)projection=s%document%scene%library%items(slot)%mapping%projection
+                channel=findloc(linked_channels,key,dim=1)
                 if(allocated(s%document%patches%design))then
                     associate(design=>s%document%patches%design)
                         i=design%local_handle(id)
-                        channel=findloc(material_channels,key,dim=1)
-                        if(material_parameter(design,i,channel))text=text//' '//design%model%name(i)
+                        if(material_parameter(design,i,channel,projection))text=text//' '//design%model%name(i)
                     end associate
                 end if
-                if(key=='absorption_distance')then
+                if(material_quantity(channel,projection)=='Length')then
                     text=text//' (Length in '//unit_name(s%document%model_unit)//')'
+                else if(key=='rotation')then
+                    text=text//' (angle)'
+                else if(channel>size(material_channels))then
+                    text=text//' (tiles)'
                 else if(key=='ior')then
                     text=text//' (index of refraction)'
                 else if(index(key,'_scale')>0)then
@@ -686,7 +694,12 @@ contains
             text=text//field(args,'vector')//field(args,'distance')//field(args,'angle_degrees','Angle (°)')// &
                 field(args,'size')//field(args,'second_distance')//field(args,'degree')
         case('deform_selection')
-            text=deformation_action_label(name,args%stringValue('mode'))//sep//target//sep//frame//sep//unit//step_values(args,'edits',unit)
+            if(args%contains('linked_copy'))then
+                text='Create linked deformation'//sep//target//sep//s%document%frames%name_at(s%document%frames%active)//sep//unit// &
+                    field(args,'linked_copy','Lattice')
+            else
+                text=deformation_action_label(name,args%stringValue('mode'))//sep//target//sep//frame//sep//unit//step_values(args,'edits',unit)
+            end if
         case('assemble')
             text='Create multipatch'
             if(args%contains('id'))text='Update multipatch #'//integer_text(args%intValue('id'))

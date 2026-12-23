@@ -9,6 +9,22 @@ category: Patch editing
 
 For example, to raise a U row by 5 mm on a tilted flange, activate the flange's working frame before choosing **Deform**. With millimeters displayed, select a handle on the row, choose **U row**, and add 5 to its current **Z** value. A handle at Z = 30 mm should read 35 mm. Select **World** to see how that move changed its world coordinates.
 
+### Keep a linked copy
+
+Select one linked curve, surface or volume, then choose **Model → Deform → Linked offsets**. Start with a fresh lattice, without pins or selected geometry controls.
+
+1. Pick a handle and optionally choose a **U row**, **V row** or **W row**.
+2. Enter offsets along the working frame's X, Y and Z axes and a positive, unitless **Weight**. For example, enter `0`, `0`, `Lift = 5 mm` and `Tension = 1.2`.
+3. Choose **Create copy**. The source stays in place. Edit **Lift** or **Tension** in **Model → Parameters** to regenerate the copy. One **Undo** removes the copy and the parameters created with it.
+
+The Assistant can use the same operation. For example, with the linked patch selected, pass this to `deform_selection`.
+
+```json
+{"linked_copy":{"handle":1,"row":"u","offset":[0,0,"Lift = 5 mm"],"weight":"Tension = 1.2"}}
+```
+
+For multipatches, pins, custom knots or multiple handle edits, use **Handles** to deform the selection directly.
+
 ### Change the control lattice
 
 The starting lattice has three controls and degree two on each axis. Use the selector at the start of the bar to switch between **Handles**, **Knots** and **Domain**.
@@ -22,7 +38,7 @@ The starting lattice has three controls and degree two on each axis. Use the sel
 | Tolerance | **Tol.** is the allowed geometric error for one removal or reduction, in display length units. A rejected operation keeps the current lattice. |
 | Parameter interval | In **Domain**, choose an axis, enter increasing **From** and **To** values, and choose **Set domain**. The geometry keeps its place inside the lattice. |
 
-Insertion and elevation preserve the current deformation and give you more handles to work with. Moving a knot, changing a weight or dragging a handle can change the shape. Only the resulting geometry is saved. The original patch degrees, knots and weights are preserved. A two-control line therefore stays straight. [Refine the patch](refine-patch.html) first if you need more freedom to bend it. Regenerate its mesh after applying a deformation.
+Insertion and elevation preserve the current deformation and give you more handles to work with. Moving a knot, changing a weight or dragging a handle can change the shape. Direct edits save only the resulting geometry. The original patch degrees, knots and weights are preserved. A two-control line therefore stays straight. [Refine the patch](refine-patch.html) first if you need more freedom to bend it. Regenerate its mesh after applying a deformation.
 
 The Assistant can move handles and edit lattice properties. For example, ask it to “Move the middle U row up by 2 model units and keep the bottom geometry controls pinned.” For a large lattice, ask for a range of handle IDs and their coordinates or weights.
 

@@ -171,14 +171,14 @@ Renaming the parameter updates the formula. Only independent project **Number** 
 - `frac(x)` repeats a ramp, `mix(a,b,t)` blends from a to b as t goes from 0 to 1, and `noise(x,y)` gives smooth, repeatable variation.
 - Use up to 256 characters and return a unitless intensity from 0 (black) to 1 (the material color). For a mottled gradient try `mix(u,v,noise(4*u,4*v))`.
 
-With **Tile UV**, Studio samples a 256 × 256 image when the formula or its inputs change. Moving its spatial frame reuses the image. [Map it](#map-a-texture) like an imported image. Invalid edits keep the previous texture. Clear the formula to remove the field.
+Set **px / side** for the square tile. **Tile UV** accepts 1–1024 pixels and starts at 256. Studio stores the chosen size with the image and resamples when the size, formula or its inputs change. [Moving or resizing the mapping](#map-a-texture) reuses the image. Invalid edits keep the previous texture. Clear the formula to remove the field.
 
 #### Follow a volume across its faces
 
 In **View → Material → Field**, select **Volume UVW** and enter `mix(u,v,w)`. The gradient follows U on the bottom face and V on the top face. The four connecting faces blend between them.
 
 - Each volume uses its own normalized U, V and W axes. Surfaces use `w = 0`. The name `w` is reserved only in **Volume UVW**.
-- Studio samples all six faces when the formula or a referenced Number changes. The field follows the patch without a projection frame, wrapping or tile controls.
+- Use a power of two from 2 to 1024 pixels per side. Studio samples all six faces at that resolution. The field follows the patch without a projection frame, wrapping or tile controls.
 - Coordinates restart on each volume. For one pattern across a multipatch, use **Tile UV** with a shared planar or other spatial projection.
 - To return to **Tile UV**, remove any reference to the W coordinate first. If a tile uses a Number called `W`, rename it before switching to **Volume UVW**.
 
@@ -296,6 +296,8 @@ Switch back to **CAD** to disable HDR and retain the output settings. HDR uses e
 
 Create a value or expression under [Model → Parameters](../how-to/project-parameters.html). In the assigned material's **Links** page, choose a property, select the parameter and click **Set link**.
 
+- For **Tile U** and **Tile V**, use a positive **Length** for model units or a positive **Number** for fractions and turns. See [projection units](#map-a-texture). Changing projection drops incompatible links.
+- For **Offset U** and **Offset V**, use a **Number** in tiles. For **Rotation**, use an **Angle**.
 - For **Absorption**, use a **Length** from 0 to 10¹² model units.
 - For **IOR**, use a **Number** from 1 to 4.
 - For map scales, use a **Number** from 0 to 100 as a multiplier. A scale of 0.5 halves the effect. A roughness or metallic map takes precedence over that property’s linked base value.
@@ -304,6 +306,8 @@ Create a value or expression under [Model → Parameters](../how-to/project-para
 Change the parameter to update every use. To edit the value directly again, choose **Literal** and click **Set link**.
 
 ### Customize viewport quality
+
+Studio uses the degree and knot spans of each patch to choose its starting grid. Straight directions with a constant displacement and equal paired weights need only two endpoints. The exact NURBS geometry stays unchanged.
 
 Open **View → Sampling**. Changes take effect in the viewport. The NURBS geometry, mesh connectivity and picking stay unchanged.
 
@@ -323,6 +327,27 @@ The Assistant uses the same controls. For example, `set_workspace` accepts `{"sp
 Studio remembers these preferences when launched without arguments. Command-line captures use the initial values.
 
 While a project is open, the status bar shows viewport performance just before **Messages**. **fps** measures the frame rate during consecutive redraws. A dash means there are too few frames to measure a rate. **ms** is the time to render the last frame. **Cache** measures the memory used by the viewport image, refined display grids, HDR buffer and shadow index. Compact windows keep the value in MiB and omit the Cache label. Home hides the readout.
+
+### Customize navigation and appearance
+
+Open **Project → Options → Interaction** or **Appearance**. Choose a group in the bar below the ribbon. Changes are live. **Reset** restores just the active group. These are local preferences and leave the project and its Undo history unchanged.
+
+| Group | What to adjust |
+|---|---|
+| **Navigation** | Orbit speed in degrees per pixel, zoom factor per wheel step, and the delay in milliseconds before a zoom settles. **Min. resolution** limits how far Auto FPS can reduce the linear resolution. Set it to 50% to allow at most a two-pixel step. |
+| **Snap** | Rotation and scale increments and the distance in pixels for finding a snap target. The **Snap** menu also opens this group. Grid spacing stays in model units. |
+| **Picking** | Vertex, edge and control-point hit radii in pixels, and the on-screen length of transform handles. |
+| **Geometry edges** and **Mesh edges** | Set color, width and opacity independently. Use `auto` for mesh edges to keep automatic contrast. |
+| **Selection** and **Control points** | Change the highlight color, width and opacity, the marker radius, or the colors of individual and shared points. |
+| **Background** | Enter top and bottom colors as `#RRGGBB`. Use the same color twice for a solid background. |
+| **Grid** and **Grid lines** | Change the target number of visible divisions, major-line interval, line color, width and opacity. These settings leave snap distances unchanged. |
+| **Axes** | Set size in pixels, position from the left and bottom as percentages, and label visibility. Size zero hides the axes. |
+
+For example, the Assistant can set a 5° rotation increment and a solid background in one `set_workspace` call.
+
+```json
+{"view_options":{"rotation_step_deg":5,"background_top":"#182330","background_bottom":"#182330"}}
+```
 
 ### Inspect a multipatch
 

@@ -33,7 +33,7 @@ module studio_display_cache
     end type display_cache_rank
 
     type :: display_sample_job
-        integer :: kind=0,variant=0,counts(3)=1,base(3)=1
+        integer :: kind=0,variant=0,counts(3)=1,base(3)=1,reuse_axis=0
         integer(int64) :: revision=-1_int64,document=-1_int64
         logical :: valid=.false.,pilot=.false.
         real(c_double) :: bounds(2,3)=0.0_c_double,error(3)=0.0_c_double

@@ -13,6 +13,12 @@ Studio saves the oldest format that preserves the project. Each referenced image
 
 | Project data | Minimum format |
 | --- | ---: |
+| [Texture placement links](../reference/studio.html#drive-a-finish-with-a-parameter), mesh sizing links or parameter-driven patterns | 19 |
+| [Reflections and transmission](../reference/studio.html#reflect-and-transmit-the-scene) | 18 |
+| [Surface detail](../reference/studio.html#adjust-surface-detail) and encoded fields | 17 |
+| [Environment lighting](../reference/studio.html#light-the-model-with-a-sky) | 16 |
+| [Cast shadows](../reference/studio.html#cast-shadows-from-a-project-light) | 15 |
+| [Project lights](../reference/studio.html#adjust-project-lighting) | 14 |
 | [HDR output or retained custom display settings](../reference/studio.html#adjust-hdr-output) | 13 |
 | [Spatial textures anchored to a multipatch member](../reference/studio.html#map-a-texture) | 12 |
 | [Patch-local spatial textures](../reference/studio.html#map-a-texture) | 11 |

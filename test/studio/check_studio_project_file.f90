@@ -625,7 +625,7 @@ contains
         finish%ray_depth=3
         associate(item=>doc%scene%library%items(2))
             call ut%test(ti)%check(name='A literal green tint and a depth edit replace just the green link', &
-                group='studio_project_file',res=changed.and.all(item%bindings(13:)==links).and.same_detail(item%detail,finish), &
+                group='studio_project_file',res=changed.and.all(item%bindings(13:19)==links).and.same_detail(item%detail,finish), &
                 expected=.true.)
             ti=ti+1
         end associate
@@ -1331,7 +1331,82 @@ contains
             ti=ti+1
         end associate
         call check_volume_field(ut,ti,loaded,project)
+        call check_texture_bindings(ut,ti,doc,project)
     end subroutine check_field_inputs
+
+    subroutine check_texture_bindings(ut,ti,doc,project)
+        use studio_materials, only: field_resolution,first_mapping
+        use studio_edit_history, only: document_undo_stamp,undo_document_edit,document_undo_result_t
+        use studio_scene, only: commit_studio_material,commit_studio_texture
+        use, intrinsic :: iso_fortran_env, only: int64
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(studio_document_t),intent(inout) :: doc
+        character(*),intent(in) :: project
+        type(studio_document_t) :: loaded
+        type(document_undo_result_t) :: undo
+        character(:),allocatable :: error
+        integer :: length,angle,solid,driver,image,handle
+        integer(int64) :: before
+        logical :: changed
+
+        changed=commit_studio_texture(doc%scene,doc%patches,'Panel',error,pixels=96)
+        if(.not.changed)error stop error
+        before=document_undo_stamp(doc)
+        changed=commit_studio_texture(doc%scene,doc%patches,'Panel',error,pixels=0)
+        call ut%test(ti)%check(name='Invalid resolution leaves the chosen field resolution and history unchanged', &
+            group='studio_project_file',res=.not.changed.and.len(error)>0.and.document_undo_stamp(doc)==before.and. &
+            field_resolution(doc%scene%library%items(1),doc%scene%textures)==96,expected=.true.)
+        ti=ti+1
+        length=0
+        angle=0
+        call manage_parameter(doc,'create',length,'TileHeight','40 mm','length',unit_mm,changed,error)
+        if(.not.changed)error stop error
+        call manage_parameter(doc,'create',angle,'Tilt','45 deg','angle',unit_mm,changed,error)
+        if(.not.changed)error stop error
+        solid=doc%patches%patch_count(3)
+        handle=doc%patches%design%model%id('Other')
+        driver=doc%patches%design%persistent_id(handle)
+        changed=commit_studio_material(doc%scene,3,[solid],catalog=doc%patches,action='bind',name='Panel', &
+            channel='tile_v',parameter=driver,error=error)
+        call ut%test(ti)%check(name='Cylindrical tile height requires a Length', &
+            group='studio_project_file',res=.not.changed.and.len(error)>0,expected=.true.)
+        ti=ti+1
+        changed=commit_studio_material(doc%scene,3,[solid],catalog=doc%patches,action='bind',name='Panel', &
+            channel='tile_u',parameter=driver,error=error)
+        if(.not.changed)error stop error
+        changed=commit_studio_material(doc%scene,3,[solid],catalog=doc%patches,action='bind',name='Panel', &
+            channel='tile_v',parameter=doc%patches%design%persistent_id(length),error=error)
+        if(.not.changed)error stop error
+        changed=commit_studio_material(doc%scene,3,[solid],catalog=doc%patches,action='bind',name='Panel', &
+            channel='rotation',parameter=doc%patches%design%persistent_id(angle),error=error)
+        if(.not.changed)error stop error
+        ! Changing a field input regenerates at the chosen resolution.
+        handle=doc%patches%design%model%id('Rings')
+        call manage_parameter(doc,'set',handle,'','3','number',unit_mm,changed,error)
+        if(.not.changed)error stop error
+        call save_project_document(doc,project,error)
+        if(len(error)>0)error stop error
+        call open_project_document(loaded,project,error)
+        if(len(error)>0)error stop error
+        associate(item=>loaded%scene%library%items(1))
+            image=item%texture
+            call ut%test(ti)%check(name='Texture links reopen in model and angular units with the saved field size', &
+                group='studio_project_file',res=all(item%bindings(first_mapping:first_mapping+1)>0).and. &
+                all(abs(item%mapping%scale-[8.0_rk,4.0_rk])<1.0e-10_rk).and.abs(item%mapping%rotation-45)<1.0e-10_rk.and. &
+                field_resolution(item,loaded%scene%textures)==96,expected=.true.)
+            ti=ti+1
+        end associate
+        handle=loaded%patches%design%local_handle(driver)
+        call manage_parameter(loaded,'set',handle,'','5','number',unit_mm,changed,error)
+        if(.not.changed)error stop error
+        changed=loaded%scene%library%items(1)%mapping%scale(1)==5.and.loaded%scene%library%items(1)%texture==image
+        call undo_document_edit(loaded,undo)
+        call ut%test(ti)%check(name='One Undo recovers a linked tile size without regenerating the field', &
+            group='studio_project_file',res=changed.and.undo%changed.and.loaded%scene%library%items(1)%mapping%scale(1)==8.and. &
+            loaded%scene%library%items(1)%texture==image,expected=.true.)
+        ti=ti+1
+    end subroutine check_texture_bindings
 
     subroutine check_spatial_fields(ut,ti)
         use forcad_raster, only: raster_mapping,projection_planar,projection_box

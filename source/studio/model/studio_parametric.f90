@@ -1,5 +1,7 @@
 ! Publish only changed Core outputs into a document's native patch catalog.
 module studio_parametric
+    use, intrinsic :: iso_c_binding, only: c_double
+    use studio_mesh, only: mesh_rule_t,resolve_mesh_rule
     use fordebug, only: debug,debug_error
     use forcad, only: rk,coordinate_frame
     use studio_forcad, only: point_shape,line_shape,circle_shape,arc_shape,rectangle_shape,box_shape,cylinder_shape, &
@@ -234,6 +236,28 @@ contains
         type(studio_material_replay) :: previous
         integer :: i,n
         logical :: linked,materials
+
+        type(mesh_rule_t) :: rule
+        integer :: divisions(3)
+        real(c_double) :: target
+
+        ! Validate before publishing. Retain the old values on the sampled mesh
+        ! so that the normal stale check and undo continue to work.
+        if(allocated(document%meshes))then
+            do i=1,size(document%meshes)
+                associate(mesh=>document%meshes(i))
+                    if(.not.allocated(mesh%rule))cycle
+                    rule=mesh%rule
+                    call resolve_mesh_rule(rule,document%patches%design,document%model_unit,mesh%target_size>0, &
+                        divisions(:mesh%kind),target,error)
+                    if(len(error)>0)then
+                        if(present(diagnostic))call diagnostic%set(code=2047,category='workspace',location='publish_parameter_edit', &
+                            message=error,suggestion='Check the expression and units in Mesh sizing.',severity=debug_error)
+                        return
+                    end if
+                end associate
+            end do
+        end if
 
         ! Resolve driven sources atomically with the geometry, even when the
         ! parameter has no geometric dependents. Undo uses the same stamp.

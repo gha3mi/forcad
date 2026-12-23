@@ -1,4 +1,6 @@
 submodule(studio_ui) studio_ui_layout
+    use studio_view_controls, only: build_view_options
+    use studio_commands, only: snap_options_command
     use studio_commands, only: edit_dimension_command
     use studio_canvas_controls, only: build_control_fields
     use studio_create_patch, only: build_copy_bar
@@ -930,6 +932,7 @@ contains
             call targets%addAction(s%widgets%snap_mode_actions(i))
         end do
         call menu_action(menu,s,grid_spacing_command,s%widgets%grid_step_action)
+        call menu_action(menu,s,snap_options_command)
         call viewer_menu_heading(menu,'Control drag',separator=.true.,item=s%widgets%viewport_control_heading)
         constraints=QActionGroup(menu)
         call constraints%setExclusive(.true.)
@@ -1355,6 +1358,7 @@ contains
         call row%addStretch()
         call stack%addWidget(s%frame_row)
         call build_quality_bar(s,stack,page)
+        call build_view_options(s,stack,page)
         call build_camera_bar(s,stack,page)
         call build_join_bar(s,stack,page,on_join_changed)
         call build_deformation_controls(s,stack,page,finish_workspace_deformation)

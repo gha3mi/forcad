@@ -1,4 +1,5 @@
 module studio_render
+    use studio_view_options, only: opt_minimum,opt_bottom
     use studio_edit_history,only: document_undo_stamp
     use studio_viewport_mesh,only: prepare_mesh_display
     use studio_viewport_scene,only: prepare_display_index
@@ -137,7 +138,7 @@ contains
         type(viewport_pass),allocatable :: pass
         type(interface_path),allocatable :: paths(:)
         real(dp) :: scale,camera(3)
-        integer :: pixels(2),request
+        integer :: pixels(2),request,bottom(3)
         type(viewport_workload_t) :: workload
         type(viewport_stages_t),allocatable :: stages
         type(viewport_radiance_t),allocatable :: radiance
@@ -167,7 +168,8 @@ contains
             if(paint_resize_preview(painter,s,w,h))return
             call s%viewport_frame%delete()
             s%viewport_frame=QImage(pixels(1),pixels(2))
-            call s%viewport_frame%fill(QColor(12,20,30))
+            bottom=s%options%rgb(opt_bottom)
+            call s%viewport_frame%fill(QColor(bottom(1),bottom(2),bottom(3)))
             s%viewport_frame_scale=scale
         end if
 
@@ -222,7 +224,7 @@ contains
             if(.not.allocated(pass).and..not.s%viewport_frame%isNull())frame_painter=QPainter(s%viewport_frame)
             if(frame_painter%isActive())then
                 call frame_painter%scale(scale,scale)
-                call backdrop(frame_painter,w,h,viewport=.true.)
+                call backdrop(frame_painter,w,h,s%options)
                 tracing=output_active(s)
                 call move_alloc(s%display_cache%lights,lights)
                 if(s%display%render.and.(light_slots(s%document%scene%lights)>0.or.s%document%scene%lights%environment%value%enabled.or. &
@@ -307,7 +309,7 @@ contains
                     call pass%layer%delete()
                     call canvas%delete()
                 end if
-                call backdrop(painter,w,h,viewport=.true.)
+                call backdrop(painter,w,h,s%options)
                 call paint_live_viewport(painter,s,w,h,paths=paths,workload=workload,stages=stages,indexed=.true.)
                 call s%viewport_frame%delete()
             end if
@@ -322,7 +324,8 @@ contains
                 ! A yielded frame can span several paint events. Update feedback
                 ! only after completion, never from a HUD repaint or a still.
                 if(s%viewport_frame_is_preview)then
-                    s%navigation_scale=s%viewport_quality%next_scale(s%navigation_scale,s%canvas_gesture%frame_time_ms)
+                    s%navigation_scale=s%viewport_quality%next_scale(s%navigation_scale,s%canvas_gesture%frame_time_ms, &
+                        s%options%value(opt_minimum))
                 end if
                 if(s%frames_drawn==0)then
                     s%first_frame=finished
@@ -408,7 +411,7 @@ contains
         origin=camera%screen-factor*s%viewport_frame_camera(:2)
         extent=factor*real([s%viewport_frame%width(),s%viewport_frame%height()],dp)/s%viewport_frame_scale
         call painter%save()
-        call backdrop(painter,w,h,viewport=.true.)
+        call backdrop(painter,w,h,s%options)
         call painter%setRenderHint(QPainter_SmoothPixmapTransform)
         call painter%drawImage(origin(1),origin(2),extent(1),extent(2),s%viewport_frame)
         call painter%restore()

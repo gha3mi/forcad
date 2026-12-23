@@ -11,7 +11,7 @@ With **World** active, move a [box](create-a-box.html) two units along world Z. 
   <a href="../../media/transform-block.webp"><img src="../../media/transform-block.webp" width="616" height="40" alt="Move bar in World coordinates with X and Y set to zero and Z set to two."></a>
 </figure>
 
-**Move**, **Rotate** and **Scale** use the active working frame for both handles and numeric inputs. Drag an axis or enter X, Y and Z in the bar below the ribbon. The selection follows the values as you type. Press **Enter** or click in the viewport to finish. With **Snap** enabled in the viewport toolbar (or while holding **Shift**), a move uses the configured grid spacing, rotation uses 15° increments and scaling uses increments of 0.1.
+**Move**, **Rotate** and **Scale** use the active working frame for both handles and numeric inputs. Drag an axis or enter X, Y and Z in the bar below the ribbon. The selection follows the values as you type. Press **Enter** or click in the viewport to finish. With **Snap** enabled in the viewport toolbar (or while holding **Shift**), a move uses the configured grid spacing, rotation and scaling use the increments in **Snap → Snap settings**. They start at 15° and 0.1 respectively.
 
 For rotation, scale and affine transforms, choose **Center**, **Origin** or **Custom** as the pivot. **Origin** uses the working frame origin. The selection center is the midpoint of the world bounds of all selected control points, including hidden multipatch members. A custom pivot uses the active frame and display unit. To transform joined patches together, select their multipatch in Scene. One **Undo** restores all its members.
 

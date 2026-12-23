@@ -1,6 +1,7 @@
 module studio_mcp_mesh
     use, intrinsic :: iso_fortran_env, only: int64
-    use qt, only: QJsonArray,QJsonObject,QJsonValue_Array,QJsonValue_Object
+    use qt, only: QJsonArray,QJsonObject,QJsonValue_Array,QJsonValue_Object,QJsonValue_Double,QJsonValue_String
+    use studio_mesh,only: mesh_rule_t,resolve_mesh_rule,set_mesh_expression
     use studio_state, only: studio_t,dp
     use fordebug, only: debug,debug_error
     use studio_forcad, only: check_mesh_conformity,mesh_axis_conflict
@@ -142,6 +143,38 @@ contains
         error=''
     end subroutine
 
+    ! Preserve literal axes alongside expressions when a mesh is regenerated.
+    logical function read_mesh_expressions(args,rank,rule) result(ok)
+        type(QJsonObject),intent(in) :: args
+        integer,intent(in) :: rank
+        type(mesh_rule_t),intent(out) :: rule
+        type(QJsonArray) :: values
+        integer :: i,count
+        real(dp) :: number
+
+        ok=.false.
+        if(args%valueType('cells')/=QJsonValue_Array)return
+        values=args%arrayValue('cells')
+        if(values%size()==rank)then
+            do i=1,rank
+                select case(values%typeAt(i-1))
+                case(QJsonValue_String)
+                    if(.not.set_mesh_expression(rule,i,values%stringAt(i-1)))exit
+                case(QJsonValue_Double)
+                    number=values%doubleAt(i-1)
+                    if(.not.(number>=1.and.number<=huge(1)-1))exit
+                    count=int(number)
+                    if(real(count,dp)/=number)exit
+                    rule%text(i)=integer_text(count)
+                case default
+                    exit
+                end select
+            end do
+            ok=i>rank
+        end if
+        call values%delete()
+    end function
+
     subroutine prepare_mesh(s,args,plan,error,preview)
         type(studio_t), intent(inout) :: s
         type(QJsonObject), intent(in) :: args
@@ -173,12 +206,27 @@ contains
             if(group>0)call refresh_multipatch(s%document%multipatches,group,.false.,catalog=s%document%patches)
             if(args%contains('target_size'))then
                 error='Enter a positive finite target size in model units.'
-                if(.not.number_arg(args,'target_size',sizing%target_size))return
+                if(args%valueType('target_size')==QJsonValue_String)then
+                    allocate(sizing%rule,uniform(rank))
+                    if(.not.set_mesh_expression(sizing%rule,1,args%stringValue('target_size')))return
+                    call resolve_mesh_rule(sizing%rule,s%document%patches%design,s%document%model_unit,.true., &
+                        uniform,sizing%target_size,error)
+                    if(len(error)>0)return
+                else if(.not.number_arg(args,'target_size',sizing%target_size))then
+                    return
+                end if
                 call request_document_mesh_cells(s%document,source,sizing%target_size,plan%requested,error,plan%diagnostic)
                 if(len(error)>0)return
             else if(args%contains('cells'))then
                 error='Supply one positive cell count per active parameter direction.'
-                if(.not.integer_array_arg(args,'cells',uniform,rank,rank,huge(1)-1))return
+                if(.not.integer_array_arg(args,'cells',uniform,rank,rank,huge(1)-1))then
+                    allocate(sizing%rule)
+                    if(.not.read_mesh_expressions(args,rank,sizing%rule))return
+                    if(.not.allocated(uniform))allocate(uniform(rank))
+                    call resolve_mesh_rule(sizing%rule,s%document%patches%design,s%document%model_unit,.false., &
+                        uniform,sizing%target_size,error)
+                    if(len(error)>0)return
+                end if
                 plan%requested=spread(uniform,2,n)
             else
                 if(.not.read_member_cell_counts(source,args,plan%requested,error))return
@@ -235,6 +283,16 @@ contains
                 fingerprint=modulo(fingerprint*bases+plan%requested(d,i),primes)
             end do
         end do
+        if(allocated(plan%sizing%rule))then
+            do i=1,plan%source%kind
+                associate(field=>plan%sizing%rule%text(i))
+                    fingerprint=modulo(fingerprint*bases+len_trim(field),primes)
+                    do d=1,len_trim(field)
+                        fingerprint=modulo(fingerprint*bases+iachar(field(d:d)),primes)
+                    end do
+                end associate
+            end do
+        end if
         revision=interface_preview_revision(s)//'/'//revision_text(s%document%mesh_generation)//'/'// &
             integer_text(plan%source%kind)//'/'//integer_text(plan%source%assembly_id)//'/'//integer_text(plan%source%mesh_id)//'/'// &
             merge('U','P',uniform)//merge('S','E',plan%sizing%synchronize)//merge('C','I',plan%sizing%conforming)//'/'// &

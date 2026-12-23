@@ -1,4 +1,7 @@
 module forcad_test_studio_widgets
+    use studio_view_controls, only: set_view_options
+    use studio_commands, only: interaction_options_command,snap_options_command,appearance_options_command
+    use studio_view_options, only: view_options_t,opt_labels,opt_zoom,opt_orbit,opt_scale,opt_rotate,opt_mesh_color,opt_edge_alpha,opt_top,opt_grid_count,opt_minimum
     use studio_state, only: studio_t, initialize_state, area_box, area_lasso, viewport_workload_t
     use qt, only: QtfWidget, QScrollArea, QScrollBar, QTimer, QWidget, QStackedWidget, QToolButton, QAbstractButton, QImage, &
         QColor, QPainter, QLabel, QLineEdit, QTimer_singleShot, QApplication_activeModalWidget, qt_string, &
@@ -1187,6 +1190,8 @@ contains
         end subroutine
 
         subroutine quality_controls()
+            type(view_options_t) :: previous_options
+            type(QJsonObject) :: settings
             type(quality_settings_t) :: previous
             logical :: render
             type(QJsonObject) :: args,result,workspace
@@ -1196,6 +1201,7 @@ contains
             logical :: ok
 
             previous=w%viewport_quality
+            previous_options=w%options
             render=w%display%render
             w%display%render=.false.
             before=document_undo_stamp(w%document)
@@ -1260,6 +1266,54 @@ contains
                 call QApplication_processEvents()
                 call check('Leaving View restores the working frame without an Undo step', &
                     w%frame_row%isVisible().and..not.c%quality_bar%isVisible().and.document_undo_stamp(w%document)==before)
+                call invoke_command(w,interaction_options_command)
+                call QApplication_processEvents()
+                call c%option_input(2)%setText('1.25')
+                call c%option_input(4)%setText('55')
+                call check('Navigation options share the contextual row',c%options_bar%isVisible().and. &
+                    w%options%value(opt_zoom)==1.25_rk.and.w%options%value(opt_minimum)==55.and. &
+                    w%columns%y()==top.and.w%columns%height()==height)
+                call c%option_input(2)%setText('0')
+                call check('Invalid zoom retains the last valid value',w%options%value(opt_zoom)==1.25_rk.and. &
+                    c%options_bar%boolProperty('invalidInput'))
+                call invoke_command(w,snap_options_command)
+                call c%option_input(1)%setText('7.5')
+                call c%option_input(2)%setText('0.025')
+                call check('Snap settings edit both transform increments',w%options%value(opt_rotate)==7.5_rk.and. &
+                    w%options%value(opt_scale)==0.025_rk.and..not.c%option_input(4)%isVisible())
+                call invoke_command(w,appearance_options_command)
+                call c%option_input(3)%setText('35')
+                call c%options_group%setCurrentIndex(4)
+                call c%option_input(1)%setText('#A0C0D0')
+                call check('Edge controls change independently',w%options%value(opt_edge_alpha)==35.and. &
+                    w%options%value(opt_mesh_color)==int(z'A0C0D0'))
+                call c%option_input(1)%setText('auto')
+                args=QJsonObject()
+                result=QJsonObject()
+                settings=QJsonObject()
+                call settings%insert('background_top','#112233')
+                call settings%insert('grid_divisions',0)
+                call args%insert('view_options',settings)
+                call set_workspace(w,args,result,error)
+                call check('Invalid viewport edits are atomic',len(error)>0.and.w%options%value(opt_top)==previous_options%value(opt_top))
+                call settings%insert('grid_divisions',9)
+                call args%insert('view_options',settings)
+                call settings%delete()
+                call set_workspace(w,args,result,error)
+                workspace=result%objectValue('workspace')
+                settings=workspace%objectValue('view_options')
+                call check('Assistant returns the active viewport style',len(error)==0.and. &
+                    settings%stringValue('background_top')=='#112233'.and.settings%stringValue('mesh_color')=='auto'.and. &
+                    w%options%value(opt_grid_count)==9.and.document_undo_stamp(w%document)==before)
+                call settings%delete()
+                call workspace%delete()
+                call result%delete()
+                call args%delete()
+                call c%options_group%setCurrentIndex(c%options_group%count()-1)
+                call c%axis_labels%click()
+                call check('Axes label switch is independent of axis size',c%axis_labels%isVisible().and. &
+                    w%options%value(opt_labels)==0.and.document_undo_stamp(w%document)==before)
+                call set_view_options(w,previous_options)
                 call w%widgets%ribbon_tabs%setCurrentIndex(view_ribbon_tab)
                 call c%quality_button%click()
                 call invoke_command(w,canvas_command)
@@ -1439,6 +1493,7 @@ contains
                 call invoke_command(w,undo_patch_command)
                 call check('Undo restores the selected solid and its Inspector drivers', &
                     c%linked_feature(3,solid)>0.and.w%inspector%dimension_card%isVisible())
+                call linked_lattice(solid)
                 call invoke_command(w,undo_patch_command)
                 call invoke_command(w,undo_patch_command)
                 call invoke_command(w,undo_patch_command)
@@ -1446,6 +1501,79 @@ contains
                 call check('Undoing creation releases the parameter names', &
                     document_undo_stamp(w%document)==before.and.c%design%model%definition_count()==0)
             end associate
+        end subroutine
+
+        subroutine linked_lattice(solid)
+            use studio_viewport_deformation, only: linked_lattice_page
+            use studio_units, only: model_length
+            use studio_project_file, only: open_project_document
+            use studio_fortran_export, only: export_project_fortran
+            use studio_document, only: clear_document_history
+            use studio_parametric, only: edit_dimension
+            use studio_operations, only: execute_operation
+            integer,intent(in) :: solid
+            type(studio_document_t) :: loaded
+            type(single_patch_controls) :: source,original,copy
+            type(QJsonDocument) :: json
+            type(QJsonObject) :: args,result
+            integer(int64) :: before
+            character(:),allocatable :: error
+            logical :: changed
+            integer :: id,lift
+
+            call select_patch(solid,3)
+            call read_single_patch_controls(3,original,solid,w%document%patches)
+            before=document_undo_stamp(w%document)
+            call invoke_command(w,deform_command)
+            associate(e=>w%deformation)
+                call e%page%setCurrentIndex(linked_lattice_page)
+                call e%index%setValue(1)
+                call e%mode%setCurrentIndex(1)
+                call e%field(3)%setText('Lift = 1 mm')
+                call e%field(4)%setText('2 mm')
+                call e%linked_copy%click()
+                call check('A lattice weight rejects length units without an edit',allocated(e%draft).and. &
+                    document_undo_stamp(w%document)==before.and.w%document%patches%design%model%id('Lift')==0)
+                call e%field(4)%setText('Tension = 1.5')
+                call e%linked_copy%click()
+            end associate
+            id=solid+1
+            if(w%document%patches%linked_feature(3,id)==0)error stop 'Expected a linked lattice output'
+            call read_single_patch_controls(3,source,solid,w%document%patches)
+            call read_single_patch_controls(3,copy,id,w%document%patches)
+            call check('A linked U row changes only the new copy',all(source%points==original%points).and. &
+                count(any(abs(copy%points-source%points)>1.0e-10_rk,dim=1))==2)
+            call invoke_command(w,undo_patch_command)
+            call check('One Undo removes a linked deformation and its drivers',document_undo_stamp(w%document)==before.and. &
+                w%document%patches%patch_count(3)==solid.and.w%document%patches%design%model%id('Lift')==0)
+            call invoke_command(w,redo_patch_command)
+            call check('Redo restores a linked deformation',w%document%patches%linked_feature(3,id)>0)
+            call save_project_document(w%document,directory//'linked-lattice.fcad',error)
+            if(len(error)>0)error stop error
+            call open_project_document(loaded,directory//'linked-lattice.fcad',error)
+            if(len(error)>0)error stop error
+            call export_project_fortran(loaded,directory//'linked-lattice.f90',error)
+            if(len(error)>0)error stop error
+            lift=loaded%patches%design%model%id('Lift')
+            call check('Reopening preserves a lattice driver and dimensionless weight',lift>0.and. &
+                loaded%patches%design%links(loaded%patches%design%model%id('Tension'))%number)
+            call edit_dimension(loaded,lift,'2 mm',unit_mm,changed,error)
+            if(len(error)>0)error stop error
+            call read_single_patch_controls(3,copy,id,loaded%patches)
+            call check('Editing a lattice driver regenerates the offset',changed.and. &
+                abs(norm2(copy%points(:,1)-source%points(:,1))-model_length(2.0_rk,loaded%model_unit,unit_mm))<1.0e-9_rk)
+            call clear_document_history(loaded)
+            call invoke_command(w,undo_patch_command)
+            call select_patch(solid,3)
+            json=QJsonDocument_fromJson('{"linked_copy":{"handle":1,"offset":[0,0,"Width/30"],"weight":1.5}}')
+            args=json%object()
+            call execute_operation(w,'deform_selection',args,result)
+            call check('The Assistant can create a driven single-handle copy',result%boolValue('ok').and. &
+                result%intValue('linked_copy')==id.and.w%document%patches%linked_feature(3,id)>0)
+            call result%delete()
+            call args%delete()
+            call json%delete()
+            call invoke_command(w,undo_patch_command)
         end subroutine
 
         real(rk) function volume_of(id)
@@ -2344,11 +2472,13 @@ contains
                 call check('A named material accepts a field without a prior image',scene%library%items(slot)%texture==0.and. &
                     m%formula%isVisible().and.m%formula%text()==''.and.w%window%width()==800.and. &
                     m%formula%x()+m%formula%width()<=m%pages(6)%width())
+                call m%field_pixels%setText('64')
                 call m%formula%setText(formula)
                 call key(m%formula,Qt_Key_Return)
                 id=scene%library%items(slot)%texture
                 call check('Creating a field keeps the formula visible when mapping becomes available',id>0.and. &
-                    scene%library%items(slot)%field==formula.and.m%mode%currentText()=='Field'.and.m%formula%text()==formula)
+                    scene%library%items(slot)%field==formula.and.m%mode%currentText()=='Field'.and.m%formula%text()==formula.and. &
+                    m%field_pixels%text()=='64'.and.all(shape(scene%textures%items(id)%pixels)==[64,64]))
                 call invoke_command(w,undo_patch_command)
                 call check('One Undo removes a field and keeps the editor open',document_undo_stamp(w%document)==before.and. &
                     m%mode%currentText()=='Field'.and.m%formula%text()==''.and.scene%library%items(slot)%texture==0)
@@ -2375,6 +2505,7 @@ contains
                 call m%field_space%setCurrentText('Volume UVW')
                 call check('Choosing coordinates for an empty field does not change the document', &
                     document_undo_stamp(w%document)==before.and.m%field_space%currentIndex()==1)
+                call m%field_pixels%setText('32')
                 call m%formula%setText('(u+v+w)/3')
                 call key(m%formula,Qt_Key_Return)
                 call QApplication_processEvents()
@@ -2382,6 +2513,7 @@ contains
                 call check('The compact editor assigns a volume field directly to a shared material',id>0.and. &
                     scene%library%items(slot)%mapping%projection==projection_uvw.and.m%mode%currentText()=='Field'.and. &
                     m%formula%text()=='(u+v+w)/3'.and.m%bar%width()<=800.and.w%window%width()==800.and. &
+                    all(shape(scene%textures%items(id)%pixels)==[192,32]).and. &
                     m%formula%x()+m%formula%width()<=m%pages(6)%width())
                 call m%mode%setCurrentText('Texture')
                 call check('UVW has no tile placement, wrapping or frame controls',m%mode%count()==6.and. &
@@ -4394,6 +4526,8 @@ contains
 
         prefs%viewport_style = viewport_wireframe
         prefs%geometry_edges = .false.
+        prefs%options%value(opt_orbit) = 0.125_c_double
+        prefs%options%value(opt_top) = int(z'112233')
         prefs%viewport_quality%spacing = 2.25_c_double
         prefs%viewport_quality%tolerance = 0.075_c_double
         prefs%viewport_quality%samples = 8
@@ -4409,6 +4543,7 @@ contains
         call apply_viewport_preferences(reopened,loaded)
         call ut%test(ti)%check(name="Numeric viewport values survive a settings round trip", group="studio_widgets", &
             res=reopened%viewport_quality%spacing==2.25_c_double .and. &
+            reopened%options%value(opt_orbit)==0.125_c_double.and.reopened%options%value(opt_top)==int(z'112233').and. &
             reopened%viewport_quality%tolerance==0.075_c_double .and. reopened%viewport_quality%samples==8 .and. &
             reopened%viewport_quality%render_samples==16.and.reopened%viewport_quality%target_fps==45.0_c_double.and. &
             reopened%viewport_quality%auto_fps.and..not.reopened%viewport_quality%adaptive, expected=.true.)

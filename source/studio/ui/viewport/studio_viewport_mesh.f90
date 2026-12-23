@@ -1,4 +1,6 @@
 module studio_viewport_mesh
+    use studio_view_options, only: opt_edge,view_options_t,view_fields,opt_mesh_color,opt_mesh_width,opt_mesh_alpha, &
+        opt_select_color,opt_select_width,opt_select_alpha
     use forcad_camera, only: camera_visible,clip_projected_polygon
     use forcad_utils, only: mesh_quad_nodes=>quad_perimeter,frame_cross
     use, intrinsic :: iso_fortran_env,only: int64
@@ -27,7 +29,7 @@ module studio_viewport_mesh
     private
 
     public :: projected_mesh_part, project_visible_meshes, mesh_replaces_patch_fill, paint_mesh_layer_guides
-    public :: mesh_section_position,prepare_mesh_display
+    public :: mesh_section_position,prepare_mesh_display,mesh_ink_rgb,mesh_selection_rgb,mesh_alpha
     public :: paint_mesh_sizing_handles,press_mesh_sizing_handle
 
     type :: sizing_handle
@@ -41,7 +43,7 @@ module studio_viewport_mesh
     public :: mesh_covered_patches,mesh_world_points,mesh_overlays_patch,mesh_exposes_interior
     public :: paint_mesh_details, pick_mesh_cell, add_mesh_faces, mesh_face_color, mesh_section_face, mesh_section_color
 
-    real(dp), parameter :: mesh_line_pick_radius=7.0_dp, straight_grid_tolerance=1.0e-8_dp
+    real(dp), parameter :: straight_grid_tolerance=1.0e-8_dp
 
 contains
 
@@ -54,6 +56,7 @@ contains
         logical :: overlaps
 
         if(.not.s%mesh_tool%active.or.s%mesh_pick.or.s%transform_mode>0)return
+        if(s%mesh_tool%linked%isChecked())return
         if(s%mesh_tool%physical%isChecked().or.s%tool%command/=0.or.allocated(s%deformation%draft))return
         if(s%section%mode/=0.or.s%mesh_view==mesh_layer)return
         associate(t=>s%mesh_tool)
@@ -635,17 +638,44 @@ contains
         call painter%restore()
     end subroutine paint_mesh_layer_guides
 
+    pure function mesh_ink_rgb(options,automatic) result(rgb)
+        type(view_options_t),intent(in) :: options
+        integer,intent(in) :: automatic(3)
+        integer :: rgb(3)
+
+        rgb=automatic
+        if(options%value(opt_mesh_color)>=0)rgb=options%rgb(opt_mesh_color)
+    end function
+
+    pure function mesh_selection_rgb(options,automatic) result(rgb)
+        type(view_options_t),intent(in) :: options
+        integer,intent(in) :: automatic(3)
+        integer :: rgb(3)
+
+        rgb=automatic
+        if(options%value(opt_select_color)/=view_fields(opt_select_color)%initial)rgb=options%rgb(opt_select_color)
+    end function
+
+    ! Lattice guides and section outlines use different amounts of the same ink.
+    pure integer function mesh_alpha(options,base) result(alpha)
+        type(view_options_t),intent(in) :: options
+        integer,intent(in) :: base
+        alpha=min(255,nint(base*options%value(opt_mesh_alpha)/view_fields(opt_mesh_alpha)%initial))
+    end function
+
     subroutine paint_mesh_details(camera,painter,s,parts)
         type(viewport_camera),intent(in) :: camera
         type(QPainter), intent(inout) :: painter
         type(studio_t), intent(in) :: s
         type(projected_mesh_part), intent(in) :: parts(:)
-        type(QPen) :: wire,marker,shared_edge
-        integer :: i,node,kind,alpha,cell,j,mesh_id
+        type(QPen) :: wire,marker,shared_edge,lattice
+        integer :: i,node,kind,alpha,cell,j,mesh_id,rgb(3),lattice_alpha
+        real(dp) :: stroke
         logical :: selected,wireframe,new_mesh
 
         wireframe=s%viewport_style==viewport_wireframe
         selected=.false.
+        stroke=1
         alpha=190
         mesh_id=0
         call painter%save()
@@ -656,14 +686,28 @@ contains
                 new_mesh=part%mesh/=mesh_id
                 if(new_mesh)then
                     mesh_id=part%mesh
-                    selected=mesh_in_selection(s,mesh_id)
-                    alpha=merge(245,190,selected)
-                    wire=QPen(QColor(255,213,139,alpha),merge(1.5_dp,1.0_dp,selected))
-                    shared_edge=QPen(QColor(255,213,139,alpha+(alpha*(255-alpha)+127)/255),wire%width)
+                    selected=mesh_in_selection(s,mesh_id).and.s%options%value(opt_select_alpha)>0
+                    rgb=mesh_ink_rgb(s%options,[255,213,139])
+                    alpha=mesh_alpha(s%options,merge(245,190,selected))
+                    stroke=s%options%value(opt_mesh_width)
+                    if(selected)then
+                        rgb=mesh_selection_rgb(s%options,rgb)
+                        alpha=s%options%alpha(opt_select_alpha,alpha)
+                        stroke=stroke*s%options%value(opt_select_width)
+                    end if
+                    wire=QPen(QColor(rgb(1),rgb(2),rgb(3),alpha),merge(1.5_dp,1.0_dp,selected)*stroke)
+                    shared_edge=QPen(QColor(rgb(1),rgb(2),rgb(3),alpha+(alpha*(255-alpha)+127)/255),wire%width)
+                    if(kind==3.and.s%mesh_view==mesh_lattice)then
+                        rgb=mesh_ink_rgb(s%options,[228,168,92])
+                        if(selected)rgb=mesh_selection_rgb(s%options,rgb)
+                        lattice_alpha=mesh_alpha(s%options,merge(103,70,selected))
+                        if(selected)lattice_alpha=s%options%alpha(opt_select_alpha,lattice_alpha)
+                        lattice=QPen(QColor(rgb(1),rgb(2),rgb(3),lattice_alpha),0.8_dp*stroke)
+                    end if
                 end if
                 associate(points=>part%points,counts=>part%counts,lower=>part%lower,upper=>part%upper)
                     if(kind==3.and.s%mesh_view==mesh_lattice)then
-                        call painter%setPen(QPen(QColor(228,168,92,merge(103,70,selected)),0.8_dp))
+                        call painter%setPen(lattice)
                         call paint_tensor_lines(painter,points,counts,[.true.,.true.,.true.], &
                             maxval(counts),boundary_only=.false.,camera=camera)
                     end if
@@ -678,13 +722,17 @@ contains
                     select case(kind)
                     case(1)
                         call draw_projected_path(painter,camera,points)
-                        marker=QPen(QColor(255,231,181,alpha),1.3_dp)
+                        rgb=mesh_ink_rgb(s%options,[255,231,181])
+                        if(selected)rgb=mesh_selection_rgb(s%options,rgb)
+                        marker=QPen(QColor(rgb(1),rgb(2),rgb(3),alpha),1.3_dp*stroke)
                         call painter%setPen(marker)
-                        call painter%setBrush(QColor('#172732'))
-                        do node=1,size(points,2)
-                            if(.not.camera_visible(camera,points(3,node)))cycle
-                            call draw_dot(painter,points(:2,node),merge(3.2_dp,2.7_dp,selected))
-                        end do
+                        if(alpha>0)then
+                            call painter%setBrush(QColor('#172732'))
+                            do node=1,size(points,2)
+                                if(.not.camera_visible(camera,points(3,node)))cycle
+                                call draw_dot(painter,points(:2,node),merge(3.2_dp,2.7_dp,selected))
+                            end do
+                        end if
                     case(2)
                         call paint_mesh_grid(camera,painter,points,counts,[0,0,0],counts-1,kind,wireframe)
                     case(3)
@@ -695,7 +743,7 @@ contains
                     if(all(s%canvas_gesture%viewport_mesh_hover(:2)==[part%mesh,part%part]))then
                         cell=s%canvas_gesture%viewport_mesh_hover(3)
                         if(cell>=1.and.cell<=size(mesh%parts(part%part)%cells,1))then
-                            call paint_mesh_cell(camera,painter,points,counts,mesh%parts(part%part)%cells(cell,:), &
+                            call paint_mesh_cell(s%options,camera,painter,points,counts,mesh%parts(part%part)%cells(cell,:), &
                                 kind,lower,upper,wireframe,hovered=.true.)
                         end if
                     end if
@@ -706,14 +754,14 @@ contains
                                 if(target%category/=selection_mesh.or.target%id/=part%mesh.or.target%part/=part%part)cycle
                                 cell=target%item
                                 if(cell<1.or.cell>size(mesh%parts(part%part)%cells,1))cycle
-                                call paint_mesh_cell(camera,painter,points,counts,mesh%parts(part%part)%cells(cell,:), &
+                                call paint_mesh_cell(s%options,camera,painter,points,counts,mesh%parts(part%part)%cells(cell,:), &
                                     kind,lower,upper,wireframe)
                             end associate
                         end do
                     else if(part%part==s%mesh_cell(1))then
                         cell=s%mesh_cell(2)
                         if(cell<1.or.cell>size(mesh%parts(part%part)%cells,1))cycle
-                        call paint_mesh_cell(camera,painter,points,counts,mesh%parts(part%part)%cells(cell,:),kind,lower,upper,wireframe)
+                        call paint_mesh_cell(s%options,camera,painter,points,counts,mesh%parts(part%part)%cells(cell,:),kind,lower,upper,wireframe)
                     end if
                 end associate
             end associate
@@ -721,7 +769,8 @@ contains
         call painter%restore()
     end subroutine paint_mesh_details
 
-    subroutine paint_mesh_cell(camera,painter,points,counts,nodes,kind,lower,upper,wireframe,hovered)
+    subroutine paint_mesh_cell(options,camera,painter,points,counts,nodes,kind,lower,upper,wireframe,hovered)
+        type(view_options_t),intent(in) :: options
         type(viewport_camera),intent(in) :: camera
         type(QPainter), intent(inout) :: painter
         real(dp), intent(in) :: points(:,:)
@@ -731,24 +780,30 @@ contains
         integer :: side,face(4)
         logical :: hover
         type(QColor) :: outline
+        integer :: rgb(3)
+        real(dp) :: stroke
 
         hover=.false.
         if(present(hovered))hover=hovered
-        outline=QColor('#fde2fc')
+        rgb=mesh_selection_rgb(options,[253,226,252])
+        outline=QColor(rgb(1),rgb(2),rgb(3),options%alpha(opt_select_alpha))
+        stroke=options%value(opt_select_width)
         if(hover)outline=QColor('#c4e6f4')
         call painter%save()
-        call painter%setPen(QPen(outline,merge(1.5_dp,2.5_dp,hover)))
+        call painter%setPen(QPen(outline,merge(1.5_dp,2.5_dp*stroke,hover)))
         if(wireframe.or.hover)then
             call painter%setBrush(QBrush(style=Qt_NoBrush))
         else
-            call painter%setBrush(QColor(204,98,222,164))
+            rgb=mesh_selection_rgb(options,[204,98,222])
+            call painter%setBrush(QColor(rgb(1),rgb(2),rgb(3),options%alpha(opt_select_alpha,164)))
         end if
         select case(kind)
         case(1)
             if(.not.hover)then
-                call painter%setPen(QPen(QColor(146,77,187,238),7.0_dp))
+                rgb=mesh_selection_rgb(options,[146,77,187])
+                call painter%setPen(QPen(QColor(rgb(1),rgb(2),rgb(3),options%alpha(opt_select_alpha,238)),7.0_dp*stroke))
                 call draw_projected_path(painter,camera,points(:,nodes(:2)))
-                call painter%setPen(QPen(outline,3.0_dp))
+                call painter%setPen(QPen(outline,3.0_dp*stroke))
             end if
             call draw_projected_path(painter,camera,points(:,nodes(:2)))
         case(2)
@@ -961,14 +1016,14 @@ contains
         click=[x,y]
         best_distance=huge(1.0_dp)
         best_depth=-huge(1.0_dp)
-        call project_visible_meshes(s,camera,.false.,parts,clip=[x-mesh_line_pick_radius,y-mesh_line_pick_radius, &
-            x+mesh_line_pick_radius,y+mesh_line_pick_radius])
+        call project_visible_meshes(s,camera,.false.,parts,clip=[x-s%options%value(opt_edge),y-s%options%value(opt_edge), &
+            x+s%options%value(opt_edge),y+s%options%value(opt_edge)])
         do k=1,size(parts)
             id=parts(k)%mesh
             p=parts(k)%part
             kind=s%document%meshes(id)%kind
             if(require_opaque.and.(kind==1.or.parts(k)%overlay))cycle
-            radius=merge(mesh_line_pick_radius,0.0_dp,kind==1)
+            radius=merge(s%options%value(opt_edge),0.0_dp,kind==1)
             associate(points=>parts(k)%points,counts=>parts(k)%counts,lower=>parts(k)%lower,upper=>parts(k)%upper)
                 if(camera%distance<=0.or.camera_visible(camera,maxval(points(3,:))))then
                     if(any(click<minval(points(:2,:),dim=2)-radius))cycle
@@ -1143,7 +1198,8 @@ contains
             maxval(points(2,face))>=clip(2).and.minval(points(2,face))<=clip(4)
     end function mesh_quad_on_screen
 
-    function mesh_face_color(camera,points,vertices,scale,selected,picked,opacity,source_rgb) result(color)
+    function mesh_face_color(camera,points,vertices,scale,selected,picked,opacity,source_rgb,options) result(color)
+        type(view_options_t),intent(in) :: options
         type(viewport_camera),intent(in) :: camera
         integer,intent(in) :: source_rgb(3)
         real(dp), intent(in) :: points(:,:),scale
@@ -1151,10 +1207,11 @@ contains
         logical, intent(in) :: selected,picked
         type(QColor) :: color
 
-        color=lit_mesh_color(projected_face_light(points,vertices,scale,camera=camera),selected,picked,opacity,.false.,source_rgb)
+        color=lit_mesh_color(projected_face_light(points,vertices,scale,camera=camera),selected,picked,opacity,.false.,source_rgb,options)
     end function mesh_face_color
 
-    function mesh_section_color(camera,face,scale,selected,picked,opacity,source_rgb) result(color)
+    function mesh_section_color(camera,face,scale,selected,picked,opacity,source_rgb,options) result(color)
+        type(view_options_t),intent(in) :: options
         type(viewport_camera),intent(in) :: camera
         integer,intent(in) :: source_rgb(3)
         type(mesh_section_face), intent(in) :: face
@@ -1163,22 +1220,28 @@ contains
         logical, intent(in) :: selected,picked
         type(QColor) :: color
 
-        color=lit_mesh_color(projected_face_light(face%points,[1,2,3,face%count],scale,camera=camera),selected,picked,opacity,face%side==0,source_rgb)
+        color=lit_mesh_color(projected_face_light(face%points,[1,2,3,face%count],scale,camera=camera), &
+            selected,picked,opacity,face%side==0,source_rgb,options)
     end function mesh_section_color
 
-    function lit_mesh_color(light,selected,picked,opacity,cap,source_rgb) result(color)
+    function lit_mesh_color(light,selected,picked,opacity,cap,source_rgb,options) result(color)
+        type(view_options_t),intent(in) :: options
         integer,intent(in) :: source_rgb(3)
         real(dp), intent(in) :: light
         integer, intent(in) :: opacity
         logical, intent(in) :: selected,picked,cap
         type(QColor) :: color
-        integer :: base(3),rgb(3)
+        integer :: base(3),rgb(3),accent(3)
+        real(dp) :: amount
 
         base=[56,113,128]
-        if(selected)base=[62,141,157]
         if(source_rgb(1)>=0)base=source_rgb
         if(cap)base=[115,173,175]
-        if(picked)base=[186,105,208]
+        if(picked.or.(selected.and.source_rgb(1)<0.and..not.cap))then
+            accent=mesh_selection_rgb(options,merge([186,105,208],[62,141,157],picked))
+            amount=options%value(opt_select_alpha)/100
+            base=nint((1-amount)*base+amount*accent)
+        end if
         rgb=min(255,nint(real(base,dp)*(0.57_dp+0.56_dp*light))+nint(15.0_dp*light))
         color=QColor(rgb(1),rgb(2),rgb(3),opacity)
     end function lit_mesh_color

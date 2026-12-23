@@ -22,8 +22,8 @@ module studio_document
     use forcad_rgbe, only: read_rgbe
     use studio_system_memory, only: operation_memory_budget,memory_limit_message
     use studio_materials, only: material_library,same_library,material_slots,same_light,refresh_data_maps, &
-        distance_channel,resolve_materials
-    use studio_mesh, only: studio_mesh_t, move_studio_mesh
+        distance_channel,first_mapping,resolve_materials
+    use studio_mesh, only: studio_mesh_t, move_studio_mesh,mesh_rule_current
     use studio_project_mesh, only: write_session_mesh,read_session_mesh
     use studio_history_storage, only: empty_history_blob,history_blob,create_history_blob,open_history_blob,release_history_blob
     use studio_units, only: unitless,valid_unit_id
@@ -598,7 +598,10 @@ contains
         error=''
         if(document%model_unit==model_unit)return
         if(.not.allocated(document%scene%library%items))return
-        if(all(document%scene%library%items%bindings(distance_channel)==0))return
+        associate(items=>document%scene%library%items)
+            if(all(items%bindings(distance_channel)==0).and.all(items%bindings(first_mapping)==0).and. &
+                all(items%bindings(first_mapping+1)==0))return
+        end associate
         pending=document%scene%library
         call resolve_materials(pending,document%patches%design,error,model_unit=model_unit)
     end subroutine
@@ -1585,6 +1588,9 @@ contains
         if(id<1.or.id>document_mesh_count(document))return
         associate(mesh=>document%meshes(id))
             if(.not.allocated(mesh%parts).or..not.mesh%joins_current)return
+            if(allocated(mesh%rule))then
+                if(.not.mesh_rule_current(mesh%rule,document%patches%design,document%model_unit))return
+            end if
             if(mesh%group>0)then
                 group=document_mesh_source_group(document,id)
                 if(group==0)return

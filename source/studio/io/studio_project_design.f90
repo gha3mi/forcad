@@ -1,9 +1,9 @@
 ! Only live roots and their private inputs belong in the project. Display
 ! caches, revisions, history and deleted branches stay with the open session.
 module studio_project_design
-    use forcad, only: design_definition
+    use forcad, only: design_definition,linear_pattern,circular_pattern,pattern_step,pattern_extent
     use forcad_model_operations, only: scalar,work_frame,rectangle,circle,box,polyline,arc,cylinder,tube, &
-        extrusion,revolution,translation,instance
+        extrusion,revolution,translation,instance,pattern,deformation
     use studio_dimensions, only: frame_key,studio_design_t
     use studio_single_patch, only: studio_patch_catalog
     use studio_coordinate_frames, only: frame_collection
@@ -81,7 +81,11 @@ contains
             ok=source==0
         case(polyline)
             ok=source==0.and.arity==6
-        case(extrusion,revolution,translation)
+        case(deformation)
+            ok=source>0.and.(arity==7.or.arity==8)
+        case(pattern)
+            ok=source>0.and.frame_id==0.and.arity==8
+        case(extrusion,revolution,translation,instance)
             ok=source>0.and.frame_id==0
         case default
             return
@@ -128,6 +132,18 @@ contains
                     link%number=btest(angle(i),2)
                     if(link%number.and.link%angle)return
                     link%kind=merge(-1,info%rank,info%op==work_frame)
+                    link%pattern=info%op==pattern
+                    link%deformation=info%op==deformation
+                    if(link%pattern)then
+                        if(info%source<1.or.info%source>=i)return
+                        if(d%links(info%source)%kind<1.or.d%links(info%source)%kind>3)return
+                        if(.not.allocated(info%pattern))return
+                        if(.not.any(info%pattern%mode==[linear_pattern,circular_pattern]))return
+                        if(.not.any(info%pattern%spacing==[pattern_step,pattern_extent]))return
+                        if(info%pattern%copies<1.or.allocated(info%inputs(1)%text))return
+                        if(info%inputs(1)%number/=info%pattern%copies)return
+                        link%kind=d%links(info%source)%kind
+                    end if
                     link%source=info%source
                     link%frozen=info%detached
                 end associate

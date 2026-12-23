@@ -1,4 +1,5 @@
 module studio_viewport_camera
+    use studio_view_options, only: opt_idle,opt_orbit,opt_zoom,opt_minimum
     use forcad, only: coordinate_frame,world_frame,rk
     use forcad_camera, only: viewport_camera,default_camera,camera_lens,project_vertex,project_vertices,field_of_view,focal_length, &
         camera_pose,configure_perspective,projected_axes,drag_in_frame,projection_weight,camera_visible,projected_bounds
@@ -29,7 +30,7 @@ module studio_viewport_camera
 
     real(dp), parameter :: live_yaw_offset=scene_yaw, live_pitch_offset=scene_pitch
     real(dp), parameter :: scene_top=80.0_dp, scene_bottom=38.0_dp, scene_margin=12.0_dp
-    real(dp), parameter :: pi=acos(-1.0_dp), orbit_rate=0.006_dp, zoom_step=1.16_dp
+    real(dp), parameter :: pi=acos(-1.0_dp)
     real(dp), parameter :: camera_yaw(7)=[live_yaw_offset,0.0_dp,pi,0.5_dp*pi,-0.5_dp*pi,0.0_dp,0.0_dp]
     real(dp), parameter :: camera_pitch(7)=[live_pitch_offset,0.0_dp,0.0_dp,0.0_dp,0.0_dp,0.5_dp*pi,-0.5_dp*pi]
     real(dp), parameter :: orientation_tolerance=64.0_dp*epsilon(1.0_dp)
@@ -37,7 +38,6 @@ module studio_viewport_camera
         'Isometric view','Front view','Back view','Left view','Right view','Top view','Bottom view']
     character(2),parameter :: grid_plane_names(3)=['XY','XZ','YZ']
     character(9),parameter :: camera_keys(7)=[character(9)::'isometric','front','back','left','right','top','bottom']
-    integer, parameter :: zoom_quality_idle_ms=200
 
     public :: gizmo_screen_axes,screen_drag_offset
     real(dp),parameter,public :: min_axis_projection=0.18_dp
@@ -751,6 +751,9 @@ contains
         type(studio_t),intent(inout) :: s
         real(dp),intent(in) :: dx,dy
 
+        real(dp) :: orbit_rate
+
+        orbit_rate=s%options%value(opt_orbit)*(pi/180.0_dp)
         s%yaw=wrap_view_angle(live_yaw_offset+s%yaw+orbit_rate*dx)-live_yaw_offset
         s%pitch=wrap_view_angle(live_pitch_offset+s%pitch+orbit_rate*dy)-live_pitch_offset
         call sync_viewport_orientation(s)
@@ -784,9 +787,9 @@ contains
             ! A slow paint can consume the entire idle interval. Give queued wheel
             ! events one short turn before launching the full-detail redraw.
             if(s%viewport_frame_is_preview.and.s%viewport_quality%auto_fps.and. &
-               s%canvas_gesture%frame_time_ms>=zoom_quality_idle_ms)then
-                if(s%zoom_quality_timer%interval()==zoom_quality_idle_ms)then
-                    call s%zoom_quality_timer%start(zoom_quality_idle_ms/4)
+               s%canvas_gesture%frame_time_ms>=nint(s%options%value(opt_idle)))then
+                if(s%options%value(opt_idle)>1.and.s%zoom_quality_timer%interval()==nint(s%options%value(opt_idle)))then
+                    call s%zoom_quality_timer%start(max(1,nint(s%options%value(opt_idle))/4))
                     return
                 end if
             end if
@@ -848,7 +851,7 @@ contains
         integer,intent(in) :: extent(2)
 
         step=1
-        if(viewport_navigation_active(s))step=max(1,min(minval(extent),nint(s%navigation_scale)))
+        if(viewport_navigation_active(s))step=max(1,min(minval(extent),min(nint(s%navigation_scale),int(100.0_dp/s%options%value(opt_minimum)))))
     end function viewport_raster_step
 
     logical function viewport_preview_raster(s) result(preview)
@@ -885,7 +888,7 @@ contains
         if(s%control_dragging.or..not.ieee_is_finite(steps).or.steps==0.0_dp)return
         if(.not.ieee_is_finite(s%zoom).or.s%zoom<=0.0_dp)return
         limits=viewport_zoom_range(s)
-        log_zoom=log(s%zoom)+log(zoom_step)*steps
+        log_zoom=log(s%zoom)+log(s%options%value(opt_zoom))*steps
         if(log_zoom<=log(limits(1)))then
             zoom=limits(1)
         else if(log_zoom>=log(limits(2)))then
@@ -906,7 +909,7 @@ contains
             s%pan_y=pan(2)
         end if
         s%zoom=zoom
-        if(.not.s%zoom_quality_timer%isNull())call s%zoom_quality_timer%start(zoom_quality_idle_ms)
+        if(.not.s%zoom_quality_timer%isNull())call s%zoom_quality_timer%start(nint(s%options%value(opt_idle)))
         call s%surface%update()
     end subroutine zoom_live_viewport
 

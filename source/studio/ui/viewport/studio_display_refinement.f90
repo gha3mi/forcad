@@ -10,7 +10,7 @@ module studio_display_refinement
     use studio_selection, only: selection_target_t
     use studio_display_sampling_policy, only: display_sampling_error,display_sample_counts,display_point_count,refinement_point_limit
     use studio_system_memory, only: operation_memory_budget
-    use studio_single_patch, only: copy_single_patch_geometry,single_patch_revision
+    use studio_single_patch, only: copy_single_patch_geometry,single_patch_revision,studio_patch_resolution
     use studio_forcad, only: rk,sample_display_grid
     use studio_viewport_camera, only: viewport_thread_count,viewport_camera,prepare_camera,viewport_zoom_active,project_viewport_box,viewport_clip_intersects
     use forcad_camera, only: projection_weight
@@ -18,7 +18,7 @@ module studio_display_refinement
     implicit none(type,external)
     private
 
-    public :: schedule_visibility,prepare_viewport_capture,reuse_samples
+    public :: schedule_visibility,prepare_viewport_capture,reuse_samples,reusable_face_pair
     public :: connect_display_refinement,request_display_refinement,finish_display_refinement
     public :: display_refinement_pending,display_grid_current,watch_panel_scroll,refined_frame_ready
 
@@ -405,7 +405,9 @@ contains
                     entry%revision=revision
                     entry%base=patch%sample_counts
                     entry%counts=entry%base
-                    entry%needs_pilot=any(entry%base(:rank)==2)
+                    ! Automatic two-point axes are already proven affine. Only
+                    ! explicitly sparse grids need a pilot to reveal hidden curvature.
+                    if(any(entry%base(:rank)==2))entry%needs_pilot=any(studio_patch_resolution(rank,id,s%document%patches)==2)
                     n=n+1
                     pending(n)=id
                     points=points+size(patch%points,2,kind=int64)
@@ -428,6 +430,21 @@ contains
 
     ! Screen-space tolerance and hysteresis choose the counts. Nested parameter
     ! grids already contain exactly the required samples, including both ends.
+    ! When only U changes, both constant-U faces keep exactly the same V/W
+    ! grid. The same holds for V and W. Leave those grids in the GUI cache.
+    pure integer function reusable_face_pair(entry,counts) result(axis)
+        type(display_cache_entry),intent(in) :: entry
+        integer,intent(in) :: counts(3)
+        integer :: side
+
+        axis=0
+        if(count(counts/=entry%counts)/=1)return
+        axis=findloc(counts/=entry%counts,.true.,dim=1)
+        do side=2*axis-1,2*axis
+            if(.not.allocated(entry%grids(side)%points))axis=0
+        end do
+    end function reusable_face_pair
+
     logical function reuse_samples(entry,rank,counts) result(reused)
         type(display_cache_entry),intent(inout) :: entry
         integer,intent(in) :: rank,counts(3)
@@ -540,7 +557,9 @@ contains
                         associate(patch=>s%document%scene%catalog(rank)%entries(id)%patch,entry=>list%entries(id))
                             if(entry%needs_pilot)then
                                 counts=1
-                                counts(:rank)=max(5,min(9,entry%base(:rank)))
+                                ! Probe sparse axes at a density informed by their
+                                ! control net without allocating a dense volume.
+                                counts(:rank)=1+2*max(2,min(8,patch%control_counts(:rank)))
                             else
                                 counts=display_sample_counts(entry%base,rank,entry%error, &
                                     sampling_scale(camera,patch%controls),entry%counts, &
@@ -583,6 +602,7 @@ contains
                                 job%revision=entry%revision
                                 job%bounds=patch%bounds
                                 job%pilot=entry%needs_pilot
+                                if(rank==3.and..not.job%pilot)job%reuse_axis=reusable_face_pair(entry,counts)
                                 call copy_single_patch_geometry(rank,id,job%geometry,catalog=s%document%patches)
                             end associate
                             points=points+patch_points
@@ -641,6 +661,7 @@ contains
         if(.not.allocated(job%geometry))return
         do side=1,merge(6,1,job%kind==3)
             if(QThread_isInterruptionRequested())return
+            if((side+1)/2==job%reuse_axis)cycle
             if(.not.sample_display_grid(job%geometry,job%counts,real(job%bounds,rk),side,points))return
             job%grids(side)%points=real(points,dp)
             deallocate(points)
@@ -707,11 +728,18 @@ contains
                             wanted=display_sample_counts(entry%base,job%kind,entry%error, &
                                 sampling_scale(camera,s%document%scene%catalog(job%kind)%entries(job%variant)%patch%controls),entry%counts, &
                                 max_points=cache%view%point_limit,quality=s%viewport_quality)
+                            if(job%reuse_axis>0)then
+                                if(reusable_face_pair(entry,job%counts)/=job%reuse_axis)then
+                                    entry%attempted=0
+                                    cycle
+                                end if
+                            end if
                             if(all(wanted==job%counts))then
                                 entry%attempted=job%counts
                                 if(job%valid)then
                                     cache%grid_bytes=cache%grid_bytes-grid_bytes(entry)
                                     do side=1,merge(6,1,job%kind==3)
+                                        if((side+1)/2==job%reuse_axis)cycle
                                         call move_alloc(job%grids(side)%points,entry%grids(side)%points)
                                     end do
                                     cache%grid_bytes=cache%grid_bytes+grid_bytes(entry)

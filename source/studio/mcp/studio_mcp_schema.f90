@@ -108,7 +108,7 @@ module studio_mcp_schema
         '"light_limit":{"type":"integer","minimum":1,"maximum":128}},"required":[],"additionalProperties":false},'// &
         '"annotations":{"openWorldHint":false,"readOnlyHint":true}}'
 
-    character(*), parameter :: tool_set_workspace = &
+    character(*), parameter :: workspace_prefix = &
         '{"name":"set_workspace","description":"Set the ribbon tab, panel visibility, Canvas Only, Scene filter or '// &
         'search, parameter axis or tool, display, pick mode, selection, and snap. Read the current settings with '// &
         'inspect_view.","inputSchema":{"type":"object","properties":{"tab":{"type":"string","enum":["project",'// &
@@ -121,7 +121,8 @@ module studio_mcp_schema
         '"snap":{"type":"string","enum":["off","vertex","closest","grid"]},"grid_plane":{"type":"string","enum":["XY","XZ","YZ"]},"grid_step":{"type":"number","exclusiveMinimum":0,"description":"Grid spacing in model units."},'//control_constraint//','// &
         '"domain_tool":{"type":"string","enum":["probe","select_knot","insert_knot","remove_knot","split"]},'// &
         '"spacing_px":{"type":"number","exclusiveMinimum":0,"description":"Base display grid spacing in pixels."},'// &
-        '"tolerance_px":{"type":"number","exclusiveMinimum":0,"description":"Display error target for adaptive refinement."},'// &
+        '"tolerance_px":{"type":"number","exclusiveMinimum":0,"description":"Display error target for adaptive refinement."},'
+    character(*), parameter :: workspace_suffix = &
         '"auto_fps":{"type":"boolean","description":"Adjust detail only during camera navigation."},'// &
         '"target_fps":{"type":"number","exclusiveMinimum":0},"render_samples_per_pixel":{"type":"integer","enum":[1,2,4,8,16,32,64]},'// &
         '"samples_per_pixel":{"type":"integer","enum":[1,2,4,8,16,32,64]},"adaptive":{"type":"boolean"},'// &
@@ -518,12 +519,13 @@ module studio_mcp_schema
     character(*), parameter :: mesh_properties = &
         '"target":{"type":"object","properties":{"kind":{"type":"string","enum":["curve","surface","volume","assembly","mesh"]},'// &
         '"id":{"type":"integer","minimum":1,"maximum":2147483647}},"required":["kind","id"],'// &
-        '"additionalProperties":false},"cells":{"type":"array","items":{"type":"integer","minimum":1,'// &
-        '"maximum":2147483646},"minItems":1,"maxItems":3},"patch_cells":{"type":"array","minItems":1,'// &
+        '"additionalProperties":false},"cells":{"type":"array","items":{"oneOf":[{"type":"integer","minimum":1,'// &
+        '"maximum":2147483646},{"type":"string","minLength":1,"maxLength":256}]},"minItems":1,"maxItems":3},"patch_cells":{"type":"array","minItems":1,'// &
         '"items":{"type":"object","properties":{"patch_id":{"type":"integer","minimum":1,"maximum":2147483647},'// &
         '"cells":{"type":"array","items":{"type":"integer","minimum":1,"maximum":2147483646},"minItems":1,'// &
         '"maxItems":3}},"required":["patch_id","cells"],"additionalProperties":false}},'// &
-        '"target_size":{"type":"number","exclusiveMinimum":0},"synchronize":{"type":"boolean"},'// &
+        '"target_size":{"oneOf":[{"type":"number","exclusiveMinimum":0},{"type":"string","minLength":1,"maxLength":256}]},'// &
+        '"synchronize":{"type":"boolean"},'// &
         '"conforming":{"type":"boolean"}'
 
     character(*), parameter :: mesh_sizing_choice = &
@@ -531,7 +533,7 @@ module studio_mcp_schema
 
     character(*), parameter :: tool_preview_mesh = &
         '{"name":"preview_mesh","description":"Preview mesh sizing without changing the model. Choose cells (uniform), patch_cells '// &
-        '(per member), or target_size. Synchronization defaults on for target size and off for exact counts. Reports mapped '// &
+        '(per member), or target_size. Cells accept Number expressions and target_size accepts a Length expression referencing project parameters. Synchronization defaults on for target size and off for exact counts. Reports mapped '// &
         'interface conflicts, synchronized counts, final cells and apply eligibility. Use detail=changes or summary for large '// &
         'assemblies. Page rows with next_offset. Wait for this result before calling mesh. Copy its preview_revision exactly and repeat the same target and sizing.",'// &
         '"inputSchema":{"type":"object","properties":{'//mesh_properties//',"detail":{"type":"string","enum":["all","changes","summary"]},'// &
@@ -540,7 +542,7 @@ module studio_mcp_schema
 
     character(*), parameter :: tool_mesh = &
         '{"name":"mesh","description":"Generate or replace a structured mesh for a patch, assembly or existing mesh. Use uniform '// &
-        'cells, per-member patch_cells or physical target_size. Set synchronize to match tangential counts across interfaces. '// &
+        'cells, per-member patch_cells or physical target_size. Link cells to whole Number expressions or target_size to a Length expression using project parameters. Set synchronize to match tangential counts across interfaces. '// &
         'Set conforming for a stitched volume mesh. Call directly for known sizing. Returns validity, conforming status, node and element counts. If sizing was previewed, pass its revision.",'// &
         '"inputSchema":{"type":"object","properties":{'//mesh_properties//',"preview_revision":{"type":"string","minLength":1}},'// &
         mesh_sizing_choice//',"annotations":{"openWorldHint":false}}'
@@ -584,6 +586,12 @@ module studio_mcp_schema
         '"handle_offset":{"type":"integer","minimum":0},"handle_limit":{"type":"integer","minimum":1,"maximum":128}},'// &
         '"not":{"required":["frame","working_frame"]},"additionalProperties":false},"annotations":{"readOnlyHint":true}}'
 
+    character(*),parameter :: linked_offset='{"oneOf":[{"type":"number"},{"type":"string","minLength":1,"maxLength":256}]}'
+    character(*),parameter :: linked_lattice='"linked_copy":{"type":"object","properties":{'// &
+        '"handle":{"type":"integer","minimum":1},"row":'//lattice_axis//','// &
+        '"offset":{"type":"array","minItems":3,"maxItems":3,"items":'//linked_offset//'},'// &
+        '"weight":{"oneOf":[{"type":"number","exclusiveMinimum":0},{"type":"string","minLength":1,"maxLength":256}]}},'// &
+        '"required":["handle","offset"],"additionalProperties":false}'
     character(*), parameter :: tool_deform_selection = &
         '{"name":"deform_selection","description":"Free-form deformation of selected curves, surfaces, volumes or a multipatch. '// &
         'Preview opens or updates the live viewport lattice. Apply (default) commits the open draft or supplied edits in one Undo. '// &
@@ -591,9 +599,12 @@ module studio_mcp_schema
         'handle_position_in_frame uses the returned frame and unit. Row translates the parametric row through the handle '// &
         'and weight sets its weights. Pin/unpin uses patch_id and local geometry control. Insert/remove use value; '// &
         'move takes a stored value and to; domain takes lower value and upper to. Elevate/reduce change one degree. '// &
-        'Inspect after structural edits for current handle IDs.","inputSchema":{"type":"object","properties":{'// &
-        lattice_coordinates//','//lattice_edits_property//',"mode":{"type":"string","enum":["preview","apply","cancel"]}},'// &
-        '"not":{"required":["frame","working_frame"]},"allOf":[{"if":{"required":["mode"],"properties":{"mode":{"enum":["cancel"]}}},"then":{"propertyNames":{"enum":["mode"]}}}],'// &
+        'Inspect after structural edits for current handle IDs. For one linked patch with no open draft, use linked_copy alone '// &
+        'with optional unit to create a driven copy. Supply handle, XYZ offset in the active working frame and optional row and '// &
+        'weight. Offset components and weight accept values or parameter expressions.","inputSchema":{"type":"object","properties":{'// &
+        lattice_coordinates//','//lattice_edits_property//','//linked_lattice//',"mode":{"type":"string","enum":["preview","apply","cancel"]}},'// &
+        '"not":{"required":["frame","working_frame"]},"allOf":[{"if":{"required":["linked_copy"]},"then":{"propertyNames":{"enum":["linked_copy","unit"]}}},'// &
+        '{"if":{"required":["mode"],"properties":{"mode":{"enum":["cancel"]}}},"then":{"propertyNames":{"enum":["mode"]}}}],'// &
         '"additionalProperties":false},"annotations":{"openWorldHint":false}}'
 
     character(*), parameter :: pattern_common = '"op","targets","references","direction","frame","working_frame","unit","preview"'
@@ -611,17 +622,17 @@ module studio_mcp_schema
         '{"if":{"required":["op"],"properties":{"op":{"enum":["circular"]},"spacing":{"enum":["step","extent"]}}},"then":{"required":["copies","angle"],'// &
         '"propertyNames":{"enum":['//pattern_common//',"axis","origin","copies","spacing","angle"]},"description":"Use a signed angle in degrees."}}]'
     character(*), parameter :: tool_pattern_selection = &
-        '{"name":"pattern_selection","description":"Mirror or pattern whole patches and assemblies, preserving joins. Omit targets for the current selection. '// &
+        '{"name":"pattern_selection","description":"Mirror or pattern whole patches and assemblies, preserving joins. Link distance or angle to a Length or Angle parameter by name on linked sources only. Omit targets for the current selection. '// &
         'Set preview:true to review placements and apply with build_model(preview_revision). One Apply creates all copies in one Undo.",'// &
         '"inputSchema":{"type":"object","properties":{"op":{"type":"string","enum":["mirror","linear","circular"]},'// &
         '"targets":'//pattern_sources//',"references":{"type":"array","items":'//construction_target//',"minItems":1,"maxItems":3,'// &
         '"description":"World-space plane from a planar surface or face or three points, or axis from a straight curve or edge or two points, in order."},'// &
         '"direction":'//lattice_xyz//',"origin":'//lattice_xyz//',"plane":{"type":"string","enum":["XY","YZ","ZX"]},"axis":{"type":"string","enum":["X","Y","Z"]},'// &
         '"frame":'//frame_schema//',"working_frame":{"type":"boolean","description":"Use the active frame. Omitting both frame fields uses World."},'// &
-        '"distance":{"type":"number"},"unit":{"type":"string","enum":["mm","cm","m","in","ft"]},'// &
+        '"distance":{"oneOf":[{"type":"number"},{"type":"string","minLength":1}]},"unit":{"type":"string","enum":["mm","cm","m","in","ft"]},'// &
         '"copies":{"type":"integer","minimum":1,"description":"Additional copies per source, excluding the original."},'// &
         '"spacing":{"type":"string","enum":["step","extent","full"],"default":"step","description":"Spacing per copy, total span to last copy, or a full ring."},'// &
-        '"angle":{"type":"number"},"reverse":{"type":"boolean","description":"Reverse full-circle winding."},"preview":{"type":"boolean"}},'// &
+        '"angle":{"oneOf":[{"type":"number"},{"type":"string","minLength":1}]},"reverse":{"type":"boolean","description":"Reverse full-circle winding."},"preview":{"type":"boolean"}},'// &
         '"required":["op"],"oneOf":[{"required":["direction"]},{"required":["references"]},{"required":["plane"]},{"required":["axis"]}],'// &
         '"not":{"required":["frame","working_frame"]},"allOf":'//pattern_rules//',"additionalProperties":false}}'
 
@@ -736,6 +747,7 @@ module studio_mcp_schema
         'Set texture_id to that ID, omit to adjust the current mapping or use 0 alone to clear it. No paths or image uploads. '// &
         'Or supply field instead of texture_id. Map u,v in [0,1] and Numbers to linear intensity [0,1], e.g. frac(Bands*u). '// &
         'Use projection uvw with a new or existing field for normalized u,v,w on all volume faces (w=0 on surfaces). '// &
+        'Set field_resolution in pixels per side to generate or resize a field. '// &
         'UVW excludes texture_id, frame and tile settings. Reserve u, v, pi and also w in UVW. '// &
         'Read linked IDs in texture.parameters. Use arithmetic, frac(x), mix(a,b,t) and noise(x,y). '// &
         'Scale is tile size. UV uses normalized face coordinates. Planar (XY), box and triplanar use model lengths. '// &
@@ -759,7 +771,9 @@ module studio_mcp_schema
         'Set albedo=false for data only. Choose a property channel (off disables it) and scale (multiplier, default 1). '// &
         'Mapped roughness and metallic replace the base values, opacity multiplies it. Height and normal affect shading only. '// &
         'Clearing the texture disables maps and restores albedo. Bind absorption_distance to a Length, ior to a Number (1–4), '// &
-        'others to Numbers (0–100, scales are multipliers, others percentages) by inspect_design ID. '// &
+        'other finish values to Numbers (0–100, scales are multipliers, others percentages) by inspect_design ID. '// &
+        'For a tile, bind tile_u and tile_v to positive Lengths on spatial length axes and Numbers elsewhere. '// &
+        'Bind offset_u and offset_v to Numbers and rotation to an Angle. Changing projection drops incompatible links. '// &
         'Use parameter 0 to unlink. Remove unused names only.",'// &
         '"inputSchema":{"type":"object","minProperties":1,"properties":{'// &
         '"action":{"type":"string","enum":["create","assign","edit","detach","remove","bind","rename","lighting","texture"]},'// &
@@ -778,6 +792,8 @@ module studio_mcp_schema
         '"white_balance":{"type":"array","items":{"type":"number","minimum":0,"maximum":8},"minItems":3,"maxItems":3},'// &
         '"compression":{"type":"number","minimum":0,"maximum":1},'// &
         '"light_type":{"type":"string","enum":["camera","point"]},"position":'//construct_xyz//','// &
+        '"field_resolution":{"type":"integer","minimum":1,"maximum":1024,"description":'// &
+        '"Field pixels per side. UVW requires a power of two from 2 to 1024 per face."},'// &
         '"range":{"type":"number","exclusiveMinimum":0},"field":{"type":"string","minLength":1,"maxLength":256},'// &
         '"texture_id":{"type":"integer","minimum":0,"maximum":2147483647},'// &
         '"projection":{"type":"string","enum":["uv","uvw",'//spatial_maps//']},'// &
@@ -787,7 +803,8 @@ module studio_mcp_schema
         '"scale":{"type":"array","items":{"type":"number","exclusiveMinimum":0},"minItems":2,"maxItems":2},'// &
         '"offset":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":2},'// &
         '"face":{"type":"integer","minimum":1,"maximum":6},'// &
-        '"channel":{"type":"string","enum":["opacity","metallic","roughness",'//optical_fields//','//scale_fields//']},'// &
+        '"channel":{"type":"string","enum":["opacity","metallic","roughness",'//optical_fields//','//scale_fields// &
+        ',"tile_u","tile_v","offset_u","offset_v","rotation"]},'// &
         '"albedo":{"type":"boolean"},"specular":'//detail_range//',"anisotropy":'//detail_range//',"clearcoat":'//detail_range//','// &
         '"roughness_channel":'//scalar_map//',"metallic_channel":'//scalar_map//',"opacity_channel":'//scalar_map//','// &
         '"height_channel":'//scalar_map//',"emission_channel":{"type":"string","enum":['//map_channels//',"rgb"]},'// &
@@ -804,17 +821,17 @@ module studio_mcp_schema
         '"properties":{"action":{"enum":["lighting"]}},"not":{"required":["action","face"]},'// &
         '"description":"Reset appearance, a face override, or lighting separately."}},'// &
         '{"if":{"required":["action"],"properties":{"action":{"enum":["texture"]}}},"then":{'// &
-        '"required":["name"],"anyOf":[{"required":["field"]},{"required":["texture_id"]},{"required":["projection"]},{"required":["scale"]},'// &
+        '"required":["name"],"anyOf":[{"required":["field"]},{"required":["field_resolution"]},{"required":["texture_id"]},{"required":["projection"]},{"required":["scale"]},'// &
         '{"required":["offset"]},{"required":["rotation"]},{"required":["repeat"]}],'// &
-        '"propertyNames":{"enum":["action","name","field","texture_id","projection",'// &
+        '"propertyNames":{"enum":["action","name","field","field_resolution","texture_id","projection",'// &
         '"scale","offset","rotation","repeat","frame","working_frame","patch_local","multipatch_id","anchor_patch"]},'//exclusive_frame//','// &
         '"dependentRequired":{"anchor_patch":["multipatch_id"]},'// &
-        '"allOf":[{"not":{"required":["field","texture_id"]}},'// &
+        '"allOf":[{"not":{"required":["field","texture_id"]}},{"not":{"required":["field_resolution","texture_id"]}},'// &
         '{"not":{"required":["frame","patch_local"]}},{"not":{"required":["working_frame","patch_local"]}},'// &
         '{"not":{"required":["frame","multipatch_id"]}},{"not":{"required":["working_frame","multipatch_id"]}},'// &
         '{"not":{"required":["patch_local","multipatch_id"]}},'// &
         '{"if":{"required":["projection"],"properties":{"projection":{"type":"string","enum":["uvw"]}}},'// &
-        '"then":{"propertyNames":{"enum":["action","name","projection","field"]}}},'// &
+        '"then":{"propertyNames":{"enum":["action","name","projection","field","field_resolution"]}}},'// &
         '{"if":{"anyOf":[{"required":["frame"]},{"required":["working_frame"]},{"required":["patch_local"]},{"required":["multipatch_id"]}]},'// &
         '"then":{"required":["projection"],'// &
         '"properties":{"projection":{"type":"string","enum":['//spatial_maps//']}}}},'// &
@@ -1022,6 +1039,41 @@ contains
             '"annotations":{"openWorldHint":false}}'
     end function
 
+    function view_options_schema() result(json)
+        use studio_view_options, only: view_fields,positive_field,integer_field,color_field
+        character(:),allocatable :: json
+        integer :: i
+
+        json='"view_options":{"type":"object","additionalProperties":false,"minProperties":1,"properties":{'
+        do i=1,size(view_fields)
+            if(i>1)json=json//','
+            json=json//'"'//trim(view_fields(i)%key)//'":{'
+            select case(view_fields(i)%kind)
+            case(color_field)
+                json=json//'"type":"string","pattern":"^'
+                if(view_fields(i)%lower<0)json=json//'(auto|'
+                json=json//'#[0-9a-fA-F]{6}'
+                if(view_fields(i)%lower<0)json=json//')'
+                json=json//'$"'
+            case default
+                if(view_fields(i)%kind==integer_field)then
+                    json=json//'"type":"integer",'
+                else
+                    json=json//'"type":"number",'
+                end if
+                if(view_fields(i)%kind==positive_field)then
+                    json=json//'"exclusiveMinimum":'
+                else
+                    json=json//'"minimum":'
+                end if
+                json=json//number_text(view_fields(i)%lower)
+                if(view_fields(i)%upper<huge(1.0_c_double))json=json//',"maximum":'//number_text(view_fields(i)%upper)
+            end select
+            json=json//'}'
+        end do
+        json=json//'}},'
+    end function view_options_schema
+
     function studio_mcp_catalog() result(catalog)
         use forcad_raster, only: max_raster_exposure,max_raster_intensity
         type(QJsonArray) :: catalog
@@ -1038,7 +1090,7 @@ contains
         call add_tool(tool_inspect_patch)
         call add_tool(tool_inspect_assembly)
         call add_tool(tool_inspect_view)
-        call add_tool(tool_set_workspace)
+        call add_tool(workspace_prefix//view_options_schema()//workspace_suffix)
         call add_tool(tool_working_frame)
         call add_tool(tool_set_project_units)
         call add_tool(tool_set_camera)

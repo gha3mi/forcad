@@ -13,6 +13,7 @@ contains
 
         workspace%viewport_style=values%viewport_style
         workspace%geometry_edges=values%geometry_edges
+        workspace%options=values%options
         workspace%viewport_quality=values%viewport_quality
         workspace%navigation_scale=1.0_dp
     end subroutine apply_viewport_preferences
@@ -116,6 +117,7 @@ contains
         values%world_grid=workspace%world_grid
         values%viewport_style=workspace%viewport_style
         values%geometry_edges=workspace%geometry_edges
+        values%options=workspace%options
         values%viewport_quality=workspace%viewport_quality
     end function workspace_settings
 end module studio_workspace_preferences

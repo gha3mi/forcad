@@ -7,7 +7,7 @@ module studio_mesh_updates
     use studio_document, only: studio_document_t,document_mesh_count,document_mesh_valid,record_mesh_updates
     use studio_edit_history, only: document_undo_stamp,mesh_update_stamp
     use studio_single_patch, only: next_patch_revision,single_patch_mesh_revision
-    use studio_mesh, only: move_studio_mesh
+    use studio_mesh, only: move_studio_mesh,mesh_rule_t,resolve_mesh_rule
     use studio_mesh_operations, only: mesh_source_t,document_mesh_job,read_document_mesh_source, &
         missing_mesh_source,stale_mesh_source,mesh_history_failure, &
         prepare_document_mesh,sample_document_mesh,mesh_target_fits_memory
@@ -67,6 +67,7 @@ contains
         type(studio_document_t),intent(inout) :: document
         integer,intent(in) :: id
         type(document_mesh_job),intent(out) :: job
+        type(mesh_rule_t),allocatable :: rule
         type(mesh_source_t) :: source
         integer,allocatable :: counts(:,:)
         integer :: i,part,rank,group,uniform(3)
@@ -88,7 +89,17 @@ contains
             target=real(mesh%target_size,c_double)
             uniform=mesh%parts(1)%samples-1
             individual=mesh%per_patch_sizing
-            if(group>0.and.target<=0.and..not.individual)then
+            if(allocated(mesh%rule))then
+                rule=mesh%rule
+                call resolve_mesh_rule(rule,document%patches%design,document%model_unit,mesh%target_size>0,uniform(:rank),target,error)
+                if(len(error)>0)then
+                    call job%diagnostic%set(code=2041,category='workspace',location='mesh',severity=debug_error, &
+                        message=error,suggestion='Check linked expressions in Mesh sizing.')
+                    job%error=error
+                    return
+                end if
+                individual=.false.
+            else if(group>0.and.target<=0.and..not.individual)then
                 do i=2,size(mesh%parts)
                     if(all(mesh%parts(i)%samples(:rank)==mesh%parts(1)%samples(:rank)))cycle
                     individual=.true.
@@ -117,7 +128,7 @@ contains
                 end do
             end if
         end associate
-        call prepare_document_mesh(document,source,uniform(:rank),conforming,job,error,counts,target,match)
+        call prepare_document_mesh(document,source,uniform(:rank),conforming,job,error,counts,target,match,rule)
         job%error=error
         job%estimate_target=target>0
     end subroutine

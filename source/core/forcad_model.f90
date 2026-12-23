@@ -165,6 +165,10 @@ module forcad_model
         logical :: detached=.false.
         type(coordinate_frame) :: placement
         type(argument), allocatable :: inputs(:)
+        ! Operation-specific selector (such as an instance or handle index)
+        ! and the fixed placement options of a named pattern.
+        integer :: selector=0
+        type(geometry_pattern), allocatable :: pattern
     end type
 
     abstract interface
@@ -393,6 +397,8 @@ contains
         if (id<1.or.id>self%count) return
         if (.not.self%names%active(id)) return
         associate(rule=>self%nodes(id)%rule)
+            info%selector=rule%selector
+            if(allocated(rule%placement))info%pattern=rule%placement
             info%op=rule%op
             info%source=rule%source
             info%frame_id=rule%frame_id

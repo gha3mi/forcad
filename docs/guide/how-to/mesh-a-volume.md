@@ -13,6 +13,17 @@ Use cell counts to control the number of segments, quadrilaterals, or hexahedra 
 | Rectangle | U = 4, V = 3 | 12 quadrilaterals | 20 |
 | Box | U = 4, V = 3, W = 2 | 24 hexahedra | 60 |
 
+## Drive sizing with parameters
+
+Under **Model → Parameters**, define a Number such as `Cuts = 4` or a Length such as `Width = 20 mm`.
+
+- In **Cells**, switch on **ƒx**. Enter `2*Cuts` for U, `Cuts` for V and `2` for W. This gives 64 hexes. Counts must evaluate to positive whole numbers.
+- In **Size**, enter `=Width/10` to target 2 mm. Studio estimates counts from the geometry.
+
+Changing a referenced parameter marks the mesh for regeneration. Use **Update stale** in manual mode. Switching off **ƒx** or replacing a size expression with a number returns to fixed sizing.
+
+## Example
+
 The screenshots show the box. Start with **Create → Box** to try the same counts.
 
 <figure class="doc-figure">

@@ -11,6 +11,7 @@ module studio_deformation_edit
     public :: deformation_edit,begin_deformation_edit,preview_deformation_edit,apply_deformation_edit
 
     public :: edit_lattice_structure,pin_geometry_control,deformation_error
+    public :: can_link_lattice,create_deformed_copy
 
     type :: deformation_member
         integer :: first,last
@@ -25,7 +26,7 @@ module studio_deformation_edit
         integer, allocatable :: ids(:)
         type(deformation_member), allocatable :: members(:)
         type(studio_native_patch), allocatable :: candidates(:)
-        logical :: samples_current=.false.
+        logical :: samples_current=.false.,fresh_fit=.false.
         integer(int64) :: document_revision=0
         real(rk), allocatable :: original(:,:),mapped(:,:)
         logical, allocatable :: movable(:),pinned(:)
@@ -130,6 +131,7 @@ contains
         edit%unchanged_handles=edit%lattice%volume%get_Xc()
         edit%unchanged_weights=edit%lattice%volume%get_Wc()
         ! A fresh fit binds the undeformed coordinates exactly. Only the wire needs sampling.
+        edit%fresh_fit=size(ids)==1.and.assembly==0.and..not.present(controls)
         edit%mapped=edit%original
         call sample_deformation_members(edit%members,edit%candidates,edit%resolution,edit%original,edit%samples_current,error,diagnostic)
     end subroutine
@@ -204,6 +206,7 @@ contains
             edit%lattice%volume=previous
             return
         end if
+        edit%fresh_fit=.false.
         if(unchanged)then
             if(operation=='remove'.or.operation=='reduce')then
                 do d=1,3
@@ -302,6 +305,74 @@ contains
         error=''
     end subroutine
 
+    logical function current_deformation(document,edit) result(ready)
+        type(studio_document_t),intent(in) :: document
+        type(deformation_edit),intent(in) :: edit
+        integer :: i
+
+        ready=edit%document_revision==document%document_revision.and.allocated(edit%ids)
+        if(ready)then
+            do i=1,size(edit%ids)
+                ready=edit%members(i)%revision==single_patch_revision(edit%kind,edit%ids(i),catalog=document%patches)
+                if(.not.ready)exit
+            end do
+        end if
+    end function
+
+    ! Core re-fits the lattice on regeneration. Only a fresh, complete source
+    ! matches that operation. Pins and structural edits remain direct edits.
+    logical function can_link_lattice(document,edit) result(available)
+        use forcad, only: coordinate_frame
+        type(studio_document_t),intent(in) :: document
+        type(deformation_edit),intent(in) :: edit
+        type(coordinate_frame) :: fitted,current
+
+        available=.false.
+        if(.not.edit%fresh_fit)return
+        if(.not.current_deformation(document,edit))return
+        if(any(edit%pinned))return
+        if(document%patches%linked_feature(edit%kind,edit%ids(1))==0)return
+        if(edit%frame_name/=document%frames%name_at(document%frames%active))return
+        fitted=edit%lattice%get_frame()
+        current=document%frames%current()
+        if(any(fitted%axes/=current%axes))return
+        available=has_unchanged_handles(edit)
+    end function
+
+    subroutine create_deformed_copy(document,edit,handle,row,inputs,unit,id,error,diagnostic)
+        use forcad_model_operations, only: deformation
+        use studio_dimensions, only: dimension_edit,resolve_fields
+        use studio_parametric, only: create_design_patch
+        type(studio_document_t),intent(inout) :: document
+        type(deformation_edit),intent(in) :: edit
+        integer,intent(in) :: handle,row,unit
+        character(*),intent(in) :: inputs(4)
+        integer,intent(out) :: id
+        character(:),allocatable,intent(out) :: error
+        type(debug),optional,intent(out) :: diagnostic
+        type(dimension_edit) :: feature
+        real(rk) :: values(4)
+        character(*),parameter :: names(*)=[character(8)::'Offset X','Offset Y','Offset Z','Weight']
+
+        id=0
+        error='Open a fresh lattice on one linked patch, without pins or selected controls.'
+        if(.not.can_link_lattice(document,edit))return
+        feature%kind=edit%kind
+        feature%variant=document%patches%patch_count(edit%kind)+1
+        feature%source=document%patches%linked_feature(edit%kind,edit%ids(1))
+        feature%shape=-deformation
+        feature%handle=handle
+        feature%row=row
+        feature%nc=edit%lattice%volume%get_nc()
+        feature%frame_index=document%frames%active
+        feature%base=document%frames%current()
+        call resolve_fields(document%patches%design,document%model_unit,edit%kind,feature%variant,names,inputs, &
+            unit,feature%fields,values,error,number_field=4)
+        if(len(error)>0)return
+        call create_design_patch(document%patches,feature,'Deformed copy',error,diagnostic)
+        if(len(error)==0)id=feature%variant
+    end subroutine
+
     subroutine apply_deformation_edit(document,edit,changed,error,evaluated,continue_edit,diagnostic)
         type(debug),optional,intent(out) :: diagnostic
         type(studio_document_t), intent(inout) :: document
@@ -314,13 +385,7 @@ contains
         logical :: ready
 
         changed=.false.
-        ready=edit%document_revision==document%document_revision.and.allocated(edit%ids)
-        if(ready)then
-            do i=1,size(edit%ids)
-                ready=edit%members(i)%revision==single_patch_revision(edit%kind,edit%ids(i),catalog=document%patches)
-                if(.not.ready)exit
-            end do
-        end if
+        ready=current_deformation(document,edit)
         if(.not.ready)then
             call deformation_error(2028,'The source geometry changed.', &
                 'Select the current geometry and reopen Model → Deform.',error,diagnostic)
@@ -337,6 +402,7 @@ contains
             edit%candidates,'free-form deformation',document%patches,changed,error,diagnostic=diagnostic)
         if(.not.changed.or..not.present(continue_edit))return
         if(.not.continue_edit)return
+        edit%fresh_fit=.false.
         call edit%lattice%rebase(edit%mapped,error,diagnostic)
         if(len(error)>0)return
         edit%document_revision=document%document_revision

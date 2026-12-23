@@ -1,4 +1,5 @@
 module studio_state
+    use studio_view_options, only: view_options_t
     use forcad, only: coordinate_frame,world_frame,plane_xy,nurbs_volume
     use studio_mesh_section,only: mesh_section_settings
     use studio_commands, only: vertex_snap,mesh_ribbon_tab,view_ribbon_tab
@@ -9,7 +10,7 @@ module studio_state
     use forcad_raster, only: raster_light,radiance_pixel
     use studio_window_frame, only: window_frame
     use studio_tool_style, only: tool_strip_controls,exit_copy,exit_fill,exit_construction,exit_transform,exit_deformation,exit_control, &
-        exit_mesh,exit_join,exit_quality,exit_lens
+        exit_mesh,exit_join,exit_quality,exit_lens,exit_options
     use studio_deformation_edit, only: deformation_edit
     use studio_coordinate_frames, only: frame_collection
     use qt_core, only: qt_slot
@@ -175,7 +176,7 @@ module studio_state
         integer :: source_id=0,source_slots(3)=0
         character(257) :: source_text(3)=''
         character(64) :: source_title=''
-        type(QLineEdit) :: formula
+        type(QLineEdit) :: formula,field_pixels
         character(256) :: formula_text=''
         type(QPushButton) :: import_image
         type(QComboBox) :: texture,projection,texture_frame,wrap,field_space
@@ -280,6 +281,7 @@ module studio_state
         type(QSpinBox) :: index
         type(QLineEdit) :: field(4),knot,tolerance,bounds(2)
         type(QCheckBox) :: pin
+        type(QPushButton) :: linked_copy
         real(dp), allocatable :: handles(:,:),weights(:),knot_values(:)
         real(dp) :: last(2),displayed(4)
         integer(int64) :: revision=0_int64
@@ -343,7 +345,8 @@ module studio_state
         type(QWidget) :: bar
         type(QLabel) :: axes(3),caption,counts_label
         type(QSpinBox) :: counts(3)
-        type(QLineEdit) :: size
+        type(QLineEdit) :: size,formulas(3)
+        type(QPushButton) :: linked
         type(QRegularExpressionValidator) :: validator
         type(QCheckBox) :: conforming,match_joins
         type(QWidget) :: assembly_row
@@ -564,6 +567,7 @@ module studio_state
         logical :: layers(viewport_layer_count) = default_viewport_layers,temporary_points=.false.
         logical :: domain_layers(5) = [.true., .true., .true., .false., .false.]
         logical :: basis_legend=.true.,basis_probe_guide=.true.,basis_derivative=.false.
+        type(view_options_t) :: options
         type(quality_settings_t) :: viewport_quality
         real(dp) :: navigation_scale=1.0_dp
         type(QTimer) :: performance_timer
@@ -818,6 +822,8 @@ contains
         s%section=mesh_section_settings()
         s%viewport_style=viewport_shaded
         s%geometry_edges=.true.
+        s%options=view_options_t()
+        s%widgets%ribbon%options_tab=-1
         s%viewport_quality=quality_settings_t()
         s%navigation_scale=1.0_dp
         s%physical_knots=.false.
@@ -948,6 +954,14 @@ contains
                 end if
                 call ribbon%lens_action%setChecked(ribbon%lens_open)
                 call ribbon%lens_bar%setVisible(ribbon%lens_open)
+            end if
+            if(.not.ribbon%options_bar%isNull())then
+                if(active/=0.or.tab/=ribbon%options_tab.or.s%home_active)ribbon%options_tab=-1
+                if(ribbon%options_tab>=0)then
+                    active=exit_options
+                    glyph=icon_quality
+                end if
+                call ribbon%options_bar%setVisible(active==exit_options)
             end if
         end associate
         if(active==0.and.s%join_view%selected>0.and.s%join_view%group==s%selected_multipatch.and.s%display%geometry)then

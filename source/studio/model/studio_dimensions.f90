@@ -3,8 +3,8 @@
 module studio_dimensions
     use fordebug, only: debug
     use, intrinsic :: iso_fortran_env, only: int64
-    use forcad, only: parametric_model, coordinate_frame, nurbs_curve, nurbs_surface, nurbs_volume, rk
-    use forcad_model_operations, only: rectangle,circle,box,polyline,arc,cylinder,tube,extrusion,revolution,translation
+    use forcad, only: geometry_pattern,linear_pattern,parametric_model, coordinate_frame, nurbs_curve, nurbs_surface, nurbs_volume, rk
+    use forcad_model_operations, only: rectangle,circle,box,polyline,arc,cylinder,tube,extrusion,revolution,translation,pattern,instance,deformation
     use studio_forcad, only: studio_native_patch, rectangle_shape, box_shape, circle_shape, arc_shape, &
         line_shape, cylinder_shape, tube_shape, extrude_operation, revolve_operation
     use studio_history_storage, only: history_blob,create_history_blob,open_history_blob,release_history_blob
@@ -20,17 +20,17 @@ module studio_dimensions
 
     type :: dimension_field
         character(:),allocatable :: name,formula
-        logical :: angle=.false.
+        logical :: angle=.false.,number=.false.
     end type
 
-    integer,parameter :: creation=1,formula_change=2,frame_change=3,detach=4,transfer=5
+    integer,parameter :: creation=1,formula_change=2,frame_change=3,detach=4,transfer=5,pattern_change=9
 
     integer,parameter,public :: add_parameter=6,rename_parameter=7,delete_parameter=8
     integer,parameter,public :: retired=-2
 
     type :: design_binding
         integer :: kind=0, variant=0, source=0
-        logical :: frozen=.false.,independent=.false.,number=.false.
+        logical :: frozen=.false.,independent=.false.,number=.false.,pattern=.false.,deformation=.false.
         integer(int64) :: stamp=0
         logical :: angle=.false.
     end type
@@ -51,10 +51,13 @@ module studio_dimensions
     type :: dimension_edit
         integer :: shape=0,kind=0,variant=0,source=0,keep=0
         integer :: frame_index=0,management=0
+        integer :: handle=0,row=0,nc(3)=0
         logical :: angle=.false.,number=.false.
         type(coordinate_frame) :: placement,base,old_frame
         logical :: move_frame=.false.,freeze=.false.
         real(rk) :: axis(3)=0,origin(3)=0
+        type(geometry_pattern),allocatable :: pattern
+        integer,allocatable :: pattern_ids(:,:)
         type(dimension_field),allocatable :: fields(:)
         character(:),allocatable :: parameter,before,after
         integer,allocatable :: outputs(:)
@@ -122,8 +125,14 @@ contains
             op='extrude'
         case(revolution)
             op='revolve'
+        case(pattern)
+            op='pattern'
+        case(instance)
+            op='instance'
         case(translation)
             op='move'
+        case(deformation)
+            op='deform'
         case default
             op='fixed'
         end select
@@ -202,7 +211,9 @@ contains
         if(len(error)>0.or..not.present(values))return
         do i=1,size(fields)
             if(all(powers(:,i)==0))cycle
-            if(fields(i)%angle)then
+            if(fields(i)%number)then
+                error='Expected a dimensionless number.'
+            else if(fields(i)%angle)then
                 if(any(powers(:,i)/=[0,1]))error='Expected an angle in degrees or radians.'
             else
                 if(any(powers(:,i)/=[1,0]))error='Expected a length.'
@@ -212,7 +223,8 @@ contains
     end subroutine
 
     ! Resolve all entries as one batch so later fields can drive earlier ones.
-    subroutine resolve_fields(design,unit,kind,variant,labels,text,display,fields,values,error)
+    subroutine resolve_fields(design,unit,kind,variant,labels,text,display,fields,values,error,number_field)
+        integer,optional,intent(in) :: number_field
         class(studio_design_t),allocatable,intent(inout) :: design
         integer,intent(in) :: unit,kind,variant,display
         character(*),intent(in) :: labels(:),text(:)
@@ -243,7 +255,8 @@ contains
                     end do
                     f%name=feature_name(kind,variant)//'_'//label
                 end if
-                f%formula=field_expression(text(i)(pos+1:),display,f%angle)
+                if(present(number_field))f%number=i==number_field
+                f%formula=field_expression(text(i)(pos+1:),merge(unitless,display,f%number),f%angle)
                 if(len(f%name)==0.or.len(f%formula)==0)then
                     error='Enter a value, a parameter name or a definition such as Width = 20.'
                     return
@@ -367,6 +380,11 @@ contains
                 call take_design_error(design,error,diagnostic)
                 return
             end if
+            if(allocated(edit%pattern))then
+                call append_pattern(design,edit,error,diagnostic)
+                if(len(error)>0)call model%discard_appended(edit%keep)
+                return
+            end if
             key=feature_name(edit%kind,edit%variant)
             error='This feature identifier is already in use.'
             if(model%id(key)/=0)return
@@ -374,8 +392,11 @@ contains
                 if(f(i)%name==key)return
             end do
             frame=0
-            if(edit%frame_index>0)then
+            ! A lattice always follows its working frame. Omitting World here
+            ! would instead inherit a tilted source's placement.
+            if(edit%frame_index>0.or.edit%shape==-deformation)then
                 reference=frame_key(edit%frame_index)
+                if(edit%frame_index==0)reference='Studio World'
                 frame=model%id(reference)
                 if(frame==0)then
                     call model%set_frame(reference,edit%base)
@@ -395,9 +416,63 @@ contains
             call reserve_links(design,id)
             if(frame>edit%keep)design%links(frame)=design_binding(kind=-1)
             do i=1,size(f)
-                design%links(id-size(f)+i-1)=design_binding(angle=f(i)%angle)
+                design%links(id-size(f)+i-1)=design_binding(angle=f(i)%angle,number=f(i)%number)
             end do
-            design%links(id)=design_binding(kind=edit%kind,variant=edit%variant,source=edit%source)
+            design%links(id)=design_binding(kind=edit%kind,variant=edit%variant,source=edit%source, &
+                deformation=edit%shape==-deformation)
+        end associate
+    end subroutine
+
+    ! One private Core pattern per source, one public instance per copy.
+    ! Replay uses the original source handles and the same fixed slot order.
+    subroutine append_pattern(design,edit,error,diagnostic)
+        class(studio_design_t),intent(inout) :: design
+        type(dimension_edit),intent(in) :: edit
+        character(:),allocatable,intent(out) :: error
+        type(debug),optional,intent(out) :: diagnostic
+        character(:),allocatable :: key,source,name,vector(:)
+        character(32) :: component
+        integer :: i,j,n,k,source_id,pattern_id,rank,variant,id
+
+        n=size(edit%outputs)/edit%pattern%copies
+        if(edit%pattern%mode==linear_pattern)then
+            allocate(character(len(edit%after)+36)::vector(3))
+            do k=1,3
+                write(component,'(es26.17e3)')edit%axis(k)
+                vector(k)=trim(adjustl(component))//'*'//edit%after
+            end do
+        end if
+        call reserve_links(design,edit%keep+n+size(edit%outputs))
+        associate(model=>design%model)
+            do i=1,n
+                source_id=edit%pattern_ids(2,i)
+                rank=edit%pattern_ids(1,i)
+                source=model%name(source_id)
+                pattern_id=model%definition_count()+1
+                key='Pattern '//integer_text(design%persistent_id(pattern_id))
+                if(allocated(vector))then
+                    call model%pattern(key,source,edit%pattern,direction=vector)
+                else
+                    call model%pattern(key,source,edit%pattern,angle=edit%after)
+                end if
+                call take_design_error(design,error,diagnostic)
+                if(len(error)>0)return
+                design%links(pattern_id)=design_binding(kind=rank,source=source_id,pattern=.true.)
+                do j=1,edit%pattern%copies
+                    k=(j-1)*n+i
+                    variant=edit%pattern_ids(3,k)
+                    name=feature_name(rank,variant)
+                    call model%instance(name,key,j)
+                    call take_design_error(design,error,diagnostic)
+                    if(len(error)>0)return
+                    id=model%id(name)
+                    if(id/=edit%outputs(k))then
+                        error='The pattern instance order has changed.'
+                        return
+                    end if
+                    design%links(id)=design_binding(kind=rank,variant=variant,source=pattern_id)
+                end do
+            end do
         end associate
     end subroutine
 
@@ -458,6 +533,13 @@ contains
                     end do
                     call model%line(key,edit%origin,endpoint,edit%placement,reference)
                 end if
+            case(-deformation)
+                allocate(character(max(len(f(1)%name),len(f(2)%name),len(f(3)%name)))::endpoint(3))
+                do i=1,3
+                    endpoint(i)=f(i)%name
+                end do
+                call model%deform(key,profile,edit%handle,endpoint,nc=edit%nc,row=edit%row, &
+                    handle_weight=f(4)%name,frame_name=reference)
             case(-extrude_operation)
                 call model%extrude(key,profile,f(1)%name,direction=edit%axis)
             case(-revolve_operation)
@@ -485,19 +567,24 @@ contains
         if(allocated(edit%parameter))action=formula_change
         if(edit%move_frame)action=frame_change
         if(edit%freeze)action=detach
+        if(allocated(edit%pattern))action=pattern_change
         if(edit%management/=0)action=edit%management
         write(unit,iostat=status)action,edit%keep,size(edit%outputs),edit%outputs
         if(status==0)then
             select case(action)
+            case(pattern_change)
+                write(unit,iostat=status)edit%pattern,edit%axis,edit%pattern_ids
+                if(status==0)call write_text(unit,edit%after,status)
             case(creation)
                 write(unit,iostat=status)edit%shape,edit%kind,edit%variant,edit%source,edit%placement,edit%axis,edit%origin, &
                     edit%frame_index,edit%base,size(edit%fields)
+                if(status==0.and.edit%shape==-deformation)write(unit,iostat=status)edit%handle,edit%row,edit%nc
                 do i=1,size(edit%fields)
                     if(status/=0)exit
                     associate(f=>edit%fields(i))
                         call write_text(unit,f%name,status)
                         if(status==0)call write_text(unit,f%formula,status)
-                        if(status==0)write(unit,iostat=status)f%angle
+                        if(status==0)write(unit,iostat=status)f%angle,f%number
                     end associate
                 end do
             case(formula_change,add_parameter,rename_parameter,delete_parameter)
@@ -553,9 +640,20 @@ contains
         end if
         if(status==0)then
             select case(action)
+            case(pattern_change)
+                allocate(edit%pattern,edit%pattern_ids(3,n))
+                read(unit,iostat=status)edit%pattern,edit%axis,edit%pattern_ids
+                if(status==0)then
+                    if(edit%pattern%copies<1.or.edit%pattern%copies>n)status=1
+                end if
+                if(status==0)call read_text(unit,edit%after,status)
             case(creation)
                 read(unit,iostat=status)edit%shape,edit%kind,edit%variant,edit%source,edit%placement,edit%axis,edit%origin, &
                     edit%frame_index,edit%base,n
+                if(status==0.and.edit%shape==-deformation)then
+                    if(n/=4)status=1
+                    if(status==0)read(unit,iostat=status)edit%handle,edit%row,edit%nc
+                end if
                 if(status==0)then
                     if(n<1.or.n>remaining_file_units(unit)/integer_units)status=1
                 end if
@@ -565,7 +663,7 @@ contains
                         associate(f=>edit%fields(i))
                             call read_text(unit,f%name,status)
                             if(status==0)call read_text(unit,f%formula,status)
-                            if(status==0)read(unit,iostat=status)f%angle
+                            if(status==0)read(unit,iostat=status)f%angle,f%number
                             if(status/=0)exit
                         end associate
                     end do

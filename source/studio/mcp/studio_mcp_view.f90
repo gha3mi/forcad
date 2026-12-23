@@ -1,4 +1,6 @@
 module studio_mcp_view
+    use studio_view_controls, only: set_view_options
+    use studio_view_options, only: view_options_t,view_fields,option_valid,parse_view_color,view_hex,color_field
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use qt, only: QJsonArray, QJsonObject, QJsonValue_Array, QJsonValue_Bool, QJsonValue_Double, &
         QJsonValue_Object, QJsonValue_String, QTabWidget, qt_string
@@ -219,12 +221,17 @@ contains
         type(raster_mapping) :: mapping
         real(dp),allocatable :: pair(:)
         integer :: slot
-        integer,allocatable :: id,group_id,anchor
+        integer,allocatable :: id,group_id,anchor,pixels
 
         changed=.false.
         error='Choose a named material from inspect scope materials.'
         slot=material_id(s%document%scene%library,label)
         if(slot==0)return
+        if(args%contains('field_resolution'))then
+            error='Give a field resolution of 1 to 1024 pixels per side, without an image ID.'
+            pixels=bounded_integer(args,'field_resolution',1,1024)
+            if(pixels<1.or.pixels>1024.or.args%contains('texture_id'))return
+        end if
         if(args%contains('texture_id'))then
             id=args%intValue('texture_id')
             if(id==0)then
@@ -258,7 +265,7 @@ contains
         if(mapping%projection==projection_uvw)then
             ! A field edit can inherit UVW without naming it in the request.
             error='Volume UVW takes only a field. Choose a tile projection to use an image, frame or tile settings.'
-            if(args%size()>2+merge(1,0,args%contains('field'))+merge(1,0,args%contains('projection')))return
+            if(args%size()>2+merge(1,0,args%contains('field'))+merge(1,0,args%contains('projection'))+merge(1,0,allocated(pixels)))return
             mapping=raster_mapping(projection=projection_uvw,repeat=.false.)
         end if
         ! Spatial projections share the current placement. Only an explicit change
@@ -293,10 +300,10 @@ contains
         if(args%contains('repeat'))mapping%repeat=args%boolValue('repeat')
         if(args%contains('field'))then
             call set_workspace_texture(s,changed,error,label,mapping=mapping,field=args%stringValue('field'), &
-                multipatch_id=group_id,anchor_patch=anchor)
+                multipatch_id=group_id,anchor_patch=anchor,pixels=pixels)
         else
             call set_workspace_texture(s,changed,error,label,texture=id,mapping=mapping, &
-                multipatch_id=group_id,anchor_patch=anchor)
+                multipatch_id=group_id,anchor_patch=anchor,pixels=pixels)
         end if
     end subroutine set_texture_mapping
 
@@ -1113,6 +1120,40 @@ contains
         if(.not.ok)error='Supply a finite section_plane point and nonzero normal.'
     end subroutine
 
+    subroutine read_view_options(args,options,error)
+        type(QJsonObject),intent(in) :: args
+        type(view_options_t),intent(inout) :: options
+        character(:),allocatable,intent(out) :: error
+        type(QJsonObject) :: values
+        type(qt_string),allocatable :: keys(:)
+        integer :: i,j
+
+        error='arguments.view_options: supply viewport settings by name.'
+        if(args%valueType('view_options')/=QJsonValue_Object)return
+        values=args%objectValue('view_options')
+        keys=values%keys()
+        do j=1,size(keys)
+            associate(key=>keys(j)%s)
+                i=findloc(view_fields%key,key,dim=1)
+                error='Unknown viewport setting '//key//'.'
+                if(i==0.or.len_trim(key)/=len(key))exit
+                error='arguments.view_options.'//key//': '
+                if(view_fields(i)%kind==color_field)then
+                    error=error//'use #RRGGBB.'
+                    if(view_fields(i)%lower<0)error=error//' Use auto for automatic contrast.'
+                    if(values%valueType(key)/=QJsonValue_String)exit
+                    if(.not.parse_view_color(values%stringValue(key),options%value(i)))exit
+                else
+                    error=error//'check the range for '//trim(view_fields(i)%label)//'.'
+                    if(.not.number_arg(values,key,options%value(i)))exit
+                end if
+                if(.not.option_valid(i,options%value(i)))exit
+                error=''
+            end associate
+        end do
+        call values%delete()
+    end subroutine read_view_options
+
     subroutine set_workspace(s,args,result,error)
         type(studio_t),intent(inout),target :: s
         type(QJsonObject),intent(in) :: args
@@ -1122,6 +1163,7 @@ contains
             basis(size(basis_names)), inspector(size(inspector_names))
         type(QTabWidget) :: tabs
         logical :: canvas, show_panels, geometry, meshes, customize
+        type(view_options_t) :: appearance
         type(quality_settings_t) :: options
         integer :: i, tab, filter, axis, style, viewport, selection, pick, snap, parameter_tool,constraint
         integer :: plane
@@ -1132,9 +1174,14 @@ contains
         if(s%home_active.or.s%surface%isNull())return
         error='Supply workspace options for the ribbon, panels, canvas, Scene, display, selection, snap, or parameter tools.'
         if(.not.only_fields(args, '|tab|panels|canvas_only|scene_search|scene_filter|display|domain|basis|parameter_axis|inspector|'// &
-            'spacing_px|tolerance_px|samples_per_pixel|adaptive|auto_fps|target_fps|render_samples_per_pixel|'// &
+            'view_options|spacing_px|tolerance_px|samples_per_pixel|adaptive|auto_fps|target_fps|render_samples_per_pixel|'// &
             'display_style|viewport_tool|selection_tool|pick_mode|snap|grid_step|grid_plane|constraint|domain_tool|').or.args%isEmpty())return
 
+        if(args%contains('view_options'))then
+            appearance=s%options
+            call read_view_options(args,appearance,error)
+            if(len(error)>0)return
+        end if
         style=workspace_choice(args,'display_style',display_styles)
         viewport=workspace_choice(args,'viewport_tool',viewport_tools)
         selection=workspace_choice(args,'selection_tool',selection_tools)
@@ -1280,6 +1327,7 @@ contains
         if(axis>0.and.axis/=s%knot_axis)call invoke_command(s,knots_u_command+axis-1)
         if(style>0.and.style/=s%viewport_style)call invoke_command(s,display_commands(style))
         if(needs_toggle(display(display_edges),s%geometry_edges))call invoke_command(s,geometry_edges_command)
+        if(args%contains('view_options'))call set_view_options(s,appearance)
         if(customize)call set_viewport_quality(s,options)
         if(geometry.neqv.s%display%geometry)call invoke_command(s,geometry_display_command)
         if(meshes.neqv.s%display%meshes)call invoke_command(s,meshes_display_command)
@@ -1410,6 +1458,19 @@ contains
         type(QJsonObject),intent(inout) :: result
         type(quality_settings_t) :: options
 
+        type(QJsonObject) :: settings
+        integer :: i
+
+        settings=QJsonObject()
+        do i=1,size(view_fields)
+            if(view_fields(i)%kind==color_field)then
+                call settings%insert(trim(view_fields(i)%key),view_hex(s%options%value(i)))
+            else
+                call settings%insert(trim(view_fields(i)%key),s%options%value(i))
+            end if
+        end do
+        call result%insert('view_options',settings)
+        call settings%delete()
         options=s%viewport_quality
         call result%insert('spacing_px',options%spacing)
         call result%insert('tolerance_px',options%tolerance)

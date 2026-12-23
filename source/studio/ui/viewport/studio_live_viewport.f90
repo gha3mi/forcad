@@ -1,6 +1,8 @@
 ! Project the session's native patch samples into one Qt viewport.
 module studio_live_viewport
     use studio_progressive, only: output_active,save_output
+    use studio_view_options,only: view_options_t,opt_top,opt_bottom,opt_grid_count,opt_grid_major,opt_grid_color, &
+        opt_grid_width,opt_grid_alpha,opt_axes,opt_axes_x,opt_axes_y,opt_labels,opt_point_size,opt_point_color,opt_shared_color
     use forcad_environment, only: prepare_environment
     use studio_system_memory, only: operation_memory_budget
     use forcad_raster, only: environment_row
@@ -75,20 +77,22 @@ contains
         mesh=0; part=0; cell=0; face=0
     end subroutine pick_mesh_cell
 
-    subroutine backdrop(p,w,h,viewport)
+    subroutine backdrop(p,w,h,options)
         type(QPainter), intent(inout) :: p
         real(dp), intent(in) :: w,h
-        logical, intent(in), optional :: viewport
+        type(view_options_t), intent(in), optional :: options
         type(QLinearGradient) :: g
-        logical :: is_viewport
+        integer :: top(3),middle(3),bottom(3)
 
-        is_viewport=.false.
-        if(present(viewport))is_viewport=viewport
         g=QLinearGradient(0.0_dp,0.0_dp,0.0_dp,h)
-        if(is_viewport)then
-            call g%setColorAt(0.0_dp,QColor(23,33,46))
-            call g%setColorAt(0.52_dp,QColor(19,29,40))
-            call g%setColorAt(1.0_dp,QColor(12,20,30))
+        if(present(options))then
+            top=options%rgb(opt_top)
+            bottom=options%rgb(opt_bottom)
+            ! Preserve the soft upper half of the viewport gradient.
+            middle=ceiling((5*top+3*bottom)/8.0_dp)
+            call g%setColorAt(0.0_dp,QColor(top(1),top(2),top(3)))
+            call g%setColorAt(0.52_dp,QColor(middle(1),middle(2),middle(3)))
+            call g%setColorAt(1.0_dp,QColor(bottom(1),bottom(2),bottom(3)))
         else
             call g%setColorAt(0.0_dp,QColor(16,24,31))
             call g%setColorAt(1.0_dp,QColor(21,30,38))
@@ -120,7 +124,7 @@ contains
         type(QImage) :: image
         type(QPainter) :: painter
         real(dp) :: bounds(4),factor,w,h
-        integer :: width,height
+        integer :: width,height,bottom(3)
 
         if(output_active(s))then
             saved=save_output(s,path,max_dimension)
@@ -140,7 +144,8 @@ contains
         call prepare_viewport_capture(s)
         w=real(s%surface%width(),dp)
         h=real(s%surface%height(),dp)
-        call image%fill(QColor(17,28,38))
+        bottom=s%options%rgb(opt_bottom)
+        call image%fill(QColor(bottom(1),bottom(2),bottom(3)))
         painter=QPainter(image)
         if(painter%isActive())then
             call painter%scale(factor,factor)
@@ -153,7 +158,7 @@ contains
             else
                 call move_alloc(s%display_cache%lights,lights)
                 if(allocated(lights))lights%background=.false.
-                call backdrop(painter,w,h,viewport=.true.)
+                call backdrop(painter,w,h,s%options)
                 call paint_live_viewport(painter,s,w,h,lights=lights)
                 call move_alloc(lights,s%display_cache%lights)
             end if
@@ -350,7 +355,7 @@ contains
         type(viewport_camera),intent(in) :: camera
         logical,allocatable :: mesh_coverage(:,:)
         real(dp),allocatable :: controls(:,:)
-        real(dp) :: marker(3),clip(4)
+        real(dp) :: marker(3),clip(4),radius
         integer :: point
 
         if(.not.s%display%geometry.or..not.any(s%layers(3:4)))return
@@ -367,7 +372,7 @@ contains
                 do point=1,size(controls,2)
                     if(point==s%selected_control)cycle
                     if(.not.camera_visible(camera,controls(3,point)))cycle
-                    if(control_in_selection(s,point))call draw_dot(painter,controls(:2,point),5.4_dp)
+                    if(control_in_selection(s,point))call draw_dot(painter,controls(:2,point),s%options%value(opt_point_size)+2.0_dp)
                 end do
             end if
             point=s%selected_control
@@ -389,12 +394,13 @@ contains
                 marker(1:2)=controls(:2,point)
                 call painter%setPen(QPen(QColor('#b7f7d1'),1.9_dp))
                 call painter%setBrush(QColor('#2ba980'))
-                call painter%drawPolygon(marker(1)+[0.0_dp,8.0_dp,0.0_dp,-8.0_dp], &
-                    marker(2)+[-8.0_dp,0.0_dp,8.0_dp,0.0_dp])
+                radius=s%options%value(opt_point_size)+4.6_dp
+                call painter%drawPolygon(marker(1)+[0.0_dp,radius,0.0_dp,-radius], &
+                    marker(2)+[-radius,0.0_dp,radius,0.0_dp])
             else
                 call painter%setPen(QPen(QColor(185,251,243),1.6_dp))
                 call painter%setBrush(QColor(39,163,160))
-                call draw_dot(painter,controls(:2,point),6.0_dp)
+                call draw_dot(painter,controls(:2,point),s%options%value(opt_point_size)+2.6_dp)
             end if
         end subroutine
     end subroutine paint_control_overlay
@@ -532,7 +538,7 @@ contains
                 if(allocated(s%tool%feature_draft))call paint_construction(painter,s,camera,s%tool%feature_draft)
                 call paint_feature_handles(painter,s,camera)
             end if
-            call paint_triad(painter,camera,bounds,s%document%frames%active/=0)
+            call paint_triad(painter,camera,bounds,s%document%frames%active/=0,s%options)
             call paint_working_frame(painter,s,camera)
             if(s%display%geometry)call paint_probe_marker(painter,s,camera)
             call paint_assistant_focus(painter,s,camera)
@@ -798,7 +804,7 @@ contains
         if(camera%distance>0)then
             where(shared(3,:)>camera%distance-camera%near)shared_visible=.false.
         end if
-        call paint_control_points(camera,painter,patches,clip,motion,device_scale,shared,shared_visible,subdued,s%shared_controls%copies)
+        call paint_control_points(camera,painter,patches,clip,motion,device_scale,shared,shared_visible,subdued,s%options,s%shared_controls%copies)
         if(s%control_dragging)call paint_control_dependencies(painter,s,camera,clip,shared_visible,mesh_coverage)
         if(size(shared_visible)>0)then
             if(s%surface_tool==1.and.allocated(s%selected_shared_controls))then
@@ -807,7 +813,7 @@ contains
                 do i=1,size(s%selected_shared_controls)
                     point=s%selected_shared_controls(i)
                     if(point<1.or.point>size(shared_visible).or.point==s%selected_control)cycle
-                    if(shared_visible(point))call draw_dot(painter,shared(:2,point),5.4_dp)
+                    if(shared_visible(point))call draw_dot(painter,shared(:2,point),s%options%value(opt_point_size)+2.0_dp)
                 end do
             end if
             point=s%canvas_gesture%viewport_shared_hover
@@ -815,7 +821,7 @@ contains
                 if(shared_visible(point))then
                     call painter%setPen(QPen(QColor('#ffcf87'),1.7_dp))
                     call painter%setBrush(QColor(0,0,0,0))
-                    call draw_dot(painter,shared(:2,point),8.0_dp)
+                    call draw_dot(painter,shared(:2,point),s%options%value(opt_point_size)+4.6_dp)
                 end if
             end if
             i=s%selected_control
@@ -846,7 +852,7 @@ contains
                         if(index==0.or.index==active)cycle
                         if(target%item<1.or.target%item>size(patches(index)%points,2))cycle
                         if(.not.camera_visible(camera,patches(index)%points(3,target%item)))cycle
-                        call draw_dot(painter,patches(index)%points(:2,target%item),5.4_dp)
+                        call draw_dot(painter,patches(index)%points(:2,target%item),s%options%value(opt_point_size)+2.0_dp)
                     end associate
                 end do
             end if
@@ -862,9 +868,10 @@ contains
         logical, intent(in) :: shared_visible(:),mesh_coverage(:,:)
         real(dp), allocatable :: points(:,:)
         logical, allocatable :: visible(:)
-        real(dp), parameter :: radius=6.5_dp
+        real(dp) :: radius
         integer :: i
 
+        radius=s%options%value(opt_point_size)+3.1_dp
         call project_control_dependencies(s,camera,shared_visible,mesh_coverage,points,visible)
         if(.not.any(visible))return
         call painter%save()
@@ -919,7 +926,7 @@ contains
         call painter%restore()
     end subroutine paint_control_nets
 
-    subroutine paint_control_points(camera,painter,patches,clip,motion,device_scale,shared,shared_visible,subdued,shared_copies)
+    subroutine paint_control_points(camera,painter,patches,clip,motion,device_scale,shared,shared_visible,subdued,options,shared_copies)
         type(viewport_camera),intent(in) :: camera
         type(QPainter),intent(inout) :: painter
         type(projected_control_patch),intent(in) :: patches(:)
@@ -929,18 +936,27 @@ contains
         logical,intent(in) :: shared_visible(:)
         integer,optional,intent(in) :: shared_copies(:)
         logical,intent(in) :: subdued
-        integer,parameter :: motion_size=9,phase_count=8
-        real(dp),parameter :: margin=5.0_dp,spacing=4.0_dp,motion_center=0.5_dp*motion_size
-        real(dp) :: radius
+        type(view_options_t),intent(in) :: options
+        integer,parameter :: phase_count=8
+        real(dp) :: radius,margin,spacing,motion_center
         type(QImage) :: markers(2),stamps(0:phase_count-1,0:phase_count-1,2)
         type(QColor) :: border(2),fill(2)
         logical,allocatable :: occupied(:,:)
         real(dp) :: lower(2),upper(2)
         integer :: i,j,k,point,cells(2),stamp_origin,stamp_size,palette
+        integer :: motion_size,regular(3),joint(3)
 
-        radius=merge(1.9_dp,3.4_dp,subdued)
+        radius=options%value(opt_point_size)
+        margin=radius+1.6_dp
+        spacing=max(2.0_dp,radius+0.6_dp)
+        motion_size=2*ceiling(radius+0.5_dp)+1
+        motion_center=0.5_dp*motion_size
+        if(subdued)radius=radius*(1.9_dp/3.4_dp)
+        regular=options%rgb(opt_point_color)
+        joint=options%rgb(opt_shared_color)
         border=[QColor(10,35,57,merge(140,255,subdued)),QColor(11,54,59,merge(160,255,subdued))]
-        fill=[QColor(142,195,255,merge(136,255,subdued)),QColor(103,231,211,merge(162,255,subdued))]
+        fill=[QColor(regular(1),regular(2),regular(3),merge(136,255,subdued)), &
+            QColor(joint(1),joint(2),joint(3),merge(162,255,subdued))]
         lower=clip(:2)-margin
         upper=clip(3:)+margin
         call painter%save()
@@ -948,7 +964,7 @@ contains
             cells=floor((upper-lower)/spacing)
             allocate(occupied(0:cells(1),0:cells(2)),source=.false.)
         else
-            stamp_origin=ceiling(5.0_dp*device_scale)
+            stamp_origin=ceiling(margin*device_scale)
             stamp_size=2*stamp_origin+1
             if(device_scale/=1.0_dp)call painter%scale(1.0_dp/device_scale,1.0_dp/device_scale)
         end if
@@ -1033,15 +1049,24 @@ contains
         type(viewport_camera), intent(in) :: camera
         real(dp), intent(in) :: width
         real(dp) :: extent,step,origin(2),level,decade,scaled,cursor(3),ray(3),right(3),down(3),point(3),denominator
-        integer :: i,n,plane,axis
+        integer :: i,n,plane,axis,major,phase(2),rgb(3),alpha
         integer,parameter :: colors(3,3)=reshape([192,109,104,100,169,137,123,150,225],[3,3])
         logical :: grid_active
-        real(dp) :: spacing
+        real(dp) :: spacing,divisions,line_width
+        type(QPen) :: minor_pen,major_pen
 
-        if(camera%scale<=0.0_dp)return
+        alpha=s%options%alpha(opt_grid_alpha)
+        if(camera%scale<=0.0_dp.or.width<=0.0_dp.or.alpha==0)return
+        divisions=s%options%value(opt_grid_count)
+        major=int(s%options%value(opt_grid_major))
+        line_width=s%options%value(opt_grid_width)
+        rgb=s%options%rgb(opt_grid_color)
+        minor_pen=QPen(QColor(rgb(1),rgb(2),rgb(3),alpha),line_width)
+        rgb=min(255,nint(1.12_dp*rgb))
+        major_pen=QPen(QColor(rgb(1),rgb(2),rgb(3),min(255,nint(alpha*51.0_dp/28))),1.2_dp*line_width)
         extent=0.86_dp*width/camera%scale
-        decade=10.0_dp**floor(log10(extent/12.0_dp))
-        scaled=extent/(12.0_dp*decade)
+        decade=10.0_dp**floor(log10(extent/divisions))
+        scaled=extent/(divisions*decade)
         step=decade
         if(scaled>2.0_dp)step=2.0_dp*decade
         if(scaled>5.0_dp)step=5.0_dp*decade
@@ -1084,25 +1109,28 @@ contains
             point=frame%point_to_local(cursor)
         end if
         origin=point(:2)-mod(point(:2),step)
-        n=1+ceiling(min(31.0_dp,extent/step))
+        ! Reduce the world-grid index before converting to an integer. A pan
+        ! changes the first visible line, not which lines are major.
+        phase=nint(modulo(anint(origin/step),real(major,dp)))
+        n=1+ceiling(min(2.5_dp*divisions+1.0_dp,extent/step))
         if(step>2.0_dp*extent)n=1
         do i=-n,n
-            call painter%setPen(QPen(QColor(100,129,150,28),0.75_dp))
-            if(mod(i,5)==0)call painter%setPen(QPen(QColor(112,144,168,51),0.9_dp))
-            call draw_grid_line(1,origin(2)+real(i,dp)*step)
-            call draw_grid_line(2,origin(1)+real(i,dp)*step)
+            call draw_grid_line(1,origin(2)+real(i,dp)*step,mod(i+phase(2),major)==0)
+            call draw_grid_line(2,origin(1)+real(i,dp)*step,mod(i+phase(1),major)==0)
         end do
+        alpha=min(255,nint(alpha*86.0_dp/28))
         do i=1,2
             axis=plane_axes(i,plane)
-            call painter%setPen(QPen(QColor(colors(1,axis),colors(2,axis),colors(3,axis),86),1.0_dp))
+            call painter%setPen(QPen(QColor(colors(1,axis),colors(2,axis),colors(3,axis),alpha),line_width/0.75_dp))
             if(abs(point(3-i))<=extent)call draw_grid_line(i,0.0_dp)
         end do
 
     contains
 
-        subroutine draw_grid_line(axis,value)
+        subroutine draw_grid_line(axis,value,strong)
             integer, intent(in) :: axis
             real(dp), intent(in) :: value
+            logical, intent(in), optional :: strong
             real(dp) :: first(3),last(3),a(3),b(3)
             logical :: visible
             integer :: fixed
@@ -1117,6 +1145,13 @@ contains
             b=project_vertex(camera,frame%point_to_world(last))
             call clip_projected_segment(camera,a,b,visible)
             if(.not.visible)return
+            if(present(strong))then
+                if(strong)then
+                    call painter%setPen(major_pen)
+                else
+                    call painter%setPen(minor_pen)
+                end if
+            end if
             call painter%drawLine(a(1),a(2),b(1),b(2))
         end subroutine draw_grid_line
 
@@ -1366,35 +1401,43 @@ contains
         call paint_tensor_lines(painter,slice,counts,[.true.,.true.,.false.],1,boundary_only=.false.,camera=camera)
     end subroutine paint_slice
 
-    subroutine paint_triad(painter,camera,bounds,label_world)
+    subroutine paint_triad(painter,camera,bounds,label_world,options)
         type(QPainter), intent(inout) :: painter
         type(viewport_camera), intent(in) :: camera
         real(dp), intent(in) :: bounds(4)
         real(dp), parameter :: unit(3,3)=reshape([1.0_dp,0.0_dp,0.0_dp, 0.0_dp,1.0_dp,0.0_dp, 0.0_dp,0.0_dp,1.0_dp],[3,3])
         integer, parameter :: colors(3,3)=reshape([241,122,121, 123,175,244, 110,210,156],[3,3])
         character(len=3), parameter :: names='XYZ'
-        real(dp) :: origin(2),direction(3),tip(2),label(2)
-        integer :: axis
-
         logical, intent(in) :: label_world
+        type(view_options_t), intent(in) :: options
+        real(dp) :: origin(2),direction(3),tip(2),label(2),extent,available(2),margin(2),travel(2)
+        integer :: axis
+        logical :: labels
 
-        origin=[bounds(1)+33.0_dp,bounds(4)-25.0_dp]
+        available=bounds(3:)-bounds(:2)
+        extent=min(options%value(opt_axes),0.5_dp*minval(available))
+        if(extent<=0.0_dp)return
+        labels=options%value(opt_labels)>0
+        margin=min(0.5_dp*available,extent+[11.0_dp,3.0_dp])
+        travel=available-2*margin
+        if(label_world.and.labels)travel(1)=max(0.0_dp,travel(1)-42.0_dp)
+        origin=[bounds(1),bounds(4)]+[1.0_dp,-1.0_dp]*(margin+travel*options%value([opt_axes_x,opt_axes_y])/100)
         call painter%setFont(QFont(family='Noto Sans',pointSize=8.5_dp))
         do axis=1,3
             direction=rotate_for_view(camera,unit(:,axis))
             if (norm2(direction(:2))<0.16_dp) cycle
-            tip=origin+22.0_dp*direction(:2)
-            label=origin+30.0_dp*direction(:2)
+            tip=origin+extent*direction(:2)
+            label=origin+(extent+8.0_dp)*direction(:2)
             call painter%setPen(QPen(QColor(colors(1,axis),colors(2,axis),colors(3,axis)),1.65_dp))
             call painter%drawLine(origin(1),origin(2),tip(1),tip(2))
-            call painter%drawText(label(1)-3.0_dp,label(2)+3.0_dp,names(axis:axis))
+            if(labels)call painter%drawText(label(1)-3.0_dp,label(2)+3.0_dp,names(axis:axis))
         end do
         call painter%setPen(QPen(style=Qt_NoPen))
         call painter%setBrush(QColor(224,235,242))
         call draw_dot(painter,origin,2.0_dp)
-        if(label_world)then
+        if(label_world.and.labels)then
             call painter%setPen(QPen(QColor(192,208,221)))
-            call painter%drawText(origin(1)+35.0_dp,origin(2)+4.0_dp,'World')
+            call painter%drawText(origin(1)+extent+13.0_dp,origin(2)+4.0_dp,'World')
         end if
     end subroutine paint_triad
 

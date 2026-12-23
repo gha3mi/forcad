@@ -35,6 +35,7 @@ module studio_construction_draft
     end type
 
     type :: pattern_publication
+        character(:),allocatable :: parameter
         type(geometry_pattern) :: request
         integer(int64) :: document_revision=0
         type(multipatch_collection) :: groups

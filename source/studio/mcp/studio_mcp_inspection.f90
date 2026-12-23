@@ -10,7 +10,7 @@ module studio_mcp_inspection
     use studio_geometry_operations, only: read_geometry_target
     use studio_measurements, only: closest_in_frame, probe_in_frame, vertex_pair, measure_vertices, measure_document_selection, measurement_t, measurement_label, measurement_unit, measurement_warning, measurement_issue
     use forcad_raster, only: projection_uv,projection_uvw,projection_name
-    use studio_materials, only: material_slots, material_channels
+    use studio_materials, only: material_slots, material_channels,linked_channels
     use studio_scene, only: scene_has_entry, project_patch_exists, project_geometry_targets, studio_scene_is_visible, get_studio_material
     use studio_selection, only: selection_target_t, selection_patch, selection_assembly, selection_control, selection_mesh
     use studio_single_patch, only: patch_inspection, single_patch_name, single_patch_revision, &
@@ -358,6 +358,7 @@ contains
                 associate(image=>s%document%scene%textures%items(definition%texture),m=>definition%mapping)
                     call texture%insert('width',size(image%pixels,1))
                     call texture%insert('height',size(image%pixels,2))
+                    if(definition%field/='')call texture%insert('field_resolution',size(image%pixels,2))
                     call texture%insert('projection',trim(projection_name(m%projection)))
                     if(m%projection/=projection_uvw)then
                         call texture%insert('repeat',m%repeat)
@@ -385,8 +386,8 @@ contains
             end if
             if(any(definition%bindings>0))then
                 bindings=QJsonObject()
-                do i=1,size(material_channels)
-                    if(definition%bindings(i)>0)call bindings%insert(trim(material_channels(i)),definition%bindings(i))
+                do i=1,size(linked_channels)
+                    if(definition%bindings(i)>0)call bindings%insert(trim(linked_channels(i)),definition%bindings(i))
                 end do
                 call item%insert('bindings',bindings)
                 call bindings%delete()

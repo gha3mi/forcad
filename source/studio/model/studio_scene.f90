@@ -12,8 +12,8 @@ module studio_scene
     use studio_single_patch, only: read_single_patch_controls,single_patch_controls
     use studio_lights, only: light_set,environment_definition,environment_image,move_lights,move_panorama
     use studio_materials, only: studio_material,material_library,material_definition,material_id,material_slots, &
-        append_material,resolve_definition,valid_material_name,material_channels,same_library,same_light,same_mapping, &
-        generate_field,remap_field,clear_field,material_detail_edit,apply_detail,refresh_data_maps, &
+        append_material,resolve_definition,valid_material_name,linked_channels,first_mapping,material_quantity,same_library,same_light,same_mapping, &
+        field_resolution,generate_field,remap_field,clear_field,material_detail_edit,apply_detail,refresh_data_maps, &
         closed_transmission,valid_boundary
     use studio_history_storage, only: empty_history_blob,history_blob,release_history_blob
     use studio_property_stream, only: studio_property_values,save_property_history,load_property_history,appearance_fields,patch_fields
@@ -451,7 +451,7 @@ contains
             case('bind')
                 if(present(error))error='Choose a channel and a project parameter, or zero to unlink.'
                 if(.not.present(channel).or..not.present(parameter).or..not.present(catalog))return
-                k=findloc(material_channels,channel,dim=1)
+                k=findloc(linked_channels,channel,dim=1)
                 if(k==0.or.parameter<0)return
                 item%bindings(k)=parameter
                 call resolve_definition(item,catalog%design,problem,model_unit)
@@ -640,7 +640,8 @@ contains
         if(controls%valid)call patch_texture_frame(controls%points,controls%counts,placement,valid,linear)
     end subroutine
 
-    logical function commit_studio_texture(scene,catalog,name,error,texture,mapping,image,field,anchor) result(changed)
+    logical function commit_studio_texture(scene,catalog,name,error,texture,mapping,image,field,anchor,pixels) result(changed)
+        integer,optional,intent(in) :: pixels
         type(studio_scene_t),intent(inout) :: scene
         type(studio_patch_catalog),intent(in) :: catalog
         character(*),intent(in) :: name
@@ -654,8 +655,8 @@ contains
         logical :: valid
         type(studio_property_values) :: before
         type(material_definition) :: item
-        integer :: slot,n,previous
-        logical :: was_volume,volume,new_expression
+        integer :: slot,n,previous,k
+        logical :: was_volume,volume,new_expression,resize
 
         changed=.false.
         error='Choose an existing project material.'
@@ -699,12 +700,34 @@ contains
             item%anchor=anchor
         end if
         volume=item%mapping%projection==projection_uvw
+        ! A projection change may switch just one axis from a Length to a
+        ! Number. Preserve compatible links and detach only changed literals.
+        associate(old=>scene%library%items(slot)%mapping)
+            if(item%texture==0.or.volume)then
+                item%bindings(first_mapping:)=0
+            else if(present(mapping))then
+                if(mapping%projection/=old%projection)then
+                    do k=first_mapping,first_mapping+1
+                        if(material_quantity(k,mapping%projection)/=material_quantity(k,old%projection))item%bindings(k)=0
+                    end do
+                end if
+                where(mapping%scale/=old%scale)item%bindings(first_mapping:first_mapping+1)=0
+                where(mapping%offset/=old%offset)item%bindings(first_mapping+2:first_mapping+3)=0
+                if(mapping%rotation/=old%rotation)item%bindings(first_mapping+4)=0
+            end if
+        end associate
         ! Only an explicit formula change can add or rebind Number inputs.
         new_expression=.false.
         if(present(field))then
             error='Enter a field expression or clear the texture.'
             if(len_trim(field)==0)return
             new_expression=field/=item%field
+        end if
+        resize=.false.
+        if(present(pixels))then
+            error='Choose a procedural field to edit its resolution.'
+            if(present(texture).or.present(image).or.(.not.present(field).and.item%field==''))return
+            resize=pixels/=field_resolution(item,scene%textures)
         end if
         if(volume.and..not.new_expression)then
             error='Volume UVW requires a field, not an imported image.'
@@ -713,12 +736,12 @@ contains
         n=texture_count(scene%textures)
         error=''
         if(new_expression)then
-            call generate_field(item,field,catalog%design,scene%textures,error)
+            call generate_field(item,field,catalog%design,scene%textures,error,pixels)
         else if(present(image))then
             call intern_texture(scene%textures,image,item%texture,error)
             call clear_field(item)
-        else if(volume.neqv.was_volume)then
-            if(item%field/='')call remap_field(item,scene%textures,error)
+        else if((volume.neqv.was_volume).or.resize)then
+            if(item%field/='')call remap_field(item,scene%textures,error,pixels)
         end if
         if(len(error)>0)return
         if(previous==item%texture)then

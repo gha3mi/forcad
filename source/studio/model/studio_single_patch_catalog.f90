@@ -51,7 +51,6 @@ contains
         candidate%dimension=kind
         candidate%name=name
         candidate%resolution=resolution
-        candidate%resolution(:kind)=min(resolution(:kind),merge(curve_samples,tensor_samples,kind==1))
         call move_alloc(geometry,candidate%geometry)
         if(.not.refresh_patch_metadata(candidate))return
         if(.not.can_sample_patch(candidate,sampled))return

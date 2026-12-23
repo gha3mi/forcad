@@ -1,4 +1,5 @@
 module studio_command_registry
+    use studio_commands, only: interaction_options_command,appearance_options_command,snap_options_command
     use studio_commands, only: inspect_design_command,edit_dimension_command
     use studio_commands, only: about_command, add_patch_command, affine_geometry_command, back_view_command, &
         basis_derivative_command, basis_du_command, basis_dv_command, basis_dw_command, &
@@ -302,6 +303,9 @@ module studio_command_registry
         command_entry(toggle_assistant_command, 'layout.assistant', 'Toggle Assistant', view_action, 'open close show hide agent chat OpenCode Codex Claude Ollama', shortcut='Ctrl+Shift+A', caption='Assistant', glyph=icon_assistant, switch=.true.), &
         command_entry(canvas_command, 'layout.canvas', 'Toggle canvas only', view_action, 'full viewport ribbon hide panels', shortcut='Ctrl+Shift+F', caption='Canvas Only', glyph=icon_maximize, switch=.true.), &
         command_entry(fullscreen_command, 'layout.fullscreen', 'Toggle fullscreen', view_action, 'full screen window display', shortcut='F11', caption='Fullscreen', glyph=icon_fullscreen, switch=.true.), &
+        command_entry(interaction_options_command, 'view.interaction', 'Interaction', local_only, 'orbit zoom navigation pick', glyph=icon_settings), &
+        command_entry(appearance_options_command, 'view.appearance', 'Appearance', local_only, 'edges background axes selection markers', glyph=icon_settings), &
+        command_entry(snap_options_command, 'view.snapping', 'Snap settings', local_only, 'rotate scale increment radius', glyph=icon_settings), &
         command_entry(reset_presentation_command, 'layout.reset-defaults', 'Reset saved workspace layout and controls', edit_action, caption='Restore workspace defaults', glyph=icon_settings), &
         command_entry(toggle_panel_command_base+1, 'layout.scene', 'Scene panel', view_action, caption='Scene', glyph=2, switch=.true.), &
         command_entry(toggle_panel_command_base+5, 'layout.domain', 'Parameter Space', view_action, min_dimension=1, glyph=icon_domain_panel, switch=.true.), &

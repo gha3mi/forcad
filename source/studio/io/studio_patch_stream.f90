@@ -1,12 +1,12 @@
 module studio_patch_stream
-    use studio_system_memory, only: max_xyz_points
+    use studio_system_memory, only: indexable_shape
     use, intrinsic :: iso_fortran_env, only: int64
     use fordebug, only: debug
     use studio_forcad, only: native_patch_data,collect_native_patch_data,restore_native_patch_data
     use studio_project_stream, only: remaining_file_units,real_units
     implicit none(type, external)
     private
-    public :: write_patch,read_patch,indexable_shape
+    public :: write_patch,read_patch
 
 contains
 
@@ -89,17 +89,5 @@ contains
         valid=.true.
     end function valid_patch_shape
 
-    pure logical function indexable_shape(counts) result(fits)
-        integer, intent(in) :: counts(:)
-        integer :: axis, capacity
-
-        fits=.false.
-        capacity=max_xyz_points
-        do axis=1,size(counts)
-            if(counts(axis)<1.or.counts(axis)>capacity)return
-            capacity=capacity/counts(axis)
-        end do
-        fits=.true.
-    end function indexable_shape
 
 end module studio_patch_stream

@@ -4,6 +4,7 @@ module studio_workspace_widgets
     use qt, only: QObject, QWidget, QToolButton, QRegularExpressionValidator, QLineEdit, QPushButton, QAction, QLabel, &
         QCheckBox, QComboBox, QTimer, QSlider, QSpinBox, QDoubleSpinBox, QTabWidget, QTreeWidget, QTreeWidgetItem, QIcon, &
         QFontMetrics, Qt_ElideRight
+    use studio_mesh,only: mesh_rule_t
     use studio_icons, only: line_icon
     use studio_status_hints, only: set_status_hint
     use studio_commands, only: viewport_style_count
@@ -54,6 +55,13 @@ module studio_workspace_widgets
         type(QAction) :: fit_all_action,view_fit_action,fit_area_action
         type(QCheckBox) :: adaptive
         type(QToolButton) :: quality_button,auto_fps
+        type(QWidget) :: options_bar
+        type(QComboBox) :: options_group
+        type(QCheckBox) :: axis_labels
+        type(QLabel) :: option_caption(4)
+        type(QLineEdit) :: option_input(4)
+        integer :: options_tab=-1
+        logical :: syncing_options=.false.
         type(QWidget) :: quality_bar
         type(QLineEdit) :: spacing,tolerance,target_fps
         type(QRegularExpressionValidator) :: quality_validator
@@ -112,6 +120,7 @@ module studio_workspace_widgets
         integer, allocatable :: members(:),cells(:,:)
         real(c_double) :: target_size=0.0_c_double
         logical :: per_patch=.false.,conforming=.false.,synchronize=.true.
+        type(mesh_rule_t),allocatable :: rule
         integer(int64), allocatable :: preview_revisions(:)
     end type mesh_sizing_t
 

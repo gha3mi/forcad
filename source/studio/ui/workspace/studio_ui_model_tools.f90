@@ -1,4 +1,6 @@
 submodule(studio_ui) studio_ui_model_tools
+    use studio_view_options, only: opt_rotate,opt_scale
+    use studio_mesh,only: mesh_rule_t,resolve_mesh_rule,set_mesh_expression,same_mesh_rule
     use forcad, only: coordinate_frame
     use forcad_texture, only: max_ray_depth
     use forcad_raster, only: raster_mapping,projection_uv,projection_uvw,projection_lengths
@@ -10,7 +12,7 @@ submodule(studio_ui) studio_ui_model_tools
     use studio_document, only: document_mesh_valid,texture_placement_warning
     use studio_scene, only: scene_patch_appearance,commit_studio_texture,release_unused_textures
     use studio_property_stream, only: appearance_fields
-    use studio_materials, only: material_channels,material_slots,material_parameter,material_id, &
+    use studio_materials, only: field_resolution,material_channels,linked_channels,material_quantity,material_slots,material_parameter,material_id, &
         material_detail_edit,detail_values,set_detail_value,has_detail_edit
     use studio_boundary_operations, only: boundary_side_label
     use studio_edit_history, only: mesh_update_stamp
@@ -33,11 +35,11 @@ submodule(studio_ui) studio_ui_model_tools
     use studio_workspace_widgets, only: set_menu_heading
     implicit none(type, external)
     character(*),parameter :: volume_label='Volume UVW',patch_label='Patch local',shared_label='Shared #'
-    character(15),parameter :: property_labels(size(material_channels))=[character(15):: &
+    character(15),parameter :: property_labels(size(linked_channels))=[character(15):: &
         'Opacity','Metallic','Roughness','Specular','Anisotropy','Clearcoat','Roughness scale','Metallic scale', &
         'Opacity scale','Emission scale','Height scale','Normal scale','Reflection','Transmission','IOR', &
-        'Absorption','Tint red','Tint green','Tint blue']
-    integer,parameter :: numeric_properties=size(property_labels)-3
+        'Absorption','Tint red','Tint green','Tint blue','Tile U','Tile V','Offset U','Offset V','Rotation']
+    integer,parameter :: numeric_properties=size(material_channels)-3
     integer,parameter :: boundary_property=numeric_properties+1,depth_property=numeric_properties+2
     character(9),parameter :: channel_labels(0:5)=[character(9)::'Off','Red','Green','Blue','Luminance','RGB']
     character(80),parameter :: projection_hints(projection_uv:projection_uvw)=[character(80):: &
@@ -244,7 +246,8 @@ contains
         type(studio_t), intent(in) :: s
         type(mesh_source_t), intent(in) :: source
         type(mesh_sizing_t) :: settings
-        integer :: rank,part,i,limit
+        integer :: rank,part,i,limit,uniform(3)
+        character(:),allocatable :: error
 
         rank=source%kind
         if(rank<1.or.rank>3.or.size(source%members)==0)then
@@ -272,6 +275,12 @@ contains
                 if(part==0)part=findloc(mesh%parts%variant,source%members(i),dim=1)
                 if(part>0)settings%cells(:,i)=mesh%parts(part)%samples(:rank)-1
             end do
+            if(allocated(mesh%rule))then
+                settings%rule=mesh%rule
+                call resolve_mesh_rule(settings%rule,s%document%patches%design,s%document%model_unit, &
+                    mesh%target_size>0,uniform(:rank),settings%target_size,error)
+                if(len(error)==0.and.mesh%target_size<=0)settings%cells=spread(uniform(:rank),2,size(source%members))
+            end if
         end associate
         settings%per_patch=settings%per_patch.or.any(settings%cells/=spread(settings%cells(:,1),2,size(source%members)))
     end function mesh_sizing
@@ -643,10 +652,12 @@ contains
 
     module procedure reset_transform_values
         integer::i
-        real(dp),parameter::steps(3)=[0.1_dp,15.0_dp,0.1_dp]
+        real(dp)::steps(3)
         character(:),allocatable :: caption
 
         if(s%transform_mode<1.or.s%transform_mode>3)return
+        steps=[display_length(s%grid_spacing,s%document%model_unit,active_length_unit(s)), &
+            s%options%value(opt_rotate),s%options%value(opt_scale)]
         caption=transform_input_unit(s)
         call sync_transform_controls(s)
         s%updating_transform_pivot=.true.
@@ -1060,9 +1071,10 @@ contains
 
     module procedure finish_workspace_deformation
         use studio_viewport_deformation, only: cancel_lattice_drag
-        use studio_deformation_edit, only: apply_deformation_edit
-        character(:),allocatable :: error
-        integer :: assembly,kind,id
+        use studio_deformation_edit, only: apply_deformation_edit,create_deformed_copy
+        use studio_viewport_deformation, only: linked_lattice_page
+        character(:),allocatable :: error,inputs(:)
+        integer :: assembly,kind,id,i,n
         type(debug) :: issue
         logical :: changed
         type(studio_t),pointer :: s
@@ -1070,6 +1082,25 @@ contains
         s=>callback_workspace(data)
         if(.not.associated(s))return
         if(.not.allocated(s%deformation%draft))return
+        if(s%deformation%page%currentIndex()==linked_lattice_page)then
+            associate(e=>s%deformation)
+                kind=e%draft%kind
+                n=maxval([(len(e%field(i)%text()),i=1,4)])
+                allocate(character(n)::inputs(4))
+                do i=1,4
+                    inputs(i)=e%field(i)%text()
+                end do
+                call create_deformed_copy(s%document,e%draft,e%active,e%mode%currentIndex(),inputs,e%unit,id,error,issue)
+            end associate
+            call show_studio_diagnostic(s,issue,6000,'deform')
+            if(len(error)>0)then
+                if(issue%ok)call s%status%showMessage(error,6000,warning=.true.)
+                return
+            end if
+            call close_deformation_controls(s)
+            call show_workspace_copies(s,[selection_target_t(selection_patch,id,rank=kind)])
+            return
+        end if
         associate(edit=>s%deformation%draft)
             assembly=edit%assembly
             kind=edit%kind
@@ -1314,7 +1345,7 @@ contains
                 end associate
             end if
         end if
-        changed=commit_studio_texture(s%document%scene,s%document%patches,name,error,texture,mapping,image,field,anchor)
+        changed=commit_studio_texture(s%document%scene,s%document%patches,name,error,texture,mapping,image,field,anchor,pixels)
         if(.not.changed)return
         call refresh_edit_actions(s)
         call sync_project_title(s)
@@ -1485,12 +1516,20 @@ contains
             call row%addWidget(m%field_space)
             m%formula=QLineEdit(parent=m%pages(6))
             call m%formula%setAccessibleName('Grayscale texture expression')
-            call m%formula%setPlaceholderText('Grayscale expression · result from 0 to 1')
+            call m%formula%setPlaceholderText('Grayscale · 0 to 1')
             call set_status_hint(m%formula,'Use u, v and project Numbers. Volume UVW adds w. Clear to remove the field.')
             call tool_field(m%formula)
-            call m%formula%setFixedWidth(410)
+            call m%formula%setFixedWidth(210)
             call m%formula%editingFinished%connect(finish_texture_formula,s)
             call row%addWidget(m%formula)
+            m%field_pixels=QLineEdit(parent=m%pages(6))
+            call m%field_pixels%setAccessibleName('Field pixels per side')
+            call set_status_hint(m%field_pixels,'Pixels per side · 1 to 1024 for tiles · Power of two from 2 to 1024 for UVW faces')
+            call tool_field(m%field_pixels)
+            call m%field_pixels%setFixedWidth(65)
+            call m%field_pixels%editingFinished%connect(finish_texture_formula,s)
+            call row%addWidget(m%field_pixels)
+            call row%addWidget(QLabel('px / side'))
             call outer%addStretch()
             dismiss=QPushButton('')
             call dismiss%setAccessibleName('Close appearance editor')
@@ -1520,7 +1559,7 @@ contains
             call m%detail_property%addItems(property_labels(4:6))
             call m%detail_property%addItems([character(13)::'Roughness map','Metallic map','Opacity map', &
                 'Emission map','Height map','Normal map'])
-            call m%detail_property%addItems(property_labels(13:))
+            call m%detail_property%addItems(property_labels(13:size(material_channels)))
             call m%detail_property%addItems([character(9)::'Boundary','Ray depth'])
             call m%detail_property%setFixedWidth(148)
             call m%detail_property%currentIndexChanged%connect(material_page_changed,s)
@@ -1801,6 +1840,7 @@ contains
                     call sync_tile_units(s,item%mapping%projection)
                     values=[item%mapping%scale,item%mapping%offset,item%mapping%rotation]
                     do i=1,size(values)
+                        call m%mapping(i)%setEnabled(item%bindings(size(material_channels)+i)==0)
                         text=number_text(values(i))
                         if(text/=m%mapping_text(i))call show_material_value(m%mapping(i),text)
                         m%mapping_text(i)=text
@@ -1958,6 +1998,8 @@ contains
         character(:),allocatable :: text,name,error
         type(raster_mapping) :: mapping
         logical :: changed,volume
+        integer :: count,status
+        character(:),allocatable :: pixels
 
         s=>callback_workspace(data)
         if(.not.associated(s))return
@@ -1967,21 +2009,26 @@ contains
             text=trim(adjustl(m%formula%text()))
             mapping=s%document%scene%library%items(m%linked)%mapping
             volume=m%field_space%currentIndex()==1
-            if(text==m%formula_text)then
-                if(text==''.or.(volume.eqv.(mapping%projection==projection_uvw)))return
-            end if
+            if(text==''.and.m%formula_text=='')return
+            pixels=trim(adjustl(m%field_pixels%text()))
+            status=1
+            if(verify(pixels,'0123456789')==0)read(pixels,*,iostat=status)count
             name=trim(s%document%scene%library%items(m%linked)%name)
             if(len(text)==0)then
                 call set_workspace_texture(s,changed,error,name,texture=0)
+            else if(status/=0)then
+                error='Enter the number of pixels per side as a positive integer.'
             else
                 if(mapping%projection==projection_uvw)mapping=raster_mapping()
                 if(volume)mapping=raster_mapping(projection=projection_uvw,repeat=.false.)
-                call set_workspace_texture(s,changed,error,name,mapping=mapping,field=text)
+                call set_workspace_texture(s,changed,error,name,mapping=mapping,field=text,pixels=count)
             end if
             if(len(error)>0)then
                 call sync_material_strip(s)
                 call s%status%showMessage(error,5000,warning=.true.)
             end if
+            call show_material_value(m%field_pixels,integer_text(field_resolution( &
+                s%document%scene%library%items(m%linked),s%document%scene%textures)))
             call show_material_value(m%formula,trim(m%formula_text))
         end associate
     end subroutine
@@ -2304,6 +2351,9 @@ contains
                 call m%mode%setCurrentIndex(page)
             end if
             if(page==5)then
+                if(.not.m%field_pixels%hasFocus())then
+                    call show_material_value(m%field_pixels,integer_text(field_resolution(library%items(id),s%document%scene%textures)))
+                end if
                 ! An empty field may already have a coordinate choice waiting for the first formula.
                 if(library%items(id)%field/=''.or.m%formula_text/=''.or..not.m%pages(6)%isVisible())then
                     call m%field_space%setCurrentIndex(merge(1,0,library%items(id)%mapping%projection==projection_uvw))
@@ -2351,12 +2401,18 @@ contains
         integer,intent(in) :: binding
         integer :: i,n,j,channel
         character(:),allocatable :: quantity,hint
-        associate(m=>s%material,c=>s%document%patches)
+        logical :: unavailable
+        associate(m=>s%material,c=>s%document%patches,item=>s%document%scene%library%items(s%material%linked))
             channel=m%channel%currentIndex()+1
-            quantity='Number'
-            select case(material_channels(channel))
+            quantity=trim(material_quantity(channel,item%mapping%projection))
+            select case(linked_channels(channel))
+            case('tile_u','tile_v')
+                hint='Use a positive '//quantity//' for this projection’s tile size.'
+            case('offset_u','offset_v')
+                hint='Use a Number for offset in tiles.'
+            case('rotation')
+                hint='Use an Angle for texture rotation.'
             case('absorption_distance')
-                quantity='Length'
                 hint='Use a Length for absorption distance. Zero disables tint.'
             case('ior')
                 hint='Use a Number from 1 to 4 for index of refraction.'
@@ -2367,20 +2423,28 @@ contains
             call set_status_hint(m%link,hint//' Literal unlinks.')
             n=0
             if(allocated(c%design))n=c%design%model%definition_count()
+            unavailable=channel>size(material_channels).and.(item%texture==0.or.item%mapping%projection==projection_uvw)
+            if(unavailable)then
+                hint='Assign a texture and choose a tile projection to link its mapping.'
+                n=0
+                call s%status%showMessage(hint,4500)
+            end if
             if(allocated(m%parameter_ids))deallocate(m%parameter_ids)
             allocate(m%parameter_ids(0:n),source=0)
             call m%parameter%clear()
             call m%parameter%addItem('Literal')
             j=0
             do i=1,n
-                if(.not.material_parameter(c%design,i,channel))cycle
+                if(.not.material_parameter(c%design,i,channel,item%mapping%projection))cycle
                 j=j+1
                 m%parameter_ids(j)=c%design%persistent_id(i)
                 call m%parameter%addItem(c%design%model%name(i))
                 if(m%parameter_ids(j)==binding)call m%parameter%setCurrentIndex(j)
             end do
             call m%link%setEnabled(j>0)
-            if(j==0)call s%status%showMessage('Create a '//quantity//' in Model → Parameters to link a property.',4500)
+            if(j==0.and..not.unavailable)then
+                call s%status%showMessage('Create a '//quantity//' in Model → Parameters to link a property.',4500)
+            end if
         end associate
     end subroutine
 
@@ -2581,7 +2645,7 @@ contains
                 if(index<0.or.index>ubound(m%parameter_ids,1))return
                 name=trim(s%document%scene%library%items(m%linked)%name)
                 parameter=m%parameter_ids(index)
-                channel=trim(material_channels(m%channel%currentIndex()+1))
+                channel=trim(linked_channels(m%channel%currentIndex()+1))
             case default
                 return
             end select
@@ -2748,7 +2812,7 @@ contains
         if(.not.allocated(cells))allocate(cells(0))
         if(present(patch_cells))member_counts=patch_cells
         call generate_document_mesh(s%document,source,cells,connected,s%selected_mesh,published,error,member_counts, &
-            sizing%target_size,sizing%synchronize,diagnostic)
+            sizing%target_size,sizing%synchronize,diagnostic,sizing%rule)
         if(len(error)>0)then
             if(present(failure))failure=error
             if(present(issue))issue=diagnostic
@@ -3064,12 +3128,19 @@ contains
             call t%member%currentIndexChanged%connect(change_mesh_member,s)
             t%size=QLineEdit(parent=t%bar)
             t%validator=QRegularExpressionValidator(parameter_number_pattern,t%bar)
-            call t%size%setValidator(t%validator)
+            t%linked=QPushButton('ƒx',t%bar)
+            call t%linked%setObjectName('studioMeshLinked')
+            call t%linked%setAccessibleName('Use parameter expressions for all patches')
+            call t%linked%setCheckable(.true.)
+            call t%linked%setFixedWidth(32)
+            call set_status_hint(t%linked,'Link U, V and W divisions to project parameters across all patches.')
+            call row%addWidget(t%linked)
+            call connect_notification(t%linked%toggled,mesh_input_changed,s)
             call t%size%setObjectName('studioMeshTargetSize')
             call t%size%setAccessibleName('Target cell size')
             call t%size%setPlaceholderText('Length')
             call tool_field(t%size)
-            call set_status_hint(t%size,'Enter a positive cell size in the displayed units.')
+            call set_status_hint(t%size,'Enter a positive length in displayed units or a Length expression such as =Width/40.')
             call row%addWidget(t%size,1)
             t%caption=QLabel('',t%bar)
             call t%caption%setObjectName('studioToolCaption')
@@ -3087,6 +3158,13 @@ contains
                 call set_status_hint(t%counts(i),'Change '//uvw(i:i)//' cells for the active sizing scope.')
                 call row%addWidget(t%axes(i))
                 call row%addWidget(t%counts(i),1)
+                t%formulas(i)=QLineEdit(parent=t%bar)
+                call t%formulas(i)%setObjectName('studioMeshFormula'//uvw(i:i))
+                call t%formulas(i)%setAccessibleName(uvw(i:i)//' cells expression')
+                call tool_field(t%formulas(i))
+                call set_status_hint(t%formulas(i),'Enter a whole number or a Number expression such as =Divisions*2.')
+                call row%addWidget(t%formulas(i),1)
+                call connect_notification(t%formulas(i)%textChanged,mesh_input_changed,s)
                 call connect_notification(t%counts(i)%valueChanged,mesh_input_changed,s)
             end do
             t%coarser=QPushButton('',t%bar)
@@ -3189,6 +3267,15 @@ contains
             end if
             call t%size%clear()
             if(settings%target_size>0)call t%size%setText(number_text(display_length(settings%target_size,s%document%model_unit,t%unit)))
+            call t%linked%setChecked(allocated(settings%rule).and.settings%target_size<=0)
+            do j=1,source%kind
+                if(t%linked%isChecked())then
+                    call t%formulas(j)%setText(trim(settings%rule%text(j)))
+                else
+                    call t%formulas(j)%setText(integer_text(settings%cells(j,1)))
+                end if
+            end do
+            if(allocated(settings%rule).and.settings%target_size>0)call t%size%setText('='//trim(settings%rule%text(1)))
             if(physical.and.settings%target_size>0.and.document_mesh_valid(s%document,source%mesh_id))t%target_cells=t%cells
             call sync_tool_row(s)
             call s%surface%setFocus()
@@ -3216,7 +3303,7 @@ contains
         end associate
     end subroutine
 
-    subroutine read_mesh_sizing(s,counts,length,error,total,diagnostic)
+    subroutine read_mesh_sizing(s,counts,length,error,total,diagnostic,rule)
         use,intrinsic :: ieee_arithmetic,only: ieee_is_finite
         type(studio_t),intent(in) :: s
         integer,allocatable,intent(out) :: counts(:,:)
@@ -3225,22 +3312,41 @@ contains
         integer,optional,intent(out) :: total
         type(debug),optional,intent(out) :: diagnostic
         integer,allocatable :: resolved(:,:)
-        integer :: i,rank,n,cells
+        type(mesh_rule_t),allocatable,optional,intent(out) :: rule
+        type(mesh_rule_t) :: candidate
+        integer :: i,rank,n,cells,uniform(3)
         associate(t=>s%mesh_tool)
             length=0
             rank=t%source%kind
             n=size(t%source%members)
             if(t%physical%isChecked())then
-                error='Enter a positive target cell size.'
-                if(.not.parse_parameter_number(t%validator,t%size%text(),length))return
-                if(length<=0)return
-                length=model_length(length,s%document%model_unit,t%unit)
-                if(.not.ieee_is_finite(length).or.length<=0)return
+                if(index(adjustl(t%size%text()),'=')==1)then
+                    error='Enter a Length expression of up to 256 characters.'
+                    if(.not.set_mesh_expression(candidate,1,t%size%text()))return
+                    call resolve_mesh_rule(candidate,s%document%patches%design,s%document%model_unit,.true.,uniform(:rank),length,error)
+                    if(len(error)>0)return
+                    if(present(rule))rule=candidate
+                else
+                    error='Enter a positive target cell size.'
+                    if(.not.parse_parameter_number(t%validator,t%size%text(),length))return
+                    if(length<=0)return
+                    length=model_length(length,s%document%model_unit,t%unit)
+                    if(.not.ieee_is_finite(length).or.length<=0)return
+                end if
                 if(allocated(t%target_cells))then
                     counts=t%target_cells
                 else
                     allocate(counts(rank,n),source=1)
                 end if
+            else if(t%linked%isChecked())then
+                error='Enter a Number expression of up to 256 characters for each axis.'
+                do i=1,rank
+                    if(.not.set_mesh_expression(candidate,i,t%formulas(i)%text()))return
+                end do
+                call resolve_mesh_rule(candidate,s%document%patches%design,s%document%model_unit,.false.,uniform(:rank),length,error)
+                if(len(error)>0)return
+                counts=spread(uniform(:rank),2,n)
+                if(present(rule))rule=candidate
             else
                 if(allocated(t%edited_cells))then
                     counts=t%edited_cells
@@ -3267,17 +3373,23 @@ contains
         integer :: i,cell_total
         integer,allocatable :: counts(:,:)
         real(dp) :: length
-        logical :: physical
+        logical :: physical,linked
         character(:),allocatable :: error,total
         associate(t=>s%mesh_tool)
             physical=t%physical%isChecked()
+            linked=t%linked%isChecked()
+            if(physical)linked=index(adjustl(t%size%text()),'=')==1
+            call t%linked%setVisible(.not.physical)
+            call t%coarser%setVisible(.not.linked)
+            call t%finer%setVisible(.not.linked)
             if(t%sync.or.(t%size%isVisible().neqv.physical))call resize_tool_labels(s)
             call t%size%setVisible(physical)
             call t%caption%setVisible(physical.and.unit_symbol(t%unit)/='')
-            call t%member%setVisible(.not.physical.and.t%source%assembly_id>0)
+            call t%member%setVisible(.not.physical.and..not.linked.and.t%source%assembly_id>0)
             do i=1,3
                 call t%axes(i)%setVisible(.not.physical.and.i<=t%source%kind)
-                call t%counts(i)%setVisible(.not.physical.and.i<=t%source%kind)
+                call t%counts(i)%setVisible(.not.physical.and..not.linked.and.i<=t%source%kind)
+                call t%formulas(i)%setVisible(.not.physical.and.linked.and.i<=t%source%kind)
             end do
             call read_mesh_sizing(s,counts,length,error,cell_total)
             call t%finer%setEnabled(len(error)==0)
@@ -3288,7 +3400,8 @@ contains
             else
                 call set_status_hint(t%coarser,'Coarser mesh · Halve each patch count, rounding up.')
                 call set_status_hint(t%finer,'Finer mesh · Double each patch count in every direction.')
-                call t%coarser%setEnabled(len(error)==0.and.any(counts>1))
+                call t%coarser%setEnabled(.false.)
+                if(len(error)==0)call t%coarser%setEnabled(any(counts>1))
                 if(len(error)==0)then
                     t%count_range(1,:t%source%kind)=minval(counts,dim=2)
                     t%count_range(2,:t%source%kind)=maxval(counts,dim=2)
@@ -3308,7 +3421,7 @@ contains
             if(len(total)>0)total=total//' · '
             call set_status_hint(t%by_cells,total//'Set counts by direction. Mixed preserves individual patch counts.')
             call s%surface%QtfWidget%update()
-            if(len(error)>0.and..not.physical)call s%status%showMessage(error,3000)
+            if(len(error)>0.and.(.not.physical.or.linked))call s%status%showMessage(error,3000)
         end associate
     end subroutine
 
@@ -3507,6 +3620,7 @@ contains
     end subroutine
 
     subroutine start_mesh(s)
+        type(mesh_rule_t),allocatable :: rule
         type(debug) :: diagnostic
         type(studio_t),intent(inout) :: s
         real(dp) :: length
@@ -3519,7 +3633,7 @@ contains
             return
         end if
         associate(t=>s%mesh_tool)
-            call read_mesh_sizing(s,counts,length,error,diagnostic=diagnostic)
+            call read_mesh_sizing(s,counts,length,error,diagnostic=diagnostic,rule=rule)
             if(len(error)>0)then
                 call show_mesh_diagnostic(s,error,diagnostic)
                 return
@@ -3527,7 +3641,8 @@ contains
             joined=t%conforming%isChecked()
             if(document_mesh_valid(s%document,t%source%mesh_id))then
                 associate(mesh=>s%document%meshes(t%source%mesh_id))
-                    if((joined.eqv.allocated(mesh%connected_cells)).and.length==mesh%target_size.and.(t%synchronize.eqv.mesh%synchronize))then
+                    if(same_mesh_rule(rule,mesh%rule).and.(joined.eqv.allocated(mesh%connected_cells)).and. &
+                        length==mesh%target_size.and.(t%synchronize.eqv.mesh%synchronize))then
                         if(length>0)then
                             t%target_cells=t%cells
                             call mesh_strip_labels(s)
@@ -3541,7 +3656,7 @@ contains
                 if(length>0.or.any(counts/=spread(counts(:,1),2,size(counts,2))))member_counts=counts
             end if
             allocate(t%job)
-            call prepare_document_mesh(s%document,t%source,counts(:,1),joined,t%job,error,member_counts,length,t%synchronize)
+            call prepare_document_mesh(s%document,t%source,counts(:,1),joined,t%job,error,member_counts,length,t%synchronize,rule)
             if(len(error)>0)then
                 call t%counts_label%setText('')
                 call show_mesh_diagnostic(s,error,t%job%diagnostic)
@@ -3737,8 +3852,14 @@ contains
 
     module procedure set_workspace_grid_spacing
         use, intrinsic :: ieee_arithmetic,only: ieee_is_finite
+        integer :: i
         if(.not.ieee_is_finite(spacing).or.spacing<=0.0_dp)return
         s%grid_spacing=spacing
+        if(s%transform_mode==1)then
+            do i=1,3
+                call s%widgets%transform_inputs(i)%setSingleStep(display_length(spacing,s%document%model_unit,active_length_unit(s)))
+            end do
+        end if
         if(.not.s%widgets%viewport_snap%isNull())call sync_snap_controls(s)
         if(.not.s%surface%isNull())call s%surface%update()
     end procedure
@@ -3786,7 +3907,8 @@ contains
         if(.not.s%snap_enabled)then
             message='Snap off · Hold Shift to snap temporarily'
         else if(s%transform_mode>0.and.command==snap_command)then
-            message='Snap on · Move '//grid_spacing_text(s)//' · Rotate 15° · Scale 0.1×'
+            message='Snap on · Move '//grid_spacing_text(s)//' · Rotate '//number_text(s%options%value(opt_rotate))// &
+                '° · Scale '//number_text(s%options%value(opt_scale))//'×'
         else if(s%snap_target==grid_snap)then
             message='Working grid snap · Free snaps both grid axes · Constrained drags snap along the chosen axes'
         else if(s%snap_target==closest_snap)then

@@ -1,6 +1,10 @@
 ! Keep the sampled mesh returned by ForCAD separate from editable patch geometry.
 module studio_mesh
     use, intrinsic :: iso_fortran_env, only: int64
+    use, intrinsic :: iso_c_binding, only: c_double
+    use studio_dimensions, only: studio_design_t
+    use studio_units, only: model_units,display_length
+    use forcad_parameters, only: name_index,quantity,expression,compile_expression,evaluate_expression,remap_expression,length_scale
     use fordebug, only: debug,debug_error
     use forcad_multipatch, only: sampling_limit
     use studio_forcad, only: rk, studio_mesh_part=>forcad_mesh_samples,sample_forcad_patch,sample_forcad_assembly, &
@@ -15,6 +19,22 @@ module studio_mesh
 
     public :: mesh_sample_job,prepare_studio_mesh,sample_studio_mesh
 
+    public :: mesh_rule_t,resolve_mesh_rule,mesh_rule_current,set_mesh_expression,same_mesh_rule
+
+    ! Store only referenced values. The IDs survive renames, undo and save-time
+    ! pruning. No expressions are parsed on a viewport validity check.
+    type :: mesh_variable
+        integer :: id=0
+        character(:),allocatable :: name
+        type(quantity) :: original
+    end type
+
+    type :: mesh_rule_t
+        character(256) :: text(3)=''
+        integer :: target_unit=-1
+        type(mesh_variable),allocatable :: inputs(:)
+    end type
+
     type :: studio_mesh_t
         integer :: kind=0,variant=0,group=0,samples(3)=0,nodes=0,elements=0
         integer(int64) :: construction_stamp=0_int64,content_revision=0_int64
@@ -22,6 +42,7 @@ module studio_mesh
         logical :: visible=.true., per_patch_sizing=.false., synchronize=.true.
         logical :: joins_current=.true.
         character(:), allocatable :: name, source_group
+        type(mesh_rule_t),allocatable :: rule
         type(studio_mesh_part), allocatable :: parts(:)
         real(rk), allocatable :: connected_points(:,:)
         integer, allocatable :: connected_cells(:,:)
@@ -33,6 +54,151 @@ module studio_mesh
         type(studio_mesh_t) :: mesh
     end type
 contains
+    logical function set_mesh_expression(rule,axis,input) result(ok)
+        type(mesh_rule_t),intent(inout) :: rule
+        integer,intent(in) :: axis
+        character(*),intent(in) :: input
+        character(:),allocatable :: text
+        text=adjustl(input)
+        if(index(text,'=')==1)text=adjustl(text(2:))
+        ok=len_trim(text)>0.and.len_trim(text)<=len(rule%text)
+        if(ok)rule%text(axis)=text
+    end function
+
+    logical function same_mesh_rule(a,b) result(same)
+        type(mesh_rule_t),allocatable,intent(in) :: a,b
+        same=allocated(a).eqv.allocated(b)
+        if(same.and.allocated(a))same=all(a%text==b%text)
+    end function
+
+    logical function mesh_rule_current(rule,design,unit) result(current)
+        integer,intent(in) :: unit
+        type(mesh_rule_t),intent(in) :: rule
+        class(studio_design_t),allocatable,intent(in) :: design
+        integer :: i,id
+        logical :: found
+        type(quantity) :: q
+        current=.false.
+        if(rule%target_unit>=0.and.rule%target_unit/=unit)return
+        if(.not.allocated(design).or..not.allocated(rule%inputs))return
+        do i=1,size(rule%inputs)
+            associate(v=>rule%inputs(i))
+                id=design%local_handle(v%id)
+                if(id==0)return
+                call design%model%read_parameter(id,q%value,found,q%powers)
+                if(.not.found)return
+                if(any(q%powers/=v%original%powers).or.q%value/=v%original%value)return
+            end associate
+        end do
+        current=.true.
+    end function
+
+    ! Core resolves expressions in design units. The first call binds names to
+    ! IDs. Updates resolve only that subset, even on a large design graph.
+    subroutine resolve_mesh_rule(rule,design,unit,physical,cells,target,error)
+        type(mesh_rule_t),intent(inout) :: rule
+        class(studio_design_t),allocatable,intent(in) :: design
+        integer,intent(in) :: unit
+        logical,intent(in) :: physical
+        integer,intent(out) :: cells(:)
+        real(c_double),intent(out) :: target
+        character(:),allocatable,intent(out) :: error
+        type(name_index) :: names,latest
+        type(quantity),allocatable :: values(:)
+        type(quantity) :: value
+        type(expression) :: formula
+        integer,allocatable :: refs(:),handles(:)
+        logical,allocatable :: used(:)
+        logical :: found,bound
+        integer :: n,i,slot,id,j,fields
+        real(rk) :: scale
+
+        cells=1
+        target=0
+        error='Define project parameters before linking mesh sizing.'
+        if(.not.allocated(design))return
+        rule%target_unit=merge(unit,-1,physical)
+        bound=allocated(rule%inputs)
+        n=design%model%definition_count()
+        if(bound)n=size(rule%inputs)
+        allocate(values(n),handles(n),used(n))
+        used=.false.
+        handles=0
+        do i=1,n
+            id=i
+            if(bound)then
+                id=design%local_handle(rule%inputs(i)%id)
+                error='A mesh references a missing parameter. Unlink its sizing before deleting the parameter.'
+                if(id==0)return
+            end if
+            call design%model%read_parameter(id,value%value,found,value%powers)
+            if(.not.found)then
+                if(bound)return
+                cycle
+            end if
+            if(bound)then
+                error='Invalid mesh parameter binding.'
+                if(any(value%powers/=rule%inputs(i)%original%powers))return
+                if(any(rule%inputs(:i-1)%id==rule%inputs(i)%id))return
+                call names%insert(rule%inputs(i)%name,slot)
+                error='Invalid mesh parameter reference.'
+                if(slot/=i)return
+                call latest%insert(design%model%name(id),slot)
+                if(slot/=i)return
+                rule%inputs(i)%name=design%model%name(id)
+                rule%inputs(i)%original=value
+            else
+                call names%insert(design%model%name(id),slot)
+            end if
+            handles(slot)=id
+            values(slot)=value
+        end do
+        fields=merge(1,size(cells),physical)
+        scale=length_scale(trim(model_units(design%unit)))
+        do i=1,fields
+            call compile_expression(rule%text(i),names,scale,formula,refs,error)
+            if(len(error)/=0)return
+            do j=1,size(refs)
+                used(refs(j))=.true.
+            end do
+            if(bound)then
+                call remap_expression(formula,latest,0)
+                error='Mesh expression exceeds 256 characters after renaming.'
+                if(len(formula%text)>len(rule%text))return
+                rule%text(i)=formula%text
+            end if
+            call evaluate_expression(formula,values,value,error)
+            if(len(error)/=0)return
+            if(physical)then
+                error='Mesh size must be a positive length.'
+                if(any(value%powers/=[1,0]).or.value%value<=0)return
+                target=display_length(real(value%value,c_double),design%unit,unit)
+                if(target<=0)return
+            else
+                error='Each mesh division must be a positive whole number.'
+                if(any(value%powers/=0).or.value%value<1.or.value%value>mesh_axis_cell_limit(size(cells),1))return
+                if(value%value/=anint(value%value))return
+                cells(i)=nint(value%value)
+            end if
+        end do
+        error='Link at least one project parameter or enter literal mesh values.'
+        if(.not.any(used))return
+        if(bound)then
+            if(.not.all(used))return
+        else
+            allocate(rule%inputs(count(used)))
+            j=0
+            do i=1,n
+                if(.not.used(i))cycle
+                j=j+1
+                rule%inputs(j)%id=design%persistent_id(handles(i))
+                rule%inputs(j)%name=design%model%name(handles(i))
+                rule%inputs(j)%original=values(i)
+            end do
+        end if
+        error=''
+    end subroutine
+
     pure integer function mesh_axis_cell_limit(kind,patch_count) result(limit)
         integer, intent(in) :: kind,patch_count
         integer(int64) :: min_cross_section
@@ -67,6 +233,7 @@ contains
         destination%content_revision=source%content_revision
         destination%target_size=source%target_size
         destination%synchronize=source%synchronize
+        call move_alloc(source%rule,destination%rule)
         call move_alloc(source%name,destination%name)
         call move_alloc(source%source_group,destination%source_group)
         call move_alloc(source%parts,destination%parts)

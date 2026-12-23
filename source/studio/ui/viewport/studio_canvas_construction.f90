@@ -16,6 +16,8 @@ module studio_canvas_construction
     use studio_single_patch, only: publish_native_patches
     use studio_dimensions, only: dimension_edit,resolve_fields
     use studio_parametric, only: create_design_patch,profile_dimension_input,primitive_fields
+    use studio_patterns,only: pattern_parameter_value
+    use studio_commands,only: linear_pattern_command,circular_pattern_command
     use studio_commands, only: primitive_command,construction_command,mirror_command,fillet_command,grid_snap
     use studio_selection, only: selection_target_t,selection_patch,pick_edge
     use studio_viewport_camera, only: viewport_camera,prepare_camera,project_vertex
@@ -1020,9 +1022,16 @@ contains
                 return
             end if
             if(.not.input_value(s%tool%value,value))then
-                call profile_input(s,edit,value,error)
-                if(len(error)>0.or..not.allocated(edit%fields))then
-                    if(len(error)==0)error='Use a value or select a linked profile for an expression.'
+                if(any(s%tool%command==[linear_pattern_command,circular_pattern_command]))then
+                    call pattern_parameter_value(s%document,s%tool%value%text(),s%tool%command==circular_pattern_command,value,error)
+                    if(len(error)==0.and.s%tool%command==linear_pattern_command)then
+                        value=display_length(value,s%document%model_unit,s%tool%unit)
+                    end if
+                else
+                    call profile_input(s,edit,value,error)
+                    if(len(error)==0.and..not.allocated(edit%fields))error='Use a value or select a linked profile for an expression.'
+                end if
+                if(len(error)>0)then
                     call s%status%showMessage(error,3000,record=.false.)
                     call s%tool%value%setProperty('invalidInput',.true.)
                     call clear_candidate(s)

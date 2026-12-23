@@ -1,4 +1,5 @@
 module studio_canvas_input
+    use studio_view_options, only: opt_zoom
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use studio_state, only: callback_workspace,studio_t, dp, repaint_all, area_click, area_box, area_lasso, clear_control_dependency_preview
     use studio_canvas_construction, only: cancel_canvas_construction,construction_click,construction_move,construction_release, &
@@ -42,7 +43,7 @@ module studio_canvas_input
     public :: region_selection_handler, change_shared_selection, picking_shared_controls
 
     integer, parameter :: volume_orbit=-1, domain_pan=-2, domain_interior=4
-    real(dp), parameter :: min_domain_zoom=0.65_dp, max_domain_zoom=24.0_dp, domain_zoom_step=1.16_dp
+    real(dp), parameter :: min_domain_zoom=0.65_dp, max_domain_zoom=24.0_dp
     real(dp), parameter :: orbit_drag_threshold=4.0_dp
     real(dp), parameter :: domain_pitch_limit=1.30_dp
 
@@ -1020,7 +1021,7 @@ contains
             steps=real(delta%y,dp)/40.0_dp
         end if
         if(steps==0.0_dp)return
-        call zoom_domain_view(s,domain_zoom_step**max(-64.0_dp,min(64.0_dp,steps)),event%x(),event%y())
+        call zoom_domain_view(s,s%options%value(opt_zoom)**max(-64.0_dp,min(64.0_dp,steps)),event%x(),event%y())
         call event%accept()
     end subroutine domain_wheel
 

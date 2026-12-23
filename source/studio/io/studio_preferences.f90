@@ -1,4 +1,5 @@
 module studio_preferences
+    use studio_view_options, only: view_options_t,view_fields,option_valid
     use, intrinsic :: iso_c_binding, only: c_int
     use studio_platform_files, only: file_metadata,inspect_path,is_regular_file,create_private_file, &
         current_directory,close_file,restrict_file
@@ -18,6 +19,7 @@ module studio_preferences
 
     type :: workspace_preferences_t
         integer :: entity_kind=2, knot_axis=1, surface_tool=1, viewport_style=viewport_shaded
+        type(view_options_t) :: options
         type(quality_settings_t) :: viewport_quality
         integer :: sample_ids(3)=0
         logical :: save_sample(3)=.false., geometry_edges=.true.
@@ -106,6 +108,12 @@ contains
             saved_style=settings%intValue('viewport-style',2)
             values%viewport_style=merge(viewport_wireframe,viewport_shaded,saved_style==3)
             values%geometry_edges=settings%boolValue('geometry-edges',saved_style/=1.and.saved_style/=4)
+            do i=1,size(view_fields)
+                associate(value=>values%options%value(i))
+                    value=settings%doubleValue('viewport/'//trim(view_fields(i)%key),view_fields(i)%initial)
+                    if(.not.option_valid(i,value))value=view_fields(i)%initial
+                end associate
+            end do
             associate(q=>values%viewport_quality)
                 ! Older files also wrote unused Custom values for every preset.
                 ! Import them only if the user was editing their own settings.
@@ -172,6 +180,9 @@ contains
         call settings%setValue('world-grid',values%world_grid)
         saved_style=merge(2,1,values%geometry_edges)
         if(values%viewport_style==viewport_wireframe)saved_style=3
+        do i=1,size(view_fields)
+            call settings%setValue('viewport/'//trim(view_fields(i)%key),values%options%value(i))
+        end do
         call settings%setValue('viewport-style',saved_style)
         call settings%setValue('geometry-edges',values%geometry_edges)
         associate(q=>values%viewport_quality)
