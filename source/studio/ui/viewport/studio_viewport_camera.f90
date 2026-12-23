@@ -26,7 +26,7 @@ module studio_viewport_camera
     public :: connect_viewport_zoom_quality,viewport_zoom_active,viewport_sample_count,viewport_raster_step
     public :: settle_camera_frame,camera_drag_active
     public :: viewport_thread_count,project_vertices,project_mesh_vertices
-    public :: project_viewport_box,viewport_clip_intersects,viewport_preview_raster,viewport_navigation_active
+    public :: project_viewport_box,viewport_clip_intersects,viewport_quad_intersects,viewport_preview_raster,viewport_navigation_active
 
     real(dp), parameter :: live_yaw_offset=scene_yaw, live_pitch_offset=scene_pitch
     real(dp), parameter :: scene_top=80.0_dp, scene_bottom=38.0_dp, scene_margin=12.0_dp
@@ -1016,6 +1016,23 @@ contains
         margin=8.0_dp+16.0_dp*epsilon(1.0_dp)*max(abs(bounds(:2)),abs(bounds(3:)))
         visible=all(bounds(3:)+margin>=clip(:2)).and.all(bounds(:2)-margin<=clip(3:))
     end function viewport_clip_intersects
+
+    pure logical function viewport_quad_intersects(camera,points,face,clip) result(visible)
+        type(viewport_camera),intent(in) :: camera
+        real(dp),intent(in) :: points(:,:),clip(4)
+        integer,intent(in) :: face(4)
+        real(dp) :: bounds(4)
+
+        if(camera%distance>0)then
+            if(.not.camera_visible(camera,maxval(points(3,face))))then
+                bounds=projected_bounds(camera,points(:,face))
+                visible=all(bounds(3:)>=clip(:2)).and.all(bounds(:2)<=clip(3:))
+                return
+            end if
+        end if
+        visible=maxval(points(1,face))>=clip(1).and.minval(points(1,face))<=clip(3).and. &
+            maxval(points(2,face))>=clip(2).and.minval(points(2,face))<=clip(4)
+    end function viewport_quad_intersects
 
     logical function mesh_drawable(s,id) result(visible)
         type(studio_t), intent(in) :: s

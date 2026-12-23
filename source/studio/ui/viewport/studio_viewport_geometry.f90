@@ -24,7 +24,7 @@ module studio_viewport_geometry
     use studio_state, only: studio_t,dp,mesh_lattice,viewport_wireframe,scene_patch_drawn,studio_mesh_count,viewport_stages_t,viewport_radiance_t
     use studio_workspace_selection, only: mesh_in_selection
     use studio_selection, only: selection_mesh
-    use studio_viewport_camera, only: viewport_camera,project_vertex,viewport_sample_count,viewport_raster_step,viewport_preview_raster, &
+    use studio_viewport_camera, only: viewport_camera,viewport_quad_intersects,project_vertex,viewport_sample_count,viewport_raster_step,viewport_preview_raster, &
         viewport_navigation_active,viewport_thread_count
     use studio_viewport_primitives, only: screen_quad,draw_dot,preview_transform,draw_projected_path
     use studio_viewport_scene, only: projected_patch,corner_sample,edge_total,projected_edge_range,projected_face_axes, &
@@ -187,7 +187,7 @@ contains
         integer :: capacity,used,transparent_count,object,part,side,primitive,counts(3),lower(2),upper(2),pixel_step
         integer :: threads,bands,band,band_height,extent(2),job,first,light_samples
         integer(int64) :: deadline,now,rate
-        logical :: interactive,resume,slice_colors
+        logical :: interactive,resume,slice_colors,near_cut
         logical,allocatable :: complete(:)
         integer,allocatable :: band_order(:),band_start(:),band_faces(:)
         integer :: samples,last_curve,shaded
@@ -272,6 +272,8 @@ contains
         light=viewport_preview_raster(s)
         if(any(objects%kind==2))call index_smooth_joins(s,smooth_edges)
         allocate(batches(6*count(cad_fill.and.objects%kind==3)+count(cad_fill.and.objects%kind==2)+size(parts)))
+        near_cut=.false.
+        if(camera%distance>0)near_cut=any(mesh_bounds%near>camera%distance-camera%near)
         grid_face_count=0
         batch_count=0
         shaded=0
@@ -375,7 +377,10 @@ contains
         first=1
         if(present(pass).and..not.s%display_cache%capturing)then
             call system_clock(now,rate)
-            if(rate>0)deadline=now+max(1_int64,rate/merge(12,5,ray_work))
+            ! Charge the initial projection to this paint. Resumed packets
+            ! already own the projected vertices and get a new time slice.
+            if(.not.allocated(complete))now=pass%started
+            if(rate>0)deadline=now+max(1_int64,rate/merge(12,5,ray_work.or.near_cut))
         end if
         if(shaded>0)then
             ! Keep the vertex colors across packets, but rebind lighting and
@@ -394,7 +399,7 @@ contains
             ! Translucent surfaces shade their vertices before rasterization.
             ! A layer is allocated only after this first stage has finished.
             slice_colors=.false.
-            if(deadline/=0.and.ray_work)slice_colors=pass%layer%isNull()
+            if(deadline/=0)slice_colors=pass%layer%isNull()
             if(slice_colors)then
                 if(.not.allocated(complete))allocate(complete(batch_count),source=batches(:batch_count)%first==0)
                 first=findloc(complete,.false.,dim=1)
@@ -504,9 +509,9 @@ contains
             band_height=min(max(1,rows_per_band*4/max(4,samples)),1+(extent(2)-1)/(2*threads))
             ! Keep a single expensive band short enough to yield even on a
             ! single worker. Band boundaries do not change sample positions.
-            if(ray_work.and.present(pass))then
+            if((ray_work.or.near_cut).and.present(pass))then
                 light_samples=0
-                if(associated(sources))light_samples=sum(sources%items%samples)
+                if(ray_work.and.associated(sources))light_samples=sum(sources%items%samples)
                 band_height=min(band_height,max(1,128/max(16,light_samples)))
             end if
             bands=1+(extent(2)-1)/band_height
@@ -1055,6 +1060,7 @@ contains
             if(any(face_counts<2))return
             associate(bounds=>patch_bounds(face,object_index))
                 if(any(bounds%upper<0.0_dp).or.any(bounds%lower>[width,height]))return
+                if(.not.camera_visible(camera,bounds%near))near_cut=.true.
             end associate
             id=face_material(patch,face)
             first=0
@@ -1315,16 +1321,17 @@ contains
 
         subroutine index_transparent_faces()
             integer :: i,status
-            real(dp) :: points(3,4)
+            real(dp) :: points(3,4),bounds(4)
 
             allocate(transparent_y(2,transparent_count),stat=status)
             if(status/=0)return
             !$omp parallel do default(none) schedule(static) if(transparent_count>=parallel_face_count) num_threads(threads) &
-            !$omp shared(transparent_y,transparent_count,quads,transparent,camera) private(points)
+            !$omp shared(transparent_y,transparent_count,quads,transparent,camera) private(points,bounds)
             do i=1,transparent_count
                 call quad_points(quads(transparent(i)),points)
                 if(camera%distance>0.and..not.camera_visible(camera,maxval(points(3,:))))then
-                    transparent_y(:,i)=[-huge(1.0_dp),huge(1.0_dp)]
+                    bounds=conservative_bounds(camera,points)
+                    transparent_y(:,i)=bounds([2,4])
                 else
                     transparent_y(:,i)=[minval(points(2,:)),maxval(points(2,:))]
                 end if
@@ -1616,22 +1623,16 @@ contains
         integer,intent(in) :: counts(2),canvas(2),side,object
         logical,intent(in) :: selected
         integer :: offsets(4),i,j,base,vertices(4),width
-        real(dp) :: x(4),y(4),right,bottom
+        real(dp) :: clip(4)
 
         width=counts(1)
         offsets=quad_grid_offsets(width)
-        right=real(canvas(1),dp)
-        bottom=real(canvas(2),dp)
+        clip=[0.0_dp,0.0_dp,real(canvas,dp)]
         do j=1,counts(2)-1
             do i=1,width-1
                 base=i+(j-1)*width
                 vertices=base+offsets
-                if(camera%distance==0.or.camera_visible(camera,maxval(points(3,vertices))))then
-                    x=points(1,vertices)
-                    if(maxval(x)<0.0_dp.or.minval(x)>right)cycle
-                    y=points(2,vertices)
-                    if(maxval(y)<0.0_dp.or.minval(y)>bottom)cycle
-                end if
+                if(.not.viewport_quad_intersects(camera,points,vertices,clip))cycle
                 used=used+1
                 quads(used)=screen_quad(vertices,side,object,0.25_dp*sum(points(3,vertices)),selected,0,0)
             end do

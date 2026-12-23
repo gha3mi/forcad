@@ -276,21 +276,51 @@ contains
     pure function projected_bounds(camera,points) result(bounds)
         type(viewport_camera),intent(in) :: camera
         real(dp),intent(in) :: points(:,:)
-        real(dp) :: bounds(4),delta(2)
-        integer :: i
+        real(dp) :: bounds(4),a(3),b(3),delta(2),far,lo(2),hi(2),margin(2)
+        integer :: i,j
+        logical :: visible
 
         bounds=[huge(1.0_dp),huge(1.0_dp),-huge(1.0_dp),-huge(1.0_dp)]
         if(size(points,2)==0)return
         if(camera%distance>0)then
             if(.not.camera_visible(camera,minval(points(3,:))))return
             if(.not.camera_visible(camera,maxval(points(3,:))))then
-                ! Conservative for any bilinear edge crossing the near plane.
-                bounds=[camera%screen,camera%screen]
-                do i=1,size(points,2)
-                    delta=(points(:2,i)-camera%screen)*(max(camera%near,camera%distance-points(3,i))/camera%near)
-                    bounds(:2)=min(bounds(:2),camera%screen+delta)
-                    bounds(3:)=max(bounds(3:),camera%screen+delta)
-                end do
+                ! A clipped quad or box is contained in the clipped convex hull
+                ! of its vertices. Include crossings of diagonals as well as
+                ! edges so a warped bilinear face cannot escape the bounds.
+                if(size(points,2)<=8)then
+                    do i=1,size(points,2)
+                        if(.not.camera_visible(camera,points(3,i)))cycle
+                        a=points(:3,i)
+                        bounds(:2)=min(bounds(:2),a(:2))
+                        bounds(3:)=max(bounds(3:),a(:2))
+                        do j=1,size(points,2)
+                            if(camera_visible(camera,points(3,j)))cycle
+                            b=points(:3,j)
+                            call clip_projected_segment(camera,a,b,visible)
+                            bounds(:2)=min(bounds(:2),b(:2))
+                            bounds(3:)=max(bounds(3:),b(:2))
+                        end do
+                    end do
+                else
+                    ! Bound a whole grid in linear time. Undo perspective,
+                    ! then bound each signed offset at both ends of the visible
+                    ! depth interval. Crossing the near plane does not imply
+                    ! that the grid reaches the screen center.
+                    far=projection_weight(camera,minval(points(3,:)))
+                    lo=huge(1.0_dp)
+                    hi=-huge(1.0_dp)
+                    do i=1,size(points,2)
+                        delta=(points(:2,i)-camera%screen)*projection_weight(camera,points(3,i))
+                        lo=min(lo,delta)
+                        hi=max(hi,delta)
+                    end do
+                    bounds(:2)=camera%screen+lo/merge(camera%near/camera%distance,far,lo<0)
+                    bounds(3:)=camera%screen+hi/merge(camera%near/camera%distance,far,hi>0)
+                end if
+                margin=64*epsilon(1.0_dp)*max(1.0_dp,abs(camera%screen),abs(bounds(:2)),abs(bounds(3:)))
+                bounds(:2)=bounds(:2)-margin
+                bounds(3:)=bounds(3:)+margin
                 return
             end if
         end if

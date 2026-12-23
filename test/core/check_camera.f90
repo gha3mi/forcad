@@ -16,7 +16,7 @@ contains
         type(viewport_camera) :: camera
         real(dp),parameter :: tol=1.0e-10_dp,up(3)=[0,0,1],world(3,3)=reshape([1,0,0,0,1,0,0,0,1],[3,3])
         real(dp) :: eye(3),target(3),point(3),p(3),q(3),a(3),b(3),o(3),ray(3),bounds(4),frac(2),dx(3)
-        real(dp) :: distance,angle,quad(3,4),clipped(3,8),scale
+        real(dp) :: distance,angle,quad(3,4),clipped(3,8),grid(3,12),scale
         integer :: i,n
         logical :: ok,valid
 
@@ -85,6 +85,34 @@ contains
         bounds=projected_bounds(camera,quad)
         ok=ok.and.n==0.and.all(bounds(:2)>bounds(3:))
         call ut%test(ti)%check(name='Clipped polygon stays in conservative bounds and hidden faces disappear', &
+            group='forcad_camera',res=ok,expected=.true.)
+        ti=ti+1
+
+        ! Reaching the near plane does not make an off-axis patch visible.
+        do i=1,4
+            quad(:,i)=project_view(camera,[2.0_dp,-3.0_dp,real(8+2*i,dp)])
+        end do
+        grid=reshape(quad,shape(grid),pad=quad(:,1))
+        bounds=projected_bounds(camera,grid)
+        ok=bounds(1)>camera%screen(1).and.bounds(4)<camera%screen(2)
+        do i=1,5
+            p=project_view(camera,[2.0_dp,-3.0_dp,10.0_dp+0.5_dp*(i-1)])
+            ok=ok.and.all(bounds(:2)<=p(:2)).and.all(p(:2)<=bounds(3:))
+        end do
+        call ut%test(ti)%check(name='A grid crossing the near plane stays on its own side of the optical axis', &
+            group='forcad_camera',res=ok,expected=.true.)
+        ti=ti+1
+
+        ! Clipping just the four edges misses this interior point at u=v=0.707.
+        quad(:,1)=project_view(camera,[3.0_dp,0.0_dp,8.0_dp])
+        quad(:,2)=project_view(camera,[0.0_dp,1.0_dp,8.0_dp])
+        quad(:,3)=project_view(camera,[10.0_dp,0.0_dp,16.0_dp])
+        quad(:,4)=project_view(camera,[0.0_dp,-1.0_dp,8.0_dp])
+        bounds=projected_bounds(camera,quad)
+        p=project_view(camera,[3*0.293_dp**2+10*0.707_dp**2,0.0_dp,8+8*0.707_dp**2])
+        call clip_projected_polygon(camera,quad,clipped,n)
+        ok=p(1)>maxval(clipped(1,:n)).and.p(1)<=bounds(3).and.camera_visible(camera,p(3))
+        call ut%test(ti)%check(name='Near-plane bounds include the interior of a warped native quad', &
             group='forcad_camera',res=ok,expected=.true.)
         ti=ti+1
 

@@ -1696,6 +1696,7 @@ contains
                             lo=min(lo,points(:,k),points(:,k+width))
                             hi=max(hi,points(:,k),points(:,k+width))
                         end do
+                        if(lo(3)>limit)cycle
                         if(hi(3)<=limit)then
                             if(hi(2)<ymin.or.lo(2)>ymax.or.hi(1)<xmin.or.lo(1)>xmax)cycle
                             if(bounds_occluded(self,lo,hi,rows))cycle
@@ -1710,6 +1711,7 @@ contains
                             bounds=projected_bounds(self%camera,quad)
                             lower=bounds(:2)
                             upper=bounds(3:)
+                            if(upper(2)<ymin.or.lower(2)>ymax)cycle
                         else
                             lower(2)=minval(quad(2,:))
                             upper(2)=maxval(quad(2,:))

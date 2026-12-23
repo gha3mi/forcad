@@ -21,7 +21,7 @@ module studio_viewport_mesh
     use studio_mesh, only: studio_mesh_part
     use studio_multipatch_collection, only: multipatch_contains
     use studio_viewport_camera, only: viewport_camera, prepare_camera, workspace_view_hit, mesh_drawable, mesh_volume_limits, &
-        rotate_for_view,project_vertex,project_mesh_vertices,project_viewport_box,viewport_clip_intersects,viewport_thread_count
+        rotate_for_view,project_vertex,project_mesh_vertices,project_viewport_box,viewport_clip_intersects,viewport_quad_intersects,viewport_thread_count
     use studio_viewport_primitives, only: screen_quad, project_points, draw_dot, paint_tensor_lines, volume_face_front, &
         nearest_curve_parameter, preview_transform,draw_projected_path
     use studio_mesh_section, only: mesh_section_face, build_mesh_section, mesh_boundary_cells, mesh_hex_faces,projected_front
@@ -1138,7 +1138,7 @@ contains
                             if(camera%distance>0)direction=eye-mesh%parts(part%part)%points(buffer%nodes(vertices(1)),:)
                             if(dot_product(face%normal,direction)<=0)cycle
                             if(clip_faces)then
-                                if(.not.mesh_quad_on_screen(camera,points,vertices,clip))cycle
+                                if(.not.viewport_quad_intersects(camera,points,vertices,clip))cycle
                             end if
                             used=used+1
                             quads(used)=screen_quad(vertices,face%side,0,0.25_dp*sum(points(3,vertices)),selected,part_index,face%cell)
@@ -1153,7 +1153,7 @@ contains
                     do cell=1,size(cells,1)
                         vertices=cells(cell,mesh_quad_nodes)
                         if(clip_faces)then
-                            if(.not.mesh_quad_on_screen(camera,points,vertices,clip))cycle
+                            if(.not.viewport_quad_intersects(camera,points,vertices,clip))cycle
                         end if
                         used=used+1
                         quads(used)=screen_quad(vertices,0,0,0.25_dp*sum(points(3,vertices)),selected,part_index,cell)
@@ -1167,7 +1167,7 @@ contains
                                 if(.not.mesh_boundary_face(camera,points,part%counts,cells(cell,:),side, &
                                     part%lower,part%upper,vertices))cycle
                                 if(clip_faces)then
-                                    if(.not.mesh_quad_on_screen(camera,points,vertices,clip))cycle
+                                    if(.not.viewport_quad_intersects(camera,points,vertices,clip))cycle
                                 end if
                                 used=used+1
                                 quads(used)=screen_quad(vertices,side,0,0.25_dp*sum(points(3,vertices)), &
@@ -1181,21 +1181,6 @@ contains
             end associate
         end associate
     end subroutine add_mesh_faces
-
-    pure logical function mesh_quad_on_screen(camera,points,face,clip) result(visible)
-        type(viewport_camera),intent(in) :: camera
-        real(dp),intent(in) :: points(:,:),clip(4)
-        integer,intent(in) :: face(4)
-
-        if(camera%distance>0)then
-            if(.not.camera_visible(camera,maxval(points(3,face))))then
-                visible=camera_visible(camera,minval(points(3,face)))
-                return
-            end if
-        end if
-        visible=maxval(points(1,face))>=clip(1).and.minval(points(1,face))<=clip(3).and. &
-            maxval(points(2,face))>=clip(2).and.minval(points(2,face))<=clip(4)
-    end function mesh_quad_on_screen
 
     function mesh_face_color(camera,points,vertices,scale,selected,picked,opacity,source_rgb,options) result(color)
         type(view_options_t),intent(in) :: options

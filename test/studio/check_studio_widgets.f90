@@ -4717,9 +4717,13 @@ contains
     end subroutine check_mapped_opacity
 
     subroutine check_sample_bounds(ut,ti)
+        use studio_viewport_camera,only: viewport_quad_intersects
+        use forcad_camera,only: project_view
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
         type(viewport_depth_t) :: buffer
+        type(viewport_camera) :: camera
+        real(c_double),parameter :: clip(4)=[0,0,320,240]
         real(c_double) :: quad(3,4),offset,x,y
         integer :: samples,step,i
         logical :: ok
@@ -4746,6 +4750,22 @@ contains
             end do
         end do
         call ut%test(ti)%check(name='Subpixel faces retain sample boundaries on shifted and scaled raster grids', &
+            group='studio_widgets',res=ok,expected=.true.)
+        ti=ti+1
+
+        camera%screen=[160,120]
+        camera%distance=10
+        camera%near=2
+        do i=1,2
+            x=merge(240,10,i==1)
+            quad(:,1)=project_view(camera,[x,-5.0_c_double,0.0_c_double])
+            quad(:,2)=project_view(camera,[x, 5.0_c_double,0.0_c_double])
+            quad(:,3)=project_view(camera,[x, 5.0_c_double,12.0_c_double])
+            quad(:,4)=project_view(camera,[x,-5.0_c_double,12.0_c_double])
+            if(i==1)ok=.not.viewport_quad_intersects(camera,quad,[1,2,3,4],clip)
+            if(i==2)ok=ok.and.viewport_quad_intersects(camera,quad,[1,2,3,4],clip)
+        end do
+        call ut%test(ti)%check(name='Near clipping rejects offscreen mesh and CAD faces but keeps visible crossings', &
             group='studio_widgets',res=ok,expected=.true.)
         ti=ti+1
     end subroutine check_sample_bounds
