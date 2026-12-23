@@ -2,15 +2,20 @@
 
 ### ForCAD Studio
 
-- Link dimensions with formulas such as `Height = 2 * Width`. Edit them under **Model → Design → Parameters** or double-click a feature in the Scene tree.
-- Update dependent features together and undo the change in one step.
+- Link dimensions with formulas such as `Height = 2 * Width`. Edit driving values under **Model → Design → Parameters** or double-click a feature in the Scene tree. One Undo restores the whole edit.
+- Drive patterns, mesh sizing and material settings from project parameters. Export linked designs as Fortran programs with editable formulas.
 - Choose manual, automatic or deferred mesh updates under **Mesh → Updates**. Outdated cells stay hidden until rebuilt.
-- Export linked designs as Fortran programs with editable formulas.
 - Edit geometry in compact bars below the ribbon. Controls adapt to narrow windows.
+
+### Viewport and rendering
+
+- Toggle **Geometry**, **Meshes** and **Render** independently. Adjust sampling directly or use **Auto FPS** to reduce detail while navigating and restore it at rest.
+- Share materials across patches and faces. Set metallic and roughness values, import images or define procedural textures.
+- Set up a perspective camera, lights, cast shadows and sky lighting. Trace reflections, transmission and indirect light, then save a PNG or HDR image.
 
 ### AI Assistant
 
-- Create linked dimensions, inspect dependencies and change driving values without replacing formulas.
+- Inspect dependencies and change driving values without replacing formulas. Adjust materials, textures, lighting and camera settings.
 - Get the same error details and suggested fixes as Studio. Stale approvals cannot overwrite newer edits.
 
 ### Fortran library
@@ -19,15 +24,17 @@
 - Constrain planar and 3D sketches in working frames. Run design sweeps and compute sensitivities.
 - Move interior knots with `modify_knots`. Combine degree elevation and span subdivision with `refine`.
 - Check joins with `check_connection` and synchronize cell counts with `resolve_mesh_cells`.
+- Project, pick and render native quads with the same camera. Read and write Radiance HDR images.
 
 ### Performance and fixes
 
-- Speed up NURBS sampling, lattice deformation and pattern placement.
+- Speed up NURBS sampling, lattice deformation, pattern placement and navigation in dense scenes.
+- Keep Studio responsive when the camera moves through geometry. Skip offscreen faces and let Qt handle input during long redraws.
 - Keep geometry, meshes and Undo history intact after rejected or unchanged edits.
 
 ### Compatibility
 
-- Studio saves `.fcad` version 2. Version 1 projects open with independent patches. Use **Save as** to preserve the original.
+- Studio opens `.fcad` formats 1–19 and saves the oldest format that preserves the project. Format 1 opens as independent patches. Use **Save as** to keep the original file.
 - ForCAD now uses ForDebug v0.3.0. If you check error numbers, see the [diagnostic code changes](https://gha3mi.github.io/forcad/page/reference/api.html#updating-code-that-used-earlier-diagnostics).
 - Pixi now accepts newer LFortran versions on Linux, macOS and Windows.
 
