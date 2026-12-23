@@ -1,6 +1,10 @@
 module studio_viewport_mesh
     use forcad_camera, only: camera_visible,clip_projected_polygon
-    use forcad_utils, only: mesh_quad_nodes=>quad_perimeter
+    use forcad_utils, only: mesh_quad_nodes=>quad_perimeter,frame_cross
+    use, intrinsic :: iso_fortran_env,only: int64
+    use studio_display_cache,only: projected_mesh_part,mesh_display_buffer,mesh_display_part,exterior_quad
+    use studio_system_memory,only: operation_memory_budget
+    use studio_viewport_camera,only: viewport_preview_raster
     use forcad_raster, only: projected_face_hit,projected_face_light
     use forcad, only: coordinate_frame
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
@@ -24,7 +28,7 @@ module studio_viewport_mesh
     private
 
     public :: projected_mesh_part, project_visible_meshes, mesh_replaces_patch_fill, paint_mesh_layer_guides
-    public :: mesh_section_position
+    public :: mesh_section_position,prepare_mesh_display
     public :: paint_mesh_sizing_handles,press_mesh_sizing_handle
 
     type :: sizing_handle
@@ -39,13 +43,6 @@ module studio_viewport_mesh
     public :: paint_mesh_details, pick_mesh_cell, add_mesh_faces, mesh_face_color, mesh_section_face, mesh_section_color
 
     real(dp), parameter :: mesh_line_pick_radius=7.0_dp, straight_grid_tolerance=1.0e-8_dp, straight_preview_tolerance=0.6_dp
-
-    type :: projected_mesh_part
-        real(dp), allocatable :: points(:,:)
-        type(mesh_section_face), allocatable :: section_faces(:)
-        integer :: mesh, part, counts(3), lower(3), upper(3), source_rgb(3)=-1
-        logical :: overlay=.false.
-    end type projected_mesh_part
 
 contains
 
@@ -197,12 +194,138 @@ contains
         end do
     end function
 
-    subroutine project_visible_meshes(s,camera,moving,parts,clip)
+    subroutine prepare_mesh_display(s)
+        type(studio_t),intent(inout) :: s
+        type(mesh_display_buffer),allocatable :: resized(:)
+        integer :: i,j,n
+        integer(int64) :: budget
+        logical :: exterior
+
+        n=studio_mesh_count(s)
+        exterior=s%mesh_shaded.and.s%mesh_view==mesh_exterior.and.s%section%mode==0.and. &
+            s%viewport_style/=viewport_wireframe.and..not.viewport_preview_raster(s)
+        budget=-1
+        associate(cache=>s%display_cache)
+            if(cache%mesh_document/=s%document%document_revision.or.n==0)then
+                if(allocated(cache%meshes))deallocate(cache%meshes)
+                cache%mesh_document=s%document%document_revision
+                cache%mesh_bytes=0
+            end if
+            if(n==0.or..not.s%display%meshes)return
+            if(.not.allocated(cache%meshes))allocate(cache%meshes(n))
+            if(size(cache%meshes)/=n)then
+                allocate(resized(n))
+                do i=1,min(n,size(cache%meshes))
+                    resized(i)%revision=cache%meshes(i)%revision
+                    resized(i)%bytes=cache%meshes(i)%bytes
+                    call move_alloc(cache%meshes(i)%parts,resized(i)%parts)
+                end do
+                call move_alloc(resized,cache%meshes)
+            end if
+            cache%mesh_bytes=0
+            do i=1,n
+                associate(mesh=>s%document%meshes(i),buffer=>cache%meshes(i))
+                    if(buffer%revision/=mesh%content_revision)buffer=mesh_display_buffer()
+                    if(.not.mesh_drawable(s,i))cycle
+                    if(.not.allocated(buffer%parts))then
+                        allocate(buffer%parts(size(mesh%parts)))
+                        buffer%revision=mesh%content_revision
+                        do j=1,size(mesh%parts)
+                            call mesh_bounds(mesh%parts(j),buffer%parts(j)%lower,buffer%parts(j)%upper)
+                        end do
+                    end if
+                    if(.not.exterior.or.mesh%kind/=3.or.buffer%bytes/=0)cycle
+                    if(budget<0)budget=operation_memory_budget()
+                    do j=1,size(mesh%parts)
+                        call build_exterior(mesh%parts(j),buffer%parts(j),budget,buffer%bytes)
+                    end do
+                end associate
+            end do
+            cache%mesh_bytes=sum(cache%meshes%bytes)
+        end associate
+    end subroutine
+
+    subroutine build_exterior(piece,buffer,budget,bytes)
+        type(studio_mesh_part),intent(in) :: piece
+        type(mesh_display_part),intent(inout) :: buffer
+        integer(int64),intent(inout) :: budget,bytes
+        type(exterior_quad) :: quad
+        integer(int64) :: required,faces
+        integer :: n(3),span(3),side,base,step(2),extent(2),i,j,k,id,cell,inside,nodes(4),status,vertices
+        real(dp) :: normal(3),origin(3),orientation
+
+        n=piece%samples
+        if(any(n<3).or.size(piece%points,2)/=3)return
+        span=n-1
+        vertices=size(piece%points,1)-product(n-2)
+        faces=2_int64*(int(span(1),int64)*span(2)+int(span(3),int64)*sum(span(:2)))
+        required=faces*(storage_size(quad)/8)+ &
+            int(vertices,int64)*(storage_size(0)/8)
+        if(required>budget.or.vertices<=0.or.faces>huge(1))return
+        allocate(buffer%nodes(vertices),stat=status)
+        if(status/=0)return
+        allocate(buffer%faces(faces),stat=status)
+        if(status/=0)then
+            deallocate(buffer%nodes)
+            return
+        end if
+        ! Increasing tensor order preserves shared-edge blending at coincident pixels.
+        id=0
+        do k=0,span(3)
+            do j=0,span(2)
+                step(1)=merge(1,span(1),k==0.or.k==span(3).or.j==0.or.j==span(2))
+                do i=0,span(1),step(1)
+                    id=id+1
+                    buffer%nodes(id)=1+i+n(1)*(j+n(2)*k)
+                end do
+            end do
+        end do
+        id=0
+        do side=1,6
+            call mesh_boundary_cells(n,[0,0,0],span,side,base,step,extent)
+            do j=0,extent(2)-1
+                do i=0,extent(1)-1
+                    cell=base+i*step(1)+j*step(2)
+                    nodes=piece%cells(cell,mesh_hex_faces(:,side))
+                    inside=piece%cells(cell,merge(8,1,mod(side,2)==1))
+                    origin=piece%points(nodes(1),:)
+                    normal=frame_cross(piece%points(nodes(2),:)-origin,piece%points(nodes(4),:)-origin)
+                    orientation=dot_product(normal,piece%points(inside,:)-origin)
+                    if(orientation>0)normal=-normal
+                    if(orientation==0)normal=0
+                    id=id+1
+                    buffer%faces(id)=exterior_quad(shell_index(nodes,n(1),n(2),n(3)),cell,side,normal)
+                end do
+            end do
+        end do
+        bytes=bytes+required
+        budget=budget-required
+    end subroutine
+
+    pure elemental integer function shell_index(node,nx,ny,nz) result(index)
+        integer,intent(in) :: node,nx,ny,nz
+        integer :: plane,row,column,skipped
+
+        ! Subtract complete interior planes, then the omitted nodes in this plane.
+        plane=(node-1)/(nx*ny)
+        row=mod((node-1)/nx,ny)
+        column=mod(node-1,nx)
+        skipped=max(0,plane-1)*(nx-2)*(ny-2)
+        if(plane>0.and.plane<nz-1)then
+            skipped=skipped+max(0,row-1)*(nx-2)
+            if(row>0.and.row<ny-1.and.column==nx-1)skipped=skipped+nx-2
+        end if
+        index=node-skipped
+    end function
+
+    subroutine project_visible_meshes(s,camera,moving,parts,clip,display)
         type(studio_t), intent(in) :: s
         type(viewport_camera), intent(in) :: camera
         logical, intent(in) :: moving
         type(projected_mesh_part), allocatable, intent(out) :: parts(:)
         real(dp), intent(in), optional :: clip(4)
+        logical,optional,intent(in) :: display
+        logical :: cached,exterior
         integer :: id,used,part_count,section_axis,i,part,counts(3),lower(3),upper(3),point,dimensions,y_column
         logical,allocatable :: visible(:)
         integer,allocatable :: targets(:,:)
@@ -229,6 +352,10 @@ contains
                 section_front=section_normal(3)>0.0_dp
             end if
         end if
+        cached=.false.
+        if(present(display))cached=display.and.allocated(s%display_cache%meshes)
+        exterior=cached.and.section_axis==0.and.s%mesh_view==mesh_exterior.and.s%mesh_shaded.and. &
+            s%viewport_style/=viewport_wireframe.and..not.viewport_preview_raster(s)
         part_count=0
         allocate(visible(studio_mesh_count(s)))
         do id=1,studio_mesh_count(s)
@@ -243,11 +370,17 @@ contains
         if(s%selected_mesh>0)call collect_parts(s%selected_mesh)
         if(present(clip).and..not.moving)then
             !$omp parallel do default(none) schedule(static) if(used>=256) num_threads(viewport_thread_count(used,64)) &
-            !$omp shared(s,camera,clip,targets,used) private(id,part)
+            !$omp shared(s,camera,clip,targets,used,cached) private(id,part)
             do i=1,used
                 id=targets(1,i)
                 part=targets(2,i)
-                if(.not.mesh_part_intersects(camera,s%document%meshes(id)%parts(part),clip))targets(1,i)=0
+                if(cached)then
+                    associate(box=>s%display_cache%meshes(id)%parts(part))
+                        if(.not.viewport_clip_intersects(project_viewport_box(camera,box%lower,box%upper),clip))targets(1,i)=0
+                    end associate
+                else if(.not.mesh_part_intersects(camera,s%document%meshes(id)%parts(part),clip))then
+                    targets(1,i)=0
+                end if
             end do
             !$omp end parallel do
             part_count=used
@@ -260,7 +393,7 @@ contains
         end if
         allocate(parts(used))
         !$omp parallel do default(none) schedule(static) if(used>=256) num_threads(viewport_thread_count(used,64)) &
-        !$omp shared(s,frame,camera,moving,used,targets,parts,section_axis,section_coordinate,section_front) &
+        !$omp shared(s,frame,camera,moving,used,targets,parts,section_axis,section_coordinate,section_front,exterior) &
         !$omp private(id,part,counts,lower,upper,world,transform,dimensions,y_column,point,position)
         do i=1,used
             id=targets(1,i)
@@ -291,6 +424,19 @@ contains
                 else
                     dimensions=size(piece%points,2)
                     y_column=min(dimensions,2)
+                    if(exterior.and..not.transform.and.mesh%kind==3)then
+                        associate(buffer=>s%display_cache%meshes(id)%parts(part))
+                            if(allocated(buffer%nodes))then
+                                projected%exterior=.true.
+                                allocate(projected%points(3,size(buffer%nodes)))
+                                do point=1,size(buffer%nodes)
+                                    position=real(piece%points(buffer%nodes(point),:),dp)
+                                    projected%points(:,point)=project_vertex(camera,position)
+                                end do
+                                cycle
+                            end if
+                        end associate
+                    end if
                     allocate(projected%points(3,size(piece%points,1)))
                     if(dimensions==3.and..not.transform)then
                         call project_mesh_vertices(camera,piece%points,projected%points)
@@ -328,16 +474,23 @@ contains
         type(studio_mesh_part), intent(in) :: part
         real(dp), intent(in) :: clip(4)
         real(dp) :: lower(3),upper(3)
+        call mesh_bounds(part,lower,upper)
+        intersects=viewport_clip_intersects(project_viewport_box(camera,lower,upper),clip)
+    end function mesh_part_intersects
+
+    subroutine mesh_bounds(part,lower,upper)
+        type(studio_mesh_part),intent(in) :: part
+        real(dp),intent(out) :: lower(3),upper(3)
         integer :: axis,n
 
-        lower=0.0_dp; upper=0.0_dp
+        lower=0.0_dp
+        upper=0.0_dp
         n=size(part%points,2)
         do axis=1,n
             lower(axis)=minval(part%points(:,axis))
             upper(axis)=maxval(part%points(:,axis))
         end do
-        intersects=viewport_clip_intersects(project_viewport_box(camera,lower,upper),clip)
-    end function mesh_part_intersects
+    end subroutine
 
     subroutine mesh_section_position(s,frame,axis,coordinate)
         type(coordinate_frame),intent(out) :: frame
@@ -947,7 +1100,7 @@ contains
         integer :: side,cell,vertices(4),i,j,base,step(2),extent(2)
         integer :: jump(3)
         real(dp),intent(in),optional :: bounds(4)
-        real(dp) :: clip(4)
+        real(dp) :: clip(4),eye(3),direction(3)
         logical :: clip_faces
 
         if(allocated(part%section_faces))return
@@ -957,6 +1110,25 @@ contains
                 clip_faces=any(bounds(:2)<clip(:2)).or.any(bounds(3:)>clip(3:))
             else
                 clip_faces=any(minval(points(:2,:),dim=2)<clip(:2)).or.any(maxval(points(:2,:),dim=2)>clip(3:))
+            end if
+            if(part%exterior)then
+                direction=camera%basis(3,:)
+                eye=camera%center+camera%distance*direction
+                associate(buffer=>s%display_cache%meshes(part%mesh)%parts(part%part))
+                    do i=1,size(buffer%faces)
+                        associate(face=>buffer%faces(i))
+                            vertices=face%vertices
+                            if(camera%distance>0)direction=eye-mesh%parts(part%part)%points(buffer%nodes(vertices(1)),:)
+                            if(dot_product(face%normal,direction)<=0)cycle
+                            if(clip_faces)then
+                                if(.not.mesh_quad_on_screen(camera,points,vertices,clip))cycle
+                            end if
+                            used=used+1
+                            quads(used)=screen_quad(vertices,face%side,0,0.25_dp*sum(points(3,vertices)),selected,part_index,face%cell)
+                        end associate
+                    end do
+                end associate
+                return
             end if
             if(preview.and.mesh%kind>=2)then
                 jump=mesh_overview_stride(part,spacing)

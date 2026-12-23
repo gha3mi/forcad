@@ -9,6 +9,8 @@ module studio_display_cache
     use forcad_lights, only: prepared_lights,light_source
     use forcad_visibility, only: visibility_index,visibility_quad
     use studio_selection, only: selection_set_t
+    use studio_materials,only: studio_material
+    use studio_mesh_section,only: mesh_section_face
     implicit none(type,external)
     private
 
@@ -110,19 +112,73 @@ module studio_display_cache
         real(c_double),allocatable :: rgb(:,:)
     end type
 
+    type,public :: projected_patch
+        real(c_double), allocatable :: points(:,:)
+        type(display_grid) :: boundary(6)
+        integer :: boundary_counts(3)=1,source_counts(3)=1
+        integer :: kind, variant, counts(3)
+        type(studio_material) :: material
+        type(studio_material),allocatable :: faces(:)
+        logical :: opaque=.true.,diagnostic=.false.,moving=.false.
+        integer :: feature,feature_number
+        integer :: selected_features(3)=0
+        logical :: selected, selection_marked, group_member, is_point
+    end type projected_patch
+
+    type,public :: projected_mesh_part
+        real(c_double), allocatable :: points(:,:)
+        type(mesh_section_face), allocatable :: section_faces(:)
+        integer :: mesh, part, counts(3), lower(3), upper(3), source_rgb(3)=-1
+        logical :: overlay=.false.,exterior=.false.
+    end type projected_mesh_part
+
     ! Only owned data survives a yield to Qt. In particular,
     ! no borrowed texture, grid, painter or document pointer survives a paint.
     type,public :: viewport_pass
         type(QImage) :: layer
         logical,allocatable :: done(:)
         type(vertex_colors),allocatable :: colors(:)
+        type(projected_patch),allocatable :: objects(:)
+        type(projected_mesh_part),allocatable :: meshes(:)
+        logical,allocatable :: coverage(:,:),selected(:,:)
+        integer(int64) :: patch_points=0
         integer(int64) :: started=0,work(6)=0,ticks(4)=0,revisions(3)=0
         logical :: preview=.false.
         integer :: origin(2)=0,step=0,rows=0
         logical :: unsupported=.false.
     end type
 
+    ! Camera-independent data. Boundary faces retain the original cell and side.
+    type,public :: exterior_quad
+        integer :: vertices(4),cell,side
+        real(c_double) :: normal(3)
+    end type
+
+    type,public :: mesh_display_part
+        real(c_double) :: lower(3)=0,upper(3)=0
+        integer,allocatable :: nodes(:)
+        type(exterior_quad),allocatable :: faces(:)
+    end type
+
+    type,public :: mesh_display_buffer
+        integer(int64) :: revision=-1,bytes=0
+        type(mesh_display_part),allocatable :: parts(:)
+    end type
+
+    type,public :: display_cluster
+        real(c_double) :: lower(3),upper(3)
+        logical :: bounded=.false.
+    end type
+
+    integer,parameter,public :: cluster_width=32
+    type,public :: display_index
+        type(display_cluster),allocatable :: groups(:)
+    end type
+
     type :: viewport_display_cache
+        type(mesh_display_buffer),allocatable :: meshes(:)
+        type(display_index) :: catalog(3)
+        integer(int64) :: catalog_key(2)=-1,mesh_document=-1,mesh_bytes=0
         type(viewport_pass),allocatable :: pass
         logical :: capturing=.false.
         type(viewport_light_cache),allocatable :: lights

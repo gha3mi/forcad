@@ -74,6 +74,7 @@ module forcad_test_studio_widgets
         cancel_lattice_drag
     use studio_selection, only: selection_patch, selection_control, selection_target_t, selection_replace, selection_add, &
         pick_edge, pick_face
+    use studio_canvas_input,only: clear_viewport_hover
     use studio_canvas_controls, only: display_control_fields
     use studio_knot_interaction, only: domain_knot_anchor
     use,intrinsic :: iso_fortran_env, only: int64
@@ -2894,6 +2895,14 @@ contains
             call w%probe_u%setValue(0.625_rk)
             call check('Moving the probe updates the overlay without invalidating the shaded frame', &
                 abs(w%u-0.625_rk)<tol.and..not.w%surface%boolProperty('studioSceneNeedsPaint'))
+            w%canvas_gesture%viewport_shared_hover=1
+            call clear_viewport_hover(w)
+            call check('Clearing a shared control hover preserves the shaded frame', &
+                w%canvas_gesture%viewport_shared_hover==0.and..not.w%surface%boolProperty('studioSceneNeedsPaint'))
+            w%canvas_gesture%viewport_hover=[3,box,1,1]
+            call clear_viewport_hover(w)
+            call check('Clearing a depth-tested hover still restores its surface',w%surface%boolProperty('studioSceneNeedsPaint'))
+            call QApplication_processEvents()
             ok=.not.w%inspector%derivative_label%isVisible().and.index(w%probe_label%text(),'Patch')==0
             call w%inspector%derivative_toggle%click()
             call check('Probe shows the point once and expands to all volume derivatives on demand',ok.and. &
@@ -4681,6 +4690,7 @@ contains
     end subroutine check_panel_scroll
 
     subroutine check_refinement_batches(ut, ti)
+        use studio_viewport_scene,only: prepare_display_index,project_scene,projected_patch
         type(unit_tests), intent(inout) :: ut
         integer, intent(inout) :: ti
         ! Cover multiple assessment ranges as well as asynchronous sampling batches.
@@ -4693,6 +4703,8 @@ contains
         integer :: i, kind, last, hidden, resolutions(3,n), rank, side
         integer(int64) :: started, now, rate, bytes
         logical :: complete, replaced
+        type(viewport_camera) :: camera
+        type(projected_patch),allocatable :: indexed(:),reference(:)
 
         call initialize_state(studio)
         call curve%set(knot=[0,0,0,1,1,1]*1.0_rk, Xc=reshape([0,1,2,0,2,0]*1.0_rk,[3,2]), degree=2)
@@ -4755,6 +4767,15 @@ contains
         end do
         call ut%test(ti)%check(name="Viewport memory counts only installed refinement grids", &
             group="studio_widgets",res=bytes>0.and.studio%display_cache%grid_bytes==bytes,expected=.true.)
+        ti=ti+1
+        call prepare_display_index(studio)
+        if(.not.prepare_camera(studio,camera))error stop 'Curve display camera'
+        call project_scene(studio,camera,reference,clip=[0,0,640,480]*1.0_rk,display=.true.)
+        call project_scene(studio,camera,indexed,clip=[0,0,640,480]*1.0_rk,display=.true.,indexed=.true.)
+        complete=size(indexed)==size(reference).and.size(reference)>0
+        if(complete)complete=all(indexed%variant==reference%variant)
+        call ut%test(ti)%check(name='Display groups preserve visible patch order across a partial last group', &
+            group='studio_widgets',res=complete,expected=.true.)
         ti=ti+1
         call finish_display_refinement(studio)
         call studio%window%delete()
@@ -5129,6 +5150,8 @@ contains
     end subroutine check_construction_inputs
 
     subroutine check_tilted_mesh_cut(ut,ti,directory)
+        use studio_viewport_mesh,only: prepare_mesh_display,project_visible_meshes,projected_mesh_part
+        use studio_state,only: mesh_exterior,mesh_lattice
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
         character(*),intent(in) :: directory
@@ -5143,6 +5166,8 @@ contains
         type(QImage) :: image
         type(QPainter) :: painter
         type(QColor) :: fill(3),edge(3)
+        type(projected_mesh_part),allocatable :: parts(:)
+        type(viewport_camera) :: camera
         real(rk) :: u,v
         integer :: mode
         call initialize_state(state)
@@ -5191,6 +5216,36 @@ contains
         ok=ok.and.kind==3.and.copy==id
         call ut%test(ti)%check(name='An orbited local XZ view picks the original patch and exact hex',group='studio_widgets',res=ok,expected=.true.)
         ti=ti+1
+        state%viewport_quality=quality_presentation
+        state%mesh_view=mesh_exterior
+        state%mesh_shaded=.true.
+        call prepare_mesh_display(state)
+        if(.not.prepare_camera(state,camera))error stop 'Tilted mesh camera'
+        call project_visible_meshes(state,camera,.false.,parts,display=.true.)
+        ok=size(parts)==1
+        if(ok)ok=parts(1)%exterior.and.size(parts(1)%points,2)==26
+        call pick_mesh_cell(state,x,y,mesh,part,cell,face)
+        call ut%test(ti)%check(name='Exterior skips the interior vertex and retains the tilted hex pick', &
+            group='studio_widgets',res=ok.and.mesh==published%id.and.cell==1.and.face>0,expected=.true.)
+        ti=ti+1
+        state%mesh_view=mesh_lattice
+        call project_visible_meshes(state,camera,.false.,parts,display=.true.)
+        ok=.not.parts(1)%exterior.and.size(parts(1)%points,2)==27
+        state%mesh_view=mesh_exterior
+        state%section%mode=3
+        call project_visible_meshes(state,camera,.false.,parts,display=.true.)
+        call ut%test(ti)%check(name='Sections and full lattice bypass compact exterior nodes', &
+            group='studio_widgets',res=ok.and..not.parts(1)%exterior.and.allocated(parts(1)%section_faces),expected=.true.)
+        ti=ti+1
+        state%section%mode=0
+        associate(piece=>state%document%meshes(published%id))
+            piece%content_revision=piece%content_revision+1
+            call prepare_mesh_display(state)
+            ok=state%display_cache%meshes(published%id)%revision==piece%content_revision
+        end associate
+        call ut%test(ti)%check(name='Mesh content changes replace the cached exterior', &
+            group='studio_widgets',res=ok.and.state%display_cache%mesh_bytes>0,expected=.true.)
+        ti=ti+1
         ! Compare a cell interior and its shared edge in all three views.
         call live_viewport_point(state,f%point_to_world([1.0_rk,0.0_rk,0.5_rk]),u,v)
         image=QImage(800,600)
@@ -5199,7 +5254,7 @@ contains
             state%display%meshes=btest(mode,1)
             call image%fill(QColor(0,0,0))
             painter=QPainter(image)
-            call paint_live_viewport(painter,state,800.0_rk,600.0_rk)
+            call paint_live_viewport(painter,state,800.0_rk,600.0_rk,indexed=.true.)
             call painter%end()
             fill(mode)=image%pixelColor(floor(x),floor(y))
             edge(mode)=image%pixelColor(floor(u),floor(v))

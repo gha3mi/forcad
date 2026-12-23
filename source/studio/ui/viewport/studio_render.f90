@@ -1,5 +1,7 @@
 module studio_render
     use studio_edit_history,only: document_undo_stamp
+    use studio_viewport_mesh,only: prepare_mesh_display
+    use studio_viewport_scene,only: prepare_display_index
     use studio_signals, only: connect_notification
     use, intrinsic :: iso_fortran_env, only: int64
     use studio_viewport_deformation, only: paint_lattice
@@ -198,6 +200,8 @@ contains
             end if
             s%display_cache%redraw_requested=.false.
             call system_clock(started,rate)
+            call prepare_mesh_display(s)
+            call prepare_display_index(s)
             if(allocated(s%frame_stages))call move_alloc(s%frame_stages,stages)
             call move_alloc(s%display_cache%pass,pass)
             if(.not.allocated(pass).and..not.s%display_cache%capturing.and..not.s%display_cache%timer%isNull())then
@@ -236,7 +240,7 @@ contains
                     sky_failed=lights%sky_failed
                 end if
                 call paint_live_viewport(frame_painter,s,w,h,frame_camera=camera,paths=paths, &
-                    workload=workload,stages=stages,radiance=radiance,lights=lights,pass=pass)
+                    workload=workload,stages=stages,radiance=radiance,lights=lights,pass=pass,indexed=.true.)
                 call frame_painter%end()
                 call s%surface%setProperty('studioSceneNeedsPaint',0)
                 if(allocated(pass))then
@@ -304,7 +308,7 @@ contains
                     call canvas%delete()
                 end if
                 call backdrop(painter,w,h,viewport=.true.)
-                call paint_live_viewport(painter,s,w,h,paths=paths,workload=workload,stages=stages)
+                call paint_live_viewport(painter,s,w,h,paths=paths,workload=workload,stages=stages,indexed=.true.)
                 call s%viewport_frame%delete()
             end if
             call move_alloc(paths,s%interface_paths)
@@ -346,7 +350,7 @@ contains
                 fps=nint(real(s%frames_drawn-1,dp)*rate/(s%last_frame-s%first_frame))
             end if
             s%frames_drawn=0
-            bytes=s%display_cache%grid_bytes+s%display_cache%ray_bytes
+            bytes=s%display_cache%grid_bytes+s%display_cache%ray_bytes+s%display_cache%mesh_bytes
             if(allocated(s%display_cache%lights))then
                 associate(cache=>s%display_cache%lights)
                     if(allocated(cache%environment))bytes=bytes+cache%environment%bytes()

@@ -13,13 +13,13 @@ module studio_display_refinement
     use studio_system_memory, only: operation_memory_budget
     use studio_single_patch, only: copy_single_patch_geometry,single_patch_revision
     use studio_forcad, only: rk,sample_display_grid
-    use studio_viewport_camera, only: viewport_thread_count,viewport_camera,prepare_camera,viewport_zoom_active,viewport_box_visible
+    use studio_viewport_camera, only: viewport_thread_count,viewport_camera,prepare_camera,viewport_zoom_active,project_viewport_box,viewport_clip_intersects
     use forcad_camera, only: projection_weight
     use studio_viewport_mesh, only: mesh_covered_patches,mesh_exposes_interior
     implicit none(type,external)
     private
 
-    public :: schedule_visibility,prepare_viewport_capture
+    public :: schedule_visibility,prepare_viewport_capture,reuse_samples
     public :: connect_display_refinement,request_display_refinement,finish_display_refinement
     public :: display_refinement_pending,display_grid_current,watch_panel_scroll,refined_frame_ready
 
@@ -400,7 +400,8 @@ contains
                 associate(patch=>s%document%scene%catalog(rank)%entries(id)%patch,entry=>cache%ranks(rank)%entries(id))
                     if(rank==1.and.patch%degree(1)<2.and.patch%control_counts(1)<=2)cycle
                     if(any(patch%sample_counts(:rank)<2))cycle
-                    if(.not.viewport_box_visible(camera,patch%controls,cache%view%clip))cycle
+                    if(.not.viewport_clip_intersects(project_viewport_box(camera,patch%world_bounds(:,1), &
+                        patch%world_bounds(:,2)),cache%view%clip))cycle
                     eligible(id-first+1)=.true.
                     revision=single_patch_revision(rank,id,catalog=s%document%patches)
                     if(entry%revision==revision.and.all(entry%base==patch%sample_counts))cycle
@@ -430,6 +431,51 @@ contains
         !$omp end parallel do
     end subroutine assess_range
 
+    ! Screen-space tolerance and hysteresis choose the counts. Nested parameter
+    ! grids already contain exactly the required samples, including both ends.
+    logical function reuse_samples(entry,rank,counts) result(reused)
+        type(display_cache_entry),intent(inout) :: entry
+        integer,intent(in) :: rank,counts(3)
+        integer :: side,normal,u,v,i,j,width,du,dv,offset,status
+        type(display_cache_entry) :: reduced
+
+        reused=.false.
+        if(rank<1.or.rank>3)return
+        if(any(counts(rank+1:)/=1))return
+        if(.not.allocated(entry%grids(1)%points))return
+        if(any(counts(:rank)<2).or.any(counts>entry%counts))return
+        if(any(mod(entry%counts-1,max(1,counts-1))/=0))return
+        ! Large requests must still yield to the background sampler.
+        if(display_point_count(counts,rank)>batch_point_budget)return
+        do side=1,merge(6,1,rank==3)
+            normal=3
+            if(rank==3)normal=(side+1)/2
+            u=mod(normal,3)+1
+            v=mod(normal+1,3)+1
+            width=entry%counts(u)
+            du=(width-1)/(counts(u)-1)
+            dv=(entry%counts(v)-1)/max(1,counts(v)-1)
+            if(.not.allocated(entry%grids(side)%points))return
+            if(size(entry%grids(side)%points,2,kind=int64)/=int(width,int64)*entry%counts(v))return
+            allocate(reduced%grids(side)%points(3,counts(u)*counts(v)),stat=status)
+            if(status/=0)return
+            associate(dst=>reduced%grids(side)%points,src=>entry%grids(side)%points)
+                do j=0,counts(v)-1
+                    offset=1+j*dv*width
+                    do i=0,counts(u)-1
+                        dst(:,1+j*counts(u)+i)=src(:,offset+i*du)
+                    end do
+                end do
+            end associate
+        end do
+        do side=1,merge(6,1,rank==3)
+            call move_alloc(reduced%grids(side)%points,entry%grids(side)%points)
+        end do
+        entry%counts=counts
+        entry%attempted=counts
+        reused=.true.
+    end function
+
     subroutine schedule_samples(s,camera,deferred)
         type(studio_t),intent(inout),target :: s
         type(viewport_camera),intent(in) :: camera
@@ -437,7 +483,7 @@ contains
         integer :: rank,id,count,grid,first,counts(3),range_start,through
         logical :: eligible(assessment_count)
         real(dp) :: points,patch_points
-        integer(int64) :: started,now,rate
+        integer(int64) :: started,now,rate,previous_bytes
         type(display_cache_entry),allocatable :: resized(:)
         logical,allocatable :: covered(:,:)
 
@@ -517,6 +563,14 @@ contains
                                     cycle
                                 end if
                                 if(all(counts==entry%counts).or.all(counts==entry%attempted))cycle
+                                if(all(counts<=entry%counts))then
+                                    previous_bytes=grid_bytes(entry)
+                                    if(reuse_samples(entry,rank,counts))then
+                                        cache%grid_bytes=cache%grid_bytes-previous_bytes+grid_bytes(entry)
+                                        cache%dirty=.true.
+                                        cycle
+                                    end if
+                                end if
                             end if
                             patch_points=max(display_point_count(counts,rank),real(size(patch%points,2),dp))+size(patch%controls,2)
                             if(associated(cache%batch))then

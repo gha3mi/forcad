@@ -3,6 +3,8 @@ module forcad_test_studio_sampling
     use, intrinsic :: iso_fortran_env, only: int64
     use studio_display_sampling_policy, only: refinement_point_limit
     use studio_viewport_camera, only: viewport_thread_count
+    use studio_display_refinement, only: reuse_samples
+    use studio_display_cache, only: display_cache_entry
     use, intrinsic :: iso_c_binding, only: dp => c_double
     use studio_commands, only: quality_fast,quality_balanced,quality_fine,quality_presentation,quality_custom
     use studio_display_sampling_policy, only: display_sampling_error, display_sample_counts, quality_settings_t, quality_settings
@@ -17,9 +19,30 @@ contains
         integer, intent(inout) :: ti
 
         type(quality_settings_t) :: custom
-        integer, parameter :: n = 17
+        type(display_cache_entry) :: entry
+        logical :: reused
+        integer, parameter :: n = 17, face_points(3)=[27,15,45]
         real(dp) :: points(3, n), error(3), u, saddle(3, 4)
-        integer :: i, base(3), near(3), far(3), levels(3,4)
+        integer :: i, j, base(3), near(3), far(3), levels(3,4)
+
+        entry%counts=[5,9,3]
+        do i=1,6
+            allocate(entry%grids(i)%points(3,face_points((i+1)/2)))
+            entry%grids(i)%points=spread([(real(j,dp),j=1,size(entry%grids(i)%points,2))],1,3)
+        end do
+        reused=reuse_samples(entry,3,[4,5,3])
+        call ut%test(ti)%check(name="Non-nested view changes retain the old grid until resampled", group="studio_sampling", &
+            res=.not.reused.and.all(entry%counts==[5,9,3]),expected=.true.)
+        ti=ti+1
+        reused=reuse_samples(entry,3,[3,5,3])
+        if(reused)then
+            reused=all(entry%grids(1)%points(1,:)==[1,3,5,7,9,10,12,14,16,18,19,21,23,25,27]).and. &
+                all(entry%grids(4)%points(1,:)==[1,2,3,7,8,9,13,14,15]).and. &
+                all(entry%grids(6)%points(1,:)==[1,3,5,11,13,15,21,23,25,31,33,35,41,43,45])
+        end if
+        call ut%test(ti)%check(name="Nested zoom levels reuse native samples on all volume axes",group="studio_sampling", &
+            res=reused,expected=.true.)
+        ti=ti+1
 
         base = [n, 1, 1]
         do i = 1, n

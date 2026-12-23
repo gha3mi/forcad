@@ -1597,7 +1597,9 @@ contains
         integer,intent(in) :: width
         integer,intent(in),optional :: rows(2)
         type(raster_order),optional,intent(inout) :: order
-        integer,parameter :: slots=256
+        integer,parameter :: slots=256,strip_width=24
+        integer :: strip,end_cell
+        real(dp) :: lo(3),hi(3)
         logical :: defer,resolve
         integer :: ix,iy,sample
         integer :: offsets(4),column_offsets(4),start,base,vertices(4),active(2),keys(slots),k,slot
@@ -1679,31 +1681,48 @@ contains
             end do
         else
             do start=1,size(points,2)-width,width
-                if(maxval(points(2,start:start+2*width-1))<ymin.or.minval(points(2,start:start+2*width-1))>ymax)then
+                if(all(points(2,start:start+2*width-1)<ymin).or.all(points(2,start:start+2*width-1)>ymax))then
                     if(self%camera%distance<=0)cycle
                     if(maxval(points(3,start:start+2*width-1))<=limit)cycle
                 end if
-                do base=start,start+width-2
-                    vertices=base+offsets
-                    quad=points(:,vertices)
-                    ! Reuse the screen bounds for band culling, sample coverage and rasterization.
-                    if(self%camera%distance>0.and.maxval(quad(3,:))>limit)then
-                        if(minval(quad(3,:))>limit)cycle
-                        bounds=projected_bounds(self%camera,quad)
-                        lower=bounds(:2)
-                        upper=bounds(3:)
-                    else
-                        lower(2)=minval(quad(2,:))
-                        upper(2)=maxval(quad(2,:))
-                        if(upper(2)<ymin.or.lower(2)>ymax)cycle
-                        lower(1)=minval(quad(1,:))
-                        upper(1)=maxval(quad(1,:))
+                ! Test whole strips before individual quads on wide refined grids.
+                ! No reordering, and near-plane crossings retain per-cell clipping.
+                do strip=start,start+width-2,strip_width
+                    end_cell=min(strip+strip_width-1,start+width-2)
+                    if(width>2*strip_width.and.end_cell-strip>=7)then
+                        lo=points(:,strip)
+                        hi=lo
+                        do k=strip,end_cell+1
+                            lo=min(lo,points(:,k),points(:,k+width))
+                            hi=max(hi,points(:,k),points(:,k+width))
+                        end do
+                        if(hi(3)<=limit)then
+                            if(hi(2)<ymin.or.lo(2)>ymax.or.hi(1)<xmin.or.lo(1)>xmax)cycle
+                            if(bounds_occluded(self,lo,hi,rows))cycle
+                        end if
                     end if
-                    if(upper(1)<xmin.or.lower(1)>xmax)cycle
-                    if(.not.bounds_may_cover_sample(self,lower,upper))cycle
-                    if(.not.visible_quad(self,quad,rows,pos,lower,upper,first,last))cycle
-                    if(defer)order%base=base
-                    call paint_cell()
+                    do base=strip,end_cell
+                        vertices=base+offsets
+                        quad=points(:,vertices)
+                        ! Reuse the screen bounds for band culling, sample coverage and rasterization.
+                        if(self%camera%distance>0.and.maxval(quad(3,:))>limit)then
+                            if(minval(quad(3,:))>limit)cycle
+                            bounds=projected_bounds(self%camera,quad)
+                            lower=bounds(:2)
+                            upper=bounds(3:)
+                        else
+                            lower(2)=minval(quad(2,:))
+                            upper(2)=maxval(quad(2,:))
+                            if(upper(2)<ymin.or.lower(2)>ymax)cycle
+                            lower(1)=minval(quad(1,:))
+                            upper(1)=maxval(quad(1,:))
+                        end if
+                        if(upper(1)<xmin.or.lower(1)>xmax)cycle
+                        if(.not.bounds_may_cover_sample(self,lower,upper))cycle
+                        if(.not.visible_quad(self,quad,rows,pos,lower,upper,first,last))cycle
+                        if(defer)order%base=base
+                        call paint_cell()
+                    end do
                 end do
             end do
         end if
@@ -2474,7 +2493,8 @@ contains
         end do
     end subroutine polyline
 
-    subroutine grid_edges(self,points,edges,strides,rgb,opacities,width,bias,rows)
+    subroutine grid_edges(self,points,edges,strides,rgb,opacities,width,bias,rows,targets)
+        integer,optional,contiguous,intent(in) :: targets(:,:)
         integer,optional,intent(in) :: rows(2)
         class(face_raster),intent(inout) :: self
         real(dp),contiguous,intent(in) :: points(:,:)
@@ -2482,8 +2502,8 @@ contains
         integer(int8),contiguous,intent(in) :: edges(:,:)
         integer,intent(in) :: strides(:),opacities(:)
         integer(int32) :: fragments(size(opacities))
-        real(dp) :: radius
-        integer :: i,node,axis,weight
+        real(dp) :: radius,ymin,ymax
+        integer :: i,node,axis,weight,last,active(2)
 
         if(.not.self%ready().or.width<=0.0_dp)return
         if(.not.ieee_is_finite(width).or..not.ieee_is_finite(bias).or..not.all(ieee_is_finite(rgb)))return
@@ -2491,11 +2511,27 @@ contains
         do i=1,size(opacities)
             fragments(i)=fragment_color(rgb,opacities(i))
         end do
+        ! Packed exterior nodes preserve order but have variable strides.
+        if(present(targets))then
+            if(any(shape(targets)/=shape(edges)))return
+        end if
+        active=raster_rows(self,rows)
+        ymin=self%origin(2)+(active(1)-2-radius)*self%pixel_step
+        ymax=self%origin(2)+(active(2)+1+radius)*self%pixel_step
         do node=1,size(points,2)
             do axis=1,size(strides)
                 weight=int(edges(axis,node))
                 if(weight==0)cycle
-                call raster_line(self,points(:,node),points(:,node+strides(axis)), &
+                if(present(targets))then
+                    last=targets(axis,node)
+                    if(last<1.or.last>size(points,2))cycle
+                else
+                    last=node+strides(axis)
+                end if
+                if(self%camera%distance<=0)then
+                    if(max(points(2,node),points(2,last))<ymin.or.min(points(2,node),points(2,last))>ymax)cycle
+                end if
+                call raster_line(self,points(:,node),points(:,last), &
                     opacities(weight),fragments(weight),radius,bias,.false.,rows)
             end do
         end do

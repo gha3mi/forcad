@@ -27,7 +27,7 @@ module studio_viewport_camera
     public :: connect_viewport_zoom_quality,set_interactive_quality,viewport_zoom_active,viewport_sample_count,viewport_raster_step
     public :: settle_camera_frame,camera_drag_active
     public :: viewport_thread_count,project_vertices,project_mesh_vertices
-    public :: viewport_box_visible,project_viewport_box,viewport_clip_intersects,viewport_preview_raster,viewport_navigation_active
+    public :: project_viewport_box,viewport_clip_intersects,viewport_preview_raster,viewport_navigation_active
 
     real(dp), parameter :: live_yaw_offset=scene_yaw, live_pitch_offset=scene_pitch
     real(dp), parameter :: scene_top=80.0_dp, scene_bottom=38.0_dp, scene_margin=12.0_dp
@@ -996,15 +996,6 @@ contains
             projected(:,i)=project_vertex(camera,position)
         end do
     end subroutine project_mesh_vertices
-
-    pure logical function viewport_box_visible(camera,controls,clip) result(visible)
-        type(viewport_camera),intent(in) :: camera
-        real(dp),intent(in) :: controls(:,:),clip(4)
-
-        visible=.true.
-        if(size(controls,1)/=3.or.size(controls,2)==0)return
-        visible=viewport_clip_intersects(project_viewport_box(camera,minval(controls,dim=2),maxval(controls,dim=2)),clip)
-    end function viewport_box_visible
 
     pure function project_viewport_box(camera,lower,upper) result(bounds)
         type(viewport_camera),intent(in) :: camera

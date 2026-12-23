@@ -166,7 +166,8 @@ contains
         call image%delete()
     end function save_viewport_image
 
-    subroutine paint_live_viewport(painter,s,width,height,frame_camera,paths,workload,stages,radiance,lights,pass)
+    subroutine paint_live_viewport(painter,s,width,height,frame_camera,paths,workload,stages,radiance,lights,pass,indexed)
+        logical,optional,intent(in) :: indexed
         type(viewport_pass),optional,intent(inout) :: pass
         type(viewport_light_cache),optional,target,intent(inout) :: lights
         type(viewport_light_cache),target :: local_lights
@@ -182,12 +183,11 @@ contains
         type(viewport_camera) :: camera
         type(projected_patch), allocatable :: objects(:)
         type(projected_mesh_part), allocatable :: mesh_parts(:)
-        real(dp), allocatable :: controls(:,:),slice(:,:)
-        real(dp) :: marker(3)
+        real(dp), allocatable :: slice(:,:)
         integer(int64) :: patch_points,display_quads,start,split,finish
-        integer :: counts(3), dimension, point, object, side,opacity
+        integer :: counts(3), dimension, object, side,opacity
         logical,allocatable :: show_guides(:),mesh_coverage(:,:),mesh_sources_selected(:,:)
-        logical :: active_visible,preview,navigating,empty
+        logical :: active_visible,preview,navigating,empty,resume
 
         if(present(frame_camera))frame_camera=0.0_dp
         if(.not.prepare_camera(s,camera,empty))then
@@ -218,24 +218,38 @@ contains
         end if
         preview=transform_drag_matches(s)
         if(present(stages))call system_clock(start)
-        call project_visible_meshes(s,camera,preview,mesh_parts,clip=[0.0_dp,0.0_dp,width,height])
-        if(s%mesh_shaded.and.s%display%geometry)then
-            do object=1,size(mesh_parts)
-                associate(part=>mesh_parts(object),mesh=>s%document%meshes(mesh_parts(object)%mesh))
-                    if(.not.part%overlay)cycle
-                    call get_studio_material(s%document%scene,mesh%kind,mesh%parts(part%part)%variant,part%source_rgb,opacity)
-                end associate
-            end do
-        end if
-        navigating=dense_mesh_navigation(s,mesh_parts)
-        call mesh_covered_patches(s,mesh_coverage)
-        if(present(stages))call system_clock(split)
-        if((navigating.or.s%viewport_style/=viewport_wireframe).and.s%selected_multipatch==0.and. &
-            .not.(s%physical_knots.or.s%layers(2)).and.any(mesh_coverage))then
-            call project_scene(s,camera,objects,preview,clip=[0.0_dp,0.0_dp,width,height],display=.true., &
-                covered=mesh_coverage,source_selected=mesh_sources_selected,projected_points=patch_points)
+        ! A yielded frame still owns its immutable projection. An edit, resize,
+        ! camera change or new sample grid discards the entire pass in studio_render.
+        resume=.false.
+        if(present(pass))resume=allocated(pass%objects)
+        if(resume)then
+            call move_alloc(pass%objects,objects)
+            call move_alloc(pass%meshes,mesh_parts)
+            call move_alloc(pass%coverage,mesh_coverage)
+            call move_alloc(pass%selected,mesh_sources_selected)
+            patch_points=pass%patch_points
+            navigating=dense_mesh_navigation(s,mesh_parts)
+            if(present(stages))split=start
         else
-            call project_scene(s,camera,objects,preview,clip=[0.0_dp,0.0_dp,width,height],display=.true.,projected_points=patch_points)
+            call project_visible_meshes(s,camera,preview,mesh_parts,clip=[0.0_dp,0.0_dp,width,height],display=indexed)
+            if(s%mesh_shaded.and.s%display%geometry)then
+                do object=1,size(mesh_parts)
+                    associate(part=>mesh_parts(object),mesh=>s%document%meshes(mesh_parts(object)%mesh))
+                        if(.not.part%overlay)cycle
+                        call get_studio_material(s%document%scene,mesh%kind,mesh%parts(part%part)%variant,part%source_rgb,opacity)
+                    end associate
+                end do
+            end if
+            navigating=dense_mesh_navigation(s,mesh_parts)
+            call mesh_covered_patches(s,mesh_coverage)
+            if(present(stages))call system_clock(split)
+            if((navigating.or.s%viewport_style/=viewport_wireframe).and.s%selected_multipatch==0.and. &
+                .not.(s%physical_knots.or.s%layers(2)).and.any(mesh_coverage))then
+                call project_scene(s,camera,objects,preview,clip=[0.0_dp,0.0_dp,width,height],display=.true., &
+                    covered=mesh_coverage,source_selected=mesh_sources_selected,projected_points=patch_points,indexed=indexed)
+            else
+                call project_scene(s,camera,objects,preview,clip=[0.0_dp,0.0_dp,width,height],display=.true.,projected_points=patch_points,indexed=indexed)
+            end if
         end if
         if(present(stages))then
             call system_clock(finish)
@@ -251,7 +265,7 @@ contains
                 show_guides(object)=.not.mesh_coverage(objects(object)%variant,3)
             end do
         end if
-        if(s%join_view%colors.and.s%join_view%group>0.and.s%join_view%group==s%selected_multipatch)then
+        if(.not.resume.and.s%join_view%colors.and.s%join_view%group>0.and.s%join_view%group==s%selected_multipatch)then
             do object=1,size(objects)
                 associate(patch=>objects(object))
                     if(patch%group_member)then
@@ -291,6 +305,11 @@ contains
             display_quads,stages,radiance,cache,pass)
         if(present(pass))then
             if(allocated(pass%done))then
+                call move_alloc(objects,pass%objects)
+                call move_alloc(mesh_parts,pass%meshes)
+                call move_alloc(mesh_coverage,pass%coverage)
+                call move_alloc(mesh_sources_selected,pass%selected)
+                pass%patch_points=patch_points
                 if(present(stages))then
                     call system_clock(split)
                     stages%geometry=split-start-stages%raster
@@ -321,9 +340,30 @@ contains
             call project_points(s,camera,slice,s%live_slice,preview)
             call paint_slice(camera,painter,s,slice,[counts(1),counts(2),1])
         end if
-        if(any(s%layers(3:4)).and.s%display%geometry)then
-            call paint_control_guides(painter,s,camera,[0.0_dp,0.0_dp,width,height],preview,mesh_coverage,controls)
+        call painter%restore()
+        if(present(stages))then
+            call system_clock(finish)
+            stages%geometry=split-start-stages%raster
+            stages%overlay=finish-split
         end if
+    end subroutine paint_live_viewport
+
+    subroutine paint_control_overlay(painter,s,camera)
+        type(QPainter),intent(inout) :: painter
+        type(studio_t),intent(in) :: s
+        type(viewport_camera),intent(in) :: camera
+        logical,allocatable :: mesh_coverage(:,:)
+        real(dp),allocatable :: controls(:,:)
+        real(dp) :: marker(3),clip(4)
+        integer :: point
+
+        if(.not.s%display%geometry.or..not.any(s%layers(3:4)))return
+        if(.not.s%live_scene%valid.and.s%selected_multipatch==0)return
+        call mesh_covered_patches(s,mesh_coverage)
+        clip=[0.0_dp,0.0_dp,real(s%surface%width(),dp),real(s%surface%height(),dp)]
+        call painter%save()
+        call painter%setClipRect(0.0_dp,0.0_dp,clip(3),clip(4))
+        call paint_control_guides(painter,s,camera,clip,transform_drag_matches(s),mesh_coverage,controls)
         if (allocated(controls).and.s%layers(4).and.s%surface_tool==1) then
             call painter%setPen(QPen(QColor('#b9fbf3'),1.6_dp))
             call painter%setBrush(QColor('#264d53'))
@@ -347,11 +387,6 @@ contains
             end if
         end if
         call painter%restore()
-        if(present(stages))then
-            call system_clock(finish)
-            stages%geometry=split-start-stages%raster
-            stages%overlay=finish-split
-        end if
     contains
         subroutine paint_selected_control()
             if(s%control_dragging.and.s%control_snapped)then
@@ -366,7 +401,7 @@ contains
                 call draw_dot(painter,controls(:2,point),6.0_dp)
             end if
         end subroutine
-    end subroutine paint_live_viewport
+    end subroutine paint_control_overlay
 
     subroutine paint_environment(painter,s,camera,extent,cache)
         type(QPainter),intent(inout) :: painter
@@ -493,6 +528,7 @@ contains
         bounds=workspace_view_bounds(s)
         call painter%save()
         if(prepare_camera(s,camera))then
+            call paint_control_overlay(painter,s,camera)
             if(s%display%geometry.and.allocated(s%construction).and.s%tool%command==0)then
                 if(s%construction%stamp==document_undo_stamp(s%document))call paint_construction(painter,s,camera,s%construction)
             end if

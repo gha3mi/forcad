@@ -6,6 +6,46 @@ module forcad_test_raster
     public :: run_raster_tests
 contains
 
+    subroutine check_grid_strips(ut,ti)
+        use forcad_raster,only: face_raster,render_grid
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(face_raster) :: grid,reference
+        integer,parameter :: width=58
+        real(real64) :: points(3,2*width),colors(3,2*width),front(3,4)
+        integer :: i,y,vertices(4)
+        integer(int32) :: pixels(48),expected(48)
+        logical :: ok
+
+        do i=1,width
+            points(:,i)=[real(i-6,real64),0.0_real64,1.0_real64]
+            points(:,i+width)=points(:,i)+[0,8,0]
+            colors(:,i)=[60+i,70,80]
+            colors(:,i+width)=[160,120+i,100]
+        end do
+        front(1,:)=[0,24,24,0]
+        front(2,:)=[0,0,8,8]
+        front(3,:)=2
+        call grid%initialize(48,8,sample_count=4)
+        call reference%initialize(48,8,sample_count=4)
+        call grid%shaded_quad(front,colors(:,:4),255)
+        call reference%shaded_quad(front,colors(:,:4),255)
+        call render_grid(grid,points,width,colors=colors)
+        do i=1,width-1
+            vertices=i+[0,1,width+1,width]
+            call reference%shaded_quad(points(:,vertices),colors(:,vertices),255)
+        end do
+        ok=.true.
+        do y=1,8
+            call grid%resolve_row(y,pixels)
+            call reference%resolve_row(y,expected)
+            ok=ok.and.all(pixels==expected)
+        end do
+        call ut%test(ti)%check(name='Occluded grid strips preserve every visible sample and the partial last strip', &
+            group='forcad_raster',res=ok,expected=.true.)
+        ti=ti+1
+    end subroutine
+
     subroutine run_raster_tests(ut,ti,output_dir)
         use forcad_raster, only: face_raster,raster_sample_counts,projected_face_hit,bounds_occluded,raster_order,prepare_raster_order
         character(*),intent(in) :: output_dir
@@ -293,6 +333,7 @@ contains
         call ut%test(ti)%check(name='Raster bands preserve full frame colors and depths at offsets and reduced resolution', &
             group='forcad_raster',res=ok,expected=.true.)
         ti=ti+1
+        call check_grid_strips(ut,ti)
         call check_visibility(ut,ti)
         call check_progressive(ut,ti)
         call check_ray_optics(ut,ti)

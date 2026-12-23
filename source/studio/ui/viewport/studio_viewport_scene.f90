@@ -7,7 +7,8 @@ module studio_viewport_scene
     use studio_multipatch_controls, only: set_control_displacement
     use studio_knot_interaction, only: knot_edit_in_progress
     use studio_state, only: live_patch_grid
-    use studio_display_cache, only: display_grid
+    use studio_display_cache, only: projected_patch,cluster_width
+    use studio_edit_history,only: document_undo_stamp
     use studio_commands, only: quality_balanced,quality_fast
     use studio_display_sampling_policy, only: quality_settings,quality_settings_t
     use studio_display_refinement, only: display_grid_current
@@ -29,7 +30,6 @@ module studio_viewport_scene
     use studio_multipatch_collection, only: count_multipatches,multipatch_contains
     use studio_single_patch, only: single_patch_scene
     use studio_scene, only: studio_scene_t, scene_has_entry, effective_material
-    use studio_materials, only: studio_material
     use studio_viewport_camera, only: viewport_camera, prepare_camera, project_vertex, workspace_view_hit, &
         in_drawable_view,project_viewport_box,viewport_clip_intersects,viewport_preview_raster,viewport_thread_count
     use studio_viewport_mesh, only: mesh_replaces_patch_fill,mesh_covered_patches,pick_mesh_cell
@@ -38,6 +38,7 @@ module studio_viewport_scene
     implicit none(type, external)
     private
 
+    public :: prepare_display_index
     public :: projected_patch, project_scene, active_patch_visible, has_controls, has_slice, show_volume_slice
     public :: update_control_dependency_preview,control_drag_matches
     public :: pick_scene_patch, pick_live_viewport, begin_live_control_drag, update_live_control_drag, viewport_feature_text
@@ -50,19 +51,6 @@ module studio_viewport_scene
 
     real(dp), parameter :: control_hit_radius=6.0_dp, control_drag_slop=3.0_dp
     real(dp), parameter :: edge_pick_radius=7.0_dp, vertex_pick_radius=9.0_dp, snap_pick_radius=14.0_dp
-    type :: projected_patch
-        real(dp), allocatable :: points(:,:)
-        type(display_grid) :: boundary(6)
-        integer :: boundary_counts(3)=1,source_counts(3)=1
-        integer :: kind, variant, counts(3)
-        type(studio_material) :: material
-        type(studio_material),allocatable :: faces(:)
-        logical :: opaque=.true.,diagnostic=.false.,moving=.false.
-        integer :: feature,feature_number
-        integer :: selected_features(3)=0
-        logical :: selected, selection_marked, group_member, is_point
-    end type projected_patch
-
     type :: projected_control_patch
         real(dp),allocatable :: points(:,:)
         integer,allocatable :: shared_ids(:)
@@ -77,13 +65,51 @@ module studio_viewport_scene
 
 contains
 
-    subroutine project_scene(s,camera,objects,preview,clip,display,highlights,covered,source_selected,snap_targets,projected_points)
+    ! Group neighbors in catalog order. Preserve the original draw order and
+    ! tie breaking, and never reject a group with an unknown world extent.
+    subroutine prepare_display_index(s)
+        type(studio_t),intent(inout) :: s
+        integer(int64) :: key(2)
+        integer :: kind,first,last,i,n,group
+
+        if(.not.s%display%geometry)return
+        key=[s%document%document_revision,document_undo_stamp(s%document)]
+        if(all(s%display_cache%catalog_key==key))return
+        s%display_cache%catalog_key=key
+        do kind=1,3
+            associate(index=>s%display_cache%catalog(kind),catalog=>s%document%scene%catalog(kind))
+                if(allocated(index%groups))deallocate(index%groups)
+                if(.not.allocated(catalog%entries))cycle
+                n=size(catalog%entries)
+                if(n<cluster_width)cycle
+                allocate(index%groups(1+(n-1)/cluster_width))
+                do group=1,size(index%groups)
+                    first=1+(group-1)*cluster_width
+                    last=min(first+cluster_width-1,n)
+                    associate(box=>index%groups(group))
+                        box%lower=huge(1.0_dp)
+                        box%upper=-huge(1.0_dp)
+                        do i=first,last
+                            associate(patch=>catalog%entries(i)%patch)
+                                if(.not.allocated(patch%controls))exit
+                                box%lower=min(box%lower,patch%world_bounds(:,1))
+                                box%upper=max(box%upper,patch%world_bounds(:,2))
+                            end associate
+                        end do
+                        box%bounded=i>last
+                    end associate
+                end do
+            end associate
+        end do
+    end subroutine
+
+    subroutine project_scene(s,camera,objects,preview,clip,display,highlights,covered,source_selected,snap_targets,projected_points,indexed)
         type(studio_t), intent(in) :: s
         type(viewport_camera), intent(in) :: camera
         type(projected_patch), allocatable, intent(out) :: objects(:)
         logical,intent(in),optional :: preview
         real(dp),intent(in),optional :: clip(4)
-        logical,intent(in),optional :: display,highlights,snap_targets
+        logical,intent(in),optional :: display,highlights,snap_targets,indexed
         integer(int64),intent(out),optional :: projected_points
         logical,intent(in),optional :: covered(:,:)
         logical,allocatable,intent(out),optional :: source_selected(:,:)
@@ -97,7 +123,8 @@ contains
         logical :: moving,refined,preview_active,rendering,mark_selection,light
 
         logical :: snapping,edited
-        integer :: edit_kind,slot
+        integer :: edit_kind,slot,group,first,last
+        logical :: clustered
 
         snapping=.false.
         if(present(snap_targets))snapping=snap_targets
@@ -138,46 +165,60 @@ contains
                 end if
             end if
         end if
+        clustered=.false.
+        if(present(indexed))clustered=indexed.and.rendering.and.present(clip).and..not.preview_active
         allocate(targets(2,scene_drawn_patch_count(s)))
         allocate(screen_spans(size(targets,2)))
         n=0
         if(s%display%geometry)then
             do kind=1,size(s%document%scene%catalog)
                 if(.not.allocated(s%document%scene%catalog(kind)%entries))cycle
-                do variant=1,size(s%document%scene%catalog(kind)%entries)
-                    if(.not.scene_patch_drawn(s,kind,variant))cycle
-                    if(snapping)then
-                        if(s%live_scene%valid.and.kind==s%live_scene%dimension.and.variant==s%live_scene%variant)cycle
-                        if(multipatch_contains(s%document%multipatches,s%selected_multipatch,kind,variant))cycle
-                    end if
-                    edited=.false.
-                    if(kind==edit_kind)edited=edit_slots(variant)/=0
-                    if(present(covered).and..not.edited)then
-                        if(covered(variant,kind))then
-                            if(s%live_scene%dimension/=kind.or.s%live_scene%variant/=variant)then
-                                associate(mark=>selection(variant,kind))
-                                    if(.not.any(mark%features/=0))then
-                                        if(.not.(rendering.and.s%layers(parameter_lines_layer).and.(mark%patch.or.mark%member)))cycle
-                                    end if
-                                end associate
-                            end if
-                        end if
-                    end if
-                    span=huge(1.0_dp)
-                    if((present(clip).or.rendering).and..not.preview_active.and..not.edited)then
-                        associate(patch=>s%document%scene%catalog(kind)%entries(variant)%patch)
-                            if(allocated(patch%controls))then
-                                bounds=project_viewport_box(camera,patch%world_bounds(:,1),patch%world_bounds(:,2))
-                                if(present(clip))then
-                                    if(.not.viewport_clip_intersects(bounds,clip))cycle
-                                end if
-                                if(rendering)span=maxval(bounds(3:)-bounds(:2))
+                do first=1,size(s%document%scene%catalog(kind)%entries),cluster_width
+                    last=min(first+cluster_width-1,size(s%document%scene%catalog(kind)%entries))
+                    if(clustered.and.kind/=edit_kind.and.allocated(s%display_cache%catalog(kind)%groups))then
+                        group=1+(first-1)/cluster_width
+                        associate(box=>s%display_cache%catalog(kind)%groups(group))
+                            if(box%bounded)then
+                                bounds=project_viewport_box(camera,box%lower,box%upper)
+                                if(.not.viewport_clip_intersects(bounds,clip))cycle
                             end if
                         end associate
                     end if
-                    n=n+1
-                    targets(:,n)=[kind,variant]
-                    screen_spans(n)=span
+                    do variant=first,last
+                        if(.not.scene_patch_drawn(s,kind,variant))cycle
+                        if(snapping)then
+                            if(s%live_scene%valid.and.kind==s%live_scene%dimension.and.variant==s%live_scene%variant)cycle
+                            if(multipatch_contains(s%document%multipatches,s%selected_multipatch,kind,variant))cycle
+                        end if
+                        edited=.false.
+                        if(kind==edit_kind)edited=edit_slots(variant)/=0
+                        if(present(covered).and..not.edited)then
+                            if(covered(variant,kind))then
+                                if(s%live_scene%dimension/=kind.or.s%live_scene%variant/=variant)then
+                                    associate(mark=>selection(variant,kind))
+                                        if(.not.any(mark%features/=0))then
+                                            if(.not.(rendering.and.s%layers(parameter_lines_layer).and.(mark%patch.or.mark%member)))cycle
+                                        end if
+                                    end associate
+                                end if
+                            end if
+                        end if
+                        span=huge(1.0_dp)
+                        if((present(clip).or.rendering).and..not.preview_active.and..not.edited)then
+                            associate(patch=>s%document%scene%catalog(kind)%entries(variant)%patch)
+                                if(allocated(patch%controls))then
+                                    bounds=project_viewport_box(camera,patch%world_bounds(:,1),patch%world_bounds(:,2))
+                                    if(present(clip))then
+                                        if(.not.viewport_clip_intersects(bounds,clip))cycle
+                                    end if
+                                    if(rendering)span=maxval(bounds(3:)-bounds(:2))
+                                end if
+                            end associate
+                        end if
+                        n=n+1
+                        targets(:,n)=[kind,variant]
+                        screen_spans(n)=span
+                    end do
                 end do
             end do
         end if

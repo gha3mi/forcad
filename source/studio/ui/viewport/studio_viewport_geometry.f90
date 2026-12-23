@@ -63,6 +63,11 @@ module studio_viewport_geometry
         integer :: opacity=255,batch=0
     end type face_colors
 
+    type :: mesh_edge_index
+        integer(int8),allocatable :: uses(:,:)
+        integer,allocatable :: targets(:,:)
+    end type
+
     type :: mesh_cell_selection
         logical,allocatable :: selected(:)
     end type mesh_cell_selection
@@ -163,6 +168,7 @@ contains
         type(face_colors),allocatable :: shading(:)
         integer,allocatable :: shade_index(:,:)
         type(mesh_cell_selection) :: selection(size(parts))
+        type(mesh_edge_index),allocatable :: edges(:)
         integer,allocatable :: smooth_edges(:),transparent(:)
         type(face_batch),allocatable :: batches(:)
         type(texture_binding),allocatable,target :: textures(:)
@@ -183,7 +189,7 @@ contains
         integer(int64) :: deadline,now,rate
         logical :: interactive,resume,slice_colors
         logical,allocatable :: complete(:)
-        integer,allocatable :: band_order(:)
+        integer,allocatable :: band_order(:),band_start(:),band_faces(:)
         integer :: samples,last_curve,shaded
         logical :: failed,has_sections,capture,parallel,ray_work
         real(dp) :: bias,mesh_spacing,patch_y(2,size(objects))
@@ -337,7 +343,7 @@ contains
             call order_grid_faces()
         end if
         if(s%mesh_shaded)then
-            allocate(mesh_first(size(parts)+1))
+            allocate(mesh_first(size(parts)+1),edges(size(parts)))
             do part=1,size(parts)
                 mesh_first(part)=capacity+1
                 if(allocated(parts(part)%section_faces))cycle
@@ -422,7 +428,7 @@ contains
                 selected_mesh(part)=mesh_in_selection(s,part)
             end do
             !$omp parallel do if(threads>1.and.capacity>=parallel_face_count) num_threads(threads) schedule(guided) &
-            !$omp default(none) shared(parts,quads,mesh_first,batches,mesh_group,mesh_bounds,camera,s,selected_mesh,selection,motion,light,mesh_spacing,width,height) &
+            !$omp default(none) shared(parts,quads,mesh_first,edges,batches,mesh_group,mesh_bounds,camera,s,selected_mesh,selection,motion,light,mesh_spacing,width,height) &
             !$omp private(overview,mesh_count,group) reduction(+:used)
             do part=1,size(parts)
                 group=mesh_group+part
@@ -437,6 +443,11 @@ contains
                         selected_mesh(piece%mesh),overview,mesh_spacing,[width,height], &
                         [mesh_bounds(part)%lower,mesh_bounds(part)%upper])
                     batches(group)%last=mesh_first(part)+mesh_count-1
+                    if(mesh_count>0.and..not.(motion.or.light.or.allocated(selection(part)%selected)))then
+                        if(.not.all(s%canvas_gesture%viewport_mesh_hover(:2)==[piece%mesh,piece%part]))then
+                            call index_mesh_edges(piece,quads(mesh_first(part):batches(group)%last),edges(part))
+                        end if
+                    end if
                     used=used+mesh_count
                 end associate
             end do
@@ -641,15 +652,30 @@ contains
         subroutine order_bands()
             ! Start dense bands first. Count the projected faces that span
             ! each band without touching their samples or changing draw order.
-            integer :: first,last,i
+            integer :: first,last,i,slot,group,row,status
+            integer,allocatable :: span(:,:)
+            integer :: cursor(bands)
             real(dp) :: cost(bands+1),height_px
             height_px=real(band_height,dp)*pixel_step
             allocate(band_order(bands))
             cost=0
+            ! Keep a bounded, stable list of opaque candidates per band. A
+            ! scene of tall overlapping faces can use the original linear scan.
+            if(allocated(face_order).and.mesh_group>=parallel_face_count.and.bands>2)then
+                allocate(span(2,mesh_group),stat=status)
+                if(status==0)then
+                    span(1,:)=1
+                    span(2,:)=0
+                end if
+            end if
             do i=1,batch_count
                 if(batches(i)%ymin>batches(i)%ymax)cycle
                 first=1+int(max(0.0_dp,min(real(bands-1,dp),(batches(i)%ymin-lower(2))/height_px)))
                 last=1+int(max(0.0_dp,min(real(bands-1,dp),(batches(i)%ymax-lower(2))/height_px)))
+                if(allocated(span).and.i<=mesh_group.and.batches(i)%first==0)then
+                    if(first>1.and.batches(i)%ymin<=lower(2)+(first-1)*height_px)first=first-1
+                    span(:,i)=[first,last]
+                end if
                 cost(first)=cost(first)-1
                 cost(last+1)=cost(last+1)+1
             end do
@@ -658,6 +684,29 @@ contains
                 cost(i+1)=cost(i+1)+cost(i)
             end do
             call sort_depth_indices(cost,band_order,1,bands)
+            if(.not.allocated(span))return
+            if(sum(int(span(2,:)-span(1,:)+1,int64))>min(8_int64*mesh_group,int(huge(1)-1,int64)))return
+            allocate(band_start(bands+1),source=0)
+            do i=1,mesh_group
+                do row=span(1,i),span(2,i)
+                    band_start(row+1)=band_start(row+1)+1
+                end do
+            end do
+            band_start(1)=1
+            do row=1,bands
+                band_start(row+1)=band_start(row+1)+band_start(row)
+            end do
+            allocate(band_faces(band_start(bands+1)-1),stat=status)
+            if(status/=0)return
+            cursor=band_start(:bands)
+            do i=1,mesh_group
+                group=face_order(i)
+                do row=span(1,group),span(2,group)
+                    slot=cursor(row)
+                    band_faces(slot)=group
+                    cursor(row)=slot+1
+                end do
+            end do
         end subroutine
 
         subroutine finish_raster()
@@ -753,19 +802,30 @@ contains
             type(viewport_depth_t),intent(inout) :: buffer
             integer,optional,intent(in) :: rows(2)
             type(raster_order),allocatable :: order
-            integer :: group,index,i,grids
+            integer :: group,index,i,grids,begin,finish,row
+            logical :: indexed
 
             if(present(grid_ticks))grid_ticks=0
             grids=mesh_group
             if(allocated(face_order))then
                 call prepare_raster_order(buffer,order,rows,merge(grids,0,associated(visibility)))
             end if
-            do i=1,grids
+            indexed=present(rows).and.allocated(order).and.allocated(band_faces)
+            begin=1
+            finish=grids
+            if(indexed)then
+                row=1+(rows(1)-1)/band_height
+                begin=band_start(row)
+                finish=band_start(row+1)-1
+            end if
+            do i=begin,finish
                 group=i
-                if(allocated(order))then
+                if(indexed)then
+                    group=band_faces(i)
+                else if(allocated(order))then
                     group=face_order(i)
-                    order%index=group
                 end if
+                if(allocated(order))order%index=group
                 associate(batch=>batches(group))
                     if(batch%first/=0)cycle
                     if(present(rows))then
@@ -857,7 +917,6 @@ contains
         subroutine paint_mesh_edge_band(buffer,rows)
             type(viewport_depth_t),intent(inout) :: buffer
             integer,optional,intent(in) :: rows(2)
-            integer(int8),allocatable :: edge_uses(:,:)
             integer :: piece,group
 
             do piece=1,size(parts)
@@ -866,24 +925,29 @@ contains
                 if(present(rows))then
                     if(outside_band(batches(group),rows,2.0_dp*pixel_step))cycle
                 end if
-                call paint_mesh_edges(buffer,piece,batches(group)%first,batches(group)%last,edge_uses,rows)
+                call paint_mesh_edges(buffer,piece,batches(group)%first,batches(group)%last,rows)
             end do
         end subroutine paint_mesh_edge_band
 
-        subroutine paint_mesh_edges(buffer,part,first,last,edge_uses,rows)
+        subroutine paint_mesh_edges(buffer,part,first,last,rows)
             type(viewport_depth_t),intent(inout) :: buffer
             integer,intent(in) :: part,first,last
-            integer(int8),allocatable,intent(inout) :: edge_uses(:,:)
             integer,optional,intent(in) :: rows(2)
-            integer :: index
+            integer :: index,dim,strides(3)
+            real(dp) :: ink(3),thickness,offset
             logical :: highlighted
 
             associate(piece=>parts(part))
                 highlighted=allocated(selection(part)%selected).or. &
                     all(s%canvas_gesture%viewport_mesh_hover(:2)==[piece%mesh,piece%part])
                 if(motion.and..not.(highlighted.or.piece%overlay))return
-                if(.not.(highlighted.or.light))then
-                    if(paint_shared_mesh_edges(buffer,piece,quads(first:last),edge_uses,rows))return
+                if(allocated(edges(part)%uses))then
+                    dim=s%document%meshes(piece%mesh)%kind
+                    strides=[1,piece%counts(1),product(piece%counts(:2))]
+                    call mesh_edge_style(piece,ink,thickness,offset)
+                    call buffer%grid_edges(piece%points,edges(part)%uses,strides(:dim),ink,shared_mesh_opacity, &
+                        thickness,offset,rows,edges(part)%targets)
+                    return
                 end if
                 do index=first,last
                     call paint_mesh_quad_edges(buffer,quads(index),rows)
@@ -906,41 +970,47 @@ contains
             width=merge(0.65_dp,0.85_dp,dark_ink)
         end subroutine
 
-        logical function paint_shared_mesh_edges(buffer,piece,faces,edge_uses,rows) result(painted)
-            type(viewport_depth_t),intent(inout) :: buffer
-            integer(int8),allocatable,intent(inout) :: edge_uses(:,:)
-            integer,optional,intent(in) :: rows(2)
+        ! Build once for all raster bands. Selection still draws individual cell outlines.
+        subroutine index_mesh_edges(piece,faces,table)
             type(projected_mesh_part),intent(in) :: piece
             type(screen_quad),intent(in) :: faces(:)
-            integer :: strides(3),dim,nodes,axis,node,index,edge,first,last,status
-            real(dp) :: ink(3),thickness,offset
+            type(mesh_edge_index),intent(out) :: table
+            integer :: strides(3),dim,nodes,axis,node,index,edge,first,last,status,distance
 
-            painted=.false.
             dim=s%document%meshes(piece%mesh)%kind
             strides=[1,piece%counts(1),product(piece%counts(:2))]
             nodes=size(piece%points,2)
-            if(allocated(edge_uses))then
-                if(size(edge_uses,2)<nodes)deallocate(edge_uses)
+            allocate(table%uses(dim,nodes),stat=status)
+            if(status/=0)return
+            if(piece%exterior)then
+                allocate(table%targets(dim,nodes),stat=status)
+                if(status/=0)then
+                    deallocate(table%uses)
+                    return
+                end if
             end if
-            if(.not.allocated(edge_uses))then
-                allocate(edge_uses(3,nodes),stat=status)
-                if(status/=0)return
-            end if
-            edge_uses(:,:nodes)=0_int8
+            table%uses=0_int8
             do index=1,size(faces)
                 do edge=1,4
                     first=faces(index)%vertices(edge)
                     last=faces(index)%vertices(mod(edge,4)+1)
-                    axis=findloc(strides(:dim),abs(last-first),dim=1)
-                    if(axis==0)return
+                    distance=abs(last-first)
+                    if(piece%exterior)then
+                        associate(ids=>s%display_cache%meshes(piece%mesh)%parts(piece%part)%nodes)
+                            distance=abs(ids(last)-ids(first))
+                        end associate
+                    end if
+                    axis=findloc(strides(:dim),distance,dim=1)
+                    if(axis==0)then
+                        deallocate(table%uses)
+                        return
+                    end if
                     node=min(first,last)
-                    edge_uses(axis,node)=min(4_int8,edge_uses(axis,node)+1_int8)
+                    if(piece%exterior)table%targets(axis,node)=max(first,last)
+                    table%uses(axis,node)=min(4_int8,table%uses(axis,node)+1_int8)
                 end do
             end do
-            call mesh_edge_style(piece,ink,thickness,offset)
-            call buffer%grid_edges(piece%points,edge_uses(:,:nodes),strides(:dim),ink,shared_mesh_opacity,thickness,offset,rows)
-            painted=.true.
-        end function paint_shared_mesh_edges
+        end subroutine
 
         integer function face_material(patch,face) result(id)
             type(projected_patch),intent(in) :: patch

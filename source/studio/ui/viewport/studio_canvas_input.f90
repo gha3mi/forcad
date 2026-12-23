@@ -233,7 +233,7 @@ contains
                 s%canvas_gesture%probe_dragging=kind==s%entity_kind.and.variant==s%live_scene%variant
                 if(s%canvas_gesture%probe_dragging)call pick_live_viewport(s,event%x(),event%y())
             end if
-            call s%surface%update()
+            call s%surface%QWidget%update()
         end if
     end subroutine surface_press
 
@@ -282,6 +282,10 @@ contains
         s%canvas_gesture%pointer_displaced=.true.
         if(s%canvas_gesture%probe_dragging)then
             call pick_live_viewport(s,event%x(),event%y())
+            s%last_x=event%x()
+            s%last_y=event%y()
+            call s%surface%QWidget%update()
+            return
         else if(s%canvas_gesture%pointer_button==Qt_MiddleButton.and..not.s%canvas_gesture%middle_orbit)then
             s%pan_x=s%pan_x+dx; s%pan_y=s%pan_y+dy
         else if(s%canvas_gesture%middle_orbit.or.s%canvas_gesture%pointer_button==Qt_RightButton.or. &
@@ -383,18 +387,31 @@ contains
 
     subroutine clear_viewport_hover(s)
         type(studio_t),intent(inout),target :: s
-        logical :: had_shared_hover
+        logical :: had_shared_hover,scene_changed
 
         if(.not.s%viewport_hover_timer%isNull())call s%viewport_hover_timer%stop()
         call set_join_hover(s,0)
         had_shared_hover=s%canvas_gesture%viewport_shared_hover>0
-        if(.not.had_shared_hover.and.all(s%canvas_gesture%viewport_hover==0).and.all(s%canvas_gesture%viewport_mesh_hover==0))return
+        scene_changed=any(s%canvas_gesture%viewport_hover/=0).or.any(s%canvas_gesture%viewport_mesh_hover/=0)
+        if(.not.had_shared_hover.and..not.scene_changed)return
         s%canvas_gesture%viewport_hover=0
         s%canvas_gesture%viewport_mesh_hover=0
         s%canvas_gesture%viewport_shared_hover=0
         if(had_shared_hover.and.associated(notify_control_selection))call notify_control_selection(s)
-        call s%surface%update()
+        call refresh_hover(s,scene_changed)
     end subroutine clear_viewport_hover
+
+    subroutine refresh_hover(s,scene_changed)
+        type(studio_t),intent(inout) :: s
+        logical,intent(in) :: scene_changed
+
+        ! Face and cell tints use depth and must still follow the opaque pass.
+        if(scene_changed)then
+            call s%surface%update()
+        else
+            call s%surface%QWidget%update()
+        end if
+    end subroutine
 
     subroutine settle_viewport_hover(data)
         class(*),intent(inout),optional :: data
@@ -412,7 +429,7 @@ contains
         type(studio_t),intent(inout),target :: s
         real(dp),intent(in) :: x,y
         integer :: target(4),mesh_target(3),face,shared_point,join_hit
-        logical :: shared_changed
+        logical :: shared_changed,scene_changed
 
         target=0
         mesh_target=0
@@ -432,13 +449,13 @@ contains
         end if
         call set_join_hover(s,join_hit)
         shared_changed=shared_point/=s%canvas_gesture%viewport_shared_hover
-        if(.not.shared_changed.and.all(target==s%canvas_gesture%viewport_hover).and. &
-            all(mesh_target==s%canvas_gesture%viewport_mesh_hover))return
+        scene_changed=any(target/=s%canvas_gesture%viewport_hover).or.any(mesh_target/=s%canvas_gesture%viewport_mesh_hover)
+        if(.not.shared_changed.and..not.scene_changed)return
         s%canvas_gesture%viewport_hover=target
         s%canvas_gesture%viewport_mesh_hover=mesh_target
         s%canvas_gesture%viewport_shared_hover=shared_point
         if(shared_changed.and.associated(notify_control_selection))call notify_control_selection(s)
-        call s%surface%update()
+        call refresh_hover(s,scene_changed)
     end subroutine update_viewport_hover
 
     subroutine surface_release(event,data)
@@ -471,6 +488,10 @@ contains
         end if
         if(camera_drag)then
             call settle_camera_frame(s)
+            return
+        end if
+        if(s%canvas_gesture%probe_dragging.and.s%canvas_gesture%pointer_displaced)then
+            call s%surface%QWidget%update()
             return
         end if
         call s%surface%update()
@@ -927,7 +948,7 @@ contains
             end do
         end if
         if(associated(notify_control_selection))call notify_control_selection(s)
-        call s%surface%update()
+        call s%surface%QWidget%update()
     end subroutine change_shared_selection
 
     subroutine surface_wheel(event,data)

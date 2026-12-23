@@ -15,6 +15,7 @@ program studio_benchmark
     use studio_viewport_camera, only: viewport_sample_count,viewport_raster_step,zoom_live_viewport, &
         sync_viewport_orientation,set_viewport_lens
     use studio_viewport_scene, only: pick_scene_patch
+    use studio_viewport_mesh, only: pick_mesh_cell
     use studio_display_refinement, only: display_refinement_pending,finish_display_refinement
     use studio_platform_files, only: current_directory,open_regular,copy_open_file,close_file,resolved_file_path,last_path_separator
     use studio_assistant_system, only: set_process_environment
@@ -39,7 +40,7 @@ program studio_benchmark
     integer :: repeats,unit,width,height,status,patches(3),projection,stage_unit,source_count,area_samples
     integer(int64) :: rate,peak
     logical :: started,shadows,mesh_visible,field,patch_local,hdr,perspective
-    logical :: sky,detail,closed,render,meshes
+    logical :: sky,detail,closed,render,meshes,meshes_only
     integer :: reflection,transmission,ray_depth
     character(:),allocatable :: light,panorama
 
@@ -68,7 +69,11 @@ program studio_benchmark
     if(hdr)scene%document%scene%light%hdr=.true.
     if(sky.or.len(panorama)>0)call add_environment()
     if(source_count>0)call add_sources()
+    scene%display%geometry=.not.meshes_only
     scene%display%meshes=meshes
+    if(meshes)then
+        if(.not.has_visible_meshes(scene))call fail('The project has no visible meshes')
+    end if
     scene%display%render=render.or.hdr.or.sky.or.len(panorama)>0.or.projection>=0.or.len(light)>0.or. &
         source_count>0.or.reflection+transmission>0
     scene%interactive_quality=.false.
@@ -128,24 +133,31 @@ contains
         stages=''
         render=.false.
         meshes=.false.
+        meshes_only=.false.
         capture=''
         i=1
         do while(i<=command_argument_count())
             key=argument(i)
-            if(key=='--render'.or.key=='--meshes')then
-                if(key=='--render')render=.true.
-                if(key=='--meshes')meshes=.true.
+            if(key=='--render'.or.key=='--meshes'.or.key=='--meshes-only')then
+                if(key=='--render')then
+                    render=.true.
+                else
+                    if(meshes.and.(meshes_only.neqv.(key=='--meshes-only')))call fail('Choose --meshes or --meshes-only')
+                    meshes=.true.
+                    meshes_only=key=='--meshes-only'
+                end if
                 i=i+1
                 cycle
             end if
             if(key=='--help')then
                 print '(a)', 'studio_benchmark [--project FILE] [--case all|fit|close] [--repeat N]', &
-                    '                 [--csv NEW_FILE] [--stages NEW_FILE] [--capture NEW_DIRECTORY] [--render] [--meshes]', &
+                    '                 [--csv NEW_FILE] [--stages NEW_FILE] [--capture NEW_DIRECTORY] [--render] [--meshes|--meshes-only]', &
                     '                 [--texture uv|planar|cylindrical|spherical|box|triplanar|uvw]', &
                     '                 [--detail] [--field] [--patch-local] [--light camera|point] [--lights N] [--hdr] [--perspective]', &
                     '                 [--reflection 1..100] [--transmission 1..100] [--closed] [--ray-depth 1..8]', &
                     '                 [--shadows] [--area-samples 1..256] [--sky | --environment FILE.hdr]', &
                     'Defaults to Chess, both views, three measured passes after warm-up.', &
+                    'Geometry is shown by default. Use --meshes to overlay meshes or --meshes-only to hide geometry.', &
                     'Stage CSV reports wall times and separate band_* totals summed across concurrent workers.'
                 stop
             end if
@@ -422,6 +434,10 @@ contains
         if(scene%display%render.and.scene%document%scene%light%hdr)project_name=project_name//' [HDR]'
         mesh_visible=has_visible_meshes(scene)
         patches=0
+        if(meshes_only)then
+            project_name=project_name//' [Meshes only]'
+            return
+        end if
         do kind=1,size(patches)
             associate(catalog=>scene%document%scene%catalog(kind))
                 if(.not.allocated(catalog%entries))cycle
@@ -608,8 +624,13 @@ contains
 
         do j=1,rows
             do i=1,columns
-                call pick_scene_patch(scene,real(width,dp)*i/(columns+1),real(height,dp)*j/(rows+1), &
-                    picks(1,i,j),picks(2,i,j),picks(3,i,j),picks(4,i,j))
+                if(meshes_only)then
+                    call pick_mesh_cell(scene,real(width,dp)*i/(columns+1),real(height,dp)*j/(rows+1), &
+                        picks(1,i,j),picks(2,i,j),picks(3,i,j),picks(4,i,j))
+                else
+                    call pick_scene_patch(scene,real(width,dp)*i/(columns+1),real(height,dp)*j/(rows+1), &
+                        picks(1,i,j),picks(2,i,j),picks(3,i,j),picks(4,i,j))
+                end if
             end do
         end do
     end subroutine sample_picks
@@ -632,7 +653,11 @@ contains
 
         open(newunit=file,file=capture//'/'//view//'-picks.csv',status='new',action='write',iostat=io)
         if(io/=0)call fail('Cannot create pick results')
-        write(file,'(a)')'column,row,kind,variant,element,number'
+        if(meshes_only)then
+            write(file,'(a)')'column,row,mesh,part,cell,face'
+        else
+            write(file,'(a)')'column,row,kind,variant,element,number'
+        end if
         do j=1,rows
             do i=1,columns
                 write(file,'(*(i0,:,","))')i,j,picks(:,i,j)
