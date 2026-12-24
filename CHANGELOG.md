@@ -1,4 +1,4 @@
-## Unreleased
+## [v1.2.0](https://github.com/gha3mi/forcad/compare/v1.1.0...v1.2.0)
 
 ### ForCAD Studio
 
@@ -28,6 +28,7 @@
 
 ### Performance and fixes
 
+- Compare Studio benchmarks with the new [Fortran plotter](https://github.com/gha3mi/forcad/pull/99). It uses fplotlib to generate PNG and SVG charts without Python or Matplotlib.
 - Speed up NURBS sampling, lattice deformation, pattern placement and navigation in dense scenes.
 - Keep Studio responsive when the camera moves through geometry. Skip offscreen faces and let Qt handle input during long redraws.
 - Keep geometry, meshes and Undo history intact after rejected or unchanged edits.
@@ -36,7 +37,7 @@
 
 - Studio opens `.fcad` formats 1–19 and saves the oldest format that preserves the project. Format 1 opens as independent patches. Use **Save as** to keep the original file.
 - ForCAD now uses ForDebug v0.3.0. If you check error numbers, see the [diagnostic code changes](https://gha3mi.github.io/forcad/page/reference/api.html#updating-code-that-used-earlier-diagnostics).
-- Pixi now accepts newer LFortran versions on Linux, macOS and Windows.
+- The experimental LFortran environment accepts newer compiler versions on Linux, macOS and Windows.
 
 ## [v1.1.0](https://github.com/gha3mi/forcad/compare/v1.0.0...v1.1.0)
 

@@ -40,18 +40,18 @@ pixi run -e gnu fpm run --features examples,release --example example_plate_hole
 
 | Example target | Topic |
 | --- | --- |
-| [`demo_curve`](https://github.com/gha3mi/forcad/blob/v1.1.0/examples/core/demo_curve.f90) | Create and sample a NURBS curve |
-| [`demo_surface`](https://github.com/gha3mi/forcad/blob/v1.1.0/examples/core/demo_surface.f90) | Refine a surface and export its parameter lines |
-| [`demo_volume`](https://github.com/gha3mi/forcad/blob/v1.1.0/examples/core/demo_volume.f90) | Create and export a volume patch |
-| [`shape_circle`](https://github.com/gha3mi/forcad/blob/v1.1.0/examples/core/shape_circle.f90) | Construct an exact rational circle. Try `shape_ring_2d` or `shape_ring_3d` for a surface or solid. |
-| [`example_helix_pipe`](https://github.com/gha3mi/forcad/blob/v1.1.0/examples/core/example_helix_pipe.f90) | Construct a helical pipe |
-| [`example_plate_hole_4_3d`](https://github.com/gha3mi/forcad/blob/v1.1.0/examples/core/example_plate_hole_4_3d.f90) | Construct a plate volume with an elliptical cutout |
-| [`put_to_nurbs`](https://github.com/gha3mi/forcad/blob/v1.1.0/examples/core/put_to_nurbs.f90) | Map the supplied 23,200 nodes and 20,577 hex cells into a volume. [Try it with two cells first](../fortran/map-mesh-nodes.html). |
-| [`nearest_point_2d`](https://github.com/gha3mi/forcad/blob/v1.1.0/examples/core/nearest_point_2d.f90) | Query a surface for the position nearest a physical point. Compare [sampled and continuous queries](../fortran/project-a-point.html). |
-| [`lsq_fit_bspline_3d`](https://github.com/gha3mi/forcad/blob/v1.1.0/examples/core/lsq_fit_bspline_3d.f90) | Fit a spline volume to sampled data |
-| [`lsq_fit_nurbs_2d`](https://github.com/gha3mi/forcad/blob/v1.1.0/examples/core/lsq_fit_nurbs_2d.f90) | Fit a rational surface to torus samples and report relative errors by coordinate. Try `lsq_fit_nurbs_1d` or `lsq_fit_nurbs_3d` for other patch ranks. |
-| [`poisson_iga_solver_2d`](https://github.com/gha3mi/forcad/blob/v1.1.0/examples/core/poisson_iga_solver_2d.f90) | [Run the unit-square Poisson problem and inspect its field](../iga/run-surface-poisson.html) |
-| [`poisson_iga_solver_3d`](https://github.com/gha3mi/forcad/blob/v1.1.0/examples/core/poisson_iga_solver_3d.f90) | [Inspect the field inside the unit cube and verify its error](../iga/run-volume-poisson.html) |
+| [`demo_curve`](https://github.com/gha3mi/forcad/blob/v1.2.0/examples/core/demo_curve.f90) | Create and sample a NURBS curve |
+| [`demo_surface`](https://github.com/gha3mi/forcad/blob/v1.2.0/examples/core/demo_surface.f90) | Refine a surface and export its parameter lines |
+| [`demo_volume`](https://github.com/gha3mi/forcad/blob/v1.2.0/examples/core/demo_volume.f90) | Create and export a volume patch |
+| [`shape_circle`](https://github.com/gha3mi/forcad/blob/v1.2.0/examples/core/shape_circle.f90) | Construct an exact rational circle. Try `shape_ring_2d` or `shape_ring_3d` for a surface or solid. |
+| [`example_helix_pipe`](https://github.com/gha3mi/forcad/blob/v1.2.0/examples/core/example_helix_pipe.f90) | Construct a helical pipe |
+| [`example_plate_hole_4_3d`](https://github.com/gha3mi/forcad/blob/v1.2.0/examples/core/example_plate_hole_4_3d.f90) | Construct a plate volume with an elliptical cutout |
+| [`put_to_nurbs`](https://github.com/gha3mi/forcad/blob/v1.2.0/examples/core/put_to_nurbs.f90) | Map the supplied 23,200 nodes and 20,577 hex cells into a volume. [Try it with two cells first](../fortran/map-mesh-nodes.html). |
+| [`nearest_point_2d`](https://github.com/gha3mi/forcad/blob/v1.2.0/examples/core/nearest_point_2d.f90) | Query a surface for the position nearest a physical point. Compare [sampled and continuous queries](../fortran/project-a-point.html). |
+| [`lsq_fit_bspline_3d`](https://github.com/gha3mi/forcad/blob/v1.2.0/examples/core/lsq_fit_bspline_3d.f90) | Fit a spline volume to sampled data |
+| [`lsq_fit_nurbs_2d`](https://github.com/gha3mi/forcad/blob/v1.2.0/examples/core/lsq_fit_nurbs_2d.f90) | Fit a rational surface to torus samples and report relative errors by coordinate. Try `lsq_fit_nurbs_1d` or `lsq_fit_nurbs_3d` for other patch ranks. |
+| [`poisson_iga_solver_2d`](https://github.com/gha3mi/forcad/blob/v1.2.0/examples/core/poisson_iga_solver_2d.f90) | [Run the unit-square Poisson problem and inspect its field](../iga/run-surface-poisson.html) |
+| [`poisson_iga_solver_3d`](https://github.com/gha3mi/forcad/blob/v1.2.0/examples/core/poisson_iga_solver_3d.f90) | [Inspect the field inside the unit cube and verify its error](../iga/run-volume-poisson.html) |
 
 ## Benchmarks
 

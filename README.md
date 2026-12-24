@@ -1,6 +1,6 @@
 <h1><img src="logo/logo.png" alt="ForCAD" width="320"></h1>
 
-[![ForCAD v1.1.0](https://img.shields.io/badge/ForCAD-v1.1.0-336d91)](https://github.com/gha3mi/forcad/tree/v1.1.0)
+[![ForCAD v1.2.0](https://img.shields.io/badge/ForCAD-v1.2.0-336d91)](https://github.com/gha3mi/forcad/tree/v1.2.0)
 [![Build and tests](https://github.com/gha3mi/forcad/actions/workflows/CI-CD.yml/badge.svg)](https://github.com/gha3mi/forcad/actions/workflows/CI-CD.yml)
 [![Documentation](https://img.shields.io/badge/docs-FORD-336d91)](https://gha3mi.github.io/forcad/)
 [![License](https://img.shields.io/badge/license-BSD--3--Clause-blue)](LICENSE)
@@ -106,7 +106,7 @@ Install [Pixi](https://pixi.sh/). On macOS and Windows, complete the [platform s
 ```sh
 git clone https://github.com/gha3mi/forcad.git
 cd forcad
-git switch --detach v1.1.0
+git switch --detach v1.2.0
 ```
 
 From the ForCAD folder, run the launch command for a compiler supported on your platform.
@@ -126,7 +126,7 @@ To use ForCAD without Qt, add this dependency to your project’s `fpm.toml`.
 
 ```toml
 [dependencies]
-forcad = { git = "https://github.com/gha3mi/forcad.git", tag = "v1.1.0", features = ["core"] }
+forcad = { git = "https://github.com/gha3mi/forcad.git", tag = "v1.2.0", features = ["core"] }
 ```
 
 From a checkout, build Core with `pixi run -e gnu fpm build --features core,release`. The handbook lists [build and test commands](https://gha3mi.github.io/forcad/page/reference/build.html#build-and-run) and [benchmarks](https://gha3mi.github.io/forcad/page/reference/examples.html#benchmarks).
@@ -167,6 +167,7 @@ Use `real(rk)` for geometry. Choose at most one flag supported by your compiler.
 | Task | What you can do |
 | --- | --- |
 | [Build geometry](https://gha3mi.github.io/forcad/page/fortran/index.html) | Define Bézier, B-spline or NURBS patches from controls, primitives or fitted data. Extrude, revolve, sweep, loft or fill boundaries. Fillet or chamfer profile corners. |
+| [Link dimensions](https://gha3mi.github.io/forcad/page/how-to/project-parameters.html) | Define parameters and formulas, such as `Height = 2 * Width`. Edit a driving value to update dependent features, patterns and mesh sizes. |
 | [Work in local coordinates](https://gha3mi.github.io/forcad/page/how-to/working-frame.html) | Define a frame from a face and an edge or three points. Build on a tilted plane, align parts, snap controls and measure along local axes. |
 | [Edit and refine patches](https://gha3mi.github.io/forcad/page/reference/studio-fortran.html) | Drag dimensions and control points or type exact values and weights in the viewport. Edit knots and degree, split a patch or extract a face, section or parameter range. |
 | [Transform and deform](https://gha3mi.github.io/forcad/page/how-to/free-form-deformation.html) | Move, rotate, scale or mirror geometry. Repeat patches and assemblies in linear or circular patterns. Bend a patch or a whole assembly with an editable NURBS control lattice. |
