@@ -56,14 +56,26 @@
       <h1>Apply free-form deformation</h1>
       <ol>
 <li>Select a curve, surface, volume, or multipatch in <strong>Scene</strong>, then choose <strong>Model → Deform</strong> to start free-form deformation (FFD). The gold control lattice appears over the model in the main 3D view. The shaded geometry follows the handles. The lattice controls appear in the same row as other modeling tools. To affect only part of a patch, select its geometry controls before starting.</li>
-<li>In <strong>Handles</strong>, the frame selector shows the working frame used to fit the lattice. Enter X, Y and Z in the displayed length unit, or select <strong>World</strong> to read and edit the same handle in world coordinates. Switching frames changes the coordinates shown for the same point. The lattice keeps its fitted frame even if you change the project's working frame.</li>
-<li>Use the handle number to select a gold point behind another one. Leave <strong>Free drag</strong> selected to move the point in the screen plane. Choose <strong>Lock X</strong>, <strong>Lock Y</strong> or <strong>Lock Z</strong> to constrain the motion to one axis of the selected coordinates. The colored axis appears at the active handle. Orbit the view if the axis points toward you.</li>
+<li>In <strong>Handles</strong>, the frame selector shows the working frame used to fit the lattice. In narrow windows it reads <strong>Local</strong> or disappears when only <strong>World</strong> is available. Enter X, Y and Z in the displayed length unit, or select <strong>World</strong> to read and edit the same handle in world coordinates. Switching frames changes the coordinates shown for the same point. The lattice keeps its fitted frame even if you change the project's working frame.</li>
+<li>Use the handle number to select a gold point behind another one. Leave <strong>Free</strong> selected to move the point in the screen plane. Choose <strong>Lock X</strong>, <strong>Lock Y</strong> or <strong>Lock Z</strong> to constrain the motion to one axis of the selected coordinates. The colored axis appears at the active handle. Orbit the view if the axis points toward you.</li>
 <li>Choose <strong>U row</strong>, <strong>V row</strong> or <strong>W row</strong> to move every handle in that lattice row together. <strong>Weight</strong> changes a handle's influence. To hold geometry controls in place, turn on <strong>Pin</strong> and click them in the viewer. Click a red control again to release it.</li>
 <li>Release a handle to commit that drag. The lattice stays open with the same handles and pins for the next edit. For exact coordinates or weights, press <strong>Enter</strong> in the field. Each committed edit has its own <strong>Undo</strong>. <strong>Esc</strong> cancels the current drag. Choose <strong>Deform</strong> again or use <strong>×</strong> to close the lattice.</li>
 </ol>
 <p>For example, to raise a U row by 5 mm on a tilted flange, activate the flange's working frame before choosing <strong>Deform</strong>. With millimeters displayed, select a handle on the row, choose <strong>U row</strong>, and add 5 to its current <strong>Z</strong> value. A handle at Z = 30 mm should read 35 mm. Select <strong>World</strong> to see how that move changed its world coordinates.</p>
+<h3 id="keep-a-linked-copy">Keep a linked copy</h3>
+<p>Select one linked curve, surface or volume, then choose <strong>Model → Deform → Linked offsets</strong>. Start with a fresh lattice, without pins or selected geometry controls.</p>
+<ol>
+<li>Pick a handle and optionally choose a <strong>U row</strong>, <strong>V row</strong> or <strong>W row</strong>.</li>
+<li>Enter offsets along the working frame's X, Y and Z axes and a positive, unitless <strong>Weight</strong>. For example, enter <code>0</code>, <code>0</code>, <code>Lift = 5 mm</code> and <code>Tension = 1.2</code>.</li>
+<li>Choose <strong>Create copy</strong>. The source stays in place. Edit <strong>Lift</strong> or <strong>Tension</strong> in <strong>Model → Parameters</strong> to regenerate the copy. One <strong>Undo</strong> removes the copy and the parameters created with it.</li>
+</ol>
+<p>The Assistant can use the same operation. For example, with the linked patch selected, pass this to <code>deform_selection</code>.</p>
+<div class="codehilite"><pre><span></span><code><span class="p">{</span><span class="nt">&quot;linked_copy&quot;</span><span class="p">:{</span><span class="nt">&quot;handle&quot;</span><span class="p">:</span><span class="mi">1</span><span class="p">,</span><span class="nt">&quot;row&quot;</span><span class="p">:</span><span class="s2">&quot;u&quot;</span><span class="p">,</span><span class="nt">&quot;offset&quot;</span><span class="p">:[</span><span class="mi">0</span><span class="p">,</span><span class="mi">0</span><span class="p">,</span><span class="s2">&quot;Lift = 5 mm&quot;</span><span class="p">],</span><span class="nt">&quot;weight&quot;</span><span class="p">:</span><span class="s2">&quot;Tension = 1.2&quot;</span><span class="p">}}</span><span class="w"></span>
+</code></pre></div>
+
+<p>For multipatches, pins, custom knots or multiple handle edits, use <strong>Handles</strong> to deform the selection directly.</p>
 <h3 id="change-the-control-lattice">Change the control lattice</h3>
-<p>The starting lattice has three controls and degree two on each axis. Open the property selector in the viewport panel to change it.</p>
+<p>The starting lattice has three controls and degree two on each axis. Use the selector at the start of the bar to switch between <strong>Handles</strong>, <strong>Knots</strong> and <strong>Domain</strong>.</p>
 <table>
 <thead>
 <tr>
@@ -74,7 +86,7 @@
 <tbody>
 <tr>
 <td>Degree</td>
-<td>In <strong>Knots and degree</strong>, choose U, V or W. <strong>Elevate degree</strong> or <strong>Reduce degree</strong> changes that axis by one.</td>
+<td>In <strong>Knots</strong>, choose U, V or W. <strong>Elevate degree</strong> or <strong>Reduce degree</strong> changes that axis by one.</td>
 </tr>
 <tr>
 <td>Knot insertion</td>
@@ -94,11 +106,11 @@
 </tr>
 <tr>
 <td>Parameter interval</td>
-<td>In <strong>Parameter domain</strong>, choose an axis, enter increasing <strong>From</strong> and <strong>To</strong> values, and choose <strong>Set domain</strong>. The geometry keeps its place inside the lattice.</td>
+<td>In <strong>Domain</strong>, choose an axis, enter increasing <strong>From</strong> and <strong>To</strong> values, and choose <strong>Set domain</strong>. The geometry keeps its place inside the lattice.</td>
 </tr>
 </tbody>
 </table>
-<p>Insertion and elevation preserve the current deformation and give you more handles to work with. Moving a knot, changing a weight or dragging a handle can change the shape. Only the resulting geometry is saved. The original patch degrees, knots and weights are preserved. A two-control line therefore stays straight. <a href="refine-patch.html">Refine the patch</a> first if you need more freedom to bend it. Regenerate its mesh after applying a deformation.</p>
+<p>Insertion and elevation preserve the current deformation and give you more handles to work with. Moving a knot, changing a weight or dragging a handle can change the shape. Direct edits save only the resulting geometry. The original patch degrees, knots and weights are preserved. A two-control line therefore stays straight. <a href="refine-patch.html">Refine the patch</a> first if you need more freedom to bend it. Regenerate its mesh after applying a deformation.</p>
 <p>The Assistant can move handles and edit lattice properties. For example, ask it to “Move the middle U row up by 2 model units and keep the bottom geometry controls pinned.” For a large lattice, ask for a range of handle IDs and their coordinates or weights.</p>
 <p>See also <a href="../fortran/free-form-deformation.html">Deform a patch control net with the Fortran API</a>.</p>
     </div>
@@ -148,6 +160,10 @@
               <li><a href="export-mesh-vtk.html">Export a generated mesh as VTK</a></li>
               <li><a href="export-fortran.html">Export a project as Fortran</a></li>
               <li><a href="exchange-files.html">Project and exchange commands</a></li>
+</ul></details></li>              <li><details class="guide-group">
+                <summary>Modeling</summary>
+                <ul>
+              <li><a href="project-parameters.html">Drive geometry with project parameters</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Selection and inspection</summary>
                 <ul>
@@ -278,6 +294,7 @@
           <li><a href="../assistant/index.html">AI Assistant overview</a></li>
               <li><a href="../assistant/connect-agent.html">Connect an agent</a></li>
               <li><a href="../assistant/first-edit.html">Approve your first edit</a></li>
+              <li><a href="../assistant/linked-dimensions.html">Edit linked dimensions</a></li>
               <li><a href="../assistant/attach-context.html">Attach context to a message</a></li>
               <li><a href="../assistant/review-edits.html">Review a tool request</a></li>
               <li><a href="../assistant/review-assembly-joins.html">Review assembly joins before applying them</a></li>
@@ -330,11 +347,11 @@
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.2.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../../page/index.html">All guides</a>
       <a href="../../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.2.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

@@ -54,19 +54,16 @@
     <a class="guide-jump" href="#guide-contents">Browse guide contents ↓</a>
     <div id="text">
       <h1>Remove a knot</h1>
-      <p>Select a single patch that has an interior knot in the direction you want to simplify.</p>
-<p>In <strong>Parameter Space</strong>, choose the removal tool and click an interior knot to remove one copy. To move a knot instead, use the selection tool and drag it along the ruler. The 3D geometry updates during the drag. Release to keep the change or press <strong>Esc</strong> to cancel.</p>
-<ol>
-<li>Choose <strong>Patch → Remove knot</strong> and select the direction.</li>
-<li>In <strong>Knot value</strong>, choose an existing interior value. Set <strong>Copies</strong> to the number of occurrences to remove. The dialog shows the current multiplicity.</li>
-<li>Choose <strong>Remove</strong>. Check the status bar for the accepted count. ForCAD tests whether the geometry can be preserved and may accept fewer copies than requested.</li>
+      <ol>
+<li>Select a patch and choose <strong>Patch → Remove knot</strong>. <strong>Parameter Space</strong> opens on a direction with interior knots.</li>
+<li>Choose the direction and an interior knot from the list. Set <strong>×</strong> to the number of copies to remove.</li>
+<li>Choose <strong>Remove</strong>. The status bar reports how many copies ForCAD could remove while preserving the geometry. This may be fewer than requested.</li>
 </ol>
 <figure class="doc-figure">
-  <a href="../../media/remove-knot.webp"><img src="../../media/remove-knot.webp" width="472" height="274" alt="Remove knot on U. Knot value is 0.25, Copies is 2, and Current multiplicity is 3."></a>
-  <figcaption>Here the knot occurs three times. Asking for two copies to be removed leaves at least one occurrence.</figcaption>
+  <a href="../../media/remove-knot.webp"><img src="../../media/remove-knot.webp" width="339" height="416" alt="The V ruler shows an interior knot at 0.5. Remove is set to two copies."></a>
 </figure>
 
-<p>If the direction has no interior knots, the list shows <strong>No interior knots</strong>. To inspect a different direction, change the direction in the dialog.</p>
+<p>To remove a knot directly, click it on the active ruler. Press <strong>Esc</strong> to return to knot selection.</p>
 <p><strong>Fortran equivalent.</strong> <a href="../fortran/remove-a-knot.html">Remove a knot from a curve and check how many copies were removed</a>.</p>
     </div>
   </article>
@@ -115,6 +112,10 @@
               <li><a href="export-mesh-vtk.html">Export a generated mesh as VTK</a></li>
               <li><a href="export-fortran.html">Export a project as Fortran</a></li>
               <li><a href="exchange-files.html">Project and exchange commands</a></li>
+</ul></details></li>              <li><details class="guide-group">
+                <summary>Modeling</summary>
+                <ul>
+              <li><a href="project-parameters.html">Drive geometry with project parameters</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Selection and inspection</summary>
                 <ul>
@@ -245,6 +246,7 @@
           <li><a href="../assistant/index.html">AI Assistant overview</a></li>
               <li><a href="../assistant/connect-agent.html">Connect an agent</a></li>
               <li><a href="../assistant/first-edit.html">Approve your first edit</a></li>
+              <li><a href="../assistant/linked-dimensions.html">Edit linked dimensions</a></li>
               <li><a href="../assistant/attach-context.html">Attach context to a message</a></li>
               <li><a href="../assistant/review-edits.html">Review a tool request</a></li>
               <li><a href="../assistant/review-assembly-joins.html">Review assembly joins before applying them</a></li>
@@ -297,11 +299,11 @@
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.2.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../../page/index.html">All guides</a>
       <a href="../../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.2.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

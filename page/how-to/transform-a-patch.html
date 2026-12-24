@@ -56,18 +56,17 @@
       <h1>Move a patch by an exact distance</h1>
       <p>With <strong>World</strong> active, move a <a href="create-a-box.html">box</a> two units along world Z. A model transform changes its control coordinates. Orbiting the camera changes only your view. To move along a part’s own axes, <a href="working-frame.html">activate its working frame</a>.</p>
 <ol>
-<li>Select <strong>Block</strong> in Scene. Choose <strong>Model → Exact…</strong> (<strong>Ctrl+T</strong>).</li>
-<li>Choose <strong>Move</strong>. Leave X and Y at <code>0</code> and enter <code>2</code> for Z. With physical <a href="choose-units.html">project units</a>, enter the distance in the display unit.</li>
-<li>Check the name at the top, then choose <strong>Apply transform</strong>. To verify the displacement, open <strong>Patch → Points + weights</strong> and inspect a corner. The original minimum Z of the example block is now 2. <strong>Undo</strong> restores it.</li>
+<li>Select <strong>Block</strong> in Scene and choose <strong>Model → Move</strong>.</li>
+<li>In the bar below the ribbon, leave X and Y at <code>0</code> and enter <code>2</code> for Z. With physical <a href="choose-units.html">project units</a>, enter the distance in the display unit.</li>
+<li>Press <strong>Enter</strong>. To check the result, open <strong>Patch → Points + weights</strong>. The lowest corner now has Z = 2. <strong>Undo</strong> restores the original position.</li>
 </ol>
 <figure class="doc-figure">
-  <a href="../../media/transform-block.webp"><img src="../../media/transform-block.webp" width="460" height="190" alt="Transform geometry for Block with Move selected and Z translation set to 2."></a>
-  <figcaption>Enter offsets from the current position. X and Y stay fixed when only Z has an offset.</figcaption>
+  <a href="../../media/transform-block.webp"><img src="../../media/transform-block.webp" width="616" height="40" alt="Move bar in World coordinates with X and Y set to zero and Z set to two."></a>
 </figure>
 
-<p><strong>Move</strong>, <strong>Rotate</strong> and <strong>Scale</strong> use the active working frame for both handles and numeric inputs. Drag an axis or enter X, Y and Z in the bar below the ribbon. The selection follows the values as you type. Press <strong>Enter</strong> or click in the viewport to finish. With <strong>Snap</strong> enabled (or while holding <strong>Shift</strong>), a move uses the configured grid spacing, rotation uses 15° increments and scaling uses increments of 0.1.</p>
-<p>For rotation, scale and affine transforms, choose <strong>Selection center</strong>, <strong>Frame origin</strong> or <strong>Custom point</strong> in the viewport or exact dialog. The selection center is the midpoint of the world bounds of all selected control points, including hidden multipatch members. A custom pivot uses the active frame and display unit. To transform joined patches together, select their multipatch in Scene. One <strong>Undo</strong> restores all its members.</p>
-<p>For a shear, open <strong>Model → Affine</strong>. Each matrix row gives one output axis and each column one input axis in the active frame. Start with the identity matrix and enter <code>0.5</code> in row X, column Y. For every unit along Y from the pivot, the geometry moves half a unit along X. With millimetres as the display unit, enter <code>5</code> for the Z translation to move the result another 5 mm along local Z in the same edit.</p>
+<p><strong>Move</strong>, <strong>Rotate</strong> and <strong>Scale</strong> use the active working frame for both handles and numeric inputs. Drag an axis or enter X, Y and Z in the bar below the ribbon. The selection follows the values as you type. Press <strong>Enter</strong> or click in the viewport to finish. With <strong>Snap</strong> enabled in the viewport toolbar (or while holding <strong>Shift</strong>), a move uses the configured grid spacing, rotation and scaling use the increments in <strong>Snap → Snap settings</strong>. They start at 15° and 0.1 respectively.</p>
+<p>For rotation, scale and affine transforms, choose <strong>Center</strong>, <strong>Origin</strong> or <strong>Custom</strong> as the pivot. <strong>Origin</strong> uses the working frame origin. The selection center is the midpoint of the world bounds of all selected control points, including hidden multipatch members. A custom pivot uses the active frame and display unit. To transform joined patches together, select their multipatch in Scene. One <strong>Undo</strong> restores all its members.</p>
+<p>For a shear, choose <strong>Model → Affine</strong>. Select <strong>Row X</strong> and enter <code>0.5</code> for Y. For every unit along Y from the pivot, the geometry moves half a unit along X. With millimetres as the display unit, switch to <strong>Offset</strong> and enter <code>5</code> for Z. Choose <strong>Transform</strong> to shear and move 5 mm along local Z in one edit.</p>
 <p><strong>Fortran equivalent.</strong> <a href="../fortran/transform-a-patch.html">Apply a transform to a volume</a> and check the coordinates.</p>
     </div>
   </article>
@@ -116,6 +115,10 @@
               <li><a href="export-mesh-vtk.html">Export a generated mesh as VTK</a></li>
               <li><a href="export-fortran.html">Export a project as Fortran</a></li>
               <li><a href="exchange-files.html">Project and exchange commands</a></li>
+</ul></details></li>              <li><details class="guide-group">
+                <summary>Modeling</summary>
+                <ul>
+              <li><a href="project-parameters.html">Drive geometry with project parameters</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Selection and inspection</summary>
                 <ul>
@@ -246,6 +249,7 @@
           <li><a href="../assistant/index.html">AI Assistant overview</a></li>
               <li><a href="../assistant/connect-agent.html">Connect an agent</a></li>
               <li><a href="../assistant/first-edit.html">Approve your first edit</a></li>
+              <li><a href="../assistant/linked-dimensions.html">Edit linked dimensions</a></li>
               <li><a href="../assistant/attach-context.html">Attach context to a message</a></li>
               <li><a href="../assistant/review-edits.html">Review a tool request</a></li>
               <li><a href="../assistant/review-assembly-joins.html">Review assembly joins before applying them</a></li>
@@ -298,11 +302,11 @@
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.2.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../../page/index.html">All guides</a>
       <a href="../../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.2.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

@@ -58,7 +58,7 @@
 <ol>
 <li>Select a patch under <strong>Scene → Geometry</strong>. Choose <strong>Patch → Points + weights</strong> (<strong>Ctrl+E</strong>).</li>
 <li>Find the control’s index, double-click its <strong>Weight</strong> cell and enter a positive value. On the <a href="../tutorials/first-curve.html">three-control quadratic curve</a>, set the weight at U index <strong>3</strong> to <strong>2</strong>.</li>
-<li>Choose <strong>Apply</strong>. Reopen the table to check the stored value. To check the shape, open <strong>Inspector → Selection and probe</strong>. At <script type="math/tex">u=0.5</script>, the example curve now passes through <script type="math/tex">(1.2,0.8)</script> in the XY plane.</li>
+<li>Choose <strong>Update points</strong>. Reopen the table to check the stored value. To check the shape, open <strong>Inspector → Selection → Probe</strong>. At <script type="math/tex">u=0.5</script>, the example curve now passes through <script type="math/tex">(1.2,0.8)</script> in the XY plane.</li>
 </ol>
 <figure class="doc-figure">
   <a href="../../media/curve-control-weights.webp">
@@ -118,6 +118,10 @@
               <li><a href="export-mesh-vtk.html">Export a generated mesh as VTK</a></li>
               <li><a href="export-fortran.html">Export a project as Fortran</a></li>
               <li><a href="exchange-files.html">Project and exchange commands</a></li>
+</ul></details></li>              <li><details class="guide-group">
+                <summary>Modeling</summary>
+                <ul>
+              <li><a href="project-parameters.html">Drive geometry with project parameters</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Selection and inspection</summary>
                 <ul>
@@ -248,6 +252,7 @@
           <li><a href="../assistant/index.html">AI Assistant overview</a></li>
               <li><a href="../assistant/connect-agent.html">Connect an agent</a></li>
               <li><a href="../assistant/first-edit.html">Approve your first edit</a></li>
+              <li><a href="../assistant/linked-dimensions.html">Edit linked dimensions</a></li>
               <li><a href="../assistant/attach-context.html">Attach context to a message</a></li>
               <li><a href="../assistant/review-edits.html">Review a tool request</a></li>
               <li><a href="../assistant/review-assembly-joins.html">Review assembly joins before applying them</a></li>
@@ -300,11 +305,11 @@
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.2.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../../page/index.html">All guides</a>
       <a href="../../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.2.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

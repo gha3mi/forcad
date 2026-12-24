@@ -60,7 +60,7 @@
 
             <li class="list-inline-item" id="statements"><i class="fa fa-list-ol"></i>
               <a data-bs-toggle="tooltip" data-bs-placement="bottom" data-bs-html="true"
-                 title=" 0.5% of total for procedures.">38 statements</a>
+                 title=" 0.1% of total for procedures.">9 statements</a>
             </li>
 
         </ul>
@@ -116,7 +116,7 @@
     </div>
     
     <div class="col-md-9" id='text'>
-    <h2>public  subroutine join_volume_mesh(parts, joins, connected_points, connected_cells, error)  
+    <h2>public  subroutine join_volume_mesh(parts, joins, connected_points, connected_cells, error, diagnostic)  
 </h2>
     
 
@@ -136,7 +136,7 @@
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-parts~3"></span>
+              <span class="anchor" id="variable-parts~13"></span>
               class(<a href='../type/structured_mesh_part.html'>structured_mesh_part</a>),
             </td>
 <td>intent(in)</td>
@@ -151,7 +151,7 @@
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-joins~3"></span>
+              <span class="anchor" id="variable-joins~11"></span>
               type(<a href='../type/multipatch_connection.html'>multipatch_connection</a>),
             </td>
 <td>intent(in)</td>
@@ -196,7 +196,7 @@
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-error~3"></span>
+              <span class="anchor" id="variable-error~41"></span>
               character(len=:),
             </td>
 <td>intent(out),</td>
@@ -205,6 +205,21 @@
             </td>
             <td>::</td>
             <td><strong>error</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-diagnostic~37"></span>
+              type(debug),
+            </td>
+<td>intent(out),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>diagnostic</strong></td>
             <td>
                 
             </td>
@@ -232,11 +247,11 @@
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.2.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../page/index.html">All guides</a>
       <a href="../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.2.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

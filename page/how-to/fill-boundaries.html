@@ -56,10 +56,10 @@
       <h1>Fill a surface or volume from boundaries</h1>
       <ol>
 <li>Select four curves or edges for a surface, or six surfaces or faces for a volume. Under <strong>Create → Boundary fill</strong>, choose <strong>Surface</strong> or <strong>Volume</strong>.</li>
-<li>Leave <strong>Match automatically</strong> selected. The first input defines <strong>U min</strong> and its parameter directions. Pick a different first input to change the orientation of the result. The remaining boundaries can be selected in any order.</li>
-<li>Check the side assignments and choose <strong>Create</strong>. One Undo removes it.</li>
+<li>In the tool bar below the ribbon, leave <strong>Auto match</strong> selected. The first input defines <strong>U min</strong> and its parameter directions. Pick a different first input to change the orientation of the result. The remaining boundaries can be selected in any order.</li>
+<li>Select <strong>U min</strong> or an input number in the bar. The next field shows its assigned boundary. Choose a different source there if needed. Check the new patch name. Press <strong>Enter</strong> or choose <strong>Create</strong>. <strong>Esc</strong> exits without creating a patch. One Undo removes the new patch.</li>
 </ol>
-<p>Use <strong>Use parameter-side order</strong> when the inputs are already oriented and arranged as U min, U max, V min, V max, then W min and W max for a volume. ForCAD matches the degrees and knots on copies of the input patches. The boundary endpoints must meet and neighboring faces must agree along their whole shared edge. Check the interior of a strongly curved fill before meshing.</p>
+<p>Clear <strong>Auto match</strong> when the inputs are already oriented and arranged as U min, U max, V min, V max, then W min and W max for a volume. ForCAD matches the degrees and knots on copies of the input patches. The boundary endpoints must meet and neighboring faces must agree along their whole shared edge. Check the interior of a strongly curved fill before meshing.</p>
     </div>
   </article>
   <nav class="guide-nav" id="guide-contents" aria-label="Guide contents" tabindex="-1">
@@ -107,6 +107,10 @@
               <li><a href="export-mesh-vtk.html">Export a generated mesh as VTK</a></li>
               <li><a href="export-fortran.html">Export a project as Fortran</a></li>
               <li><a href="exchange-files.html">Project and exchange commands</a></li>
+</ul></details></li>              <li><details class="guide-group">
+                <summary>Modeling</summary>
+                <ul>
+              <li><a href="project-parameters.html">Drive geometry with project parameters</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Selection and inspection</summary>
                 <ul>
@@ -237,6 +241,7 @@
           <li><a href="../assistant/index.html">AI Assistant overview</a></li>
               <li><a href="../assistant/connect-agent.html">Connect an agent</a></li>
               <li><a href="../assistant/first-edit.html">Approve your first edit</a></li>
+              <li><a href="../assistant/linked-dimensions.html">Edit linked dimensions</a></li>
               <li><a href="../assistant/attach-context.html">Attach context to a message</a></li>
               <li><a href="../assistant/review-edits.html">Review a tool request</a></li>
               <li><a href="../assistant/review-assembly-joins.html">Review assembly joins before applying them</a></li>
@@ -289,11 +294,11 @@
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.2.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../../page/index.html">All guides</a>
       <a href="../../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.2.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

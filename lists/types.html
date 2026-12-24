@@ -57,6 +57,12 @@
 			 <tr><th>Type</th><th>Location</th><th>Extends</th><th>Description</th></tr>
 			 </thead><tbody>
 			   <tr>
+                 <td><a href='../type/affine_map.html'>affine_map</a></td>
+                 <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
+                 <td>None</td>
+                 <td><p>Prepared once for all controls and cached points of a single or connected edit.</p></td>
+               </tr>
+			   <tr>
                  <td><a href='../type/axis_transfer.html'>axis_transfer</a></td>
                  <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
                  <td>None</td>
@@ -69,8 +75,73 @@
                  <td><p>One active B-spline span expressed in its own Bernstein coordinate.</p></td>
                </tr>
 			   <tr>
+                 <td><a href='../type/camera_lens.html'>camera_lens</a></td>
+                 <td><a href='../module/forcad_camera.html'>forcad_camera</a></td>
+                 <td>None</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../type/connected_group.html'>connected_group</a></td>
+                 <td><a href='../module/forcad_model_assemblies.html'>forcad_model_assemblies</a></td>
+                 <td>None</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../type/connected_mesh.html'>connected_mesh</a></td>
+                 <td><a href='../module/forcad_model_assemblies.html'>forcad_model_assemblies</a></td>
+                 <td>None</td>
+                 <td></td>
+               </tr>
+			   <tr>
                  <td><a href='../type/coordinate_frame.html'>coordinate_frame</a></td>
                  <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
+                 <td>None</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../type/design_definition.html'>design_definition</a></td>
+                 <td><a href='../module/forcad_model.html'>forcad_model</a></td>
+                 <td>None</td>
+                 <td><p>Construction inputs for inspection or source generation. Geometry is
+copied only when explicitly requested for a detached reference.</p></td>
+               </tr>
+			   <tr>
+                 <td><a href='../type/design_response.html'>design_response</a></td>
+                 <td><a href='../module/forcad_model.html'>forcad_model</a></td>
+                 <td>None</td>
+                 <td><p>One scalar result of a parameter study. A name alone selects a
+parameter, length, area or volume. Use axis=1,2,3 for the world
+coordinates of a named point, or add vertex for a local sketch
+coordinate. Both indices start at one. Use ngauss for a fixed
+quadrature order per span and direction. Zero uses degree + 1.</p></td>
+               </tr>
+			   <tr>
+                 <td><a href='../type/detail_frame.html'>detail_frame</a></td>
+                 <td><a href='../module/forcad_texture.html'>forcad_texture</a></td>
+                 <td>None</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../type/diffuse_path.html'>diffuse_path</a></td>
+                 <td><a href='../module/forcad_raster.html'>forcad_raster</a></td>
+                 <td>None</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../type/environment_cache.html'>environment_cache</a></td>
+                 <td><a href='../module/forcad_environment.html'>forcad_environment</a></td>
+                 <td>None</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../type/environment_settings.html'>environment_settings</a></td>
+                 <td><a href='../module/forcad_environment.html'>forcad_environment</a></td>
+                 <td>None</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../type/expression.html'>expression</a></td>
+                 <td><a href='../module/forcad_parameters.html'>forcad_parameters</a></td>
                  <td>None</td>
                  <td></td>
                </tr>
@@ -81,6 +152,12 @@
                  <td></td>
                </tr>
 			   <tr>
+                 <td><a href='../type/field_input.html'>field_input</a></td>
+                 <td><a href='../module/forcad_parameters.html'>forcad_parameters</a></td>
+                 <td>None</td>
+                 <td><p>One named, unitless scalar shared by all samples in a tile.</p></td>
+               </tr>
+			   <tr>
                  <td><a href='../type/fill_axis.html'>fill_axis</a></td>
                  <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
                  <td>None</td>
@@ -89,6 +166,12 @@
 			   <tr>
                  <td><a href='../type/fill_side.html'>fill_side</a></td>
                  <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
+                 <td>None</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../type/geometry.html'>geometry</a></td>
+                 <td><a href='../module/forcad_model_operations.html'>forcad_model_operations</a></td>
                  <td>None</td>
                  <td></td>
                </tr>
@@ -105,10 +188,28 @@
                  <td></td>
                </tr>
 			   <tr>
+                 <td><a href='../type/light_source.html'>light_source</a></td>
+                 <td><a href='../module/forcad_lights.html'>forcad_lights</a></td>
+                 <td>None</td>
+                 <td><p>Directions follow emitted rays. Positions and sizes use model units.</p></td>
+               </tr>
+			   <tr>
+                 <td><a href='../type/mesh_axis_conflict.html'>mesh_axis_conflict</a></td>
+                 <td><a href='../module/forcad_multipatch.html'>forcad_multipatch</a></td>
+                 <td>None</td>
+                 <td><p>A pair of tangential directions with unequal counts before synchronization.</p></td>
+               </tr>
+			   <tr>
                  <td><a href='../type/multipatch_connection.html'>multipatch_connection</a></td>
                  <td><a href='../module/forcad_multipatch.html'>forcad_multipatch</a></td>
                  <td>None</td>
                  <td><p>Oriented interface and continuity metadata for two patches.</p><a href="../type/multipatch_connection.html" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+               </tr>
+			   <tr>
+                 <td><a href='../type/name_index.html'>name_index</a></td>
+                 <td><a href='../module/forcad_parameters.html'>forcad_parameters</a></td>
+                 <td>None</td>
+                 <td></td>
                </tr>
 			   <tr>
                  <td><a href='../type/nurbs_control_lattice.html'>nurbs_control_lattice</a></td>
@@ -153,10 +254,64 @@
                  <td><p>Mutable trivariate B-spline or NURBS volume mapping.</p><a href="../type/nurbs_volume.html" class="pull-right"><emph>Read more&hellip;</emph></a></td>
                </tr>
 			   <tr>
+                 <td><a href='../type/parametric_model.html'>parametric_model</a></td>
+                 <td><a href='../module/forcad_model.html'>forcad_model</a></td>
+                 <td>None</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../type/pattern_transform.html'>pattern_transform</a></td>
+                 <td><a href='../module/forcad_nurbs_construction.html'>forcad_nurbs_construction</a></td>
+                 <td>None</td>
+                 <td><p>A checked copy placement shared by all members of one pattern position.</p></td>
+               </tr>
+			   <tr>
+                 <td><a href='../type/prepared_lights.html'>prepared_lights</a></td>
+                 <td><a href='../module/forcad_lights.html'>forcad_lights</a></td>
+                 <td>None</td>
+                 <td><p>Read-only during shading. Rebuild on source, model scale or camera pose changes.</p></td>
+               </tr>
+			   <tr>
+                 <td><a href='../type/progressive_image.html'>progressive_image</a></td>
+                 <td><a href='../module/forcad_progressive.html'>forcad_progressive</a></td>
+                 <td>None</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../type/projected_quad.html'>projected_quad</a></td>
+                 <td><a href='../module/forcad_visibility.html'>forcad_visibility</a></td>
+                 <td>None</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../type/quantity.html'>quantity</a></td>
+                 <td><a href='../module/forcad_parameters.html'>forcad_parameters</a></td>
+                 <td>None</td>
+                 <td></td>
+               </tr>
+			   <tr>
                  <td><a href='../type/radial_volume_station.html'>radial_volume_station</a></td>
                  <td><a href='../module/forcad_multipatch_volume.html'>forcad_multipatch_volume</a></td>
                  <td>None</td>
                  <td><p>Radius at an axial Z station in the local XY frame of a radial volume.</p></td>
+               </tr>
+			   <tr>
+                 <td><a href='../type/radiance_pixel.html'>radiance_pixel</a></td>
+                 <td><a href='../module/forcad_raster.html'>forcad_raster</a></td>
+                 <td>None</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../type/raster_light.html'>raster_light</a></td>
+                 <td><a href='../module/forcad_raster.html'>forcad_raster</a></td>
+                 <td>None</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../type/raster_mapping.html'>raster_mapping</a></td>
+                 <td><a href='../module/forcad_texture.html'>forcad_texture</a></td>
+                 <td>None</td>
+                 <td></td>
                </tr>
 			   <tr>
                  <td><a href='../type/raster_order.html'>raster_order</a></td>
@@ -165,8 +320,95 @@
                  <td></td>
                </tr>
 			   <tr>
+                 <td><a href='../type/raster_texture.html'>raster_texture</a></td>
+                 <td><a href='../module/forcad_texture.html'>forcad_texture</a></td>
+                 <td>None</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../type/ray_finish.html'>ray_finish</a></td>
+                 <td><a href='../module/forcad_raster.html'>forcad_raster</a></td>
+                 <td>None</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../type/ray_scene.html'>ray_scene</a></td>
+                 <td><a href='../module/forcad_raster.html'>forcad_raster</a></td>
+                 <td>None</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../type/render_settings.html'>render_settings</a></td>
+                 <td><a href='../module/forcad_progressive.html'>forcad_progressive</a></td>
+                 <td>None</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../type/sketch_constraint.html'>sketch_constraint</a></td>
+                 <td><a href='../module/forcad_model_sketch.html'>forcad_model_sketch</a></td>
+                 <td>None</td>
+                 <td><p>A and B select a directed segment. C and D select a second one.
+Driver indexes the dimensions of the sketch, starting at one.</p><a href="../type/sketch_constraint.html" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+               </tr>
+			   <tr>
+                 <td><a href='../type/sketch_layout.html'>sketch_layout</a></td>
+                 <td><a href='../module/forcad_model_sketch.html'>forcad_model_sketch</a></td>
+                 <td>None</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../type/sketch_report.html'>sketch_report</a></td>
+                 <td><a href='../module/forcad_model_sketch.html'>forcad_model_sketch</a></td>
+                 <td>None</td>
+                 <td></td>
+               </tr>
+			   <tr>
                  <td><a href='../type/structured_mesh_part.html'>structured_mesh_part</a></td>
                  <td><a href='../module/forcad_multipatch_volume.html'>forcad_multipatch_volume</a></td>
+                 <td>None</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../type/surface_detail.html'>surface_detail</a></td>
+                 <td><a href='../module/forcad_texture.html'>forcad_texture</a></td>
+                 <td>None</td>
+                 <td><p>A single image or sampled field can supply several material properties.
+Channel indices follow channel_names in detail_fields order. Strengths
+are multipliers in [0,100]. The three optical controls are unitless [0,1].</p></td>
+               </tr>
+			   <tr>
+                 <td><a href='../type/texture_binding.html'>texture_binding</a></td>
+                 <td><a href='../module/forcad_texture.html'>forcad_texture</a></td>
+                 <td>None</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../type/texture_quad.html'>texture_quad</a></td>
+                 <td><a href='../module/forcad_texture.html'>forcad_texture</a></td>
+                 <td>None</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../type/viewport_camera.html'>viewport_camera</a></td>
+                 <td><a href='../module/forcad_camera.html'>forcad_camera</a></td>
+                 <td>None</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../type/visibility_hit.html'>visibility_hit</a></td>
+                 <td><a href='../module/forcad_visibility.html'>forcad_visibility</a></td>
+                 <td>None</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../type/visibility_index.html'>visibility_index</a></td>
+                 <td><a href='../module/forcad_visibility.html'>forcad_visibility</a></td>
+                 <td>None</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../type/visibility_quad.html'>visibility_quad</a></td>
+                 <td><a href='../module/forcad_visibility.html'>forcad_visibility</a></td>
                  <td>None</td>
                  <td></td>
                </tr>
@@ -178,11 +420,11 @@
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.2.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../page/index.html">All guides</a>
       <a href="../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.2.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

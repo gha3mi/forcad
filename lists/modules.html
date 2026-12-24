@@ -61,60 +61,131 @@
                  <td><p>Public ForCAD API facade.</p><a href="../module/forcad.html" class="pull-right"><emph>Read more&hellip;</emph></a></td>
                </tr>
 <!--active-->			   <tr class="">
+                 <td><a href='../module/forcad_camera.html'>forcad_camera</a></td>
+                 <td>../../../forcad_camera.f90</td>
+                 <td><p>World-to-screen projection for native faces, display grids and pointer rays.
+Screen Y points down. Depth is in model units and increases toward the eye.</p></td>
+               </tr>
+<!---->			   <tr class="active">
+                 <td><a href='../module/forcad_environment.html'>forcad_environment</a></td>
+                 <td>../../../forcad_environment.f90</td>
+                 <td><p>Linear radiance from a parametric sky or a latitude-longitude panorama.
+All queries use unit vectors pointing out into the world. The material
+integrator decides which contributions to use and applies exposure later.</p></td>
+               </tr>
+<!--active-->			   <tr class="">
                  <td><a href='../module/forcad_kinds.html'>forcad_kinds</a></td>
                  <td>../../../forcad_kinds.F90</td>
                  <td><p>Floating-point kind policy for the complete ForCAD public API.</p><a href="../module/forcad_kinds.html" class="pull-right"><emph>Read more&hellip;</emph></a></td>
                </tr>
 <!---->			   <tr class="active">
+                 <td><a href='../module/forcad_lights.html'>forcad_lights</a></td>
+                 <td>../../../forcad_lights.f90</td>
+                 <td></td>
+               </tr>
+<!--active-->			   <tr class="">
+                 <td><a href='../module/forcad_model.html'>forcad_model</a></td>
+                 <td>../../../forcad_model.f90</td>
+                 <td><p>An optional, associative design model above the direct NURBS API.
+A setter evaluates its dependent subgraph immediately. set_parameters
+accepts simultaneous edits, including forward references. On failure
+the previous definitions and outputs survive. Inspect the diagnostic
+and call model%err%reset() before the next edit.</p><a href="../module/forcad_model.html" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+               </tr>
+<!---->			   <tr class="active">
+                 <td><a href='../module/forcad_model_assemblies.html'>forcad_model_assemblies</a></td>
+                 <td>../../../forcad_model_assemblies.f90</td>
+                 <td><p>Connected design results. Member identities are graph handles. The
+local patch numbers of a connection index the ordered member list.</p></td>
+               </tr>
+<!--active-->			   <tr class="">
+                 <td><a href='../module/forcad_model_operations.html'>forcad_model_operations</a></td>
+                 <td>../../../forcad_model_operations.f90</td>
+                 <td><p>Evaluation of individual design features. All construction, placement
+and editing use the direct Core API. The graph owns links and revisions.</p></td>
+               </tr>
+<!---->			   <tr class="active">
+                 <td><a href='../module/forcad_model_sketch.html'>forcad_model_sketch</a></td>
+                 <td>../../../forcad_model_sketch.f90</td>
+                 <td><p>Planar and spatial sketch constraints in local coordinates. Eliminate signed coordinate
+differences exactly, then solve only the remaining coupled dimensions.</p></td>
+               </tr>
+<!--active-->			   <tr class="">
                  <td><a href='../module/forcad_multipatch.html'>forcad_multipatch</a></td>
                  <td>../../../forcad_multipatch.F90</td>
                  <td><p>Shared topology and continuity metadata for NURBS multipatches.</p><a href="../module/forcad_multipatch.html" class="pull-right"><emph>Read more&hellip;</emph></a></td>
                </tr>
-<!--active-->			   <tr class="">
+<!---->			   <tr class="active">
                  <td><a href='../module/forcad_multipatch_curve.html'>forcad_multipatch_curve</a></td>
                  <td>../../../forcad_multipatch_curve.F90</td>
                  <td><p>Topology, continuity constraints, and assembly data for curve patches.</p><a href="../module/forcad_multipatch_curve.html" class="pull-right"><emph>Read more&hellip;</emph></a></td>
                </tr>
-<!---->			   <tr class="active">
+<!--active-->			   <tr class="">
                  <td><a href='../module/forcad_multipatch_surface.html'>forcad_multipatch_surface</a></td>
                  <td>../../../forcad_multipatch_surface.F90</td>
                  <td><p>Topology, continuity constraints, and assembly data for surface patches.</p><a href="../module/forcad_multipatch_surface.html" class="pull-right"><emph>Read more&hellip;</emph></a></td>
                </tr>
-<!--active-->			   <tr class="">
+<!---->			   <tr class="active">
                  <td><a href='../module/forcad_multipatch_volume.html'>forcad_multipatch_volume</a></td>
                  <td>../../../forcad_multipatch_volume.F90</td>
                  <td><p>Topology, continuity constraints, and assembly data for volume patches.</p><a href="../module/forcad_multipatch_volume.html" class="pull-right"><emph>Read more&hellip;</emph></a></td>
                </tr>
-<!---->			   <tr class="active">
+<!--active-->			   <tr class="">
                  <td><a href='../module/forcad_nurbs_construction.html'>forcad_nurbs_construction</a></td>
                  <td>../../../forcad_nurbs_construction.f90</td>
                  <td><p>Tensor-product construction and interpolation operations for NURBS geometry.</p><a href="../module/forcad_nurbs_construction.html" class="pull-right"><emph>Read more&hellip;</emph></a></td>
                </tr>
-<!--active-->			   <tr class="">
+<!---->			   <tr class="active">
                  <td><a href='../module/forcad_nurbs_curve.html'>forcad_nurbs_curve</a></td>
                  <td>../../../forcad_nurbs_curve.F90</td>
                  <td><p>Curves represented by B-spline and NURBS bases.</p><a href="../module/forcad_nurbs_curve.html" class="pull-right"><emph>Read more&hellip;</emph></a></td>
                </tr>
-<!---->			   <tr class="active">
+<!--active-->			   <tr class="">
                  <td><a href='../module/forcad_nurbs_surface.html'>forcad_nurbs_surface</a></td>
                  <td>../../../forcad_nurbs_surface.F90</td>
                  <td><p>Tensor-product B-spline and NURBS surfaces.</p><a href="../module/forcad_nurbs_surface.html" class="pull-right"><emph>Read more&hellip;</emph></a></td>
                </tr>
-<!--active-->			   <tr class="">
+<!---->			   <tr class="active">
                  <td><a href='../module/forcad_nurbs_volume.html'>forcad_nurbs_volume</a></td>
                  <td>../../../forcad_nurbs_volume.F90</td>
                  <td><p>Trivariate tensor-product B-spline and NURBS volumes.</p><a href="../module/forcad_nurbs_volume.html" class="pull-right"><emph>Read more&hellip;</emph></a></td>
                </tr>
+<!--active-->			   <tr class="">
+                 <td><a href='../module/forcad_parameters.html'>forcad_parameters</a></td>
+                 <td>../../../forcad_parameters.f90</td>
+                 <td><p>Arithmetic for design dimensions. Resolve references when the definition
+changes so a drag only evaluates the compiled instructions.</p></td>
+               </tr>
 <!---->			   <tr class="active">
+                 <td><a href='../module/forcad_progressive.html'>forcad_progressive</a></td>
+                 <td>../../../forcad_progressive.f90</td>
+                 <td><p>Tile scheduling and scene-linear accumulation for still images.</p></td>
+               </tr>
+<!--active-->			   <tr class="">
                  <td><a href='../module/forcad_raster.html'>forcad_raster</a></td>
                  <td>../../../forcad_raster.f90</td>
                  <td></td>
                </tr>
+<!---->			   <tr class="active">
+                 <td><a href='../module/forcad_rgbe.html'>forcad_rgbe</a></td>
+                 <td>../../../forcad_rgbe.f90</td>
+                 <td><p>Read and write scene-linear Radiance RGBE images without an 8-bit display conversion.</p></td>
+               </tr>
 <!--active-->			   <tr class="">
+                 <td><a href='../module/forcad_texture.html'>forcad_texture</a></td>
+                 <td>../../../forcad_texture.f90</td>
+                 <td></td>
+               </tr>
+<!---->			   <tr class="active">
                  <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
                  <td>../../../forcad_utils.F90</td>
                  <td><p>Build coordinate grids and rectangular control nets, form rotation matrices, and solve dense systems.
 Import <code>ndgrid</code>, <code>hexahedron_Xc</code>, <code>rotation</code>, and <code>solve</code> from <a href="../module/forcad.html">forcad</a>.</p><a href="../module/forcad_utils.html" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+               </tr>
+<!--active-->			   <tr class="">
+                 <td><a href='../module/forcad_visibility.html'>forcad_visibility</a></td>
+                 <td>../../../forcad_visibility.f90</td>
+                 <td></td>
                </tr>
 <!---->			 </tbody></table>
              
@@ -124,11 +195,11 @@ Import <code>ndgrid</code>, <code>hexahedron_Xc</code>, <code>rotation</code>, a
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.2.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../page/index.html">All guides</a>
       <a href="../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.2.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

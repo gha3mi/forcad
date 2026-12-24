@@ -91,7 +91,7 @@
 \,dV_{eq}\right]^{1/2}.
 </script>
 </p>
-<p>Small differences in the final digits can occur across builds. When comparing runs, check the degree, element count, and working precision first. Changing only the 50 × 50 × 50 visualization grid changes the exported samples independently of this quadrature check. <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/examples/core/poisson_iga_solver_3d.f90">Read the Fortran assembly and error calculation</a>.</p>
+<p>Small differences in the final digits can occur across builds. When comparing runs, check the degree, element count, and working precision first. Changing only the 50 × 50 × 50 visualization grid changes the exported samples independently of this quadrature check. <a href="https://github.com/gha3mi/forcad/blob/v1.2.0/examples/core/poisson_iga_solver_3d.f90">Read the Fortran assembly and error calculation</a>.</p>
 <p>For a volume solve with an internal interface, <a href="solve-two-volumes-poisson.html">assemble two connected volumes and check the two outward fluxes</a>.</p>
     </div>
   </article>
@@ -140,6 +140,10 @@
               <li><a href="../how-to/export-mesh-vtk.html">Export a generated mesh as VTK</a></li>
               <li><a href="../how-to/export-fortran.html">Export a project as Fortran</a></li>
               <li><a href="../how-to/exchange-files.html">Project and exchange commands</a></li>
+</ul></details></li>              <li><details class="guide-group">
+                <summary>Modeling</summary>
+                <ul>
+              <li><a href="../how-to/project-parameters.html">Drive geometry with project parameters</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Selection and inspection</summary>
                 <ul>
@@ -270,6 +274,7 @@
           <li><a href="../assistant/index.html">AI Assistant overview</a></li>
               <li><a href="../assistant/connect-agent.html">Connect an agent</a></li>
               <li><a href="../assistant/first-edit.html">Approve your first edit</a></li>
+              <li><a href="../assistant/linked-dimensions.html">Edit linked dimensions</a></li>
               <li><a href="../assistant/attach-context.html">Attach context to a message</a></li>
               <li><a href="../assistant/review-edits.html">Review a tool request</a></li>
               <li><a href="../assistant/review-assembly-joins.html">Review assembly joins before applying them</a></li>
@@ -322,11 +327,11 @@
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.2.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../../page/index.html">All guides</a>
       <a href="../../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.2.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

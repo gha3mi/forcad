@@ -57,11 +57,11 @@
       <p>Insert one knot along a joined face and check which neighboring patches need the same refinement. For a reproducible example, use the <a href="../tutorials/first-mesh.html">two-patch block</a>. Its U faces meet, and the two volumes have matching V and W directions.</p>
 <ol>
 <li>Select <strong>Block assembly</strong> under <strong>Scene → Multipatches</strong>. Choose <strong>Multipatch → Check</strong> and resolve any reported issues.</li>
-<li>Choose <strong>Multipatch → Insert knot</strong>. Under <strong>Starting patch</strong>, select <strong>Block</strong>. Choose <strong>V</strong>, set <strong>Knot value</strong> to <strong>0.5</strong> and <strong>Insertions</strong> to <strong>1</strong>.</li>
-<li>The affected patch table updates automatically. The table should show V = 0.5 on both volumes. Visible affected patches are outlined in amber. For a differently oriented join, read the axis and knot value for each member in the table.</li>
-<li>Choose <strong>Insert</strong>. The block keeps its shape. To inspect the added knot, select either volume and open <strong>Patch → Parameter panels</strong>. One <strong>Undo</strong> restores both members.</li>
+<li>Choose <strong>Multipatch → Insert knot</strong>. In the bar below the ribbon, select <strong>Block</strong> as the starting patch. Choose <strong>V</strong>, set <strong>Copies</strong> (× on narrow windows) to <code>1</code> and <strong>Knot</strong> to <code>0.5</code>.</li>
+<li>Open <strong>2 affected</strong>. Both volumes should show V = 0.5. The viewport outlines visible affected patches in amber. For a differently oriented join, check the mapped axis and value for each member in the list.</li>
+<li>Choose <strong>Insert</strong>. The block keeps its shape. To inspect the added knot, select either volume and open <strong>Patch → Domain plots</strong>. One <strong>Undo</strong> restores both members.</li>
 </ol>
-<p>The refinement follows the directions along a joined face. In this example, inserting along U affects only the starting volume. To raise the degree across the same join, use <strong>Multipatch → Elevate degree</strong>, choose <strong>V</strong>, set <strong>Increment</strong>, and read the affected directions in the table.</p>
+<p>The refinement follows the directions along a joined face. In this example, inserting along U affects only the starting volume. To raise the degree across the same join, use <strong>Multipatch → Elevate degree</strong>, choose <strong>V</strong>, set the <strong>Degree</strong> increase and check the affected directions before choosing <strong>Elevate</strong>.</p>
 <p>To change the number of mesh cells, use <a href="mesh-a-multipatch.html#replace-an-existing-mesh">Mesh → Remesh</a>.</p>
     </div>
   </article>
@@ -110,6 +110,10 @@
               <li><a href="export-mesh-vtk.html">Export a generated mesh as VTK</a></li>
               <li><a href="export-fortran.html">Export a project as Fortran</a></li>
               <li><a href="exchange-files.html">Project and exchange commands</a></li>
+</ul></details></li>              <li><details class="guide-group">
+                <summary>Modeling</summary>
+                <ul>
+              <li><a href="project-parameters.html">Drive geometry with project parameters</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Selection and inspection</summary>
                 <ul>
@@ -240,6 +244,7 @@
           <li><a href="../assistant/index.html">AI Assistant overview</a></li>
               <li><a href="../assistant/connect-agent.html">Connect an agent</a></li>
               <li><a href="../assistant/first-edit.html">Approve your first edit</a></li>
+              <li><a href="../assistant/linked-dimensions.html">Edit linked dimensions</a></li>
               <li><a href="../assistant/attach-context.html">Attach context to a message</a></li>
               <li><a href="../assistant/review-edits.html">Review a tool request</a></li>
               <li><a href="../assistant/review-assembly-joins.html">Review assembly joins before applying them</a></li>
@@ -292,11 +297,11 @@
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.2.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../../page/index.html">All guides</a>
       <a href="../../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.2.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

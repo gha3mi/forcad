@@ -60,7 +60,7 @@
 
             <li class="list-inline-item" id="statements"><i class="fa fa-list-ol"></i>
               <a data-bs-toggle="tooltip" data-bs-placement="bottom" data-bs-html="true"
-                 title="<p> 0.5% of total for derived types.</p>Including implementation: 3 statements,  0.0% of total for derived types.">3 statements</a>
+                 title="<p> 1.2% of total for derived types.</p>Including implementation: 13 statements,  0.1% of total for derived types.">13 statements</a>
             </li>
 
         </ul>
@@ -98,9 +98,20 @@
       <div id="vars-0" class="collapse">
         <div class="list-group list-group-flush">
             <a class="list-group-item" href="../type/grid_lighting.html#variable-amount">amount</a>
-            <a class="list-group-item" href="../type/grid_lighting.html#variable-base~4">base</a>
+            <a class="list-group-item" href="../type/grid_lighting.html#variable-base">base</a>
+            <a class="list-group-item" href="../type/grid_lighting.html#variable-camera">camera</a>
+            <a class="list-group-item" href="../type/grid_lighting.html#variable-detail">detail</a>
+            <a class="list-group-item" href="../type/grid_lighting.html#variable-environment">environment</a>
+            <a class="list-group-item" href="../type/grid_lighting.html#variable-light">light</a>
+            <a class="list-group-item" href="../type/grid_lighting.html#variable-metallic~2">metallic</a>
+            <a class="list-group-item" href="../type/grid_lighting.html#variable-object~3">object</a>
+            <a class="list-group-item" href="../type/grid_lighting.html#variable-receiver">receiver</a>
+            <a class="list-group-item" href="../type/grid_lighting.html#variable-roughness~2">roughness</a>
             <a class="list-group-item" href="../type/grid_lighting.html#variable-scale~4">scale</a>
-            <a class="list-group-item" href="../type/grid_lighting.html#variable-tint">tint</a>
+            <a class="list-group-item" href="../type/grid_lighting.html#variable-scene">scene</a>
+            <a class="list-group-item" href="../type/grid_lighting.html#variable-sources">sources</a>
+            <a class="list-group-item" href="../type/grid_lighting.html#variable-tint~2">tint</a>
+            <a class="list-group-item" href="../type/grid_lighting.html#variable-visibility">visibility</a>
         </div>
       </div>
     </div>
@@ -166,7 +177,7 @@
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-base~4"></span>
+              <span class="anchor" id="variable-base"></span>
               real(kind=dp),
             </td>
               <td>public</td>
@@ -177,6 +188,142 @@
             <td><strong>base</strong>(3)</td>
                 <td></td>
                 <td></td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-camera"></span>
+              type(<a href='viewport_camera.html'>viewport_camera</a>),
+            </td>
+              <td>public</td>
+            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>camera</strong></td>
+<td> =</td>
+                <td>default_camera</td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-detail"></span>
+              type(<a href='surface_detail.html'>surface_detail</a>),
+            </td>
+              <td>public,</td>
+            <td>
+              pointer
+            </td>
+            <td>::</td>
+            <td><strong>detail</strong></td>
+<td>=&gt; </td>
+                <td>null()</td>
+            <td>
+                <p>Optional shared finish, immutable during rasterization.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-environment"></span>
+              type(<a href='environment_cache.html'>environment_cache</a>),
+            </td>
+              <td>public,</td>
+            <td>
+              pointer
+            </td>
+            <td>::</td>
+            <td><strong>environment</strong></td>
+<td>=&gt; </td>
+                <td>null()</td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-light"></span>
+              type(<a href='raster_light.html'>raster_light</a>),
+            </td>
+              <td>public</td>
+            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>light</strong></td>
+<td> =</td>
+                <td>raster_light()</td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-metallic~2"></span>
+              real(kind=dp),
+            </td>
+              <td>public</td>
+            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>metallic</strong></td>
+<td> =</td>
+                <td>-1.0_dp</td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-object~3"></span>
+              integer,
+            </td>
+              <td>public</td>
+            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>object</strong></td>
+<td> =</td>
+                <td>0</td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-receiver"></span>
+              integer,
+            </td>
+              <td>public</td>
+            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>receiver</strong></td>
+<td> =</td>
+                <td>2</td>
+            <td>
+                <p>Same kind as a visibility_quad.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-roughness~2"></span>
+              real(kind=dp),
+            </td>
+              <td>public</td>
+            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>roughness</strong></td>
+<td> =</td>
+                <td>-1.0_dp</td>
             <td>
                 
             </td>
@@ -200,7 +347,41 @@
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-tint"></span>
+              <span class="anchor" id="variable-scene"></span>
+              type(<a href='ray_scene.html'>ray_scene</a>),
+            </td>
+              <td>public,</td>
+            <td>
+              pointer
+            </td>
+            <td>::</td>
+            <td><strong>scene</strong></td>
+<td>=&gt; </td>
+                <td>null()</td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-sources"></span>
+              type(<a href='prepared_lights.html'>prepared_lights</a>),
+            </td>
+              <td>public,</td>
+            <td>
+              pointer
+            </td>
+            <td>::</td>
+            <td><strong>sources</strong></td>
+<td>=&gt; </td>
+                <td>null()</td>
+            <td>
+                <p>Shared, immutable for the duration of a frame.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-tint~2"></span>
               real(kind=dp),
             </td>
               <td>public</td>
@@ -211,6 +392,23 @@
             <td><strong>tint</strong>(3)</td>
                 <td></td>
                 <td></td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-visibility"></span>
+              type(<a href='visibility_index.html'>visibility_index</a>),
+            </td>
+              <td>public,</td>
+            <td>
+              pointer
+            </td>
+            <td>::</td>
+            <td><strong>visibility</strong></td>
+<td>=&gt; </td>
+                <td>null()</td>
             <td>
                 
             </td>
@@ -232,11 +430,11 @@
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.2.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../page/index.html">All guides</a>
       <a href="../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.2.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

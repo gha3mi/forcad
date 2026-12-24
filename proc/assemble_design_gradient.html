@@ -60,7 +60,7 @@
 
             <li class="list-inline-item" id="statements"><i class="fa fa-list-ol"></i>
               <a data-bs-toggle="tooltip" data-bs-placement="bottom" data-bs-html="true"
-                 title=" 0.9% of total for procedures.">71 statements</a>
+                 title=" 0.7% of total for procedures.">80 statements</a>
             </li>
 
         </ul>
@@ -116,7 +116,7 @@
     </div>
     
     <div class="col-md-9" id='text'>
-    <h2>public pure subroutine assemble_design_gradient(patches, connections, nconnection, offsets, valid, local_dXc, local_dlogWc, dXc, dlogWc, err, map)  
+    <h2>public pure subroutine assemble_design_gradient(patches, connections, nconnection, offsets, valid, local_dXc, local_dlogWc, dXc, dlogWc, err, map, validation)  
 </h2>
     
 
@@ -140,7 +140,7 @@ without an active representative have ID zero.</p>
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-patches~22"></span>
+              <span class="anchor" id="variable-patches~30"></span>
               class(*),
             </td>
 <td>intent(in),</td>
@@ -155,7 +155,7 @@ without an active representative have ID zero.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-connections~11"></span>
+              <span class="anchor" id="variable-connections~15"></span>
               type(<a href='../type/multipatch_connection.html'>multipatch_connection</a>),
             </td>
 <td>intent(in),</td>
@@ -170,7 +170,7 @@ without an active representative have ID zero.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-nconnection~9"></span>
+              <span class="anchor" id="variable-nconnection~12"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -200,7 +200,7 @@ without an active representative have ID zero.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-valid~65"></span>
+              <span class="anchor" id="variable-valid~55"></span>
               logical,
             </td>
 <td>intent(in)</td>
@@ -275,7 +275,7 @@ without an active representative have ID zero.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-err~82"></span>
+              <span class="anchor" id="variable-err~122"></span>
               type(debug),
             </td>
 <td>intent(out),</td>
@@ -290,7 +290,7 @@ without an active representative have ID zero.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-map~20"></span>
+              <span class="anchor" id="variable-map~29"></span>
               integer,
             </td>
 <td>intent(out),</td>
@@ -299,6 +299,21 @@ without an active representative have ID zero.</p>
             </td>
             <td>::</td>
             <td><strong>map</strong>(:)</td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-validation"></span>
+              type(debug),
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>validation</strong></td>
             <td>
                 
             </td>
@@ -326,11 +341,11 @@ without an active representative have ID zero.</p>
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.2.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../page/index.html">All guides</a>
       <a href="../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.2.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

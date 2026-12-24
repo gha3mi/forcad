@@ -56,13 +56,12 @@
       <h1>Extract a volume face</h1>
       <p>Create an independent NURBS surface from one of the six parameter boundaries of a volume.</p>
 <ol>
-<li>Select the volume under <strong>Scene → Geometry → Volumes</strong> and choose <strong>Patch → Extract face</strong>.</li>
-<li>Choose a boundary. For the <a href="create-a-box.html">example box</a>, <strong>W max · 1</strong> is its top face. Choosing the button creates the surface immediately.</li>
+<li>Select the volume under <strong>Scene → Geometry → Volumes</strong> and choose <strong>Patch → Extract → Face</strong>.</li>
+<li>Choose a boundary in the menu to create the surface. For the <a href="create-a-box.html">example box</a>, <strong>W max · 1</strong> is its top face. The labels identify parameter boundaries, so their physical orientation depends on the volume.</li>
 <li>Look under <strong>Geometry → Surfaces</strong> for <strong>Block · W = 1</strong>. To inspect the surface by itself, click the eye beside the original volume. <strong>Undo</strong> reverses the extraction.</li>
 </ol>
 <figure class="doc-figure">
-  <a href="../../media/extract-volume-face.webp"><img src="../../media/extract-volume-face.webp" width="388" height="255" alt="Extract face dialog with U min, U max, V min, V max, W min and W max and their parameter values."></a>
-  <figcaption>The labels identify parameter boundaries. Their physical orientation depends on the source volume.</figcaption>
+  <a href="../../media/extract-volume-face.webp"><img src="../../media/extract-volume-face.webp" width="137" height="184" alt="Face menu showing the six boundaries of the example box."></a>
 </figure>
 
 <p>If you know the face by sight, choose <strong>Faces</strong> in the <a href="select-objects.html">viewport selection filter</a>, right-click the face and choose <strong>Extract face</strong>. For an interior surface, <a href="extract-section.html">extract a section</a>.</p>
@@ -114,6 +113,10 @@
               <li><a href="export-mesh-vtk.html">Export a generated mesh as VTK</a></li>
               <li><a href="export-fortran.html">Export a project as Fortran</a></li>
               <li><a href="exchange-files.html">Project and exchange commands</a></li>
+</ul></details></li>              <li><details class="guide-group">
+                <summary>Modeling</summary>
+                <ul>
+              <li><a href="project-parameters.html">Drive geometry with project parameters</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Selection and inspection</summary>
                 <ul>
@@ -244,6 +247,7 @@
           <li><a href="../assistant/index.html">AI Assistant overview</a></li>
               <li><a href="../assistant/connect-agent.html">Connect an agent</a></li>
               <li><a href="../assistant/first-edit.html">Approve your first edit</a></li>
+              <li><a href="../assistant/linked-dimensions.html">Edit linked dimensions</a></li>
               <li><a href="../assistant/attach-context.html">Attach context to a message</a></li>
               <li><a href="../assistant/review-edits.html">Review a tool request</a></li>
               <li><a href="../assistant/review-assembly-joins.html">Review assembly joins before applying them</a></li>
@@ -296,11 +300,11 @@
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.2.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../../page/index.html">All guides</a>
       <a href="../../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.2.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

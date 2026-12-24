@@ -60,7 +60,7 @@
 
             <li class="list-inline-item" id="statements"><i class="fa fa-list-ol"></i>
               <a data-bs-toggle="tooltip" data-bs-placement="bottom" data-bs-html="true"
-                 title=" 0.4% of total for procedures.">33 statements</a>
+                 title=" 0.1% of total for procedures.">16 statements</a>
             </li>
 
         </ul>
@@ -116,7 +116,7 @@
     </div>
     
     <div class="col-md-9" id='text'>
-    <h2>public pure subroutine apply_pattern_placement(geometry, pattern, i, error)  
+    <h2>public pure subroutine apply_pattern_placement(geometry, pattern, i, error, diagnostic)  
 </h2>
     
 
@@ -151,7 +151,7 @@
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-pattern~2"></span>
+              <span class="anchor" id="variable-pattern~8"></span>
               type(<a href='../type/geometry_pattern.html'>geometry_pattern</a>),
             </td>
 <td>intent(in)</td>
@@ -166,7 +166,7 @@
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-i~174"></span>
+              <span class="anchor" id="variable-i~91"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -181,7 +181,7 @@
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-error~15"></span>
+              <span class="anchor" id="variable-error~22"></span>
               character(len=:),
             </td>
 <td>intent(out),</td>
@@ -190,6 +190,21 @@
             </td>
             <td>::</td>
             <td><strong>error</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-diagnostic~20"></span>
+              type(debug),
+            </td>
+<td>intent(out),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>diagnostic</strong></td>
             <td>
                 
             </td>
@@ -217,11 +232,11 @@
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.2.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../page/index.html">All guides</a>
       <a href="../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.2.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

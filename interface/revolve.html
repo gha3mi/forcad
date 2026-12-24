@@ -60,7 +60,7 @@
 
             <li class="list-inline-item" id="statements"><i class="fa fa-list-ol"></i>
               <a data-bs-toggle="tooltip" data-bs-placement="bottom" data-bs-html="true"
-                 title="<p> 0.1% of total for procedures.</p>Including implementation: 61 statements,  0.8% of total for procedures.">4 statements</a>
+                 title="<p> 0.0% of total for procedures.</p>Including implementation: 36 statements,  0.3% of total for procedures.">4 statements</a>
             </li>
 
         </ul>
@@ -138,7 +138,7 @@ multiplicities depend only on the number of at-most-quarter-circle arcs.</p>
 
         <h2>Module Procedures</h2>
             <div class="card">
-    <div class="card-header codesum"><span class="anchor" id="proc-revolve_curve"></span> <h3>private pure function revolve_curve(curve, axis_point, axis_direction, angle) result(surface)  
+    <div class="card-header codesum"><span class="anchor" id="proc-revolve_curve"></span> <h3>private pure function revolve_curve(curve, axis_point, axis_direction, angle, single_turn) result(surface)  
 </h3></div>
     <div class="card-body">
         <p>Revolve a NURBS curve exactly into a rational quadratic-arc surface.
@@ -167,7 +167,7 @@ source controls are embedded in three dimensions by appending zeros.</p>
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-curve~3"></span>
+              <span class="anchor" id="variable-curve~5"></span>
               type(<a href='../type/nurbs_curve.html'>nurbs_curve</a>),
             </td>
 <td>intent(in)</td>
@@ -212,7 +212,7 @@ source controls are embedded in three dimensions by appending zeros.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-angle~5"></span>
+              <span class="anchor" id="variable-angle~7"></span>
               real(kind=rk),
             </td>
 <td>intent(in)</td>
@@ -223,6 +223,21 @@ source controls are embedded in three dimensions by appending zeros.</p>
             <td><strong>angle</strong></td>
             <td>
                 <p>Nonzero signed revolution angle in radians.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-single_turn"></span>
+              logical,
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>single_turn</strong></td>
+            <td>
+                <p>Restrict the signed angle to at most one revolution.</p>
             </td>
         </tr>
     </tbody>
@@ -238,7 +253,7 @@ source controls are embedded in three dimensions by appending zeros.</p>
   </div>
 
             <div class="card">
-    <div class="card-header codesum"><span class="anchor" id="proc-revolve_surface"></span> <h3>private pure function revolve_surface(surface, axis_point, axis_direction, angle) result(volume)  
+    <div class="card-header codesum"><span class="anchor" id="proc-revolve_surface"></span> <h3>private pure function revolve_surface(surface, axis_point, axis_direction, angle, single_turn) result(volume)  
 </h3></div>
     <div class="card-body">
         <p>Revolve a NURBS surface exactly into a rational quadratic-arc volume.
@@ -263,7 +278,7 @@ appending zeros.</p>
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-surface~5"></span>
+              <span class="anchor" id="variable-surface~23"></span>
               type(<a href='../type/nurbs_surface.html'>nurbs_surface</a>),
             </td>
 <td>intent(in)</td>
@@ -308,7 +323,7 @@ appending zeros.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-angle~6"></span>
+              <span class="anchor" id="variable-angle~8"></span>
               real(kind=rk),
             </td>
 <td>intent(in)</td>
@@ -319,6 +334,21 @@ appending zeros.</p>
             <td><strong>angle</strong></td>
             <td>
                 <p>Nonzero signed revolution angle in radians.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-single_turn~2"></span>
+              logical,
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>single_turn</strong></td>
+            <td>
+                <p>Restrict the signed angle to at most one revolution.</p>
             </td>
         </tr>
     </tbody>
@@ -339,11 +369,11 @@ appending zeros.</p>
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.2.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../page/index.html">All guides</a>
       <a href="../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.2.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

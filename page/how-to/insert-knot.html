@@ -54,19 +54,18 @@
     <a class="guide-jump" href="#guide-contents">Browse guide contents ↓</a>
     <div id="text">
       <h1>Insert a knot</h1>
-      <p>Insert a knot to refine the representation of a single patch while keeping its shape. In <strong>Parameter Space</strong>, choose the insertion tool and click a gap on the active ruler to add one knot. For a joined face, ForCAD propagates the refinement to its neighbors. To specify a value or add several copies, use the dialog.</p>
+      <p>Insert a knot to refine a patch while preserving its shape. At a joined face, ForCAD propagates the refinement to its neighbors.</p>
 <ol>
 <li>Select a patch and choose <strong>Patch → Insert knot</strong>.</li>
-<li>Choose <strong>U</strong>, <strong>V</strong>, or <strong>W</strong> from the directions available for the patch. Enter a <strong>Knot value</strong> strictly inside the interval displayed for that direction. Use the patch's parameter units.</li>
-<li>Set <strong>Copies</strong> to the number of occurrences to add. For a new knot, start with one. The dialog shows the current multiplicity and the allowed limit.</li>
-<li>Choose <strong>Insert</strong>. The main status bar reports how many copies were inserted and along which direction. To see the updated vector, open <strong>Patch → Parameter panels</strong>, then choose <strong>Knots</strong> in <strong>Parameter Space</strong>.</li>
+<li>In <strong>Parameter Space</strong>, choose <strong>U</strong>, <strong>V</strong> or <strong>W</strong>. Set <strong>×</strong> to the number of copies to insert.</li>
+<li>Click a gap on the ruler. For an exact position, enter a parameter strictly inside the displayed range and press <strong>Enter</strong> or choose <strong>Insert</strong>.</li>
 </ol>
-<p>Dragging an interior knot updates the shaded geometry and the open Basis Plot together. Release to keep the new value, or press <strong>Esc</strong> to restore the previous knot.</p>
+<p>For example, enter <script type="math/tex">0.5</script> and set <strong>×</strong> to <strong>2</strong> to insert two copies at the midpoint of a unit interval. The available count depends on the degree and existing multiplicity. Press <strong>Esc</strong> to return to knot selection.</p>
 <figure class="doc-figure">
-<p><a href="../../media/insert-knot.webp"><img alt="Insert knot dialog with the parameter direction, Knot value, and Copies fields" src="../../media/insert-knot.webp"></a></p>
-<figcaption>At 0.5 on the U axis, the dialog shows zero existing copies and a limit of three. Adding two copies gives this knot multiplicity two.</figcaption>
+  <a href="../../media/insert-knot.webp"><img src="../../media/insert-knot.webp" width="339" height="416" alt="Parameter Space with V selected and two knot copies ready to insert at 0.5."></a>
 </figure>
-<p>To propagate refinement across joined patches, select their assembly and use <strong>Multipatch → Insert knot</strong>.</p>
+
+<p>To start from an assembly and inspect affected members, use <a href="refine-a-multipatch.html">Multipatch → Insert knot</a>.</p>
 <p><strong>Fortran equivalent.</strong> <a href="../fortran/insert-a-knot.html">Insert a knot in a curve and check its midpoint</a>.</p>
     </div>
   </article>
@@ -115,6 +114,10 @@
               <li><a href="export-mesh-vtk.html">Export a generated mesh as VTK</a></li>
               <li><a href="export-fortran.html">Export a project as Fortran</a></li>
               <li><a href="exchange-files.html">Project and exchange commands</a></li>
+</ul></details></li>              <li><details class="guide-group">
+                <summary>Modeling</summary>
+                <ul>
+              <li><a href="project-parameters.html">Drive geometry with project parameters</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Selection and inspection</summary>
                 <ul>
@@ -245,6 +248,7 @@
           <li><a href="../assistant/index.html">AI Assistant overview</a></li>
               <li><a href="../assistant/connect-agent.html">Connect an agent</a></li>
               <li><a href="../assistant/first-edit.html">Approve your first edit</a></li>
+              <li><a href="../assistant/linked-dimensions.html">Edit linked dimensions</a></li>
               <li><a href="../assistant/attach-context.html">Attach context to a message</a></li>
               <li><a href="../assistant/review-edits.html">Review a tool request</a></li>
               <li><a href="../assistant/review-assembly-joins.html">Review assembly joins before applying them</a></li>
@@ -297,11 +301,11 @@
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.2.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../../page/index.html">All guides</a>
       <a href="../../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.2.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

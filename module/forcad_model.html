@@ -1,0 +1,1019 @@
+<!-- -*- mode: jinja2 -*- -->
+
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="NURBS geometry and meshing with the public ForCAD API and ForCAD Studio.">
+  <title>forcad_model &ndash; ForCAD</title>
+  <link rel="icon" href="../favicon.png">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet"
+          integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"
+            integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
+    <link rel="stylesheet" href="../css/fontawesome.min.css">
+    <link rel="stylesheet" href="../css/brands.min.css">
+    <link rel="stylesheet" href="../css/regular.min.css">
+    <link rel="stylesheet" href="../css/solid.min.css">
+    <link rel="stylesheet" href="../css/v4-font-face.min.css">
+    <link rel="stylesheet" href="../css/v4-shims.min.css">
+    <link rel="stylesheet" href="../css/local.css">
+    <link rel="stylesheet" href="../css/pygments.css">
+<link rel="stylesheet" href="../css/user.css">  <script src="https://cdn.jsdelivr.net/npm/mathjax@2.7.9/MathJax.js?config=TeX-AMS-MML_HTMLorMML" async
+            integrity="sha256-DViIOMYdwlM/axqoGDPeUyf0urLoHMN4QACBKyB58Uw=" crossorigin="anonymous"></script>
+</head>
+<body>
+  <a class="doc-skip" href="#main-content">Skip to content</a>
+  <header class="doc-header">
+    <div class="doc-header-inner">
+      <a class="doc-brand" href="../index.html"><img src="../favicon.png" width="108" height="46" alt="ForCAD"><span class="doc-brand-label">Documentation</span></a>
+      <nav class="doc-primary" aria-label="Primary">
+        <a href="../page/index.html">Handbook</a>
+        <a href="../page/reference/api.html" aria-current="location">API reference</a>
+        <a href="../page/reference/examples.html">Examples</a>
+      </nav>
+      <form class="doc-search" action="../search.html" method="get" role="search">
+        <input type="search" name="q" aria-label="Search documentation" placeholder="Search docs" required>
+      </form>
+      <label class="doc-theme" title="Theme for this page">
+        <span>Theme</span>
+        <select id="doc-theme">
+          <option value="system">System</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </select>
+      </label>
+    </div>
+  </header>
+  <main id="main-content" class="container" tabindex="-1">
+      <div class="row">
+    <h1>forcad_model
+      <small>Module</small>
+      
+    </h1>
+      <div class="container p-2 mb-4 bg-light border rounded-3">
+    <div class="row align-items-center justify-content-between" id="info-bar">
+      <div class="col">
+        <ul class="list-inline" style="margin-bottom:0px;display:inline">
+
+            <li class="list-inline-item" id="statements"><i class="fa fa-list-ol"></i>
+              <a data-bs-toggle="tooltip" data-bs-placement="bottom" data-bs-html="true"
+                 title=" 8.2% of total for modules and submodules.">3137 statements</a>
+            </li>
+
+        </ul>
+      </div>
+      <div class="col">
+        <nav aria-label="breadcrumb">
+          <ol class="breadcrumb justify-content-end mb-0">
+            <li class="breadcrumb-item active" aria-current="page">forcad_model</li>
+          </ol>
+        </nav>
+      </div>
+    </div>
+  </div>
+  <script>
+    // Enable Bootstrap tooltips
+    (function () {
+      const tooltipTriggerList = document.querySelectorAll('[data-bs-toggle="tooltip"]')
+      const tooltipList = [...tooltipTriggerList].map(tooltipTriggerEl => new bootstrap.Tooltip(tooltipTriggerEl))
+    })();
+  </script>
+
+  </div>
+
+  <div class="row">
+    <div class="col-md-3">
+        <div id="sidebar">
+      <h3>Contents</h3>
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+      <div class="card mb-4">
+      <a data-bs-toggle="collapse" href="#types-0"
+         aria-expanded="false" aria-controls="types-0">
+         <h4 class="card-header bg-primary text-white">Derived Types</h4>
+      </a>
+      <div id="types-0" class="collapse">
+        <div class="list-group list-group-flush">
+            <a class="list-group-item" href="../module/forcad_model.html#type-design_definition">design_definition</a>
+            <a class="list-group-item" href="../module/forcad_model.html#type-design_response">design_response</a>
+            <a class="list-group-item" href="../module/forcad_model.html#type-parametric_model">parametric_model</a>
+        </div>
+      </div>
+    </div>
+
+  
+  
+  
+  
+  
+  
+  
+  
+  
+
+
+  </div>
+
+    </div>
+
+    <div class="col-md-9" id='text'>
+      <p>An optional, associative design model above the direct NURBS API.
+A setter evaluates its dependent subgraph immediately. set_parameters
+accepts simultaneous edits, including forward references. On failure
+the previous definitions and outputs survive. Inspect the diagnostic
+and call model%err%reset() before the next edit.</p>
+<p>Names are case insensitive. Bare lengths use model coordinates. The
+default length unit for explicit quantities is mm. Call set_length_unit
+before adding definitions to choose another unit or unitless geometry.</p>
+<div class="codehilite"><pre><span></span><code><span class="k">use </span><span class="n">forcad</span><span class="p">,</span><span class="w"> </span><span class="k">only</span><span class="p">:</span><span class="w"> </span><span class="n">rk</span><span class="p">,</span><span class="w"> </span><span class="n">parametric_model</span><span class="p">,</span><span class="w"> </span><span class="n">nurbs_volume</span><span class="w"></span>
+<span class="k">type</span><span class="p">(</span><span class="n">parametric_model</span><span class="p">)</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">design</span><span class="w"></span>
+<span class="k">type</span><span class="p">(</span><span class="n">nurbs_volume</span><span class="p">)</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">solid</span><span class="w"></span>
+
+<span class="k">call </span><span class="n">design</span><span class="p">%</span><span class="n">set_parameter</span><span class="p">(</span><span class="s1">&#39;Width&#39;</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;20 mm&#39;</span><span class="p">)</span><span class="w"></span>
+<span class="k">call </span><span class="n">design</span><span class="p">%</span><span class="n">set_parameter</span><span class="p">(</span><span class="s1">&#39;Length&#39;</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;2 * Width&#39;</span><span class="p">)</span><span class="w"></span>
+<span class="k">call </span><span class="n">design</span><span class="p">%</span><span class="n">rectangle</span><span class="p">(</span><span class="s1">&#39;Profile&#39;</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;Width&#39;</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;Length&#39;</span><span class="p">)</span><span class="w"></span>
+<span class="k">call </span><span class="n">design</span><span class="p">%</span><span class="n">extrude</span><span class="p">(</span><span class="s1">&#39;Solid&#39;</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;Profile&#39;</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;5 mm&#39;</span><span class="p">)</span><span class="w"></span>
+<span class="k">call </span><span class="n">design</span><span class="p">%</span><span class="n">set_value</span><span class="p">(</span><span class="s1">&#39;Width&#39;</span><span class="p">,</span><span class="w"> </span><span class="mi">3</span><span class="mf">0.0_rk</span><span class="p">)</span><span class="w"></span>
+<span class="k">if</span><span class="w"> </span><span class="p">(.</span><span class="nb">not</span><span class="p">.</span><span class="n">design</span><span class="p">%</span><span class="n">err</span><span class="p">%</span><span class="n">ok</span><span class="p">)</span><span class="w"> </span><span class="k">error stop </span><span class="n">design</span><span class="p">%</span><span class="n">message</span><span class="p">()</span><span class="w"></span>
+<span class="k">call </span><span class="n">design</span><span class="p">%</span><span class="n">get_volume</span><span class="p">(</span><span class="s1">&#39;Solid&#39;</span><span class="p">,</span><span class="w"> </span><span class="n">solid</span><span class="p">)</span><span class="w"></span>
+</code></pre></div>
+
+<p>The resulting solid measures 30 by 60 by 5 mm. Getters return independent
+copies. Request a new copy after an edit when the named revision changes.
+Reusing a feature name edits the same operation. Use set_parameter to
+change a formula and set_value to adjust only a driving literal.
+Supported expressions include +, -, *, /, parentheses, pi, abs, sqrt,
+min, max, sin, cos and tan. Use mm, cm, m, in, ft, deg or rad after
+numbers. Trigonometric functions take angles or scalar radians.</p>
+<p>To study the same solid without editing it, declare
+<code>real(rk), allocatable :: volumes(:)</code> and <code>real(rk) :: slope</code>.</p>
+<div class="codehilite"><pre><span></span><code><span class="k">call </span><span class="n">design</span><span class="p">%</span><span class="n">design_sweep</span><span class="p">(</span><span class="s1">&#39;Width&#39;</span><span class="p">,[</span><span class="mi">10</span><span class="p">,</span><span class="mi">20</span><span class="p">,</span><span class="mi">30</span><span class="p">]</span><span class="o">*</span><span class="mf">1.0_rk</span><span class="p">,</span><span class="s1">&#39;Solid&#39;</span><span class="p">,</span><span class="n">volumes</span><span class="p">)</span><span class="w"></span>
+<span class="k">call </span><span class="n">design</span><span class="p">%</span><span class="n">sensitivity</span><span class="p">(</span><span class="s1">&#39;Width&#39;</span><span class="p">,</span><span class="s1">&#39;Solid&#39;</span><span class="p">,</span><span class="n">slope</span><span class="p">)</span><span class="w"></span>
+</code></pre></div>
+
+<p>Volumes are 1000, 4000, 9000 in cubic model units. At Width = 30
+the local derivative is 600 in square model units. The samples use
+the same constraint solver as an edit. They evaluate only paths
+from the drivers to the requested results, leaving other consumers
+(including meshes) alone. No sample is committed.</p>
+<p>References are local to the model. For example, a datum anchored on
+the top face follows the profile when its dimensions change.</p>
+<div class="codehilite"><pre><span></span><code><span class="k">call </span><span class="n">design</span><span class="p">%</span><span class="n">boundary</span><span class="p">(</span><span class="s1">&#39;Top&#39;</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;Solid&#39;</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;w_max&#39;</span><span class="p">)</span><span class="w"></span>
+<span class="k">call </span><span class="n">design</span><span class="p">%</span><span class="n">point</span><span class="p">(</span><span class="s1">&#39;Center&#39;</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;Top&#39;</span><span class="p">,</span><span class="w"> </span><span class="p">[</span><span class="mf">0.5_rk</span><span class="p">,</span><span class="w"> </span><span class="mf">0.5_rk</span><span class="p">])</span><span class="w"></span>
+<span class="k">call </span><span class="n">design</span><span class="p">%</span><span class="n">set_frame</span><span class="p">(</span><span class="s1">&#39;Seat&#39;</span><span class="p">,</span><span class="w"> </span><span class="n">source</span><span class="o">=</span><span class="s1">&#39;Center&#39;</span><span class="p">)</span><span class="w"></span>
+<span class="k">call </span><span class="n">design</span><span class="p">%</span><span class="n">circle</span><span class="p">(</span><span class="s1">&#39;Rim&#39;</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;Width / 4&#39;</span><span class="p">,</span><span class="w"> </span><span class="n">frame_name</span><span class="o">=</span><span class="s1">&#39;Seat&#39;</span><span class="p">)</span><span class="w"></span>
+</code></pre></div>
+
+<p>Use id and name for lookups and dependencies for direct relationships.
+A pattern needs an explicit instance before selecting a face or point.
+For an ordered edit give the result a new name and use it as the next
+source. Arguments accept default integers, real(rk) and expressions.
+For a vector with mixed expressions and constants, use a character
+array. Angles default to radians and positions along knots use [0,1].</p>
+<div class="codehilite"><pre><span></span><code><span class="k">call </span><span class="n">design</span><span class="p">%</span><span class="n">set_parameter</span><span class="p">(</span><span class="s1">&#39;Rise&#39;</span><span class="p">,</span><span class="s1">&#39;5 mm&#39;</span><span class="p">)</span><span class="w"></span>
+<span class="k">call </span><span class="n">design</span><span class="p">%</span><span class="n">move</span><span class="p">(</span><span class="s1">&#39;Lifted&#39;</span><span class="p">,</span><span class="s1">&#39;Profile&#39;</span><span class="p">,[</span><span class="kt">character</span><span class="p">(</span><span class="mi">4</span><span class="p">)</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="s1">&#39;0&#39;</span><span class="p">,</span><span class="s1">&#39;0&#39;</span><span class="p">,</span><span class="s1">&#39;Rise&#39;</span><span class="p">])</span><span class="w"></span>
+<span class="k">call </span><span class="n">design</span><span class="p">%</span><span class="n">loft</span><span class="p">(</span><span class="s1">&#39;Body&#39;</span><span class="p">,[</span><span class="kt">character</span><span class="p">(</span><span class="mi">7</span><span class="p">)</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="s1">&#39;Profile&#39;</span><span class="p">,</span><span class="s1">&#39;Lifted&#39;</span><span class="p">])</span><span class="w"></span>
+<span class="k">call </span><span class="n">design</span><span class="p">%</span><span class="n">refine</span><span class="p">(</span><span class="s1">&#39;Refined&#39;</span><span class="p">,</span><span class="s1">&#39;Body&#39;</span><span class="p">,</span><span class="n">axis</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span><span class="n">parts</span><span class="o">=</span><span class="mi">3</span><span class="p">,</span><span class="n">increase</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span><span class="w"></span>
+<span class="k">call </span><span class="n">design</span><span class="p">%</span><span class="n">split</span><span class="p">(</span><span class="s1">&#39;Half&#39;</span><span class="p">,</span><span class="s1">&#39;Refined&#39;</span><span class="p">,</span><span class="n">axis</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span><span class="n">at</span><span class="o">=</span><span class="mf">0.5_rk</span><span class="p">,</span><span class="n">side</span><span class="o">=</span><span class="s1">&#39;left&#39;</span><span class="p">)</span><span class="w"></span>
+</code></pre></div>
+
+<p>A sketch is an open or closed polyline in local XY or XYZ. Use
+<code>sketch_constraint</code> from <code>forcad</code>. Here the first vertex stays fixed
+and the second follows a signed length along the local X direction.</p>
+<div class="codehilite"><pre><span></span><code><span class="k">call </span><span class="n">design</span><span class="p">%</span><span class="n">sketch</span><span class="p">(</span><span class="s1">&#39;Rail&#39;</span><span class="p">,</span><span class="nb">reshape</span><span class="p">([</span><span class="mi">0</span><span class="p">,</span><span class="mi">5</span><span class="p">,</span><span class="mi">0</span><span class="p">,</span><span class="mi">1</span><span class="p">],[</span><span class="mi">2</span><span class="p">,</span><span class="mi">2</span><span class="p">]),</span><span class="w"> </span><span class="p">&amp;</span><span class="w"></span>
+<span class="w">    </span><span class="p">[</span><span class="n">sketch_constraint</span><span class="p">(</span><span class="s1">&#39;fix&#39;</span><span class="p">,</span><span class="mi">1</span><span class="p">),</span><span class="n">sketch_constraint</span><span class="p">(</span><span class="s1">&#39;horizontal&#39;</span><span class="p">,</span><span class="mi">1</span><span class="p">,</span><span class="mi">2</span><span class="p">),</span><span class="w"> </span><span class="p">&amp;</span><span class="w"></span>
+<span class="w">     </span><span class="n">sketch_constraint</span><span class="p">(</span><span class="s1">&#39;dx&#39;</span><span class="p">,</span><span class="mi">1</span><span class="p">,</span><span class="mi">2</span><span class="p">,</span><span class="n">driver</span><span class="o">=</span><span class="mi">1</span><span class="p">)],</span><span class="w"> </span><span class="p">[</span><span class="s1">&#39;Width&#39;</span><span class="p">],</span><span class="n">frame_name</span><span class="o">=</span><span class="s1">&#39;Seat&#39;</span><span class="p">)</span><span class="w"></span>
+</code></pre></div>
+
+<p>A third column enables spatial constraints. This segment is 13 mm
+long, with a 5 mm projection on local XY. Its height can vary freely
+if the true distance constraint is removed.</p>
+<div class="codehilite"><pre><span></span><code><span class="k">call </span><span class="n">design</span><span class="p">%</span><span class="n">sketch</span><span class="p">(</span><span class="s1">&#39;Brace&#39;</span><span class="p">,</span><span class="nb">reshape</span><span class="p">([</span><span class="mi">0</span><span class="p">,</span><span class="mi">3</span><span class="p">,</span><span class="mi">0</span><span class="p">,</span><span class="mi">4</span><span class="p">,</span><span class="mi">0</span><span class="p">,</span><span class="mi">10</span><span class="p">],[</span><span class="mi">2</span><span class="p">,</span><span class="mi">3</span><span class="p">]),</span><span class="w"> </span><span class="p">&amp;</span><span class="w"></span>
+<span class="w">    </span><span class="p">[</span><span class="n">sketch_constraint</span><span class="p">(</span><span class="s1">&#39;fix&#39;</span><span class="p">,</span><span class="mi">1</span><span class="p">),</span><span class="n">sketch_constraint</span><span class="p">(</span><span class="s1">&#39;dx&#39;</span><span class="p">,</span><span class="mi">1</span><span class="p">,</span><span class="mi">2</span><span class="p">,</span><span class="n">driver</span><span class="o">=</span><span class="mi">1</span><span class="p">),</span><span class="w"> </span><span class="p">&amp;</span><span class="w"></span>
+<span class="w">     </span><span class="n">sketch_constraint</span><span class="p">(</span><span class="s1">&#39;distance_xy&#39;</span><span class="p">,</span><span class="mi">1</span><span class="p">,</span><span class="mi">2</span><span class="p">,</span><span class="n">driver</span><span class="o">=</span><span class="mi">2</span><span class="p">),</span><span class="n">sketch_constraint</span><span class="p">(</span><span class="s1">&#39;distance&#39;</span><span class="p">,</span><span class="mi">1</span><span class="p">,</span><span class="mi">2</span><span class="p">,</span><span class="n">driver</span><span class="o">=</span><span class="mi">3</span><span class="p">)],</span><span class="w"> </span><span class="p">&amp;</span><span class="w"></span>
+<span class="w">    </span><span class="p">[</span><span class="mi">3</span><span class="p">,</span><span class="mi">5</span><span class="p">,</span><span class="mi">13</span><span class="p">],</span><span class="n">frame_name</span><span class="o">=</span><span class="s1">&#39;Seat&#39;</span><span class="p">)</span><span class="w"></span>
+</code></pre></div>
+
+<p>Use get_curve for world geometry or get_sketch for local coordinates,
+remaining degrees of freedom and redundant constraint indices. The
+starting vertices select a solution branch for nonlinear constraints.
+Conflicting constraints or failure to converge preserve the old result.</p>
+<p>To join two blocks, number their sides U-, U+, V-, V+, W-, W+.
+Declare type(multipatch_connection) :: join(1) from forcad.</p>
+<div class="codehilite"><pre><span></span><code><span class="k">call </span><span class="n">design</span><span class="p">%</span><span class="n">extrude</span><span class="p">(</span><span class="s1">&#39;Upper&#39;</span><span class="p">,</span><span class="s1">&#39;Top&#39;</span><span class="p">,</span><span class="s1">&#39;5 mm&#39;</span><span class="p">)</span><span class="w"></span>
+<span class="k">call </span><span class="n">join</span><span class="p">(</span><span class="mi">1</span><span class="p">)%</span><span class="n">set</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span><span class="mi">6</span><span class="p">,</span><span class="mi">2</span><span class="p">,</span><span class="mi">5</span><span class="p">,</span><span class="n">continuity</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span><span class="w"></span>
+<span class="k">call </span><span class="n">design</span><span class="p">%</span><span class="n">assembly</span><span class="p">(</span><span class="s1">&#39;Stack&#39;</span><span class="p">,[</span><span class="s1">&#39;Solid&#39;</span><span class="p">,</span><span class="s1">&#39;Upper&#39;</span><span class="p">],</span><span class="n">join</span><span class="p">)</span><span class="w"></span>
+<span class="k">call </span><span class="n">design</span><span class="p">%</span><span class="n">mesh</span><span class="p">(</span><span class="s1">&#39;Grid&#39;</span><span class="p">,</span><span class="s1">&#39;Stack&#39;</span><span class="p">,</span><span class="n">counts</span><span class="o">=</span><span class="p">[</span><span class="mi">4</span><span class="p">,</span><span class="mi">8</span><span class="p">,</span><span class="mi">2</span><span class="p">])</span><span class="w"></span>
+<span class="k">call </span><span class="n">design</span><span class="p">%</span><span class="n">move_control</span><span class="p">(</span><span class="s1">&#39;Raised&#39;</span><span class="p">,</span><span class="s1">&#39;Stack&#39;</span><span class="p">,</span><span class="mi">5</span><span class="p">,[</span><span class="mi">0</span><span class="p">,</span><span class="mi">0</span><span class="p">,</span><span class="mi">1</span><span class="p">],</span><span class="n">member</span><span class="o">=</span><span class="s1">&#39;Solid&#39;</span><span class="p">)</span><span class="w"></span>
+<span class="k">call </span><span class="n">design</span><span class="p">%</span><span class="n">mesh</span><span class="p">(</span><span class="s1">&#39;Sized&#39;</span><span class="p">,</span><span class="s1">&#39;Raised&#39;</span><span class="p">,</span><span class="n">target_size</span><span class="o">=</span><span class="s1">&#39;2 mm&#39;</span><span class="p">)</span><span class="w"></span>
+</code></pre></div>
+
+<p>Use get_mesh for shared points, cell indices and resolved counts.
+A failed join or mesh leaves every prior result at its last revision.
+Reissue a selector with the same name to change the attachment. Detach
+holds the last exact result, with downstream links still live.
+write_design and read_design use native unformatted streams with the
+same numerical representation. A prefix allows independent copies.</p>
+<br>          <div class="card mb-4">
+      <h3 class="card-header card-title bg-light">Uses</h3>
+      <div class="card-body">
+        <ul class="list-group list-group-flush">
+            <li class="list-group-item">
+              <ul class="list-inline">
+                  <li class="list-inline-item"><a href='forcad_kinds.html'>forcad_kinds</a></li>
+                  <li class="list-inline-item"><a href='forcad_utils.html'>forcad_utils</a></li>
+                  <li class="list-inline-item"><a href='http://fortranwiki.org/fortran/show/ieee_arithmetic'>ieee_arithmetic</a></li>
+                  <li class="list-inline-item"><a href='forcad_nurbs_surface.html'>forcad_nurbs_surface</a></li>
+                  <li class="list-inline-item">fordebug</li>
+                  <li class="list-inline-item"><a href='forcad_nurbs_curve.html'>forcad_nurbs_curve</a></li>
+                  <li class="list-inline-item"><a href='forcad_nurbs_construction.html'>forcad_nurbs_construction</a></li>
+                  <li class="list-inline-item"><a href='forcad_model_operations.html'>forcad_model_operations</a></li>
+                  <li class="list-inline-item"><a href='forcad_nurbs_volume.html'>forcad_nurbs_volume</a></li>
+                  <li class="list-inline-item"><a href='forcad_model_sketch.html'>forcad_model_sketch</a></li>
+                  <li class="list-inline-item"><a href='forcad_multipatch_volume.html'>forcad_multipatch_volume</a></li>
+                  <li class="list-inline-item"><a href='forcad_multipatch_curve.html'>forcad_multipatch_curve</a></li>
+                  <li class="list-inline-item"><a href='forcad_parameters.html'>forcad_parameters</a></li>
+                  <li class="list-inline-item"><a href='forcad_multipatch.html'>forcad_multipatch</a></li>
+                  <li class="list-inline-item"><a href='forcad_model_assemblies.html'>forcad_model_assemblies</a></li>
+                  <li class="list-inline-item"><a href='http://fortranwiki.org/fortran/show/iso_fortran_env'>iso_fortran_env</a></li>
+                  <li class="list-inline-item"><a href='forcad_multipatch_surface.html'>forcad_multipatch_surface</a></li>
+              </ul>
+            </li>
+        </ul>
+      </div>
+    </div>
+
+      
+      <br>
+
+
+
+
+
+
+        <section>
+          <h2>Derived Types</h2>
+              <div class="card">
+    <div class="card-header codesum">
+      <span class="anchor" id="type-design_definition"></span>
+      <h3>
+        type, public&nbsp;::&nbsp;
+        <a href='../type/design_definition.html'>design_definition</a>
+        
+      </h3>
+    </div>
+    <div class="card-body">
+      <p>Construction inputs for inspection or source generation. Geometry is
+copied only when explicitly requested for a detached reference.</p>
+
+        <h4>Components</h4>
+          <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Visibility</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+<th></th><th scope="col">Initial</th>        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-detached"></span>
+              logical,
+            </td>
+              <td>public</td>
+            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>detached</strong></td>
+<td> =</td>
+                <td>.false.</td>
+            <td>
+
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-frame_id"></span>
+              integer,
+            </td>
+              <td>public</td>
+            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>frame_id</strong></td>
+<td> =</td>
+                <td>0</td>
+            <td>
+
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-inputs~5"></span>
+              type(argument),
+            </td>
+              <td>public,</td>
+            <td>
+              allocatable
+            </td>
+            <td>::</td>
+            <td><strong>inputs</strong>(:)</td>
+                <td></td>
+                <td></td>
+            <td>
+
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-op~18"></span>
+              integer,
+            </td>
+              <td>public</td>
+            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>op</strong></td>
+<td> =</td>
+                <td>0</td>
+            <td>
+
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-pattern~10"></span>
+              type(<a href='../type/geometry_pattern.html'>geometry_pattern</a>),
+            </td>
+              <td>public,</td>
+            <td>
+              allocatable
+            </td>
+            <td>::</td>
+            <td><strong>pattern</strong></td>
+                <td></td>
+                <td></td>
+            <td>
+
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-placement~5"></span>
+              type(<a href='../type/coordinate_frame.html'>coordinate_frame</a>),
+            </td>
+              <td>public</td>
+            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>placement</strong></td>
+                <td></td>
+                <td></td>
+            <td>
+
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-rank~11"></span>
+              integer,
+            </td>
+              <td>public</td>
+            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>rank</strong></td>
+<td> =</td>
+                <td>0</td>
+            <td>
+
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-selector~5"></span>
+              integer,
+            </td>
+              <td>public</td>
+            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>selector</strong></td>
+<td> =</td>
+                <td>0</td>
+            <td>
+
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-source~26"></span>
+              integer,
+            </td>
+              <td>public</td>
+            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>source</strong></td>
+<td> =</td>
+                <td>0</td>
+            <td>
+
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+
+
+
+    </div>
+  </div>
+
+              <div class="card">
+    <div class="card-header codesum">
+      <span class="anchor" id="type-design_response"></span>
+      <h3>
+        type, public&nbsp;::&nbsp;
+        <a href='../type/design_response.html'>design_response</a>
+        
+      </h3>
+    </div>
+    <div class="card-body">
+      <p>One scalar result of a parameter study. A name alone selects a
+parameter, length, area or volume. Use axis=1,2,3 for the world
+coordinates of a named point, or add vertex for a local sketch
+coordinate. Both indices start at one. Use ngauss for a fixed
+quadrature order per span and direction. Zero uses degree + 1.</p>
+
+        <h4>Components</h4>
+          <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Visibility</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+<th></th><th scope="col">Initial</th>        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-axis~68"></span>
+              integer,
+            </td>
+              <td>public</td>
+            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>axis</strong></td>
+<td> =</td>
+                <td>0</td>
+            <td>
+
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-name~11"></span>
+              character(len=:),
+            </td>
+              <td>public,</td>
+            <td>
+              allocatable
+            </td>
+            <td>::</td>
+            <td><strong>name</strong></td>
+                <td></td>
+                <td></td>
+            <td>
+
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-ngauss~19"></span>
+              integer,
+            </td>
+              <td>public</td>
+            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>ngauss</strong></td>
+<td> =</td>
+                <td>0</td>
+            <td>
+
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-vertex~9"></span>
+              integer,
+            </td>
+              <td>public</td>
+            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>vertex</strong></td>
+<td> =</td>
+                <td>0</td>
+            <td>
+
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+
+
+
+    </div>
+  </div>
+
+              <div class="card">
+    <div class="card-header codesum">
+      <span class="anchor" id="type-parametric_model"></span>
+      <h3>
+        type, public&nbsp;::&nbsp;
+        <a href='../type/parametric_model.html'>parametric_model</a>
+        
+      </h3>
+    </div>
+    <div class="card-body">
+      
+
+        <h4>Components</h4>
+          <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Visibility</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+<th></th><th scope="col">Initial</th>        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-err~227"></span>
+              type(debug),
+            </td>
+              <td>public</td>
+            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>err</strong></td>
+                <td></td>
+                <td></td>
+            <td>
+
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+
+
+
+        <h4>Type-Bound Procedures</h4>
+        <table class="table table-striped varlist">
+          <tbody>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-add_snapshot'>add_snapshot</a></strong></td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-affine~2'>affine</a></strong> => define_affine</td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-arc~2'>arc</a></strong> => define_arc</td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-assembly~2'>assembly</a></strong> => define_assembly</td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-boundary~2'>boundary</a></strong> => define_boundary</td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-box~3'>box</a></strong> => define_box</td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-branch_ids'>branch_ids</a></strong></td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-chamfer~2'>chamfer</a></strong> => define_chamfer</td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-circle~2'>circle</a></strong> => define_circle</td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-cylinder~2'>cylinder</a></strong> => define_cylinder</td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-definition_count'>definition_count</a></strong></td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-deform'>deform</a></strong> => define_deform</td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-dependencies'>dependencies</a></strong></td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  generic, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-design_sweep'>design_sweep</a></strong> => sweep_single, sweep_table</td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-detach'>detach</a></strong></td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-discard_appended'>discard_appended</a></strong></td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-end_face~2'>end_face</a></strong> => define_end_face</td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-evaluate_inputs'>evaluate_inputs</a></strong></td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-extract'>extract</a></strong> => define_extract</td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-extrude'>extrude</a></strong> => define_extrusion</td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-fill~2'>fill</a></strong> => define_fill</td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-fillet~2'>fillet</a></strong> => define_fillet</td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-freeze_features'>freeze_features</a></strong></td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-get_assembly'>get_assembly</a></strong></td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-get_count'>get_count</a></strong></td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-get_curve'>get_curve</a></strong></td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-get_definition'>get_definition</a></strong></td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-get_frame~2'>get_frame</a></strong></td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-get_mesh'>get_mesh</a></strong></td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-get_parameter'>get_parameter</a></strong></td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-get_point'>get_point</a></strong></td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-get_sketch'>get_sketch</a></strong></td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-get_surface'>get_surface</a></strong></td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-get_volume'>get_volume</a></strong></td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-id~36'>id</a></strong> => model_id</td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-insert_knot'>insert_knot</a></strong> => define_insert_knot</td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-instance~2'>instance</a></strong> => define_instance</td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-line~15'>line</a></strong> => define_line</td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-location~65'>location</a></strong> => define_location</td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-loft'>loft</a></strong> => define_loft</td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-member~12'>member</a></strong> => define_member</td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-mesh~4'>mesh</a></strong> => define_mesh</td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-message~16'>message</a></strong></td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-mirror~5'>mirror</a></strong> => define_mirror</td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-move'>move</a></strong> => define_move</td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-move_control'>move_control</a></strong> => define_move_control</td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-name~12'>name</a></strong> => model_name</td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-pattern~11'>pattern</a></strong> => define_pattern</td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-point~37'>point</a></strong> => define_point</td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-polyline~3'>polyline</a></strong> => define_polyline</td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-read_design'>read_design</a></strong></td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-read_parameter'>read_parameter</a></strong></td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-rectangle~2'>rectangle</a></strong> => define_rectangle</td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-refine~4'>refine</a></strong> => define_refine</td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-remove_parameter'>remove_parameter</a></strong></td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-rename~2'>rename</a></strong> => rename_definition</td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-restore_parameter'>restore_parameter</a></strong></td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-revision~6'>revision</a></strong></td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-revolve'>revolve</a></strong> => define_revolve</td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-rotate'>rotate</a></strong> => define_rotate</td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-scale~15'>scale</a></strong> => define_scale</td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-section~4'>section</a></strong> => define_section</td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  generic, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-sensitivity'>sensitivity</a></strong> => sensitivity_single, sensitivity_table</td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-set_frame'>set_frame</a></strong></td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-set_length_unit'>set_length_unit</a></strong></td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-set_parameter'>set_parameter</a></strong></td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-set_parameters'>set_parameters</a></strong></td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-set_value'>set_value</a></strong></td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-sketch~2'>sketch</a></strong> => define_sketch</td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-sketch_edge~2'>sketch_edge</a></strong> => define_sketch_edge</td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-split~10'>split</a></strong> => define_split</td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-statistics'>statistics</a></strong></td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-sweep'>sweep</a></strong> => define_sweep</td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-tube~2'>tube</a></strong> => define_tube</td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-weight~28'>weight</a></strong> => define_weight</td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-write_branch'>write_branch</a></strong></td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/parametric_model.html#boundprocedure-write_design'>write_design</a></strong></td>
+                  <td></td>
+              </tr>
+          </tbody>
+        </table>
+    </div>
+  </div>
+
+        </section>
+        <br>
+
+
+
+
+
+    </div>
+  </div>
+
+
+  </main>
+  <footer class="doc-footer">
+    <div class="doc-footer-inner">
+      <span>ForCAD v1.2.0 · © 2026 Seyed Ali Ghasemi</span>
+      <a href="../page/index.html">All guides</a>
+      <a href="../page/reference/api.html">Public API</a>
+      <a href="https://github.com/gha3mi/forcad">GitHub</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.2.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
+    </div>
+  </footer>
+</body>
+</html>

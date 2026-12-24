@@ -58,11 +58,11 @@
 <figure class="doc-figure">
 <p><a href="../../media/patch-ribbon.webp">
   <picture>
-    <source media="(max-width: 32rem)" srcset="../../media/patch-ribbon-detail.webp" width="363" height="108">
-    <img src="../../media/patch-ribbon.webp" width="643" height="108" alt="Control and Parameters groups on the Patch ribbon, with Points + weights, Set domain, and Parameter panels">
+    <source media="(max-width: 32rem)" srcset="../../media/patch-ribbon-detail.webp" width="270" height="80">
+    <img src="../../media/patch-ribbon.webp" width="498" height="80" alt="Controls and Domain groups on the Patch ribbon, with Points + weights, Set domain and Domain plots">
   </picture>
 </a></p>
-<figcaption>Choose <strong>Points + weights</strong> to edit the control lattice or <strong>Parameter panels</strong> to inspect the knots and basis functions.</figcaption>
+<figcaption>Choose <strong>Points + weights</strong> to edit the control lattice or <strong>Domain plots</strong> to inspect the knots and basis functions.</figcaption>
 </figure>
 <h2 id="set-a-control-point-or-weight">Set a control point or weight</h2>
 <p>In <strong>Points + weights</strong>, <a href="change-control-point.html">move a control point</a> or <a href="change-weight.html">change its weight</a>.</p>
@@ -70,10 +70,11 @@
 <p>Select the assembly under <strong>Scene → Multipatches</strong>, then <a href="edit-shared-control.html">edit its shared control</a> to preview dependent changes at <script type="math/tex">G^1</script> joins.</p>
 <h2 id="refine-or-reparameterize">Refine or reparameterize</h2>
 <ul>
+<li><strong>Domain</strong> — <a href="set-domain.html">Set the domain</a> to change the bounds of one parameter direction.</li>
 <li><strong>Knots</strong> — <a href="insert-knot.html">Insert a knot</a> or <a href="remove-knot.html">remove a knot</a>. To move an existing interior group, open <strong>Knot values</strong>, choose a direction and edit its value in the table.</li>
-<li><strong>Degree &amp; spans</strong> — <a href="elevate-degree.html">Elevate the degree</a>, <a href="reduce-degree.html">reduce the degree</a>, or <a href="refine-patch.html">subdivide the spans</a>.</li>
-<li><strong>Parameters</strong> — <a href="set-domain.html">Set the domain</a> to change the bounds of one parameter direction. <strong>Reverse direction</strong> exchanges the orientation along the chosen axis.</li>
-<li><strong>Topology</strong> — <a href="split-a-patch.html">Split the patch</a> at an interior parameter value, retain a portion as a <a href="extract-range.html">separate patch</a>, or take a <a href="extract-section.html">section</a> or <a href="extract-face.html">boundary face</a>.</li>
+<li><strong>Refinement</strong> — <a href="elevate-degree.html">Elevate the degree</a>, <a href="reduce-degree.html">reduce the degree</a>, or <a href="refine-patch.html">subdivide the spans</a>.</li>
+<li><strong>Topology</strong> — <a href="split-a-patch.html">Split the patch</a> at an interior parameter value or choose <strong>Reverse</strong>. A curve reverses immediately. For surfaces and volumes, select the direction to reverse from the menu.</li>
+<li><strong>Extract</strong> — Keep a <a href="extract-range.html">range</a> as a separate patch or take a <a href="extract-section.html">section</a> or <a href="extract-face.html">boundary face</a>.</li>
 </ul>
     </div>
   </article>
@@ -122,6 +123,10 @@
               <li><a href="export-mesh-vtk.html">Export a generated mesh as VTK</a></li>
               <li><a href="export-fortran.html">Export a project as Fortran</a></li>
               <li><a href="exchange-files.html">Project and exchange commands</a></li>
+</ul></details></li>              <li><details class="guide-group">
+                <summary>Modeling</summary>
+                <ul>
+              <li><a href="project-parameters.html">Drive geometry with project parameters</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Selection and inspection</summary>
                 <ul>
@@ -252,6 +257,7 @@
           <li><a href="../assistant/index.html">AI Assistant overview</a></li>
               <li><a href="../assistant/connect-agent.html">Connect an agent</a></li>
               <li><a href="../assistant/first-edit.html">Approve your first edit</a></li>
+              <li><a href="../assistant/linked-dimensions.html">Edit linked dimensions</a></li>
               <li><a href="../assistant/attach-context.html">Attach context to a message</a></li>
               <li><a href="../assistant/review-edits.html">Review a tool request</a></li>
               <li><a href="../assistant/review-assembly-joins.html">Review assembly joins before applying them</a></li>
@@ -304,11 +310,11 @@
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.2.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../../page/index.html">All guides</a>
       <a href="../../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.2.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

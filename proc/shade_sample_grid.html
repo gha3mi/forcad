@@ -60,7 +60,7 @@
 
             <li class="list-inline-item" id="statements"><i class="fa fa-list-ol"></i>
               <a data-bs-toggle="tooltip" data-bs-placement="bottom" data-bs-html="true"
-                 title=" 0.1% of total for procedures.">6 statements</a>
+                 title=" 0.1% of total for procedures.">10 statements</a>
             </li>
 
         </ul>
@@ -116,7 +116,7 @@
     </div>
     
     <div class="col-md-9" id='text'>
-    <h2>public  function shade_sample_grid(points, counts, scale, base, tint, amount) result(rgb)  
+    <h2>public  function shade_sample_grid(points, counts, scale, base, tint, amount, metallic, roughness, light, camera) result(rgb)  
 </h2>
     
 
@@ -135,12 +135,12 @@
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-points~26"></span>
+              <span class="anchor" id="variable-points~4"></span>
               real(kind=dp),
             </td>
-<td>intent(in)</td>
+<td>intent(in),</td>
               <td></td>            <td>
-              
+              contiguous
             </td>
             <td>::</td>
             <td><strong>points</strong>(:,:)</td>
@@ -150,7 +150,7 @@
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-counts~26"></span>
+              <span class="anchor" id="variable-counts~7"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -180,7 +180,7 @@
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-base~6"></span>
+              <span class="anchor" id="variable-base~5"></span>
               real(kind=dp),
             </td>
 <td>intent(in)</td>
@@ -195,7 +195,7 @@
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-tint~2"></span>
+              <span class="anchor" id="variable-tint~3"></span>
               real(kind=dp),
             </td>
 <td>intent(in)</td>
@@ -223,12 +223,72 @@
                 
             </td>
         </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-metallic~4"></span>
+              real(kind=dp),
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>metallic</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-roughness~4"></span>
+              real(kind=dp),
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>roughness</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-light~6"></span>
+              type(<a href='../type/raster_light.html'>raster_light</a>),
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>light</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-camera~5"></span>
+              type(<a href='../type/viewport_camera.html'>viewport_camera</a>),
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>camera</strong></td>
+            <td>
+                
+            </td>
+        </tr>
     </tbody>
   </table>
 
       <h3>Return Value
         <small>
-          <span class="anchor" id="variable-rgb"></span>
+          <span class="anchor" id="variable-rgb~7"></span>
           real(kind=dp), allocatable, (:,:)
         </small>
       </h3>
@@ -253,11 +313,11 @@
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.2.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../page/index.html">All guides</a>
       <a href="../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.2.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

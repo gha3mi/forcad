@@ -57,7 +57,7 @@
       <ol>
 <li>Select an open profile. Pick one or more interior controls to preselect those corners.</li>
 <li>Open <strong>Create → Profile corners</strong> and choose <strong>Fillet</strong> for a tangent circular arc or <strong>Chamfer</strong> for a straight bevel.</li>
-<li>Click the marked corners to include them. Click a selected corner again to remove it. Enter a <strong>Radius</strong> or <strong>Setback</strong>, or drag the handle. Choose <strong>All corners</strong> to include every eligible corner. For an asymmetric bevel, enable <strong>Outgoing setback</strong> and enter a second distance. Incoming and outgoing follow the curve's parameter direction.</li>
+<li>Click the marked corners to include them. Click a selected corner again to remove it. Enter a <strong>Radius</strong> or <strong>Setback</strong>, or drag the handle. Use the <strong>All corners</strong> icon to include every eligible corner. For an asymmetric bevel, enable <strong>Outgoing</strong> and enter a second distance. Incoming and outgoing follow the curve's parameter direction.</li>
 <li>Press <strong>Enter</strong> after typing a value. Releasing a dragged handle also adds the edited curve. One <strong>Undo</strong> removes it.</li>
 </ol>
 <p>Each corner uses the plane of its two segments, so a spatial profile can turn in several planes. Neighboring corners must leave some length on their shared segment. To finish another corner later, select the newly created curve.</p>
@@ -108,6 +108,10 @@
               <li><a href="export-mesh-vtk.html">Export a generated mesh as VTK</a></li>
               <li><a href="export-fortran.html">Export a project as Fortran</a></li>
               <li><a href="exchange-files.html">Project and exchange commands</a></li>
+</ul></details></li>              <li><details class="guide-group">
+                <summary>Modeling</summary>
+                <ul>
+              <li><a href="project-parameters.html">Drive geometry with project parameters</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Selection and inspection</summary>
                 <ul>
@@ -238,6 +242,7 @@
           <li><a href="../assistant/index.html">AI Assistant overview</a></li>
               <li><a href="../assistant/connect-agent.html">Connect an agent</a></li>
               <li><a href="../assistant/first-edit.html">Approve your first edit</a></li>
+              <li><a href="../assistant/linked-dimensions.html">Edit linked dimensions</a></li>
               <li><a href="../assistant/attach-context.html">Attach context to a message</a></li>
               <li><a href="../assistant/review-edits.html">Review a tool request</a></li>
               <li><a href="../assistant/review-assembly-joins.html">Review assembly joins before applying them</a></li>
@@ -290,11 +295,11 @@
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.2.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../../page/index.html">All guides</a>
       <a href="../../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.2.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

@@ -75,15 +75,15 @@
 </thead>
 <tbody>
 <tr>
-<td><strong>Inspector → Selection and probe</strong> · surface position and tangents</td>
+<td><strong>Inspector → Selection → Probe</strong> · surface position and tangents</td>
 <td><a href="../fortran/evaluate-a-surface.html">Evaluate <code>cmp_Xg</code> at a parameter pair</a>. The optional derivative orders select the U or V tangent.</td>
 </tr>
 <tr>
-<td><strong>Patch → Parameter panels</strong> · basis plot</td>
+<td><strong>Patch → Domain plots</strong> · basis plot</td>
 <td><a href="../fortran/evaluate-rational-basis.html">Evaluate a curve’s rational basis</a> with <code>basis</code>.</td>
 </tr>
 <tr>
-<td><strong>Snap → Snap to closest point</strong> · while dragging a control point</td>
+<td><strong>Snap → Closest point</strong> · while dragging a control point</td>
 <td><a href="../fortran/project-a-point.html">Project a physical point onto a surface</a> with <code>nearest_point2</code>. For a solid, Studio snaps to an exterior face. A <a href="../fortran/locate-a-point-in-a-volume.html">Fortran volume query</a> also searches its interior.</td>
 </tr>
 </tbody>
@@ -98,7 +98,7 @@
 </thead>
 <tbody>
 <tr>
-<td><a href="../how-to/working-frame.html"><strong>Create → Coordinates → New frame</strong></a></td>
+<td><a href="../how-to/working-frame.html"><strong>Working frame → New coordinate frame</strong></a></td>
 <td>Define a <a href="../../type/coordinate_frame.html"><code>coordinate_frame</code></a> with <code>make_coordinate_frame</code> and pass it to the constructor with <code>frame=</code>. <a href="../fortran/build-block-volume.html">Build in a tilted frame</a>.</td>
 </tr>
 <tr>
@@ -135,7 +135,7 @@
 </tr>
 <tr>
 <td><a href="../how-to/free-form-deformation.html"><strong>Model → Deform</strong></a></td>
-<td><a href="../fortran/free-form-deformation.html">Fit and edit a NURBS control lattice</a> with <code>nurbs_control_lattice%fit</code> and <code>%evaluate</code>, then update the patch with <code>modify_Xc</code>.</td>
+<td><a href="../fortran/free-form-deformation.html">Fit and edit a NURBS control lattice</a> with <code>nurbs_control_lattice%fit</code> and <code>%evaluate</code>, then update the patch with <code>modify_Xc</code>. For a linked copy, use <code>parametric_model%deform</code>.</td>
 </tr>
 <tr>
 <td><a href="../how-to/working-frame.html"><strong>Model → Align frames</strong></a></td>
@@ -181,7 +181,7 @@
 <td><a href="../fortran/reduce-degree.html">Read the accepted reduction and error bound</a> from <code>reduce_degree</code>.</td>
 </tr>
 <tr>
-<td><a href="../how-to/refine-patch.html"><strong>Patch → Refine patch</strong></a></td>
+<td><a href="../how-to/refine-patch.html"><strong>Patch → Refine</strong></a></td>
 <td><a href="../fortran/refine-a-patch.html">Subdivide each knot span</a> with <code>insert_knots</code>. For a degree increase in the same edit, call <code>elevate_degree</code> first.</td>
 </tr>
 <tr>
@@ -189,19 +189,19 @@
 <td><a href="../fortran/set-domain.html">Map a volume's U interval to new bounds</a> with <code>reparameterize</code>.</td>
 </tr>
 <tr>
-<td><strong>Patch → Split patch</strong> · <a href="../how-to/split-a-patch.html">Divide a patch</a></td>
+<td><strong>Patch → Split</strong> · <a href="../how-to/split-a-patch.html">Divide a patch</a></td>
 <td><code>call curve%split(u, lower, upper)</code> produces two patches. Surface and volume splits also take a parameter direction. <a href="../fortran/split-a-volume.html">Check both halves of a unit cube</a>.</td>
 </tr>
 <tr>
-<td><a href="../how-to/extract-range.html"><strong>Patch → Extract range</strong></a></td>
+<td><a href="../how-to/extract-range.html"><strong>Patch → Extract → Range</strong></a></td>
 <td><a href="../fortran/extract-a-subpatch.html">Restrict a patch to an interval</a> and retain its geometry over that interval.</td>
 </tr>
 <tr>
-<td><a href="../how-to/extract-face.html"><strong>Patch → Extract face</strong></a> or <a href="../how-to/extract-section.html"><strong>Extract section</strong></a></td>
+<td><a href="../how-to/extract-face.html"><strong>Patch → Extract → Face</strong></a> or <a href="../how-to/extract-section.html"><strong>Section</strong></a></td>
 <td><a href="../fortran/slice-a-volume.html">Use <code>slice</code> on a volume</a> to obtain a surface at a boundary or interior parameter.</td>
 </tr>
 <tr>
-<td><strong>Patch → Reverse direction</strong></td>
+<td><strong>Patch → Reverse</strong></td>
 <td><a href="../fortran/reverse-a-patch.html">Reverse a parameter direction</a> while preserving the physical patch.</td>
 </tr>
 <tr>
@@ -220,7 +220,7 @@
 </thead>
 <tbody>
 <tr>
-<td><a href="../how-to/join-volume-patches.html"><strong>Multipatch → New multipatch</strong></a></td>
+<td><a href="../how-to/join-volume-patches.html"><strong>Multipatch → New…</strong></a></td>
 <td>For a volume assembly, use <a href="../../type/nurbs_multipatch_volume.html"><code>nurbs_multipatch_volume</code></a>. <a href="../fortran/join-volume-patches.html">Register two members and connect their U faces</a>.</td>
 </tr>
 <tr>
@@ -237,10 +237,10 @@
 </tr>
 <tr>
 <td><strong>Mesh → Generate mesh</strong> · <a href="../how-to/mesh-a-multipatch.html">conforming volume assembly</a></td>
-<td><a href="../fortran/sample-a-multipatch.html">Sample the assembly with <code>create</code></a> using per-patch counts or a target size. Use <code>synchronize=.true.</code> to match face grids, then call <code>get_conforming_mesh</code> for shared node IDs. <a href="../how-to/export-fortran.html">Export the complete reconstruction</a>.</td>
+<td><a href="../fortran/sample-a-multipatch.html">Sample the assembly with <code>create</code></a> using per-patch counts or a target size. For <strong>Match counts</strong>, use <code>synchronize=.true.</code> to align face grids. For <strong>Share nodes</strong>, call <code>get_conforming_mesh</code> to assign common node IDs. <a href="../how-to/export-fortran.html">Export the complete reconstruction</a>.</td>
 </tr>
 <tr>
-<td><a href="../how-to/inspect-mesh-interior.html#cut-the-mesh-with-a-plane"><strong>Mesh → Section</strong></a></td>
+<td><a href="../how-to/inspect-mesh-interior.html#cut-the-mesh-with-a-plane"><strong>Mesh → Cut X, Cut Y or Cut Z</strong></a></td>
 <td><a href="../../proc/hex_plane_section.html"><code>hex_plane_section</code></a> computes the section polygon of one linear hex.</td>
 </tr>
 </tbody>
@@ -264,11 +264,11 @@
 <td><a href="../fortran/export-volume-vtk.html">Write a single sampled patch with <code>create</code> and <code>export_Xg</code></a>.</td>
 </tr>
 <tr>
-<td><strong>Mesh → Export mesh (VTK)</strong> · <a href="../how-to/export-mesh-vtk.html">generated mesh</a></td>
+<td><strong>Mesh → Export VTK</strong> · <a href="../how-to/export-mesh-vtk.html">generated mesh</a></td>
 <td>—</td>
 </tr>
 <tr>
-<td><strong>Project → Save</strong> · <a href="../how-to/save-project.html">editable FCAD project</a></td>
+<td><strong>Save</strong> (Ctrl+S) · <a href="../how-to/save-project.html">editable FCAD project</a></td>
 <td>—</td>
 </tr>
 <tr>
@@ -328,6 +328,10 @@
               <li><a href="../how-to/export-mesh-vtk.html">Export a generated mesh as VTK</a></li>
               <li><a href="../how-to/export-fortran.html">Export a project as Fortran</a></li>
               <li><a href="../how-to/exchange-files.html">Project and exchange commands</a></li>
+</ul></details></li>              <li><details class="guide-group">
+                <summary>Modeling</summary>
+                <ul>
+              <li><a href="../how-to/project-parameters.html">Drive geometry with project parameters</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Selection and inspection</summary>
                 <ul>
@@ -458,6 +462,7 @@
           <li><a href="../assistant/index.html">AI Assistant overview</a></li>
               <li><a href="../assistant/connect-agent.html">Connect an agent</a></li>
               <li><a href="../assistant/first-edit.html">Approve your first edit</a></li>
+              <li><a href="../assistant/linked-dimensions.html">Edit linked dimensions</a></li>
               <li><a href="../assistant/attach-context.html">Attach context to a message</a></li>
               <li><a href="../assistant/review-edits.html">Review a tool request</a></li>
               <li><a href="../assistant/review-assembly-joins.html">Review assembly joins before applying them</a></li>
@@ -510,11 +515,11 @@
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.2.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../../page/index.html">All guides</a>
       <a href="../../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.2.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

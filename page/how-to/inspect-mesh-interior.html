@@ -56,19 +56,20 @@
       <h1>Inspect a layer of volume mesh cells</h1>
       <ol>
 <li>Select a volume mesh under <strong>Scene → Meshes</strong>. If its eye is crossed out, click the eye to show it.</li>
-<li>On the <strong>Mesh</strong> tab, enable <strong>Meshes only</strong> and choose <strong>Cell layer</strong>. Select <strong>U</strong>, <strong>V</strong>, or <strong>W</strong> and step through the layer numbers.</li>
-<li>Enable <strong>Pick mesh cells</strong> and click a cell. The status bar identifies its cell, patch, and face.</li>
+<li>On the <strong>Mesh</strong> tab, close the sizing controls with <strong>Esc</strong> if they are open. Choose <strong>Cell layer</strong>. In the viewport toolbar, turn <strong>Meshes</strong> on and <strong>Geometry</strong> off to see just the mesh.</li>
+<li>Beside <strong>Layer</strong> below the ribbon, choose <strong>U</strong>, <strong>V</strong> or <strong>W</strong>. Enter a layer number. In wider windows you can also drag the slider.</li>
+<li>Enable <strong>Pick cells</strong> and click a cell. The status bar identifies its cell, patch, and face.</li>
 </ol>
 <figure class="doc-figure">
 <p><a href="../../media/mesh-cell-layer.webp"><img alt="A cell on the exposed middle ring of the White Rook hexahedral mesh is highlighted in magenta" src="../../media/mesh-cell-layer.webp"></a></p>
 <figcaption>White Rook at W layer 3 of 6. Each patch contributes a layer along its own W direction. The magenta cell is on the middle ring.</figcaption>
 </figure>
-<p>Choose <strong>Exterior</strong> to restore the outside faces or <strong>Full lattice</strong> to see interior edges. Turn off <strong>Meshes only</strong> to show the geometry again.</p>
+<p>Choose <strong>Exterior</strong> to restore the outside faces or <strong>Full lattice</strong> to see interior edges. Turn on <strong>Geometry</strong> to show the geometry again.</p>
 <h2 id="cut-the-mesh-with-a-plane">Cut the mesh with a plane</h2>
 <ol>
-<li>On the <strong>Mesh</strong> tab, exit sizing with <strong>Esc</strong> or <strong>×</strong> if it is open. In the <strong>Section</strong> row below the ribbon, choose <strong>Cut X</strong>, <strong>Cut Y</strong> or <strong>Cut Z</strong> to use an axis of the <a href="working-frame.html">working frame</a>. <strong>Grid plane</strong> follows the current XY, XZ or YZ grid. For a fixed cut, select a planar surface or volume face, then choose <strong>From face…</strong>. The cut starts at the face midpoint.</li>
-<li>Drag the slider across the visible volume meshes, or enter a signed <strong>Offset</strong> in display units and press Enter. For example, with millimetres displayed, enter <strong>5</strong> for a plane 5 mm along the chosen normal from its origin. In the working frame the XY grid normal is +Z, XZ is −Y, and YZ is +X.</li>
-<li>Click <strong>Flip</strong> to inspect the opposite half at the same position. Rotate to face the exposed surface and use <strong>Pick mesh cells</strong> to identify the original patch and cell. Box and lasso selection use the visible portion of each mesh.</li>
+<li>On the <strong>Mesh</strong> tab, exit sizing with <strong>Esc</strong> or <strong>×</strong> if it is open. In the bar below the ribbon, open <strong>No cut</strong> and choose <strong>Cut X</strong>, <strong>Cut Y</strong> or <strong>Cut Z</strong> to use an axis of the <a href="working-frame.html">working frame</a>. <strong>Grid plane</strong> follows the current XY, XZ or YZ grid. For a fixed cut, select a planar surface or volume face, then choose <strong>From face…</strong>. The cut starts at the face midpoint.</li>
+<li>Drag the cut slider to position the plane by percentage, or type a signed distance in <strong>Offset</strong> and press <strong>Enter</strong>. <strong>Exact</strong> replaces the percentage. For example, with <strong>mm</strong> beside the field, enter <strong>5</strong> for a plane 5 mm along the chosen normal from its origin. In the working frame the XY grid normal is +Z, XZ is −Y, and YZ is +X.</li>
+<li>Click <strong>Flip</strong> (the opposing arrows) to inspect the opposite half at the same position. Rotate to face the exposed surface and use <strong>Pick cells</strong> to identify the original patch and cell. Box and lasso selection use the visible portion of each mesh.</li>
 <li>Choose <strong>No cut</strong> to restore the full view. Section controls affect only the view in the current project tab.</li>
 </ol>
     </div>
@@ -118,6 +119,10 @@
               <li><a href="export-mesh-vtk.html">Export a generated mesh as VTK</a></li>
               <li><a href="export-fortran.html">Export a project as Fortran</a></li>
               <li><a href="exchange-files.html">Project and exchange commands</a></li>
+</ul></details></li>              <li><details class="guide-group">
+                <summary>Modeling</summary>
+                <ul>
+              <li><a href="project-parameters.html">Drive geometry with project parameters</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Selection and inspection</summary>
                 <ul>
@@ -248,6 +253,7 @@
           <li><a href="../assistant/index.html">AI Assistant overview</a></li>
               <li><a href="../assistant/connect-agent.html">Connect an agent</a></li>
               <li><a href="../assistant/first-edit.html">Approve your first edit</a></li>
+              <li><a href="../assistant/linked-dimensions.html">Edit linked dimensions</a></li>
               <li><a href="../assistant/attach-context.html">Attach context to a message</a></li>
               <li><a href="../assistant/review-edits.html">Review a tool request</a></li>
               <li><a href="../assistant/review-assembly-joins.html">Review assembly joins before applying them</a></li>
@@ -300,11 +306,11 @@
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.2.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../../page/index.html">All guides</a>
       <a href="../../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.2.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

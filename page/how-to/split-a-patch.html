@@ -54,17 +54,19 @@
     <a class="guide-jump" href="#guide-contents">Browse guide contents ↓</a>
     <div id="text">
       <h1>Split a patch</h1>
-      <p>Divide a curve, surface, or volume at an interior parameter. For an assembly member, the split follows connected interfaces. To split visually, choose the split tool in <strong>Parameter Space</strong> and click the active ruler. The cut snaps to a nearby knot. For an exact parameter, use the ribbon command.</p>
+      <p>Divide a curve, surface or volume into two patches. For a multipatch, the split follows connected interfaces.</p>
 <ol>
-<li>Select the patch under <strong>Scene → Geometry</strong>. For a multipatch, select the member to cut.</li>
-<li>Choose <strong>Patch → Split patch</strong>. Select a parameter direction and enter an interior value in <strong>Split at</strong>. For example, for U in <code>[0, 1]</code>, enter <code>0.5</code> to divide the interval in half.</li>
-<li>Choose <strong>Split</strong>. In <strong>Scene</strong>, the lower piece keeps the original name and the upper piece is a separate object. For an assembly, Studio also splits any neighbors crossed by the cut, including reversed or exchanged interface directions. One <strong>Undo</strong> restores the affected members and joins.</li>
+<li>Select the patch or assembly member in <strong>Scene</strong> and choose <strong>Patch → Split</strong>.</li>
+<li>Choose <strong>U</strong>, <strong>V</strong> or <strong>W</strong> in <strong>Parameter Space</strong>.</li>
+<li>Click the ruler to split at that position, snapping to a nearby knot. For an exact cut, enter an interior parameter and press <strong>Enter</strong> or choose <strong>Split</strong>.</li>
 </ol>
-<p>An existing assembly mesh becomes out of date after a split. Generate the mesh again to replace it with a conforming mesh of the new members. Undoing the split before remeshing restores the previous mesh.</p>
+<p>For example, a cut at <script type="math/tex">u=0.5</script> divides a unit interval into <script type="math/tex">[0,0.5]</script> and <script type="math/tex">[0.5,1]</script>. The lower piece keeps the original name. The upper piece appears separately in <strong>Scene</strong>.</p>
 <figure class="doc-figure">
-<p><a href="../../media/split-volume.webp"><img alt="Split patch dialog for Block. U is selected, its current range is 0 to 1, and Split at is 0.5." src="../../media/split-volume.webp"></a></p>
-<figcaption>For this unit cube, the two volumes retain U ranges [0, 0.5] and [0.5, 1].</figcaption>
+  <a href="../../media/split-volume.webp"><img src="../../media/split-volume.webp" width="339" height="416" alt="The U ruler and exact split value of 0.5 in Parameter Space."></a>
 </figure>
+
+<p>ForCAD also splits neighbors crossed by the cut, including reversed or exchanged interface directions. One <strong>Undo</strong> restores all affected members and joins.</p>
+<p>An existing assembly mesh becomes out of date after a split. Generate the mesh again to replace it with a conforming mesh of the new members. Undoing the split before remeshing restores the previous mesh.</p>
 <p><strong>Fortran equivalent.</strong> <a href="../fortran/split-a-volume.html">Split the unit cube</a> and check both volumes at their shared face. To add an interior span boundary while keeping one patch, <a href="insert-knot.html">insert a knot</a>.</p>
     </div>
   </article>
@@ -113,6 +115,10 @@
               <li><a href="export-mesh-vtk.html">Export a generated mesh as VTK</a></li>
               <li><a href="export-fortran.html">Export a project as Fortran</a></li>
               <li><a href="exchange-files.html">Project and exchange commands</a></li>
+</ul></details></li>              <li><details class="guide-group">
+                <summary>Modeling</summary>
+                <ul>
+              <li><a href="project-parameters.html">Drive geometry with project parameters</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Selection and inspection</summary>
                 <ul>
@@ -243,6 +249,7 @@
           <li><a href="../assistant/index.html">AI Assistant overview</a></li>
               <li><a href="../assistant/connect-agent.html">Connect an agent</a></li>
               <li><a href="../assistant/first-edit.html">Approve your first edit</a></li>
+              <li><a href="../assistant/linked-dimensions.html">Edit linked dimensions</a></li>
               <li><a href="../assistant/attach-context.html">Attach context to a message</a></li>
               <li><a href="../assistant/review-edits.html">Review a tool request</a></li>
               <li><a href="../assistant/review-assembly-joins.html">Review assembly joins before applying them</a></li>
@@ -295,11 +302,11 @@
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.2.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../../page/index.html">All guides</a>
       <a href="../../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.2.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

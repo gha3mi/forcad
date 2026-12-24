@@ -54,7 +54,7 @@
     <a class="guide-jump" href="#guide-contents">Browse guide contents ↓</a>
     <div id="text">
       <h1>Preview mesh sizing on a volume assembly</h1>
-      <p>Select a volume assembly in <strong>Scene</strong> and enable <strong>Tools: Live</strong>. Choose a target cell size in project units, one set of U/V/W counts for all patches, or individual counts per patch.</p>
+      <p>Select a volume assembly in <strong>Scene</strong> and enable <strong>Studio tools</strong>. Choose a target cell size in project units, one set of U/V/W counts for all patches, or individual counts per patch.</p>
 <blockquote>
 <p>Preview a conforming hex mesh for the selected assembly. Aim for 2 model units per cell. Show the total cells and which patch directions need different counts at a join. Wait before generating it.</p>
 </blockquote>
@@ -63,6 +63,7 @@
 <li>Check the final cell total. If the result is too large, ask for a larger target size or lower counts and preview again. If a conforming mesh is blocked by incompatible counts, ask the Assistant to synchronize the joined directions or specify compatible counts yourself.</li>
 <li>Ask the Assistant to generate the reviewed mesh. A change to the project or sizing requires a fresh preview. Verify the element and node counts and the conforming flag in the result. One <strong>Undo</strong> restores the state before generation.</li>
 </ol>
+<p>To <a href="../how-to/mesh-a-volume.html#drive-sizing-with-parameters">link the mesh to project parameters</a>, ask for a target size of <code>Width/10</code> or uniform counts such as <code>["2*Cuts", 4, 2]</code>. Use a Length parameter for <code>Width</code> and a Number for <code>Cuts</code>. The Assistant can preview and generate the same expression.</p>
 <p>To investigate a particular cell, ask the Assistant to check mesh quality, then click a finding to highlight it. The check samples the scaled Jacobian and edge-length ratio at the corners and centre. An inversion between sample points can go undetected.</p>
 <p>To set the counts yourself, see <a href="../how-to/mesh-a-multipatch.html">Mesh a multipatch assembly</a>.</p>
     </div>
@@ -112,6 +113,10 @@
               <li><a href="../how-to/export-mesh-vtk.html">Export a generated mesh as VTK</a></li>
               <li><a href="../how-to/export-fortran.html">Export a project as Fortran</a></li>
               <li><a href="../how-to/exchange-files.html">Project and exchange commands</a></li>
+</ul></details></li>              <li><details class="guide-group">
+                <summary>Modeling</summary>
+                <ul>
+              <li><a href="../how-to/project-parameters.html">Drive geometry with project parameters</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Selection and inspection</summary>
                 <ul>
@@ -242,6 +247,7 @@
           <li><a href="index.html">AI Assistant overview</a></li>
               <li><a href="connect-agent.html">Connect an agent</a></li>
               <li><a href="first-edit.html">Approve your first edit</a></li>
+              <li><a href="linked-dimensions.html">Edit linked dimensions</a></li>
               <li><a href="attach-context.html">Attach context to a message</a></li>
               <li><a href="review-edits.html">Review a tool request</a></li>
               <li><a href="review-assembly-joins.html">Review assembly joins before applying them</a></li>
@@ -294,11 +300,11 @@
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.2.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../../page/index.html">All guides</a>
       <a href="../../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.2.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

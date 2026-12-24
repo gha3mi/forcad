@@ -55,11 +55,98 @@
     <div id="text">
       <h1>Save a project</h1>
       <ol>
-<li>Activate the project tab you want to save. Choose <strong>Project → Save</strong> (<strong>Ctrl+S</strong>).</li>
+<li>Activate the project tab you want to save. Click <strong>Save</strong> at the top right or press <strong>Ctrl+S</strong>.</li>
 <li>If prompted for a destination, choose the project folder and enter a name ending in <code>.fcad</code>.</li>
 <li>To create a separate copy on disk, use <strong>Project → Save as</strong> (<strong>Ctrl+Shift+S</strong>) and give it a different name.</li>
 </ol>
-<p>Use <strong>Project → Open</strong> to reopen the saved geometry, multipatches, meshes and project settings. The project keeps <a href="working-frame.html">named working frames</a> and remembers which frame was active. To send someone the editable model, share the <code>.fcad</code> file. <a href="../assistant/project-data.html">Saved chats, reference attachments, and viewport captures</a> live separately in the project folder.</p>
+<p>Reopen the file with <strong>Project → Open</strong>. Double-click a linked feature under <strong>Scene → Features</strong> to <a href="project-parameters.html">edit its parameters</a>. For example, changing <code>Width</code> also updates a height defined as <code>2 * Width</code> and any linked extrusion.</p>
+<p>The project keeps the geometry, assemblies, meshes, <a href="working-frame.html">working frames</a>, units and formulas. Undo history stays in the current session. <a href="../assistant/project-data.html">Chats, attachments and viewport captures</a> are stored separately.</p>
+<p>Studio saves the oldest format that preserves the project. Each referenced image is stored once without its original path or metadata. Generated textures keep their editable formula. Saving a textured project runs in the background while editing is paused. Save includes an assigned image even if compression is still running. Cancelling an import before assignment leaves the previous image in place.</p>
+<table>
+<thead>
+<tr>
+<th>Project data</th>
+<th style="text-align: right;">Minimum format</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="../reference/studio.html#drive-a-finish-with-a-parameter">Texture placement links</a>, mesh sizing links or parameter-driven patterns</td>
+<td style="text-align: right;">19</td>
+</tr>
+<tr>
+<td><a href="../reference/studio.html#reflect-and-transmit-the-scene">Reflections and transmission</a></td>
+<td style="text-align: right;">18</td>
+</tr>
+<tr>
+<td><a href="../reference/studio.html#adjust-surface-detail">Surface detail</a> and encoded fields</td>
+<td style="text-align: right;">17</td>
+</tr>
+<tr>
+<td><a href="../reference/studio.html#light-the-model-with-a-sky">Environment lighting</a></td>
+<td style="text-align: right;">16</td>
+</tr>
+<tr>
+<td><a href="../reference/studio.html#cast-shadows-from-a-project-light">Cast shadows</a></td>
+<td style="text-align: right;">15</td>
+</tr>
+<tr>
+<td><a href="../reference/studio.html#adjust-project-lighting">Project lights</a></td>
+<td style="text-align: right;">14</td>
+</tr>
+<tr>
+<td><a href="../reference/studio.html#adjust-hdr-output">HDR output or retained custom display settings</a></td>
+<td style="text-align: right;">13</td>
+</tr>
+<tr>
+<td><a href="../reference/studio.html#map-a-texture">Spatial textures anchored to a multipatch member</a></td>
+<td style="text-align: right;">12</td>
+</tr>
+<tr>
+<td><a href="../reference/studio.html#map-a-texture">Patch-local spatial textures</a></td>
+<td style="text-align: right;">11</td>
+</tr>
+<tr>
+<td><a href="../reference/studio.html#follow-a-volume-across-its-faces">Volume UVW fields</a></td>
+<td style="text-align: right;">10</td>
+</tr>
+<tr>
+<td><a href="../reference/studio.html#generate-a-texture-from-a-formula">Texture formulas</a> linked to project parameters</td>
+<td style="text-align: right;">9</td>
+</tr>
+<tr>
+<td>Texture formulas without parameter links or point light settings</td>
+<td style="text-align: right;">8</td>
+</tr>
+<tr>
+<td>Cylindrical, spherical, box or triplanar projections</td>
+<td style="text-align: right;">7</td>
+</tr>
+<tr>
+<td><a href="../reference/studio.html#map-a-texture">Surface UV or planar textures</a></td>
+<td style="text-align: right;">6</td>
+</tr>
+<tr>
+<td><a href="../reference/studio.html#adjust-project-lighting">Camera lighting</a></td>
+<td style="text-align: right;">5</td>
+</tr>
+<tr>
+<td>Named materials, face assignments or parameter links</td>
+<td style="text-align: right;">4</td>
+</tr>
+<tr>
+<td>Local metallic or roughness values</td>
+<td style="text-align: right;">3</td>
+</tr>
+<tr>
+<td>Basic project</td>
+<td style="text-align: right;">2</td>
+</tr>
+</tbody>
+</table>
+<p>Copying geometry between projects transfers the materials with their current values and referenced images. Frame origins and physical tile lengths convert to the destination model units. Turns, normalized spans and offsets stay unchanged. Copies use the destination project’s lighting. Include the anchor patch to keep a moving texture frame. Copying only the other members captures the current placement as a fixed frame.</p>
+<p>Pasting a linked texture keeps its pixels and replaces parameter names with their current values. If the result exceeds 256 characters, Studio keeps only the image. Edits in the source project leave the copy unchanged.</p>
+<p>Studio also opens format 1 files as independent patches. Use <strong>Save as</strong> to keep the original file for older versions of Studio.</p>
     </div>
   </article>
   <nav class="guide-nav" id="guide-contents" aria-label="Guide contents" tabindex="-1">
@@ -107,6 +194,10 @@
               <li><a href="export-mesh-vtk.html">Export a generated mesh as VTK</a></li>
               <li><a href="export-fortran.html">Export a project as Fortran</a></li>
               <li><a href="exchange-files.html">Project and exchange commands</a></li>
+</ul></details></li>              <li><details class="guide-group">
+                <summary>Modeling</summary>
+                <ul>
+              <li><a href="project-parameters.html">Drive geometry with project parameters</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Selection and inspection</summary>
                 <ul>
@@ -237,6 +328,7 @@
           <li><a href="../assistant/index.html">AI Assistant overview</a></li>
               <li><a href="../assistant/connect-agent.html">Connect an agent</a></li>
               <li><a href="../assistant/first-edit.html">Approve your first edit</a></li>
+              <li><a href="../assistant/linked-dimensions.html">Edit linked dimensions</a></li>
               <li><a href="../assistant/attach-context.html">Attach context to a message</a></li>
               <li><a href="../assistant/review-edits.html">Review a tool request</a></li>
               <li><a href="../assistant/review-assembly-joins.html">Review assembly joins before applying them</a></li>
@@ -289,11 +381,11 @@
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.2.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../../page/index.html">All guides</a>
       <a href="../../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.2.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

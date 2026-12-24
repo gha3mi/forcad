@@ -60,7 +60,7 @@
 
             <li class="list-inline-item" id="statements"><i class="fa fa-list-ol"></i>
               <a data-bs-toggle="tooltip" data-bs-placement="bottom" data-bs-html="true"
-                 title=" 0.8% of total for procedures.">59 statements</a>
+                 title=" 0.1% of total for procedures.">12 statements</a>
             </li>
 
         </ul>
@@ -116,7 +116,7 @@
     </div>
     
     <div class="col-md-9" id='text'>
-    <h2>public pure subroutine transform_points(points, linear, translation, center)  
+    <h2>public pure subroutine transform_points(points, linear, translation, center, err)  
 </h2>
     
 
@@ -153,7 +153,7 @@ data leave <code>points</code> unchanged.</p>
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-points~15"></span>
+              <span class="anchor" id="variable-points~63"></span>
               real(kind=rk),
             </td>
 <td>intent(inout),</td>
@@ -163,12 +163,12 @@ data leave <code>points</code> unchanged.</p>
             <td>::</td>
             <td><strong>points</strong>(:,:)</td>
             <td>
-                <p>Point rows <code>[npoint,ncoord]</code> to transform.</p>
+                
             </td>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-linear~9"></span>
+              <span class="anchor" id="variable-linear~28"></span>
               real(kind=rk),
             </td>
 <td>intent(in)</td>
@@ -178,12 +178,12 @@ data leave <code>points</code> unchanged.</p>
             <td>::</td>
             <td><strong>linear</strong>(:,:)</td>
             <td>
-                <p>Square linear map <code>[ncoord,ncoord]</code>.</p>
+                
             </td>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-translation~5"></span>
+              <span class="anchor" id="variable-translation~14"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -193,12 +193,12 @@ data leave <code>points</code> unchanged.</p>
             <td>::</td>
             <td><strong>translation</strong>(:)</td>
             <td>
-                <p>Translation vector <code>[ncoord]</code>.</p>
+                
             </td>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-center~6"></span>
+              <span class="anchor" id="variable-center~30"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -208,7 +208,22 @@ data leave <code>points</code> unchanged.</p>
             <td>::</td>
             <td><strong>center</strong>(:)</td>
             <td>
-                <p>Fixed center <code>[ncoord]</code> about which <code>linear</code> acts.</p>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-err~190"></span>
+              type(debug),
+            </td>
+<td>intent(out),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>err</strong></td>
+            <td>
+                
             </td>
         </tr>
     </tbody>
@@ -234,11 +249,11 @@ data leave <code>points</code> unchanged.</p>
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.2.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../page/index.html">All guides</a>
       <a href="../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.2.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

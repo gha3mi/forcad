@@ -60,8 +60,8 @@
 <figure class="doc-figure">
 <p><a href="../../media/project-exchange-ribbon.webp">
   <picture>
-    <source media="(max-width: 32rem)" srcset="../../media/project-exchange-ribbon-detail.webp" width="288" height="105">
-    <img src="../../media/project-exchange-ribbon.webp" width="568" height="105" alt="Exchange group on the Project ribbon, with Export VTK and Export IGES beside Export Fortran">
+    <source media="(max-width: 32rem)" srcset="../../media/project-exchange-ribbon-detail.webp" width="341" height="80">
+    <img src="../../media/project-exchange-ribbon.webp" width="672" height="80" alt="Exchange group on the Project ribbon, with Export VTK and Export IGES beside Export Fortran">
   </picture>
 </a></p>
 <figcaption>On the <strong>Project</strong> tab, geometry exports use your selection. <strong>Export Fortran</strong> uses the entire active project.</figcaption>
@@ -69,7 +69,7 @@
 <ul>
 <li><strong>Selected geometry</strong> — <a href="export-geometry-vtk.html">Export sampled geometry as VTK</a> or <a href="export-iges.html">export a curve or surface as IGES</a>.</li>
 <li><strong>Whole project</strong> — <a href="export-fortran.html">Export a Fortran program</a> to rebuild the model.</li>
-<li><strong>Generated mesh</strong> — Select its row under <strong>Scene → Meshes</strong>, then use <a href="export-mesh-vtk.html">Mesh → Export mesh (VTK)</a> to write its nodes and cells.</li>
+<li><strong>Generated mesh</strong> — Select its row under <strong>Scene → Meshes</strong>, then use <a href="export-mesh-vtk.html">Mesh → Export VTK</a> to write its nodes and cells.</li>
 </ul>
 <h2 id="import-curves-or-surfaces-from-iges">Import curves or surfaces from IGES</h2>
 <p><a href="import-iges.html">Import IGES geometry</a> covers supported spline entities and source units. See <a href="../reference/file-formats.html">File formats</a> for the full list of formats.</p>
@@ -120,6 +120,10 @@
               <li><a href="export-mesh-vtk.html">Export a generated mesh as VTK</a></li>
               <li><a href="export-fortran.html">Export a project as Fortran</a></li>
               <li><a href="exchange-files.html" aria-current="page">Project and exchange commands</a></li>
+</ul></details></li>              <li><details class="guide-group">
+                <summary>Modeling</summary>
+                <ul>
+              <li><a href="project-parameters.html">Drive geometry with project parameters</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Selection and inspection</summary>
                 <ul>
@@ -250,6 +254,7 @@
           <li><a href="../assistant/index.html">AI Assistant overview</a></li>
               <li><a href="../assistant/connect-agent.html">Connect an agent</a></li>
               <li><a href="../assistant/first-edit.html">Approve your first edit</a></li>
+              <li><a href="../assistant/linked-dimensions.html">Edit linked dimensions</a></li>
               <li><a href="../assistant/attach-context.html">Attach context to a message</a></li>
               <li><a href="../assistant/review-edits.html">Review a tool request</a></li>
               <li><a href="../assistant/review-assembly-joins.html">Review assembly joins before applying them</a></li>
@@ -302,11 +307,11 @@
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.2.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../../page/index.html">All guides</a>
       <a href="../../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.2.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

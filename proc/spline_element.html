@@ -60,7 +60,7 @@
 
             <li class="list-inline-item" id="statements"><i class="fa fa-list-ol"></i>
               <a data-bs-toggle="tooltip" data-bs-placement="bottom" data-bs-html="true"
-                 title=" 0.6% of total for procedures.">42 statements</a>
+                 title=" 0.4% of total for procedures.">47 statements</a>
             </li>
 
         </ul>
@@ -116,7 +116,7 @@
     </div>
     
     <div class="col-md-9" id='text'>
-    <h2>public pure subroutine spline_element(nc, degree, knot1, ie, ids, bounds, err, knot2, knot3, spans)  
+    <h2>public pure subroutine spline_element(nc, degree, knot1, ie, ids, bounds, err, knot2, knot3, spans, operation)  
 </h2>
     
 
@@ -137,7 +137,7 @@ Valid knots/counts/degrees and optional planned spans are caller preconditions; 
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-nc~5"></span>
+              <span class="anchor" id="variable-nc~88"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -152,7 +152,7 @@ Valid knots/counts/degrees and optional planned spans are caller preconditions; 
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-degree~4"></span>
+              <span class="anchor" id="variable-degree~98"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -167,7 +167,7 @@ Valid knots/counts/degrees and optional planned spans are caller preconditions; 
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot1~3"></span>
+              <span class="anchor" id="variable-knot1~39"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -182,7 +182,7 @@ Valid knots/counts/degrees and optional planned spans are caller preconditions; 
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-ie"></span>
+              <span class="anchor" id="variable-ie~18"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -197,7 +197,7 @@ Valid knots/counts/degrees and optional planned spans are caller preconditions; 
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-ids"></span>
+              <span class="anchor" id="variable-ids~19"></span>
               integer,
             </td>
 <td>intent(out),</td>
@@ -212,7 +212,7 @@ Valid knots/counts/degrees and optional planned spans are caller preconditions; 
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-bounds~4"></span>
+              <span class="anchor" id="variable-bounds~12"></span>
               real(kind=rk),
             </td>
 <td>intent(out)</td>
@@ -227,7 +227,7 @@ Valid knots/counts/degrees and optional planned spans are caller preconditions; 
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-err~12"></span>
+              <span class="anchor" id="variable-err~151"></span>
               type(debug),
             </td>
 <td>intent(inout)</td>
@@ -242,7 +242,7 @@ Valid knots/counts/degrees and optional planned spans are caller preconditions; 
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot2~3"></span>
+              <span class="anchor" id="variable-knot2~39"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -257,7 +257,7 @@ Valid knots/counts/degrees and optional planned spans are caller preconditions; 
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot3~3"></span>
+              <span class="anchor" id="variable-knot3~19"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -272,7 +272,7 @@ Valid knots/counts/degrees and optional planned spans are caller preconditions; 
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-spans"></span>
+              <span class="anchor" id="variable-spans~8"></span>
               integer,
             </td>
 <td>intent(in),</td>
@@ -281,6 +281,21 @@ Valid knots/counts/degrees and optional planned spans are caller preconditions; 
             </td>
             <td>::</td>
             <td><strong>spans</strong>(:)</td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-operation~7"></span>
+              character(len=*),
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>operation</strong></td>
             <td>
                 
             </td>
@@ -308,11 +323,11 @@ Valid knots/counts/degrees and optional planned spans are caller preconditions; 
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.2.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../page/index.html">All guides</a>
       <a href="../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.2.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

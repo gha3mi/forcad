@@ -59,7 +59,7 @@
 <li>Open <strong>Model → Copies</strong> and choose <strong>Mirror</strong>, <strong>Linear</strong> or <strong>Circular</strong>.</li>
 <li>Use the working frame or choose <strong>Pick face</strong> for a mirror or <strong>Pick edge</strong> for a pattern. Drag the handle to set the offset, spacing or angle, or type the value and press <strong>Enter</strong>. For patterns, set the number of additional copies first. A group of copies takes one Undo.</li>
 </ol>
-<p>Set the reference and spacing in the tool bar above the viewport. Choose <strong>Custom</strong> to enter a direction in the working frame.</p>
+<p>Choose <strong>Step</strong> for the distance or angle between copies, or <strong>Total</strong> for the span from the source to the last copy. <strong>Custom</strong> accepts a direction in the working frame. In a narrow window, switch between <strong>Axis</strong> (or <strong>Plane</strong>) and <strong>Point</strong> to edit the direction and its origin.</p>
 <table>
 <thead>
 <tr>
@@ -77,17 +77,21 @@
 <tr>
 <td><strong>Linear pattern</strong></td>
 <td>Pick a straight edge or two points, choose a frame axis, or enter a direction and a signed distance.</td>
-<td>Enter the step between copies or the total extent from the source to the last copy. Signed distances allow both directions.</td>
+<td>A negative distance reverses the pattern.</td>
 </tr>
 <tr>
 <td><strong>Circular pattern</strong></td>
 <td>Pick a straight edge or two points, choose a frame axis, or enter an axis direction and a point on it.</td>
-<td>Enter a signed step or total angle in degrees, or choose <strong>Full circle</strong>. Positive rotation follows the right-hand rule.</td>
+<td>Angles use degrees and the right-hand rule. <strong>Full circle</strong> spaces the copies evenly around the axis.</td>
 </tr>
 </tbody>
 </table>
 <p>The working frame sets the coordinate system for points and directions. Distance fields show the active display unit and accept scientific notation. When using picked geometry, the order of the points determines the direction.</p>
-<p>Each multipatch copy preserves its internal joins.</p>
+<h2 id="link-spacing-to-a-parameter">Link spacing to a parameter</h2>
+<p>For independent, linked source patches, define a Length such as <code>Pitch = 10 mm</code> or an Angle such as <code>Turn = 30°</code> under <strong>Model → Parameters</strong>. Choose <strong>Step</strong> or <strong>Total</strong> and enter <code>=Pitch</code> in the distance field or <code>=Turn</code> in the angle field. Changing the parameter moves all the copies. The copy count stays fixed.</p>
+<p>The Assistant accepts the same names in <code>pattern_selection</code>, such as <code>"distance": "Pitch"</code> or <code>"angle": "Turn"</code>. Use numeric spacing for whole multipatches and independent copies.</p>
+<h2 id="multipatches-and-full-circles">Multipatches and full circles</h2>
+<p>Each multipatch copy preserves its internal joins. If a copy fails, the status bar identifies it and the entire selection stays unchanged. For example, a 120° step places copy 3 back on the source. Choose <strong>Full circle</strong> with <strong>2</strong> additional copies for three distinct positions.</p>
 <p>For eight equally spaced instances around a shaft, select its straight axis reference and the objects to repeat. Choose <strong>Circular</strong>, <strong>Full circle</strong> and <strong>7</strong> additional copies. The last copy lands at 315°.</p>
     </div>
   </article>
@@ -136,6 +140,10 @@
               <li><a href="export-mesh-vtk.html">Export a generated mesh as VTK</a></li>
               <li><a href="export-fortran.html">Export a project as Fortran</a></li>
               <li><a href="exchange-files.html">Project and exchange commands</a></li>
+</ul></details></li>              <li><details class="guide-group">
+                <summary>Modeling</summary>
+                <ul>
+              <li><a href="project-parameters.html">Drive geometry with project parameters</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Selection and inspection</summary>
                 <ul>
@@ -266,6 +274,7 @@
           <li><a href="../assistant/index.html">AI Assistant overview</a></li>
               <li><a href="../assistant/connect-agent.html">Connect an agent</a></li>
               <li><a href="../assistant/first-edit.html">Approve your first edit</a></li>
+              <li><a href="../assistant/linked-dimensions.html">Edit linked dimensions</a></li>
               <li><a href="../assistant/attach-context.html">Attach context to a message</a></li>
               <li><a href="../assistant/review-edits.html">Review a tool request</a></li>
               <li><a href="../assistant/review-assembly-joins.html">Review assembly joins before applying them</a></li>
@@ -318,11 +327,11 @@
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.2.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../../page/index.html">All guides</a>
       <a href="../../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.2.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

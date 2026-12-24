@@ -56,14 +56,12 @@
       <h1>Set a parameter domain</h1>
       <p>Change the parameter interval of one direction while preserving the physical shape of the patch.</p>
 <ol>
-<li>Select one patch and open <strong>Patch → Set domain</strong>.</li>
-<li>Choose a direction and read <strong>Current range</strong>.</li>
-<li>Enter <strong>New lower</strong> and <strong>New upper</strong>. Both bounds must be finite and the new upper bound must exceed the lower bound.</li>
-<li>Choose <strong>Set domain</strong>. Reopen the dialog and select the same direction to verify the new range.</li>
+<li>Select one patch and choose <strong>Patch → Set domain</strong>. The first range field in <strong>Parameter Space</strong> receives focus.</li>
+<li>Select <strong>U</strong>, <strong>V</strong> or <strong>W</strong>. The two fields show the current bounds for that direction.</li>
+<li>Enter finite lower and upper bounds. The upper bound must exceed the lower bound. Press <strong>Enter</strong> in either field to update the interval.</li>
 </ol>
 <figure class="doc-figure">
-  <a href="../../media/set-domain.webp"><img src="../../media/set-domain.webp" width="450" height="240" alt="Set domain for a unit cube. U has a current range of 0 to 1 and the new bounds are 2 and 6."></a>
-  <figcaption>Read the existing interval under <strong>Current range</strong> and enter its replacement in the two fields below.</figcaption>
+  <a href="../../media/set-domain.webp"><img src="../../media/set-domain.webp" width="339" height="416" alt="The U range fields show 2 and 6. The U ruler spans the same interval."></a>
 </figure>
 
 <p>For example, changing the U interval from <script type="math/tex">[0,1]</script> to <script type="math/tex">[2,6]</script> changes the midpoint parameter from 0.5 to 4. Both values evaluate to the same physical point.</p>
@@ -115,6 +113,10 @@
               <li><a href="export-mesh-vtk.html">Export a generated mesh as VTK</a></li>
               <li><a href="export-fortran.html">Export a project as Fortran</a></li>
               <li><a href="exchange-files.html">Project and exchange commands</a></li>
+</ul></details></li>              <li><details class="guide-group">
+                <summary>Modeling</summary>
+                <ul>
+              <li><a href="project-parameters.html">Drive geometry with project parameters</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Selection and inspection</summary>
                 <ul>
@@ -245,6 +247,7 @@
           <li><a href="../assistant/index.html">AI Assistant overview</a></li>
               <li><a href="../assistant/connect-agent.html">Connect an agent</a></li>
               <li><a href="../assistant/first-edit.html">Approve your first edit</a></li>
+              <li><a href="../assistant/linked-dimensions.html">Edit linked dimensions</a></li>
               <li><a href="../assistant/attach-context.html">Attach context to a message</a></li>
               <li><a href="../assistant/review-edits.html">Review a tool request</a></li>
               <li><a href="../assistant/review-assembly-joins.html">Review assembly joins before applying them</a></li>
@@ -297,11 +300,11 @@
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.2.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../../page/index.html">All guides</a>
       <a href="../../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.2.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

@@ -56,6 +56,18 @@
 			 <thead><tr><th>Procedure</th><th>Location</th><th>Procedure Type</th><th>Description</th></tr></thead>
 			 <tbody>
 			   <tr>
+                 <td><a href='../proc/absorption_factor.html'>absorption_factor</a></td>
+                 <td><a href='../module/forcad_visibility.html'>forcad_visibility</a></td>
+                 <td>Function</td>
+                 <td><p>Beer-Lambert transmission. Tint is linear RGB after one absorption distance.</p></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/accumulate_measure.html'>accumulate_measure</a></td>
+                 <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
+                 <td>Subroutine</td>
+                 <td><p>Sum nonnegative patch measures while preserving any nonfatal diagnostic.</p></td>
+               </tr>
+			   <tr>
                  <td><a href='../proc/active_knot_multiplicity.html'>active_knot_multiplicity</a></td>
                  <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
                  <td>Function</td>
@@ -230,6 +242,17 @@ Geometry uses successive positive directional contractions; the tensor
 matrix is allocated only when requested. Parameter bounds remain literal.</p></td>
                </tr>
 			   <tr>
+                 <td><a href='../proc/bind_texture.html'>bind_texture</a></td>
+                 <td><a href='../module/forcad_texture.html'>forcad_texture</a></td>
+                 <td>Subroutine</td>
+                 <td><p>Use the index of the prepared image in the texture array supplied at draw time.
+An omitted camera uses world XYZ directly. The default mapping uses normalized
+NURBS parameters in the supplied face grid order (UV, VW or WU).
+For UVW, face 1 to 6 selects U min/max, V min/max or W min/max. A surface uses W min.
+Supply the frame from patch_texture_frame for a patch-local mapping.
+Set field for a scalar tile baked as linear intensity by sample_field.</p></td>
+               </tr>
+			   <tr>
                  <td><a href='../proc/boundary_axes.html'>boundary_axes</a></td>
                  <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
                  <td>Function</td>
@@ -254,6 +277,18 @@ matrix is allocated only when requested. Parameter bounds remain literal.</p></t
                  <td></td>
                </tr>
 			   <tr>
+                 <td><a href='../proc/breakpoint_count.html'>breakpoint_count</a></td>
+                 <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
+                 <td>Subroutine</td>
+                 <td><p>Size the spline space before allocating any of its axes. Check even omitted breakpoints.</p></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/breakpoint_knots.html'>breakpoint_knots</a></td>
+                 <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
+                 <td>Subroutine</td>
+                 <td><p>Expand the checked multiplicities into an exactly sized knot vector.</p></td>
+               </tr>
+			   <tr>
                  <td><a href='../proc/build_block_volume.html'>build_block_volume</a></td>
                  <td><a href='../module/forcad_multipatch_volume.html'>forcad_multipatch_volume</a></td>
                  <td>Subroutine</td>
@@ -263,6 +298,12 @@ Bounds are measured along the optional frame axes. The default frame is World.
 source_ids optionally identifies the input block for each output patch.</p></td>
                </tr>
 			   <tr>
+                 <td><a href='../proc/build_primitive.html'>build_primitive</a></td>
+                 <td><a href='../module/forcad_model_operations.html'>forcad_model_operations</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
                  <td><a href='../proc/build_radial_volume.html'>build_radial_volume</a></td>
                  <td><a href='../module/forcad_multipatch_volume.html'>forcad_multipatch_volume</a></td>
                  <td>Subroutine</td>
@@ -270,6 +311,32 @@ source_ids optionally identifies the input block for each output patch.</p></td>
 quadratic axial profile and exact rational circular arcs. The optional
 patch_ids(section,span) maps four central blocks followed by eight sectors
 to assembly IDs, with a zero for each omitted block.</p></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/build_sketch.html'>build_sketch</a></td>
+                 <td><a href='../module/forcad_model_operations.html'>forcad_model_operations</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/camera_pose.html'>camera_pose</a></td>
+                 <td><a href='../module/forcad_camera.html'>forcad_camera</a></td>
+                 <td>Subroutine</td>
+                 <td><p>Construct an orthonormal right, down, backward basis. Only the
+direction of up matters, so oblique up vectors are accepted.</p></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/camera_ray.html'>camera_ray</a></td>
+                 <td><a href='../module/forcad_camera.html'>forcad_camera</a></td>
+                 <td>Subroutine</td>
+                 <td><p>Origin is on the target plane. A unit change in the ray parameter
+increases camera depth by one model unit, in both projections.</p></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/camera_visible.html'>camera_visible</a></td>
+                 <td><a href='../module/forcad_camera.html'>forcad_camera</a></td>
+                 <td>Function</td>
+                 <td></td>
                </tr>
 			   <tr>
                  <td><a href='../proc/chamfer_corner.html'>chamfer_corner</a></td>
@@ -284,10 +351,23 @@ to assembly IDs, with a zero for each omitted block.</p></td>
                  <td><p>Bevel selected vertices in one pass, checking the combined setbacks on shared spans.</p></td>
                </tr>
 			   <tr>
-                 <td><a href='../proc/check_affine_map.html'>check_affine_map</a></td>
+                 <td><a href='../proc/check_assembly.html'>check_assembly</a></td>
+                 <td><a href='../module/forcad_multipatch.html'>forcad_multipatch</a></td>
+                 <td>Subroutine</td>
+                 <td><p>Check a whole assembly, a subset in assembly coordinates or one independent connection.
+Selected rows retain the assembly's origin and denominator convention.</p></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/check_axis_arguments.html'>check_axis_arguments</a></td>
                  <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
                  <td>Subroutine</td>
-                 <td><p>Check an affine change of physical coordinates before updating any control net.</p></td>
+                 <td><p>Permit extra entries in fixed-size caller buffers. Never slice an undersized argument.</p></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/check_candidate_connection.html'>check_candidate_connection</a></td>
+                 <td><a href='../module/forcad_multipatch.html'>forcad_multipatch</a></td>
+                 <td>Subroutine</td>
+                 <td><p>Check a proposed connection without recording it or changing the assembly error state.</p></td>
                </tr>
 			   <tr>
                  <td><a href='../proc/check_constraint_residuals.html'>check_constraint_residuals</a></td>
@@ -300,22 +380,138 @@ denominator whenever weights are present. For each component the
 signed sum, its absolute-term bound and <code>atol</code> share one exponent.</p></td>
                </tr>
 			   <tr>
+                 <td><a href='../proc/check_coordinates.html'>check_coordinates</a></td>
+                 <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/check_export_extent.html'>check_export_extent</a></td>
+                 <td><a href='../module/forcad_multipatch.html'>forcad_multipatch</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/check_fit_settings.html'>check_fit_settings</a></td>
+                 <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/check_input.html'>check_input</a></td>
+                 <td><a href='../module/forcad_model_operations.html'>forcad_model_operations</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/check_interior_parameter.html'>check_interior_parameter</a></td>
+                 <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/check_knot_vector.html'>check_knot_vector</a></td>
+                 <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
+                 <td>Subroutine</td>
+                 <td><p>Validate an explicit knot vector. Boolean queries do not construct diagnostics.</p></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/check_line_extent.html'>check_line_extent</a></td>
+                 <td><a href='../module/forcad_multipatch.html'>forcad_multipatch</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/check_linear_map.html'>check_linear_map</a></td>
+                 <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
+                 <td>Subroutine</td>
+                 <td><p>The general NURBS map permits projection. A solid edit can require full spatial rank.</p></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/check_mesh_conformity.html'>check_mesh_conformity</a></td>
+                 <td><a href='../module/forcad_multipatch.html'>forcad_multipatch</a></td>
+                 <td>Subroutine</td>
+                 <td><p>A stitched grid requires equal counts along each mapped face direction.</p></td>
+               </tr>
+			   <tr>
                  <td><a href='../proc/check_new_patch.html'>check_new_patch</a></td>
                  <td><a href='../module/forcad_multipatch.html'>forcad_multipatch</a></td>
                  <td>Subroutine</td>
                  <td><p>Validate the patch before assigning a storage ID or recording any of its faces.</p></td>
                </tr>
 			   <tr>
-                 <td><a href='../proc/check_patch_transform.html'>check_patch_transform</a></td>
+                 <td><a href='../proc/check_parameter_range.html'>check_parameter_range</a></td>
+                 <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/check_quadrature.html'>check_quadrature</a></td>
+                 <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/check_refinement_source.html'>check_refinement_source</a></td>
+                 <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/check_sample_axes.html'>check_sample_axes</a></td>
                  <td><a href='../module/forcad_multipatch.html'>forcad_multipatch</a></td>
                  <td>Subroutine</td>
-                 <td><p>Validate a common physical coordinate map before changing any connected patch.</p></td>
+                 <td><p>Resolve the same oriented sample axes for mesh planning and node stitching.</p></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/check_sampling_bounds.html'>check_sampling_bounds</a></td>
+                 <td><a href='../module/forcad_multipatch.html'>forcad_multipatch</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/check_sketch.html'>check_sketch</a></td>
+                 <td><a href='../module/forcad_model_sketch.html'>forcad_model_sketch</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/check_stored_connection.html'>check_stored_connection</a></td>
+                 <td><a href='../module/forcad_multipatch.html'>forcad_multipatch</a></td>
+                 <td>Subroutine</td>
+                 <td><p>Check a stored join in isolation, using the first side's origin even in a larger assembly.</p></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/check_tensor_count.html'>check_tensor_count</a></td>
+                 <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
+                 <td>Subroutine</td>
+                 <td><p>Check a tensor product before using it as a control count or allocation extent.</p></td>
                </tr>
 			   <tr>
                  <td><a href='../proc/check_volume_mesh_joins.html'>check_volume_mesh_joins</a></td>
                  <td><a href='../module/forcad_multipatch_volume.html'>forcad_multipatch_volume</a></td>
                  <td>Subroutine</td>
                  <td><p>Check that oriented faces have compatible sample counts. Patch IDs index the columns of samples.</p></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/circular_arc.html'>circular_arc</a></td>
+                 <td><a href='../module/forcad_nurbs_construction.html'>forcad_nurbs_construction</a></td>
+                 <td>Subroutine</td>
+                 <td><p>Exact circular arc in the frame XY plane. Angles are in radians.
+Revolve just the starting point in local coordinates to avoid
+subtracting large world coordinates or building a carrier surface.</p></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/clip_projected_polygon.html'>clip_projected_polygon</a></td>
+                 <td><a href='../module/forcad_camera.html'>forcad_camera</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/clip_projected_segment.html'>clip_projected_segment</a></td>
+                 <td><a href='../module/forcad_camera.html'>forcad_camera</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
                </tr>
 			   <tr>
                  <td><a href='../proc/coarsen_control_lines.html'>coarsen_control_lines</a></td>
@@ -329,6 +525,13 @@ controls the complete update, including every earlier accepted request.
 Bounds follow nonnegative partition of unity, with no sampling or dense map.</p></td>
                </tr>
 			   <tr>
+                 <td><a href='../proc/compile_expression.html'>compile_expression</a></td>
+                 <td><a href='../module/forcad_parameters.html'>forcad_parameters</a></td>
+                 <td>Subroutine</td>
+                 <td><p>Compile the arithmetic grammar into postfix instructions. The depth
+guard bounds parser stack use for malformed interactive input.</p></td>
+               </tr>
+			   <tr>
                  <td><a href='../interface/compute_dtgc.html'>compute_dTgc</a></td>
                  <td><a href='../module/forcad_nurbs_curve.html'>forcad_nurbs_curve</a></td>
                  <td>Interface</td>
@@ -339,15 +542,6 @@ derivatives.</p><a href="../interface/compute_dtgc.html" class="pull-right"><emp
                </tr>
 			   <tr>
                  <td><a href='../interface/compute_dtgc~2.html'>compute_dTgc</a></td>
-                 <td><a href='../module/forcad_nurbs_volume.html'>forcad_nurbs_volume</a></td>
-                 <td>Interface</td>
-                 <td><p>Evaluate dense first parametric derivatives of the volume basis.
-The last derivative dimension follows parameter directions 1, 2, and 3.
-Optional <code>Tgc</code> is computed in the same pass.
-For <script type="math/tex">\alpha\in\{u,v,w\}</script>, rational derivatives use</p><a href="../interface/compute_dtgc~2.html" class="pull-right"><emph>Read more&hellip;</emph></a></td>
-               </tr>
-			   <tr>
-                 <td><a href='../interface/compute_dtgc~3.html'>compute_dTgc</a></td>
                  <td><a href='../module/forcad_nurbs_surface.html'>forcad_nurbs_surface</a></td>
                  <td>Interface</td>
                  <td><p>Evaluate dense first parametric derivatives of the surface basis.
@@ -355,7 +549,16 @@ Derivative component 1 is with respect to the first parameter and
 component 2 to the second. Values and gradients share one local pass.
 Scalar <code>elem</code> selections support either full weights or local weights
 when size(Wc)==size(elem) differs from product(nc).
-For <script type="math/tex">\alpha\in\{u,v\}</script>, rational derivatives use</p><a href="../interface/compute_dtgc~3.html" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+For <script type="math/tex">\alpha\in\{u,v\}</script>, rational derivatives use</p><a href="../interface/compute_dtgc~2.html" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+               </tr>
+			   <tr>
+                 <td><a href='../interface/compute_dtgc~3.html'>compute_dTgc</a></td>
+                 <td><a href='../module/forcad_nurbs_volume.html'>forcad_nurbs_volume</a></td>
+                 <td>Interface</td>
+                 <td><p>Evaluate dense first parametric derivatives of the volume basis.
+The last derivative dimension follows parameter directions 1, 2, and 3.
+Optional <code>Tgc</code> is computed in the same pass.
+For <script type="math/tex">\alpha\in\{u,v,w\}</script>, rational derivatives use</p><a href="../interface/compute_dtgc~3.html" class="pull-right"><emph>Read more&hellip;</emph></a></td>
                </tr>
 			   <tr>
                  <td><a href='../proc/compute_knot_vector.html'>compute_knot_vector</a></td>
@@ -377,16 +580,6 @@ For <script type="math/tex">\alpha\in\{u,v\}</script>, rational derivatives use<
                </tr>
 			   <tr>
                  <td><a href='../interface/compute_tgc~2.html'>compute_Tgc</a></td>
-                 <td><a href='../module/forcad_nurbs_volume.html'>forcad_nurbs_volume</a></td>
-                 <td>Interface</td>
-                 <td><p>Evaluate dense trivariate tensor-product basis values.
-Scalar overloads return <code>product(nc)</code> values; vector overloads return one
-row per parameter triple. Rational overloads normalize with <code>Wc</code>.
-For <script type="math/tex">B_{ijk}=N_{i,p}(u)M_{j,q}(v)L_{k,r}(w)</script>,
-<script type="math/tex">R_{ijk}=B_{ijk}w_{ijk}/\sum_{abc}B_{abc}w_{abc}</script>.</p></td>
-               </tr>
-			   <tr>
-                 <td><a href='../interface/compute_tgc~3.html'>compute_Tgc</a></td>
                  <td><a href='../module/forcad_nurbs_surface.html'>forcad_nurbs_surface</a></td>
                  <td>Interface</td>
                  <td><p>Evaluate dense tensor-product surface basis values.
@@ -397,6 +590,29 @@ size(Wc)==size(elem) differs from product(nc), weights are local to that
 selection; otherwise normalization uses the complete active support.
 For <script type="math/tex">B_{ij}=N_{i,p}(u)M_{j,q}(v)</script>,
 <script type="math/tex">R_{ij}=B_{ij}w_{ij}/\sum_{ab}B_{ab}w_{ab}</script>.</p></td>
+               </tr>
+			   <tr>
+                 <td><a href='../interface/compute_tgc~3.html'>compute_Tgc</a></td>
+                 <td><a href='../module/forcad_nurbs_volume.html'>forcad_nurbs_volume</a></td>
+                 <td>Interface</td>
+                 <td><p>Evaluate dense trivariate tensor-product basis values.
+Scalar overloads return <code>product(nc)</code> values; vector overloads return one
+row per parameter triple. Rational overloads normalize with <code>Wc</code>.
+For <script type="math/tex">B_{ijk}=N_{i,p}(u)M_{j,q}(v)L_{k,r}(w)</script>,
+<script type="math/tex">R_{ijk}=B_{ijk}w_{ijk}/\sum_{abc}B_{abc}w_{abc}</script>.</p></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/configure_perspective.html'>configure_perspective</a></td>
+                 <td><a href='../module/forcad_camera.html'>forcad_camera</a></td>
+                 <td>Subroutine</td>
+                 <td><p>Keep the existing target, basis and principal point. Width is the
+active sensor width in pixels, including any digital magnification.</p></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/connection_side.html'>connection_side</a></td>
+                 <td><a href='../module/forcad_multipatch.html'>forcad_multipatch</a></td>
+                 <td>Function</td>
+                 <td><p>Resolve a boundary label using the side numbering of the patch dimension.</p></td>
                </tr>
 			   <tr>
                  <td><a href='../proc/connection_weight_scale.html'>connection_weight_scale</a></td>
@@ -419,6 +635,18 @@ The optional <code>geometric</code> filter selects geometric or parametric conne
 Inspect <code>err</code> for incompatible denominators or unrepresentable coefficients.</p></td>
                </tr>
 			   <tr>
+                 <td><a href='../proc/construct_profile.html'>construct_profile</a></td>
+                 <td><a href='../module/forcad_model_operations.html'>forcad_model_operations</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/construction_error.html'>construction_error</a></td>
+                 <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
                  <td><a href='../proc/continuity_control_correction.html'>continuity_control_correction</a></td>
                  <td><a href='../module/forcad_multipatch.html'>forcad_multipatch</a></td>
                  <td>Subroutine</td>
@@ -434,10 +662,22 @@ weight change. A failed edit returns a message and no correction array.</p></td>
                  <td></td>
                </tr>
 			   <tr>
+                 <td><a href='../proc/control_layout.html'>control_layout</a></td>
+                 <td><a href='../module/forcad_model_operations.html'>forcad_model_operations</a></td>
+                 <td>Function</td>
+                 <td></td>
+               </tr>
+			   <tr>
                  <td><a href='../proc/corner_candidates.html'>corner_candidates</a></td>
                  <td><a href='../module/forcad_nurbs_construction.html'>forcad_nurbs_construction</a></td>
                  <td>Function</td>
                  <td><p>One-based controls where consecutive straight Bezier spans meet at a turn.</p></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/cross2.html'>cross2</a></td>
+                 <td><a href='../module/forcad_visibility.html'>forcad_visibility</a></td>
+                 <td>Function</td>
+                 <td></td>
                </tr>
 			   <tr>
                  <td><a href='../proc/curve_frame.html'>curve_frame</a></td>
@@ -452,6 +692,12 @@ weight change. A failed edit returns a message and no correction array.</p></td>
                  <td><p>Compute a small determinant or a surface-Jacobian area factor.</p><a href="../proc/det.html" class="pull-right"><emph>Read more&hellip;</emph></a></td>
                </tr>
 			   <tr>
+                 <td><a href='../proc/dimension.html'>dimension</a></td>
+                 <td><a href='../module/forcad_model_operations.html'>forcad_model_operations</a></td>
+                 <td>Function</td>
+                 <td></td>
+               </tr>
+			   <tr>
                  <td><a href='../proc/disjoint_set_map.html'>disjoint_set_map</a></td>
                  <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
                  <td>Subroutine</td>
@@ -464,10 +710,76 @@ weight change. A failed edit returns a message and no correction array.</p></td>
                  <td><p>Merge two disjoint-set components using path halving.</p><a href="../proc/disjoint_set_union.html" class="pull-right"><emph>Read more&hellip;</emph></a></td>
                </tr>
 			   <tr>
+                 <td><a href='../proc/display_color.html'>display_color</a></td>
+                 <td><a href='../module/forcad_raster.html'>forcad_raster</a></td>
+                 <td>Function</td>
+                 <td><p>Unrounded display codes in [0,255] for a scene-linear color.</p></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/display_input.html'>display_input</a></td>
+                 <td><a href='../module/forcad_raster.html'>forcad_raster</a></td>
+                 <td>Function</td>
+                 <td><p>Exposed, white-balanced linear RGB before tone mapping.</p></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/display_rgb_row.html'>display_rgb_row</a></td>
+                 <td><a href='../module/forcad_raster.html'>forcad_raster</a></td>
+                 <td>Subroutine</td>
+                 <td><p>Opaque scene-linear output uses the same display transform as HDR.</p></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/display_row.html'>display_row</a></td>
+                 <td><a href='../module/forcad_raster.html'>forcad_raster</a></td>
+                 <td>Subroutine</td>
+                 <td><p>Re-display a resolved row without sampling, lighting or depth tests.</p></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/domain.html'>domain</a></td>
+                 <td><a href='../module/forcad_model_operations.html'>forcad_model_operations</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/drag_in_frame.html'>drag_in_frame</a></td>
+                 <td><a href='../module/forcad_camera.html'>forcad_camera</a></td>
+                 <td>Subroutine</td>
+                 <td><p>Invert an axis, local XY or screen-plane drag at a fixed world pivot.</p></td>
+               </tr>
+			   <tr>
                  <td><a href='../interface/dyad.html'>dyad</a></td>
                  <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
                  <td>Interface</td>
                  <td><p>Compute the dyadic product <script type="math/tex">A_{ij}=u_i v_j</script>.</p></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/edit_coordinate.html'>edit_coordinate</a></td>
+                 <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
+                 <td>Subroutine</td>
+                 <td><p>Apply an exact coordinate change. Rejections and no-ops retain all sampled data.</p></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/edit_coordinates.html'>edit_coordinates</a></td>
+                 <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/edit_shape.html'>edit_shape</a></td>
+                 <td><a href='../module/forcad_model_operations.html'>forcad_model_operations</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/edit_weight.html'>edit_weight</a></td>
+                 <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/edit_weights.html'>edit_weights</a></td>
+                 <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
                </tr>
 			   <tr>
                  <td><a href='../interface/elemconn_c0.html'>elemConn_C0</a></td>
@@ -494,6 +806,18 @@ weight change. A failed edit returns a message and no correction array.</p></td>
                  <td><p>Elevate a spline degree while preserving bounded or periodic topology.</p><a href="../proc/elevate_degree_a_5_9.html" class="pull-right"><emph>Read more&hellip;</emph></a></td>
                </tr>
 			   <tr>
+                 <td><a href='../proc/empty_knot_interval.html'>empty_knot_interval</a></td>
+                 <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/environment_row.html'>environment_row</a></td>
+                 <td><a href='../module/forcad_raster.html'>forcad_raster</a></td>
+                 <td>Subroutine</td>
+                 <td><p>Background rays leave the model's coverage, depth and picking buffers untouched.</p></td>
+               </tr>
+			   <tr>
                  <td><a href='../proc/equilibrate_field_row.html'>equilibrate_field_row</a></td>
                  <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
                  <td>Subroutine</td>
@@ -508,6 +832,19 @@ weight change. A failed edit returns a message and no correction array.</p></td>
 			   <tr>
                  <td><a href='../proc/eval_bernstein_pair.html'>eval_bernstein_pair</a></td>
                  <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/evaluate_expression.html'>evaluate_expression</a></td>
+                 <td><a href='../module/forcad_parameters.html'>forcad_parameters</a></td>
+                 <td>Subroutine</td>
+                 <td><p>Evaluate only a previously compiled expression. Angles are in radians.
+Addition preserves dimensions, products and ratios combine exponents.</p></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/export_size_error.html'>export_size_error</a></td>
+                 <td><a href='../module/forcad_multipatch.html'>forcad_multipatch</a></td>
                  <td>Subroutine</td>
                  <td></td>
                </tr>
@@ -528,6 +865,30 @@ weight change. A failed edit returns a message and no correction array.</p></td>
                  <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
                  <td>Function</td>
                  <td><p>Allocate an <code>n</code> by <code>n</code> identity matrix.</p></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/field_of_view.html'>field_of_view</a></td>
+                 <td><a href='../module/forcad_camera.html'>forcad_camera</a></td>
+                 <td>Function</td>
+                 <td><p>Horizontal angle in degrees. Zero indicates an invalid lens.</p></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/field_references.html'>field_references</a></td>
+                 <td><a href='../module/forcad_parameters.html'>forcad_parameters</a></td>
+                 <td>Subroutine</td>
+                 <td><p>Check a field's names and grammar without executing it or generating pixels.</p></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/fill_count_error.html'>fill_count_error</a></td>
+                 <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/fill_dimension_error.html'>fill_dimension_error</a></td>
+                 <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
                </tr>
 			   <tr>
                  <td><a href='../interface/fill_matched_checked.html'>fill_matched_checked</a></td>
@@ -573,6 +934,78 @@ Trim points are ordered (coordinate, incoming/outgoing, input corner).</p></td>
                  <td><a href='../module/forcad_multipatch.html'>forcad_multipatch</a></td>
                  <td>Subroutine</td>
                  <td><p>Publish the populated CSR or an empty matrix with the reason assembly failed.</p></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/fit_control_failure.html'>fit_control_failure</a></td>
+                 <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/fit_cost_failure.html'>fit_cost_failure</a></td>
+                 <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/fit_count_error.html'>fit_count_error</a></td>
+                 <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/fit_nonconvergence.html'>fit_nonconvergence</a></td>
+                 <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/fit_rank_error.html'>fit_rank_error</a></td>
+                 <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/fit_rational_error.html'>fit_rational_error</a></td>
+                 <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/fit_size_error.html'>fit_size_error</a></td>
+                 <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/fit_weight_failure.html'>fit_weight_failure</a></td>
+                 <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/fits_stream.html'>fits_stream</a></td>
+                 <td><a href='../module/forcad_model_assemblies.html'>forcad_model_assemblies</a></td>
+                 <td>Function</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/focal_length.html'>focal_length</a></td>
+                 <td><a href='../module/forcad_camera.html'>forcad_camera</a></td>
+                 <td>Function</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/follow_ray.html'>follow_ray</a></td>
+                 <td><a href='../module/forcad_raster.html'>forcad_raster</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/frame_cross.html'>frame_cross</a></td>
+                 <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
+                 <td>Function</td>
+                 <td></td>
                </tr>
 			   <tr>
                  <td><a href='../proc/frame_from_normal.html'>frame_from_normal</a></td>
@@ -628,6 +1061,25 @@ The log-weight derivative contracts this tensor against v_b and adds
 (delta_ab-R_a)g_b from differentiating the rational basis.</p></td>
                </tr>
 			   <tr>
+                 <td><a href='../proc/grayscale.html'>grayscale</a></td>
+                 <td><a href='../module/forcad_texture.html'>forcad_texture</a></td>
+                 <td>Function</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/group_error.html'>group_error</a></td>
+                 <td><a href='../module/forcad_model_assemblies.html'>forcad_model_assemblies</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/group_visible_samples.html'>group_visible_samples</a></td>
+                 <td><a href='../module/forcad_raster.html'>forcad_raster</a></td>
+                 <td>Subroutine</td>
+                 <td><p>Finish opaque coverage before shading the same grids. Reuse the
+tie-breaker array as links, in scanline order within each grid.</p></td>
+               </tr>
+			   <tr>
                  <td><a href='../proc/hex_plane_section.html'>hex_plane_section</a></td>
                  <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
                  <td>Subroutine</td>
@@ -654,6 +1106,12 @@ each polygon vertex in cyclic order for interpolation of any nodal field.</p></t
                  <td><p>Infer directional control counts from flattened tensor-product knot data.</p></td>
                </tr>
 			   <tr>
+                 <td><a href='../proc/initialize_weights.html'>initialize_weights</a></td>
+                 <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
+                 <td>Subroutine</td>
+                 <td><p>Initialize an explicit vector or restore implicit unit weights after all other set checks.</p></td>
+               </tr>
+			   <tr>
                  <td><a href='../proc/insert_knot_a_5_1.html'>insert_knot_A_5_1</a></td>
                  <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
                  <td>Subroutine</td>
@@ -677,7 +1135,8 @@ tangential parameters, or physical arc length/area on A when physical is true.</
                  <td><a href='../proc/interface_sampling.html'>interface_sampling</a></td>
                  <td><a href='../module/forcad_multipatch.html'>forcad_multipatch</a></td>
                  <td>Subroutine</td>
-                 <td><p>Connected tangential axes share the largest requested sampling count.</p></td>
+                 <td><p>Connected tangential axes share the largest requested count. Report
+direct conflicts in input order, before transitive synchronization.</p></td>
                </tr>
 			   <tr>
                  <td><a href='../proc/interpolated_trace_ids.html'>interpolated_trace_ids</a></td>
@@ -704,6 +1163,78 @@ tangential parameters, or physical arc length/area on A when physical is true.</
                  <td><p>Compute a small inverse or full-rank Moore-Penrose pseudoinverse.</p><a href="../proc/inv.html" class="pull-right"><emph>Read more&hellip;</emph></a></td>
                </tr>
 			   <tr>
+                 <td><a href='../proc/invalid_boundary.html'>invalid_boundary</a></td>
+                 <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/invalid_coordinate.html'>invalid_coordinate</a></td>
+                 <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/invalid_counts.html'>invalid_counts</a></td>
+                 <td><a href='../module/forcad_multipatch.html'>forcad_multipatch</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/invalid_element.html'>invalid_element</a></td>
+                 <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/invalid_embedding.html'>invalid_embedding</a></td>
+                 <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/invalid_frame.html'>invalid_frame</a></td>
+                 <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/invalid_grid_embedding.html'>invalid_grid_embedding</a></td>
+                 <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/invalid_knot_direction.html'>invalid_knot_direction</a></td>
+                 <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/invalid_query_grid.html'>invalid_query_grid</a></td>
+                 <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/invalid_spline.html'>invalid_spline</a></td>
+                 <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/invalid_trace.html'>invalid_trace</a></td>
+                 <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/invalid_weight.html'>invalid_weight</a></td>
+                 <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
                  <td><a href='../proc/isoparametric_grid.html'>isoparametric_grid</a></td>
                  <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
                  <td>Subroutine</td>
@@ -724,6 +1255,12 @@ Column-scaled, reorthogonalized QR for up to three parametric directions.</p></t
                  <td>Subroutine</td>
                  <td><p>Differentiate the geometry Jacobian at fixed knot parameters.
 Differentiating R_b*(P_b-X) in direction alpha gives the b-th log-weight column.</p></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/join_structured_mesh.html'>join_structured_mesh</a></td>
+                 <td><a href='../module/forcad_multipatch_volume.html'>forcad_multipatch_volume</a></td>
+                 <td>Subroutine</td>
+                 <td><p>Join line, quad or hex parts with the same oriented node numbering.</p></td>
                </tr>
 			   <tr>
                  <td><a href='../proc/join_volume_mesh.html'>join_volume_mesh</a></td>
@@ -762,6 +1299,18 @@ Input is assumed to satisfy <code>valid_knot_vector</code>.</p></td>
                  <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
                  <td>Function</td>
                  <td><p>Expand a scalar operator independently over <code>ncoord</code> components.</p><a href="../proc/kron_eye.html" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/length_scale.html'>length_scale</a></td>
+                 <td><a href='../module/forcad_parameters.html'>forcad_parameters</a></td>
+                 <td>Function</td>
+                 <td><p>Metres per model unit. Zero denotes unitless geometry.</p></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/linear_to_srgb.html'>linear_to_srgb</a></td>
+                 <td><a href='../module/forcad_texture.html'>forcad_texture</a></td>
+                 <td>Function</td>
+                 <td><p>Encode display intensity as an unrounded sRGB channel (0 to 255).</p></td>
                </tr>
 			   <tr>
                  <td><a href='../proc/linspace.html'>linspace</a></td>
@@ -835,6 +1384,39 @@ Radix-scaled differences avoid overflowing an otherwise representable map.
 The internal target may descend; public reparameterization requires increasing bounds.</p></td>
                </tr>
 			   <tr>
+                 <td><a href='../proc/map_texture_quad.html'>map_texture_quad</a></td>
+                 <td><a href='../module/forcad_texture.html'>forcad_texture</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/mapping_dimension_error.html'>mapping_dimension_error</a></td>
+                 <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/mapping_extent_error.html'>mapping_extent_error</a></td>
+                 <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/mapping_range_error.html'>mapping_range_error</a></td>
+                 <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/measure_geometry.html'>measure_geometry</a></td>
+                 <td><a href='../module/forcad_model_operations.html'>forcad_model_operations</a></td>
+                 <td>Subroutine</td>
+                 <td><p>Integrate the current geometry, including any connected control
+corrections. A group owns its corrected patches, so summing the
+original inputs would give a different result after an assembly edit.
+The optional diagnostic retains the original cause for design responses.</p></td>
+               </tr>
+			   <tr>
                  <td><a href='../proc/measure_sensitivity.html'>measure_sensitivity</a></td>
                  <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
                  <td>Subroutine</td>
@@ -855,6 +1437,55 @@ m</em>((P_a-X) dot g_a - ndim*R_a) for a regular patch of any codimension.</p></
                  <td><p>Sample a linear tensor cell at its centre and corners, with U varying fastest.
 Surface orientation is relative to the centre normal. A negative volume value
 denotes inversion. Both returned measures are dimensionless.</p></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/mesh_shadow_color.html'>mesh_shadow_color</a></td>
+                 <td><a href='../module/forcad_raster.html'>forcad_raster</a></td>
+                 <td>Function</td>
+                 <td><p>Modulate the existing flat display color at a cell or section centroid.</p></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/minimum_constraint_correction.html'>minimum_constraint_correction</a></td>
+                 <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
+                 <td>Function</td>
+                 <td><p>Minimum-norm least-squares correction in the row space. Optional
+flags identify dependent equations in their original input order.</p></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/missing_controls.html'>missing_controls</a></td>
+                 <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/missing_data.html'>missing_data</a></td>
+                 <td><a href='../module/forcad_multipatch.html'>forcad_multipatch</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/missing_filename.html'>missing_filename</a></td>
+                 <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/missing_knots~2.html'>missing_knots</a></td>
+                 <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/missing_samples.html'>missing_samples</a></td>
+                 <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/move_texture.html'>move_texture</a></td>
+                 <td><a href='../module/forcad_texture.html'>forcad_texture</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
                </tr>
 			   <tr>
                  <td><a href='../proc/multipatch_chain_rule_coefficients.html'>multipatch_chain_rule_coefficients</a></td>
@@ -962,6 +1593,12 @@ Full breaks bound the selected continuous component. This is a local candidate,
 not a global certificate. Armijo (1966), Bertsekas (1982), Piegl--Tiller sec.6.1.</p></td>
                </tr>
 			   <tr>
+                 <td><a href='../proc/negative_order.html'>negative_order</a></td>
+                 <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
                  <td><a href='../proc/nested_edge_transfer.html'>nested_edge_transfer</a></td>
                  <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
                  <td>Subroutine</td>
@@ -969,6 +1606,24 @@ not a global certificate. Armijo (1966), Bertsekas (1982), Piegl--Tiller sec.6.1
 Both input vectors are ascending. CSR rows and columns retain their original
 fine and coarse storage orders, including when the edge orientation reverses.
 <a href="https://doi.org/10.1016/0010-4485%2888%2990118-2">Lyche, A note on the Oslo algorithm, Eq. 1</a>.</p></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/net_size_error.html'>net_size_error</a></td>
+                 <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/nonfinite_angle.html'>nonfinite_angle</a></td>
+                 <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/nonfinite_query.html'>nonfinite_query</a></td>
+                 <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
                </tr>
 			   <tr>
                  <td><a href='../proc/nonuniform_weights.html'>nonuniform_weights</a></td>
@@ -997,6 +1652,12 @@ Used for element-local weights by the existing low-level basis interfaces.</p></
                  <td><p>Switch between the minimum and maximum of one parametric axis, or return zero for an invalid side.</p></td>
                </tr>
 			   <tr>
+                 <td><a href='../proc/output_ray.html'>output_ray</a></td>
+                 <td><a href='../module/forcad_camera.html'>forcad_camera</a></td>
+                 <td>Subroutine</td>
+                 <td><p>lens is a physical offset on the aperture. Keep pointer rays pinhole.</p></td>
+               </tr>
+			   <tr>
                  <td><a href='../proc/pack_refinement_controls.html'>pack_refinement_controls</a></td>
                  <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
                  <td>Subroutine</td>
@@ -1009,6 +1670,23 @@ range only when necessary. An unrepresentable workspace returns empty
 Xdir and optionally sets err, before any geometry is changed.</p></td>
                </tr>
 			   <tr>
+                 <td><a href='../proc/patch_texture_frame.html'>patch_texture_frame</a></td>
+                 <td><a href='../module/forcad_texture.html'>forcad_texture</a></td>
+                 <td>Subroutine</td>
+                 <td><p>Attach a spatial projection to the first control and the U and V tangents.
+Controls are Cartesian columns in U-fastest order. For collapsed corners
+try W, then a noncollinear pair from the net. Never use a display grid.
+A live linear transform acts on the two tangents. The caller moves the
+origin with the same pivot and translation used for the patch.</p></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/pattern_displacement.html'>pattern_displacement</a></td>
+                 <td><a href='../module/forcad_nurbs_construction.html'>forcad_nurbs_construction</a></td>
+                 <td>Function</td>
+                 <td><p>Convert a direction and signed distance to a displacement without squaring large components.
+Leave a missing or invalid direction for the operation to diagnose.</p></td>
+               </tr>
+			   <tr>
                  <td><a href='../proc/pattern_join.html'>pattern_join</a></td>
                  <td><a href='../module/forcad_nurbs_construction.html'>forcad_nurbs_construction</a></td>
                  <td>Subroutine</td>
@@ -1018,7 +1696,8 @@ Xdir and optionally sets err, before any geometry is changed.</p></td>
                  <td><a href='../proc/pattern_placement.html'>pattern_placement</a></td>
                  <td><a href='../module/forcad_nurbs_construction.html'>forcad_nurbs_construction</a></td>
                  <td>Subroutine</td>
-                 <td><p>Return the exact affine placement of additional copy i relative to the original.</p></td>
+                 <td><p>Return the affine placement of additional copy i relative to the original.
+Request prepared to reuse the transform on multiple members at that position.</p></td>
                </tr>
 			   <tr>
                  <td><a href='../proc/pattern_side.html'>pattern_side</a></td>
@@ -1033,6 +1712,18 @@ Xdir and optionally sets err, before any geometry is changed.</p></td>
                  <td><p>Verify a cyclic tensor-product spline topology in one parameter direction.</p><a href="../proc/periodic_topology.html" class="pull-right"><emph>Read more&hellip;</emph></a></td>
                </tr>
 			   <tr>
+                 <td><a href='../proc/place_copy.html'>place_copy</a></td>
+                 <td><a href='../module/forcad_model_operations.html'>forcad_model_operations</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/place_curve.html'>place_curve</a></td>
+                 <td><a href='../module/forcad_nurbs_curve.html'>forcad_nurbs_curve</a></td>
+                 <td>Subroutine</td>
+                 <td><p>Apply a prepared spatial transform to one checked patch.</p></td>
+               </tr>
+			   <tr>
                  <td><a href='../proc/place_frame_controls.html'>place_frame_controls</a></td>
                  <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
                  <td>Subroutine</td>
@@ -1043,6 +1734,18 @@ Xdir and optionally sets err, before any geometry is changed.</p></td>
                  <td><a href='../module/forcad_nurbs_construction.html'>forcad_nurbs_construction</a></td>
                  <td>Interface</td>
                  <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/place_surface.html'>place_surface</a></td>
+                 <td><a href='../module/forcad_nurbs_surface.html'>forcad_nurbs_surface</a></td>
+                 <td>Subroutine</td>
+                 <td><p>Apply a prepared spatial transform to one checked patch.</p></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/place_volume.html'>place_volume</a></td>
+                 <td><a href='../module/forcad_nurbs_volume.html'>forcad_nurbs_volume</a></td>
+                 <td>Subroutine</td>
+                 <td><p>Apply a prepared spatial transform to one checked patch.</p></td>
                </tr>
 			   <tr>
                  <td><a href='../proc/plan_member_split.html'>plan_member_split</a></td>
@@ -1069,9 +1772,67 @@ Xdir and optionally sets err, before any geometry is changed.</p></td>
                  <td><p>Cache extraction and the affine displacement of the paired ends in B's span units.</p></td>
                </tr>
 			   <tr>
+                 <td><a href='../proc/prepare_detail.html'>prepare_detail</a></td>
+                 <td><a href='../module/forcad_texture.html'>forcad_texture</a></td>
+                 <td>Subroutine</td>
+                 <td><p>Recover the native bilinear position derivatives in camera coordinates.
+Input points are the original projected corners in 00, 10, 11, 01 order.</p></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/prepare_environment.html'>prepare_environment</a></td>
+                 <td><a href='../module/forcad_environment.html'>forcad_environment</a></td>
+                 <td>Subroutine</td>
+                 <td><p>A revision must uniquely identify the supplied pixels. Without it
+rebuild on each call rather than reusing a possibly stale image.
+max_work_bytes limits new filter allocations, never cached lookups.</p></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/prepare_lights.html'>prepare_lights</a></td>
+                 <td><a href='../module/forcad_lights.html'>forcad_lights</a></td>
+                 <td>Subroutine</td>
+                 <td><p>Resolve camera-space geometry and radiometry once for all materials and bands.</p></td>
+               </tr>
+			   <tr>
                  <td><a href='../proc/prepare_raster_order.html'>prepare_raster_order</a></td>
                  <td><a href='../module/forcad_raster.html'>forcad_raster</a></td>
                  <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/prepare_spatial.html'>prepare_spatial</a></td>
+                 <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
+                 <td>Subroutine</td>
+                 <td><p>Prepare a 3D placement once, independently of the embedded dimensions of its members.</p></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/project_vertex.html'>project_vertex</a></td>
+                 <td><a href='../module/forcad_camera.html'>forcad_camera</a></td>
+                 <td>Function</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/project_vertices.html'>project_vertices</a></td>
+                 <td><a href='../module/forcad_camera.html'>forcad_camera</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/project_view.html'>project_view</a></td>
+                 <td><a href='../module/forcad_camera.html'>forcad_camera</a></td>
+                 <td>Function</td>
+                 <td><p>Keep the unclipped depth and use a reversible extension outside
+the frustum, so edges can be clipped before coverage and picking.</p></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/projected_axes.html'>projected_axes</a></td>
+                 <td><a href='../module/forcad_camera.html'>forcad_camera</a></td>
+                 <td>Function</td>
+                 <td><p>Screen directions in units of local magnification at the pivot.</p></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/projected_bounds.html'>projected_bounds</a></td>
+                 <td><a href='../module/forcad_camera.html'>forcad_camera</a></td>
+                 <td>Function</td>
                  <td></td>
                </tr>
 			   <tr>
@@ -1087,8 +1848,44 @@ Xdir and optionally sets err, before any geometry is changed.</p></td>
                  <td></td>
                </tr>
 			   <tr>
+                 <td><a href='../proc/projected_fraction.html'>projected_fraction</a></td>
+                 <td><a href='../module/forcad_camera.html'>forcad_camera</a></td>
+                 <td>Function</td>
+                 <td><p>Recover the model parameter from a fraction along a visible screen segment.</p></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/projection_code.html'>projection_code</a></td>
+                 <td><a href='../module/forcad_texture.html'>forcad_texture</a></td>
+                 <td>Function</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/projection_lengths.html'>projection_lengths</a></td>
+                 <td><a href='../module/forcad_texture.html'>forcad_texture</a></td>
+                 <td>Function</td>
+                 <td><p>True for tile scales measured in model length units.</p></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/projection_name.html'>projection_name</a></td>
+                 <td><a href='../module/forcad_texture.html'>forcad_texture</a></td>
+                 <td>Function</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/projection_weight.html'>projection_weight</a></td>
+                 <td><a href='../module/forcad_camera.html'>forcad_camera</a></td>
+                 <td>Function</td>
+                 <td></td>
+               </tr>
+			   <tr>
                  <td><a href='../proc/quad_grid_offsets.html'>quad_grid_offsets</a></td>
                  <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
+                 <td>Function</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/quad_map.html'>quad_map</a></td>
+                 <td><a href='../module/forcad_visibility.html'>forcad_visibility</a></td>
                  <td>Function</td>
                  <td></td>
                </tr>
@@ -1099,10 +1896,41 @@ Xdir and optionally sets err, before any geometry is changed.</p></td>
                  <td></td>
                </tr>
 			   <tr>
+                 <td><a href='../proc/quad_point.html'>quad_point</a></td>
+                 <td><a href='../module/forcad_visibility.html'>forcad_visibility</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/quadrature_failure.html'>quadrature_failure</a></td>
+                 <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/query_dimension_error.html'>query_dimension_error</a></td>
+                 <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
                  <td><a href='../proc/query_parameter_axis.html'>query_parameter_axis</a></td>
                  <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
                  <td>Subroutine</td>
                  <td><p>Explicit parameters take precedence over a resolution, then a cached grid.</p></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/read_joins.html'>read_joins</a></td>
+                 <td><a href='../module/forcad_model_assemblies.html'>forcad_model_assemblies</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/read_rgbe.html'>read_rgbe</a></td>
+                 <td><a href='../module/forcad_rgbe.html'>forcad_rgbe</a></td>
+                 <td>Subroutine</td>
+                 <td><p>Decode from a bounded window. The optional budget includes the
+decoded pixels, the input window and one unpacked scanline.</p></td>
                </tr>
 			   <tr>
                  <td><a href='../proc/rebuild_split_interfaces.html'>rebuild_split_interfaces</a></td>
@@ -1144,6 +1972,19 @@ or matching Xth/r arrays. Only requested maps allocate; identity requests
 leave Xout unallocated so callers retain their sampling caches.</p></td>
                </tr>
 			   <tr>
+                 <td><a href='../proc/refinement_fits.html'>refinement_fits</a></td>
+                 <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
+                 <td>Subroutine</td>
+                 <td><p>Consume the index budget for one tensor direction. The caller supplies valid patch sizes.</p></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/refinement_growth.html'>refinement_growth</a></td>
+                 <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
+                 <td>Function</td>
+                 <td><p>Number of additional controls per subdivision and degree increment.
+Reserve one extra strip for periodic elevation on unclamped inputs.</p></td>
+               </tr>
+			   <tr>
                  <td><a href='../proc/refinement_operators.html'>refinement_operators</a></td>
                  <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
                  <td>Subroutine</td>
@@ -1152,6 +1993,25 @@ Bs=D_new^(-1)<em>A_tensor</em>D_old maps Euclidean controls at fixed weights;
 B=Bs (x) I_ncoord uses point-major coordinate packing. Unallocated weights
 represent a polynomial space. Counts and weights must match the map.
 Only requested outputs allocate; B alone does not require a dense Bs.</p></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/refinement_overflow.html'>refinement_overflow</a></td>
+                 <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/refract_ray.html'>refract_ray</a></td>
+                 <td><a href='../module/forcad_visibility.html'>forcad_visibility</a></td>
+                 <td>Subroutine</td>
+                 <td><p>Unit incident ray, either unit normal orientation and n_incident/n_transmitted.
+Return the reflected direction if the boundary admits no transmitted ray.</p></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/remap_expression.html'>remap_expression</a></td>
+                 <td><a href='../module/forcad_parameters.html'>forcad_parameters</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
                </tr>
 			   <tr>
                  <td><a href='../proc/remove_knots_a_5_8.html'>remove_knots_A_5_8</a></td>
@@ -1191,6 +2051,13 @@ Values retain input order. Shape mismatch or a negative count returns a
 zero-length array.</p></td>
                </tr>
 			   <tr>
+                 <td><a href='../proc/replace_literal.html'>replace_literal</a></td>
+                 <td><a href='../module/forcad_parameters.html'>forcad_parameters</a></td>
+                 <td>Subroutine</td>
+                 <td><p>Store the typed number directly. Its expression is formatted on demand
+so a stream of drag events requires no decimal conversion or parsing.</p></td>
+               </tr>
+			   <tr>
                  <td><a href='../proc/requested.html'>requested</a></td>
                  <td><a href='../module/forcad_multipatch.html'>forcad_multipatch</a></td>
                  <td>Function</td>
@@ -1215,10 +2082,24 @@ zero-length array.</p></td>
                  <td><p>Check incident patches and decode both boundary labels before indexing the patch table.</p></td>
                </tr>
 			   <tr>
+                 <td><a href='../proc/resolve_mesh_cells.html'>resolve_mesh_cells</a></td>
+                 <td><a href='../module/forcad_multipatch.html'>forcad_multipatch</a></td>
+                 <td>Subroutine</td>
+                 <td><p>Resolve positive cell counts per direction and patch. The selected counts
+and total follow synchronize (default true). Request synchronized to also
+inspect the alternative without changing the selected counts.</p></td>
+               </tr>
+			   <tr>
                  <td><a href='../proc/resolve_patch_interface.html'>resolve_patch_interface</a></td>
                  <td><a href='../module/forcad_multipatch.html'>forcad_multipatch</a></td>
                  <td>Subroutine</td>
                  <td><p>Resolve the sides and check the normal orders before constructing the interface jet.</p></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/resolve_pattern.html'>resolve_pattern</a></td>
+                 <td><a href='../module/forcad_model_operations.html'>forcad_model_operations</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
                </tr>
 			   <tr>
                  <td><a href='../proc/restrict_control_net.html'>restrict_control_net</a></td>
@@ -1228,6 +2109,12 @@ zero-length array.</p></td>
 Complete source geometry and a valid direction are caller preconditions.
 Output weights retain a common workspace gauge to avoid rounding small
 weights independently when restoring the source's arbitrary projective scale.</p></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/return_issue.html'>return_issue</a></td>
+                 <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
                </tr>
 			   <tr>
                  <td><a href='../proc/reverse_control_order.html'>reverse_control_order</a></td>
@@ -1242,6 +2129,14 @@ weights independently when restoring the source's arbitrary projective scale.</p
                  <td><p>Construct an exact rational revolution of a curve or surface.</p><a href="../interface/revolve.html" class="pull-right"><emph>Read more&hellip;</emph></a></td>
                </tr>
 			   <tr>
+                 <td><a href='../proc/rewrite_field.html'>rewrite_field</a></td>
+                 <td><a href='../module/forcad_parameters.html'>forcad_parameters</a></td>
+                 <td>Subroutine</td>
+                 <td><p>Rename input references or freeze them as parenthesized numeric literals.
+Match by input index. A function, unit or coordinate with the same spelling
+as part of a name stays intact. No texels are generated here.</p></td>
+               </tr>
+			   <tr>
                  <td><a href='../proc/rotate_points.html'>rotate_points</a></td>
                  <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
                  <td>Subroutine</td>
@@ -1254,16 +2149,95 @@ weights independently when restoring the source's arbitrary projective scale.</p
                  <td><p>Return an active right-handed Euler rotation matrix.</p><a href="../proc/rotation.html" class="pull-right"><emph>Read more&hellip;</emph></a></td>
                </tr>
 			   <tr>
+                 <td><a href='../proc/same_detail.html'>same_detail</a></td>
+                 <td><a href='../module/forcad_texture.html'>forcad_texture</a></td>
+                 <td>Function</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/same_environment.html'>same_environment</a></td>
+                 <td><a href='../module/forcad_environment.html'>forcad_environment</a></td>
+                 <td>Function</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/same_joins.html'>same_joins</a></td>
+                 <td><a href='../module/forcad_model_assemblies.html'>forcad_model_assemblies</a></td>
+                 <td>Function</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/same_sketch.html'>same_sketch</a></td>
+                 <td><a href='../module/forcad_model_sketch.html'>forcad_model_sketch</a></td>
+                 <td>Function</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/same_source.html'>same_source</a></td>
+                 <td><a href='../module/forcad_lights.html'>forcad_lights</a></td>
+                 <td>Function</td>
+                 <td></td>
+               </tr>
+			   <tr>
                  <td><a href='../proc/sample_count.html'>sample_count</a></td>
                  <td><a href='../module/forcad_multipatch.html'>forcad_multipatch</a></td>
                  <td>Function</td>
                  <td><p>Clip the sample count before converting the length-to-size ratio to an integer.</p></td>
                </tr>
 			   <tr>
+                 <td><a href='../proc/sample_detail.html'>sample_detail</a></td>
+                 <td><a href='../module/forcad_texture.html'>forcad_texture</a></td>
+                 <td>Subroutine</td>
+                 <td><p>Evaluate a validated material at a native quad hit. The unit normal
+and returned tangent are in camera coordinates. Mapped roughness and
+metallic replace the constants. Opacity and linear albedo multiply the
+base values. Emission is additive linear radiance. At level zero texels
+supply both color and data. For image mips pass the matching numeric
+level from prepare_data. Fields reuse the color level at every scale.</p></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/sample_field.html'>sample_field</a></td>
+                 <td><a href='../module/forcad_parameters.html'>forcad_parameters</a></td>
+                 <td>Subroutine</td>
+                 <td><p>Bake a scalar expression into opaque sRGB texels (0x00RRGGBB). U and V
+span the unit tile, with (0,0) at bottom left and row one at the top.
+By default sample at texel centers. For volume=.true. use pixels(6*n,n)
+with n a power of two from 2 to 1024. The six boundary tiles are U min/max
+(V,W), V min/max (W,U) and W min/max (U,V). Sample both endpoints so
+adjacent faces agree along the edges of the normalized parameter cube.
+Intensities are linear and dimensionless. Discard output on error.
+On success used lists the unique input indices in first reference order.</p></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/sample_overflow.html'>sample_overflow</a></td>
+                 <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
                  <td><a href='../proc/sampling_bounds.html'>sampling_bounds</a></td>
                  <td><a href='../module/forcad_multipatch.html'>forcad_multipatch</a></td>
                  <td>Subroutine</td>
                  <td><p>Directional limits for automatic sampling of connected edges and faces.</p></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/sampling_limit.html'>sampling_limit</a></td>
+                 <td><a href='../module/forcad_multipatch.html'>forcad_multipatch</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/save_iges_sections.html'>save_iges_sections</a></td>
+                 <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/scale_control_weight.html'>scale_control_weight</a></td>
+                 <td><a href='../module/forcad_multipatch.html'>forcad_multipatch</a></td>
+                 <td>Function</td>
+                 <td><p>Map an edited shared weight to a member's projective scale without overflowing an intermediate ratio.
+A zero result signals that the updated weight cannot be represented.</p></td>
                </tr>
 			   <tr>
                  <td><a href='../proc/scale_projective_jet.html'>scale_projective_jet</a></td>
@@ -1297,15 +2271,27 @@ Keep it outside Bernstein evaluation so a small factor survives collocation.</p>
                  <td><p>Multiply short scale factors without intermediate overflow or underflow.</p></td>
                </tr>
 			   <tr>
+                 <td><a href='../proc/section_error.html'>section_error</a></td>
+                 <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
                  <td><a href='../proc/seed_patch_dofs.html'>seed_patch_dofs</a></td>
                  <td><a href='../module/forcad_multipatch.html'>forcad_multipatch</a></td>
                  <td>Subroutine</td>
                  <td><p>Seed a patch's disjoint sets from its independent, compact local numbering.</p></td>
                </tr>
 			   <tr>
-                 <td><a href='../proc/shade_grid_colors.html'>shade_grid_colors</a></td>
-                 <td><a href='../module/forcad_raster.html'>forcad_raster</a></td>
+                 <td><a href='../proc/select_sketch_edge.html'>select_sketch_edge</a></td>
+                 <td><a href='../module/forcad_model_operations.html'>forcad_model_operations</a></td>
                  <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../interface/shade_grid_colors.html'>shade_grid_colors</a></td>
+                 <td><a href='../module/forcad_raster.html'>forcad_raster</a></td>
+                 <td>Interface</td>
                  <td></td>
                </tr>
 			   <tr>
@@ -1332,10 +2318,24 @@ Output weights share one representable gauge; lossy subnormal scaling is rejecte
                  <td><p>Solve the square dense system <script type="math/tex">AX=B</script> for one or more right-hand sides.</p><a href="../proc/solve.html" class="pull-right"><emph>Read more&hellip;</emph></a></td>
                </tr>
 			   <tr>
+                 <td><a href='../proc/solve_control_correction.html'>solve_control_correction</a></td>
+                 <td><a href='../module/forcad_multipatch.html'>forcad_multipatch</a></td>
+                 <td>Subroutine</td>
+                 <td><p>Complete prescribed homogeneous increments in shared control space.
+Single-handle callers can seed the sparse edit without copying both
+complete control nets. The final column is the relative weight change.</p></td>
+               </tr>
+			   <tr>
                  <td><a href='../proc/solve_least_squares_qr.html'>solve_least_squares_qr</a></td>
                  <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
                  <td>Function</td>
                  <td><p>Solve an overdetermined full-rank least-squares problem by pivoted QR.</p><a href="../proc/solve_least_squares_qr.html" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/solve_sketch.html'>solve_sketch</a></td>
+                 <td><a href='../module/forcad_model_sketch.html'>forcad_model_sketch</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
                </tr>
 			   <tr>
                  <td><a href='../proc/solve_spd_banded.html'>solve_spd_banded</a></td>
@@ -1379,6 +2379,12 @@ Valid knots/counts/degrees and optional planned spans are caller preconditions; 
                  <td><p>Plan active full-knot spans once for whole-patch decomposition.</p></td>
                </tr>
 			   <tr>
+                 <td><a href='../proc/srgb_to_linear.html'>srgb_to_linear</a></td>
+                 <td><a href='../module/forcad_texture.html'>forcad_texture</a></td>
+                 <td>Function</td>
+                 <td><p>Decode a continuous sRGB channel (0 to 255) to linear intensity.</p></td>
+               </tr>
+			   <tr>
                  <td><a href='../proc/storage_weights.html'>storage_weights</a></td>
                  <td><a href='../module/forcad_multipatch.html'>forcad_multipatch</a></td>
                  <td>Function</td>
@@ -1398,6 +2404,12 @@ Valid knots/counts/degrees and optional planned spans are caller preconditions; 
 Returns false only for positive or negative floating-point zero. Every
 finite nonzero value, infinity, and NaN is structural; no tolerance is
 applied. Keeping NaNs structural allows invalid arithmetic to propagate.</p></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/structured_mesh_fits.html'>structured_mesh_fits</a></td>
+                 <td><a href='../module/forcad_multipatch.html'>forcad_multipatch</a></td>
+                 <td>Function</td>
+                 <td><p>Check the full coordinate and connectivity array sizes before sampling.</p></td>
                </tr>
 			   <tr>
                  <td><a href='../proc/surface_geometry_derivative.html'>surface_geometry_derivative</a></td>
@@ -1513,6 +2525,13 @@ With one tangent, the existing CSR arrays move directly to the outputs.</p></td>
                  <td><p>Generate a uniformly spaced planar rectangular control net.</p><a href="../proc/tetragon_xc.html" class="pull-right"><emph>Read more&hellip;</emph></a></td>
                </tr>
 			   <tr>
+                 <td><a href='../proc/texture_color.html'>texture_color</a></td>
+                 <td><a href='../module/forcad_texture.html'>forcad_texture</a></td>
+                 <td>Function</td>
+                 <td><p>In linear mode, light and the returned radiance are both unbounded.
+The caller composites UI highlights after display conversion.</p></td>
+               </tr>
+			   <tr>
                  <td><a href='../proc/trace_weight_stencil.html'>trace_weight_stencil</a></td>
                  <td><a href='../module/forcad_multipatch.html'>forcad_multipatch</a></td>
                  <td>Subroutine</td>
@@ -1526,11 +2545,16 @@ With one tangent, the existing CSR arrays move directly to the outputs.</p></td>
 Input sides are ordered min/max in each axis, with the remaining axes increasing.</p></td>
                </tr>
 			   <tr>
+                 <td><a href='../proc/transform_curve_set.html'>transform_curve_set</a></td>
+                 <td><a href='../module/forcad_nurbs_curve.html'>forcad_nurbs_curve</a></td>
+                 <td>Subroutine</td>
+                 <td><p>Validate all members before writing any controls or cached samples.</p></td>
+               </tr>
+			   <tr>
                  <td><a href='../proc/transform_geometry.html'>transform_geometry</a></td>
                  <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
                  <td>Subroutine</td>
-                 <td><p>Validate and apply one affine map to owned controls and any sampled cache.
-All input shapes and finite map entries are checked before either net changes.</p></td>
+                 <td></td>
                </tr>
 			   <tr>
                  <td><a href='../proc/transform_points.html'>transform_points</a></td>
@@ -1539,10 +2563,46 @@ All input shapes and finite map entries are checked before either net changes.</
                  <td><p>Apply one affine transformation to point rows in place.</p><a href="../proc/transform_points.html" class="pull-right"><emph>Read more&hellip;</emph></a></td>
                </tr>
 			   <tr>
+                 <td><a href='../proc/transform_shape.html'>transform_shape</a></td>
+                 <td><a href='../module/forcad_model_operations.html'>forcad_model_operations</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/transform_surface_set.html'>transform_surface_set</a></td>
+                 <td><a href='../module/forcad_nurbs_surface.html'>forcad_nurbs_surface</a></td>
+                 <td>Subroutine</td>
+                 <td><p>Validate all members before writing any controls or cached samples.</p></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/transform_volume_set.html'>transform_volume_set</a></td>
+                 <td><a href='../module/forcad_nurbs_volume.html'>forcad_nurbs_volume</a></td>
+                 <td>Subroutine</td>
+                 <td><p>Validate all members before writing any controls or cached samples.</p></td>
+               </tr>
+			   <tr>
                  <td><a href='../proc/two_sum.html'>two_sum</a></td>
                  <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
                  <td>Subroutine</td>
                  <td><p>FastTwoSum with its larger-magnitude operand first.</p></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/unclamped_boundary.html'>unclamped_boundary</a></td>
+                 <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/uniform_knots.html'>uniform_knots</a></td>
+                 <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/uniform_space.html'>uniform_space</a></td>
+                 <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
+                 <td>Subroutine</td>
+                 <td><p>A Bezier patch is an open uniform patch with a single span on each axis.</p></td>
                </tr>
 			   <tr>
                  <td><a href='../interface/unique.html'>unique</a></td>
@@ -1559,6 +2619,24 @@ The layout and positive homogeneous weights must match the supplied counts.
 Polynomial input leaves Wc unallocated, for forwarding to optional weight arguments.</p></td>
                </tr>
 			   <tr>
+                 <td><a href='../proc/unproject_vertex.html'>unproject_vertex</a></td>
+                 <td><a href='../module/forcad_camera.html'>forcad_camera</a></td>
+                 <td>Function</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/unsupported_export.html'>unsupported_export</a></td>
+                 <td><a href='../module/forcad_multipatch.html'>forcad_multipatch</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/update_knot_values.html'>update_knot_values</a></td>
+                 <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
+                 <td>Subroutine</td>
+                 <td><p>Move whole interior groups atomically. Preserving every run preserves the degree and topology.</p></td>
+               </tr>
+			   <tr>
                  <td><a href='../proc/valid_connection_metadata.html'>valid_connection_metadata</a></td>
                  <td><a href='../module/forcad_multipatch.html'>forcad_multipatch</a></td>
                  <td>Function</td>
@@ -1571,10 +2649,22 @@ Polynomial input leaves Wc unallocated, for forwarding to optional weight argume
                  <td><p>A fixed-topology control edit may explicitly promote a 1D or 2D embedding to XYZ.</p></td>
                </tr>
 			   <tr>
+                 <td><a href='../proc/valid_field_name.html'>valid_field_name</a></td>
+                 <td><a href='../module/forcad_parameters.html'>forcad_parameters</a></td>
+                 <td>Function</td>
+                 <td><p>Tile coordinates take precedence over equally named design parameters.</p></td>
+               </tr>
+			   <tr>
                  <td><a href='../proc/valid_knot_vector.html'>valid_knot_vector</a></td>
                  <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
                  <td>Function</td>
                  <td><p>Validate the structural invariants of a one-dimensional spline space.</p><a href="../proc/valid_knot_vector.html" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/valid_layout.html'>valid_layout</a></td>
+                 <td><a href='../module/forcad_model_operations.html'>forcad_model_operations</a></td>
+                 <td>Function</td>
+                 <td></td>
                </tr>
 			   <tr>
                  <td><a href='../proc/valid_multipatch.html'>valid_multipatch</a></td>
@@ -1587,9 +2677,33 @@ including summation roundoff. The denominator is checked with the same jet.
 Relative tolerance also controls the comparison of oriented knots and projective scales.</p></td>
                </tr>
 			   <tr>
+                 <td><a href='../proc/valid_parameter_name.html'>valid_parameter_name</a></td>
+                 <td><a href='../module/forcad_parameters.html'>forcad_parameters</a></td>
+                 <td>Function</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/valid_radiance.html'>valid_radiance</a></td>
+                 <td><a href='../module/forcad_rgbe.html'>forcad_rgbe</a></td>
+                 <td>Function</td>
+                 <td></td>
+               </tr>
+			   <tr>
                  <td><a href='../interface/valid_trace_side.html'>valid_trace_side</a></td>
                  <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
                  <td>Interface</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/valid_uvw_extent.html'>valid_uvw_extent</a></td>
+                 <td><a href='../module/forcad_texture.html'>forcad_texture</a></td>
+                 <td>Function</td>
+                 <td><p>Six square faces in one row. Each 2:1 reduction must preserve all six boundaries.</p></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/valid_weight.html'>valid_weight</a></td>
+                 <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
+                 <td>Function</td>
                  <td></td>
                </tr>
 			   <tr>
@@ -1597,6 +2711,20 @@ Relative tolerance also controls the comparison of oriented knots and projective
                  <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
                  <td>Function</td>
                  <td><p>NURBS weights are nonempty, finite, and strictly positive.</p></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/view_position.html'>view_position</a></td>
+                 <td><a href='../module/forcad_camera.html'>forcad_camera</a></td>
+                 <td>Function</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/visibility_storage.html'>visibility_storage</a></td>
+                 <td><a href='../module/forcad_visibility.html'>forcad_visibility</a></td>
+                 <td>Function</td>
+                 <td><p>Bytes required for n native quads, the permutation and the bounds tree.
+The two scratch keys per face are released before allocating the
+larger node array. The low 31 bits store the original face index.</p></td>
                </tr>
 			   <tr>
                  <td><a href='../proc/volume_geometry_derivative.html'>volume_geometry_derivative</a></td>
@@ -1628,6 +2756,31 @@ Relative tolerance also controls the comparison of oriented knots and projective
                  <td>Subroutine</td>
                  <td><p>Positive endpoint denominator sum, returned in a power-of-radix gauge.</p></td>
                </tr>
+			   <tr>
+                 <td><a href='../proc/wrapped_boundary.html'>wrapped_boundary</a></td>
+                 <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/wrapped_split.html'>wrapped_split</a></td>
+                 <td><a href='../module/forcad_multipatch.html'>forcad_multipatch</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/write_joins.html'>write_joins</a></td>
+                 <td><a href='../module/forcad_model_assemblies.html'>forcad_model_assemblies</a></td>
+                 <td>Subroutine</td>
+                 <td></td>
+               </tr>
+			   <tr>
+                 <td><a href='../proc/write_rgbe.html'>write_rgbe</a></td>
+                 <td><a href='../module/forcad_rgbe.html'>forcad_rgbe</a></td>
+                 <td>Subroutine</td>
+                 <td><p>A flat RGBE scanline needs only four bytes per pixel. The largest
+mantissa is at least 128, so it cannot mimic an RLE line marker.</p></td>
+               </tr>
 			 </tbody></table>
              
         </div>
@@ -1636,11 +2789,11 @@ Relative tolerance also controls the comparison of oriented knots and projective
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.2.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../page/index.html">All guides</a>
       <a href="../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.2.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

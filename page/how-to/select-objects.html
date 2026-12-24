@@ -55,17 +55,18 @@
     <div id="text">
       <h1>Select objects and features</h1>
       <ol>
-<li>To pick a known patch by name, expand <strong>Geometry</strong> in <strong>Scene</strong> and select its row. For a whole assembly, use the entry under <strong>Multipatches</strong>. For a generated mesh, use the entry under <strong>Meshes</strong>.</li>
-<li>To pick from the model, open the <strong>Selection filter</strong> at the left end of the viewport toolbar. Choose <strong>Select</strong> under <strong>Method</strong>, then a target under <strong>Pick</strong>. For example, choose <strong>Faces</strong> and click a volume face to use <strong>Model → Measure</strong> on that face.</li>
+<li>To pick a known patch by name, expand <strong>Geometry</strong> in <strong>Scene</strong> and select its row. For a whole assembly, select its row under <strong>Multipatches</strong> or choose <strong>Multipatch → Pick group</strong> and click a member in the viewport. For a generated mesh, use the entry under <strong>Meshes</strong>.</li>
+<li>Open <strong>Selection</strong> at the left end of the viewport toolbar. Choose <strong>Click</strong> under <strong>Method</strong>, then choose what to pick under <strong>Targets</strong>. For example, choose <strong>Faces</strong>, click a volume face and use <strong>Model → Measure</strong> to measure that face.</li>
 <li>For multiple objects, choose <strong>Model → Box</strong> and drag in the viewport. A left-to-right box takes enclosed items. A right-to-left box includes crossed items. Use <strong>Lasso</strong> to draw a freehand region. <strong>Shift</strong> adds items and <strong>Ctrl</strong> toggles them.</li>
-<li>Read the main status bar to confirm the selection. <strong>Shift+F</strong> frames it. Choose <strong>Select</strong> to return to single clicks, or <strong>Clear selection</strong> to remove the current selection.</li>
+<li>Click the selection in the status bar to open <strong>Inspector</strong>, or press <strong>Shift+F</strong> to frame it. Choose <strong>Click</strong> to return to single clicks or <strong>Clear selection</strong> to deselect everything.</li>
 </ol>
 <figure class="doc-figure">
-  <a href="../../media/select-viewport.webp"><img src="../../media/select-viewport.webp" width="343" height="446" alt="Open viewport Selection filter. The Method group offers Select, Box selection and Lasso selection. Pick includes Faces, Edges, Vertices, Multipatches, Control points and mesh cells."></a>
+  <a href="../../media/select-viewport.webp"><img src="../../media/select-viewport.webp" width="244" height="427" alt="Selection menu with Click and Auto active. Other targets include faces, edges, vertices, multipatches, control points and mesh cells."></a>
   <figcaption>The upper group chooses the gesture. The lower group chooses what it picks. Mesh-cell picking becomes available when a mesh is visible.</figcaption>
 </figure>
 
-<p>To work on a dense model, find a named item with <strong>Ctrl+F</strong> in Scene or click the eye beside a row to hide it. For mesh-cell selection, <a href="inspect-mesh-interior.html">inspect an interior cell</a>. For a control point, <a href="change-control-point.html">edit its coordinates</a>.</p>
+<p>Press <strong>Ctrl+F</strong> to search Scene. Matching multipatches stay collapsed. A match inside a multipatch opens the path to the member. Use the filter beside the search field to narrow the results. Click the active filter to remove it without clearing the search.</p>
+<p>Click the eye beside a row to change visibility. Right-click a patch for <strong>Domain plots</strong> and other patch commands. For mesh-cell selection, <a href="inspect-mesh-interior.html">inspect an interior cell</a>. For a control point, <a href="change-control-point.html">edit its coordinates</a>.</p>
     </div>
   </article>
   <nav class="guide-nav" id="guide-contents" aria-label="Guide contents" tabindex="-1">
@@ -113,6 +114,10 @@
               <li><a href="export-mesh-vtk.html">Export a generated mesh as VTK</a></li>
               <li><a href="export-fortran.html">Export a project as Fortran</a></li>
               <li><a href="exchange-files.html">Project and exchange commands</a></li>
+</ul></details></li>              <li><details class="guide-group">
+                <summary>Modeling</summary>
+                <ul>
+              <li><a href="project-parameters.html">Drive geometry with project parameters</a></li>
 </ul></details></li>              <li><details class="guide-group" open>
                 <summary>Selection and inspection</summary>
                 <ul>
@@ -243,6 +248,7 @@
           <li><a href="../assistant/index.html">AI Assistant overview</a></li>
               <li><a href="../assistant/connect-agent.html">Connect an agent</a></li>
               <li><a href="../assistant/first-edit.html">Approve your first edit</a></li>
+              <li><a href="../assistant/linked-dimensions.html">Edit linked dimensions</a></li>
               <li><a href="../assistant/attach-context.html">Attach context to a message</a></li>
               <li><a href="../assistant/review-edits.html">Review a tool request</a></li>
               <li><a href="../assistant/review-assembly-joins.html">Review assembly joins before applying them</a></li>
@@ -295,11 +301,11 @@
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.2.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../../page/index.html">All guides</a>
       <a href="../../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.2.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

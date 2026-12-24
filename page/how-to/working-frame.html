@@ -56,19 +56,20 @@
       <h1>Work in local coordinates</h1>
       <p>Use a working frame to build on an inclined face or enter dimensions along a part’s own axes.</p>
 <ol>
-<li>Select a planar face and a straight edge that points along the intended X direction. Choose <strong>Create → Coordinates → New frame</strong>. The face center supplies the origin, the face normal supplies Z and the edge sets X in the plane. Three vertices also work, in the order origin, positive X, then a point on the positive Y side of the XY plane.</li>
-<li>Check the origin and axis directions in World coordinates. Give the frame a name such as <strong>Flange</strong> and choose <strong>Create and use</strong>. The colored axes in the viewport mark its origin.</li>
+<li>Select a planar face and a straight edge that points along the intended X direction. Click <strong>New coordinate frame</strong> beside the working frame selector above the viewport. The face center supplies the origin, the face normal supplies Z and the edge sets X in the plane. Three vertices also work, in the order origin, positive X, then a point on the positive Y side of the XY plane.</li>
+<li>Name the frame <strong>Flange</strong> in the bar below the ribbon. Switch between <strong>Origin</strong>, <strong>X direction</strong> and <strong>Z normal</strong> to check each vector in World coordinates. Choose <strong>Create</strong> or press <strong>Enter</strong>. To adjust a saved frame, use <strong>Edit working frame</strong> beside the selector. <strong>Update</strong> moves the linked geometry with the frame.</li>
 <li>Choose <strong>Create → Rectangle</strong>. Entering an origin of <code>(0, 0, 0)</code> places it at the frame origin. Width and height follow local X and Y. A box also extends along local Z.</li>
-<li>Use <strong>Model → Move</strong> to enter a displacement along those axes. To place an existing patch or multipatch in another frame, select it and choose <strong>Model → Align frames</strong>. <strong>From</strong> starts at the active frame. Choose <strong>To</strong> and apply. The source origin and axes map onto the destination origin and axes. The active working frame stays selected.</li>
+<li>Use <strong>Model → Move</strong> to enter a displacement along those axes.</li>
+<li>To place a patch or multipatch in another frame, select it and choose <strong>Model → Align frames</strong>. In the bar below the ribbon, <strong>From</strong> starts at the active frame. Choose <strong>To</strong> and click <strong>Align</strong> or press <strong>Enter</strong>. The source origin and axes map onto the destination origin and axes. The working frame stays selected.</li>
 <li>Choose <strong>World</strong> in the frame selector above the viewport to resume global input. Switching frames leaves existing geometry in place. Saving the project preserves named frames and the active choice.</li>
 </ol>
-<p><strong>Copy and deform.</strong> In <strong>Create → Copy patch</strong>, offsets follow the axes named in the dialog. <strong>Model → Deform</strong> fits a new control lattice along the active frame. Its binding stays fixed when the working frame changes.</p>
+<p><strong>Copy and deform.</strong> Use <strong>Model → Copies → Duplicate</strong> for a copy in place. For a displacement, choose <strong>Offset copy</strong>, select the source in the bar below the ribbon, and enter the new name and X, Y, Z offsets in the displayed frame. Press <strong>Enter</strong> or <strong>Copy</strong> to create the patch, or <strong>Esc</strong> to leave without copying. <strong>Model → Deform</strong> fits a new control lattice along the active frame. Its binding stays fixed when the working frame changes.</p>
 <h3 id="move-control-points-in-the-working-frame">Move control points in the working frame</h3>
-<p>Show the control points and select the points to move. Open the arrow beside <strong>Snap</strong> above the viewport. Under <strong>Control drag constraint</strong>, choose <strong>Free</strong> for a screen-plane drag, <strong>X</strong>, <strong>Y</strong> or <strong>Z</strong> for an axis, or <strong>XY plane</strong> to keep the grabbed control's local Z. The colored axis guides appear at the selected point. Orbit the view if the chosen axis points toward you or the XY plane appears edge-on.</p>
+<p>Show the control points and select the points to move. Open the arrow beside <strong>Snap</strong> above the viewport. Under <strong>Control drag</strong>, choose <strong>Free</strong> for a screen-plane drag, <strong>X</strong>, <strong>Y</strong> or <strong>Z</strong> for an axis, or <strong>XY plane</strong> to keep the grabbed control's local Z. The colored axis guides appear at the selected point. Orbit the view if the chosen axis points toward you or the XY plane appears edge-on.</p>
 <p>For example, select a shared control on a tilted flange, choose <strong>Z</strong>, and drag along the blue axis until the status bar reports <strong>5 mm</strong>. The frame and starting point stay fixed for the gesture. Releasing the mouse moves the selected controls together in one Undo step. Amber points preview dependent controls at smooth joins.</p>
-<p>The <strong>Snap</strong> menu also offers <strong>Working grid</strong>, <strong>Snap to vertices</strong> and <strong>Snap to closest point</strong>. Set <strong>Grid spacing</strong> in the project display units. Zooming can hide intermediate grid lines while the snap spacing stays fixed. A free drag snaps along both axes of the selected grid and keeps the proposed perpendicular coordinate. An <strong>XY plane</strong> constraint keeps the starting local Z, regardless of the visible grid. An axis drag rounds only that axis. Vertex and closest-point snapping use exact patch geometry and accept a target only if it lies on the selected axis or plane within model precision. Hold <strong>Shift</strong> to use the chosen snap target temporarily.</p>
+<p>The <strong>Snap</strong> menu also offers <strong>Working grid</strong>, <strong>Vertices</strong> and <strong>Closest point</strong>. Set <strong>Grid spacing</strong> in the project display units. Zooming can hide intermediate grid lines while the snap spacing stays fixed. A free drag snaps along both axes of the selected grid and keeps the proposed perpendicular coordinate. An <strong>XY plane</strong> constraint keeps the starting local Z, regardless of the visible grid. An axis drag rounds only that axis. Vertex and closest-point snapping use exact patch geometry and accept a target only if it lies on the selected axis or plane within model precision. Hold <strong>Shift</strong> to use the chosen snap target temporarily.</p>
 <h3 id="orient-the-grid-and-camera">Orient the grid and camera</h3>
-<p>In <strong>View → Guides</strong>, turn on the grid and choose <strong>XY</strong>, <strong>XZ</strong> or <strong>YZ</strong>. The grid also works in an empty project. Each plane passes through the active frame origin. <strong>Normal to grid</strong> aligns the camera with the chosen plane.</p>
+<p>Turn on <strong>View → Guides → Grid</strong>. In <strong>View → Reference</strong>, choose <strong>Grid XY</strong>, <strong>Grid XZ</strong> or <strong>Grid YZ</strong>. The grid also works in an empty project. Each plane passes through the active frame origin. Click <strong>Look normal to the working grid</strong> beside the working frame selector to align the camera with the chosen plane.</p>
 <table>
 <thead>
 <tr>
@@ -99,7 +100,7 @@
 </tr>
 </tbody>
 </table>
-<p>The <strong>World / Working</strong> selector in <strong>View → Camera</strong> sets the reference for the next standard view. For example, <strong>Working → Top</strong> looks down the active frame’s Z axis with its X axis pointing right. Changing the frame or grid leaves the camera in place until a view is chosen. Switching views retains the current zoom and pan. Each open tab remembers its view.</p>
+<p>The <strong>World / Working</strong> selector in <strong>View → Reference</strong> sets the reference for the next standard view. For example, <strong>Working → Top</strong> looks down the active frame’s Z axis with its X axis pointing right. Changing the frame or grid leaves the camera in place until a view is chosen. Switching views retains the current zoom and pan. Each open tab remembers its view.</p>
 <p>The Assistant uses the same controls. For example, set the grid with <code>set_workspace</code> and <code>{"grid_plane":"XZ"}</code>, then use <code>set_camera</code> with <code>{"preset":"normal_to_grid"}</code>. For a standard view relative to the active frame, use <code>{"reference":"working","preset":"front"}</code>. Numeric yaw and pitch use World axes.</p>
 <p><strong>Inspect a section.</strong> Mesh sections can follow a working-frame axis or the active grid plane. A plane captured from a face stays fixed in World coordinates. See <a href="inspect-mesh-interior.html">Inspect a layer of volume mesh cells</a> for offsets, flipping and cell picking.</p>
 <p><strong>One operation.</strong> For a rectangle or another planar primitive, choose <strong>Use selection</strong> in its placement field to orient that operation directly from the selected geometry.</p>
@@ -173,6 +174,10 @@
               <li><a href="export-mesh-vtk.html">Export a generated mesh as VTK</a></li>
               <li><a href="export-fortran.html">Export a project as Fortran</a></li>
               <li><a href="exchange-files.html">Project and exchange commands</a></li>
+</ul></details></li>              <li><details class="guide-group">
+                <summary>Modeling</summary>
+                <ul>
+              <li><a href="project-parameters.html">Drive geometry with project parameters</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Selection and inspection</summary>
                 <ul>
@@ -303,6 +308,7 @@
           <li><a href="../assistant/index.html">AI Assistant overview</a></li>
               <li><a href="../assistant/connect-agent.html">Connect an agent</a></li>
               <li><a href="../assistant/first-edit.html">Approve your first edit</a></li>
+              <li><a href="../assistant/linked-dimensions.html">Edit linked dimensions</a></li>
               <li><a href="../assistant/attach-context.html">Attach context to a message</a></li>
               <li><a href="../assistant/review-edits.html">Review a tool request</a></li>
               <li><a href="../assistant/review-assembly-joins.html">Review assembly joins before applying them</a></li>
@@ -355,11 +361,11 @@
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.2.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../../page/index.html">All guides</a>
       <a href="../../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.2.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

@@ -62,7 +62,7 @@
 
             <li class="list-inline-item" id="statements"><i class="fa fa-list-ol"></i>
               <a data-bs-toggle="tooltip" data-bs-placement="bottom" data-bs-html="true"
-                 title=" 3.1% of total for procedures.">231 statements</a>
+                 title=" 2.3% of total for procedures.">268 statements</a>
             </li>
 
         </ul>
@@ -118,7 +118,7 @@
     </div>
     
     <div class="col-md-9" id='text'>
-    <h2>public impure subroutine export_vtk_legacy(filename, points, elemConn, vtkCellType, point_data, field_names, encoding, cell_data, cell_field_names)  
+    <h2>public impure subroutine export_vtk_legacy(filename, points, elemConn, vtkCellType, point_data, field_names, encoding, cell_data, cell_field_names, err)  
 </h2>
     
 
@@ -144,9 +144,8 @@ requires 8-bit file storage units and the corresponding intrinsic
 integer and IEEE real kinds. Recognized encodings are exactly the lower-,
 title-, and upper-case forms of <code>ascii</code> and <code>binary</code>; binary is the
 default.</p>
-<p>The procedure has no status result. Rejected metadata returns before
-writing, and file-system I/O failures are not converted to a ForCAD
-diagnostic.</p>
+<p>Pass err to receive metadata and I/O failures. Invalid metadata
+leaves the destination untouched.</p>
 <p>Format reference: <a href="https://docs.vtk.org/en/latest/vtk_file_formats/vtk_legacy_file_format.html">VTK Legacy File Format</a>.</p>
 
 
@@ -163,7 +162,7 @@ diagnostic.</p>
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-filename~2"></span>
+              <span class="anchor" id="variable-filename~19"></span>
               character(len=*),
             </td>
 <td>intent(in)</td>
@@ -178,7 +177,7 @@ diagnostic.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-points~17"></span>
+              <span class="anchor" id="variable-points~70"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -193,7 +192,7 @@ diagnostic.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-elemconn~9"></span>
+              <span class="anchor" id="variable-elemconn~64"></span>
               integer,
             </td>
 <td>intent(in),</td>
@@ -223,7 +222,7 @@ diagnostic.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-point_data"></span>
+              <span class="anchor" id="variable-point_data~10"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -238,7 +237,7 @@ diagnostic.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-field_names"></span>
+              <span class="anchor" id="variable-field_names~10"></span>
               character(len=*),
             </td>
 <td>intent(in),</td>
@@ -253,7 +252,7 @@ diagnostic.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-encoding~5"></span>
+              <span class="anchor" id="variable-encoding~21"></span>
               character(len=*),
             </td>
 <td>intent(in),</td>
@@ -268,7 +267,7 @@ diagnostic.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-cell_data~2"></span>
+              <span class="anchor" id="variable-cell_data~3"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -283,7 +282,7 @@ diagnostic.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-cell_field_names~2"></span>
+              <span class="anchor" id="variable-cell_field_names~3"></span>
               character(len=*),
             </td>
 <td>intent(in),</td>
@@ -294,6 +293,21 @@ diagnostic.</p>
             <td><strong>cell_field_names</strong>(:)</td>
             <td>
                 <p>Optional names corresponding to <code>cell_data</code> columns.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-err~215"></span>
+              type(debug),
+            </td>
+<td>intent(out),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>err</strong></td>
+            <td>
+                
             </td>
         </tr>
     </tbody>
@@ -319,11 +333,11 @@ diagnostic.</p>
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.2.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../page/index.html">All guides</a>
       <a href="../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.2.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

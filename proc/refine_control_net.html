@@ -60,7 +60,7 @@
 
             <li class="list-inline-item" id="statements"><i class="fa fa-list-ol"></i>
               <a data-bs-toggle="tooltip" data-bs-placement="bottom" data-bs-html="true"
-                 title=" 1.1% of total for procedures.">86 statements</a>
+                 title=" 1.0% of total for procedures.">115 statements</a>
             </li>
 
         </ul>
@@ -116,7 +116,7 @@
     </div>
     
     <div class="col-md-9" id='text'>
-    <h2>public pure subroutine refine_control_net(knot, degree, Xc, Wc, nc, dir, knots, Xout, Wout, err, B, Bs, Xth, r, t)  
+    <h2>public pure subroutine refine_control_net(knot, degree, Xc, Wc, nc, dir, knots, Xout, Wout, err, B, Bs, Xth, r, t, divisions)  
 </h2>
     
 
@@ -139,7 +139,7 @@ leave Xout unallocated so callers retain their sampling caches.</p>
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot~11"></span>
+              <span class="anchor" id="variable-knot~67"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -154,7 +154,7 @@ leave Xout unallocated so callers retain their sampling caches.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-degree~10"></span>
+              <span class="anchor" id="variable-degree~104"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -169,7 +169,7 @@ leave Xout unallocated so callers retain their sampling caches.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-xc~5"></span>
+              <span class="anchor" id="variable-xc~92"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -184,7 +184,7 @@ leave Xout unallocated so callers retain their sampling caches.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-wc~4"></span>
+              <span class="anchor" id="variable-wc~98"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -199,7 +199,7 @@ leave Xout unallocated so callers retain their sampling caches.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-nc~17"></span>
+              <span class="anchor" id="variable-nc~103"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -214,7 +214,7 @@ leave Xout unallocated so callers retain their sampling caches.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-dir~2"></span>
+              <span class="anchor" id="variable-dir~76"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -229,7 +229,7 @@ leave Xout unallocated so callers retain their sampling caches.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-knots~4"></span>
+              <span class="anchor" id="variable-knots~40"></span>
               real(kind=rk),
             </td>
 <td>intent(out),</td>
@@ -274,7 +274,7 @@ leave Xout unallocated so callers retain their sampling caches.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-err~18"></span>
+              <span class="anchor" id="variable-err~160"></span>
               type(debug),
             </td>
 <td>intent(inout)</td>
@@ -289,7 +289,7 @@ leave Xout unallocated so callers retain their sampling caches.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-b~2"></span>
+              <span class="anchor" id="variable-b~14"></span>
               real(kind=rk),
             </td>
 <td>intent(out),</td>
@@ -304,7 +304,7 @@ leave Xout unallocated so callers retain their sampling caches.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-bs"></span>
+              <span class="anchor" id="variable-bs~13"></span>
               real(kind=rk),
             </td>
 <td>intent(out),</td>
@@ -319,7 +319,7 @@ leave Xout unallocated so callers retain their sampling caches.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-xth"></span>
+              <span class="anchor" id="variable-xth~10"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -334,7 +334,7 @@ leave Xout unallocated so callers retain their sampling caches.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-r~3"></span>
+              <span class="anchor" id="variable-r~25"></span>
               integer,
             </td>
 <td>intent(in),</td>
@@ -349,7 +349,7 @@ leave Xout unallocated so callers retain their sampling caches.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-t~6"></span>
+              <span class="anchor" id="variable-t~40"></span>
               integer,
             </td>
 <td>intent(in),</td>
@@ -358,6 +358,21 @@ leave Xout unallocated so callers retain their sampling caches.</p>
             </td>
             <td>::</td>
             <td><strong>t</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-divisions~8"></span>
+              integer,
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>divisions</strong></td>
             <td>
                 
             </td>
@@ -385,11 +400,11 @@ leave Xout unallocated so callers retain their sampling caches.</p>
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.2.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../page/index.html">All guides</a>
       <a href="../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.2.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

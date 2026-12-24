@@ -60,7 +60,25 @@
 <li><a href="#edit-in-the-viewport">Edit in the viewport</a></li>
 <li><a href="#work-in-parameter-space">Work in Parameter Space</a></li>
 <li><a href="#display-the-model">Display the model</a><ul>
+<li><a href="#set-the-camera-lens">Set the camera lens</a></li>
+<li><a href="#trace-a-still-image">Trace a still image</a></li>
+<li><a href="#edit-a-material">Edit a material</a></li>
+<li><a href="#share-a-material">Share a material</a></li>
+<li><a href="#map-a-texture">Map a texture</a></li>
+<li><a href="#generate-a-texture-from-a-formula">Generate a texture from a formula</a><ul>
+<li><a href="#follow-a-volume-across-its-faces">Follow a volume across its faces</a></li>
+</ul>
+</li>
+<li><a href="#adjust-surface-detail">Adjust surface detail</a></li>
+<li><a href="#reflect-and-transmit-the-scene">Reflect and transmit the scene</a></li>
+<li><a href="#adjust-project-lighting">Adjust project lighting</a></li>
+<li><a href="#cast-shadows-from-a-project-light">Cast shadows from a project light</a></li>
+<li><a href="#light-the-model-with-a-sky">Light the model with a sky</a></li>
+<li><a href="#adjust-the-key-light">Adjust the key light</a></li>
+<li><a href="#adjust-hdr-output">Adjust HDR output</a></li>
+<li><a href="#drive-a-finish-with-a-parameter">Drive a finish with a parameter</a></li>
 <li><a href="#customize-viewport-quality">Customize viewport quality</a></li>
+<li><a href="#customize-navigation-and-appearance">Customize navigation and appearance</a></li>
 <li><a href="#inspect-a-multipatch">Inspect a multipatch</a></li>
 </ul>
 </li>
@@ -69,6 +87,8 @@
 <li><a href="#file-formats">File formats</a></li>
 </ul>
 </div>
+<p>On narrow windows, some ribbon commands show only their icons. Hover over an icon to read its name and shortcut in the status bar. Use the horizontal scrollbar if a tab needs more space.</p>
+<p><strong>Save</strong>, <strong>Undo</strong>, <strong>Redo</strong>, <strong>Inspector</strong> and <strong>Assistant</strong> stay at the top right. The row below the ribbon shows the working frame or the active tool's settings.</p>
 <h2 id="navigate-and-select">Navigate and select</h2>
 <table>
 <thead>
@@ -129,8 +149,9 @@
 </tbody>
 </table>
 <p><a href="../how-to/select-objects.html">Select objects and features</a> shows where to switch between clicking, box selection and lasso selection, and how to pick faces or whole assemblies.</p>
-<p>In the viewport's <strong>Snap</strong> menu, <strong>Snap to closest point</strong> projects a dragged control point onto a nearby visible patch. <a href="../fortran/project-a-point.html">Project a point in Fortran</a> shows how to read its surface parameters and physical position.</p>
+<p>Click <strong>Snap</strong> to switch snapping off and back on with the same target. Use its arrow to change the target or <a href="../how-to/working-frame.html">constrain a control drag</a>. <strong>Closest point</strong> projects a dragged control point onto a nearby visible patch. <a href="../fortran/project-a-point.html">Project a point in Fortran</a> shows how to read its surface parameters and physical position.</p>
 <h2 id="edit-in-the-viewport">Edit in the viewport</h2>
+<p>The bar below the ribbon shows the active tool. Close it with <strong>×</strong> to return to the working frame. If the controls extend beyond the window, scroll inside the bar. The tool icon and close button stay in place.</p>
 <table>
 <thead>
 <tr>
@@ -163,7 +184,7 @@
 </table>
 <p>Press Enter to accept a value or Esc to cancel the current edit. Undo restores the previous geometry or mesh.</p>
 <h2 id="work-in-parameter-space">Work in Parameter Space</h2>
-<p>Open <strong>Patch → Parameter panels</strong> with a curve, surface, or volume selected.</p>
+<p>Open <strong>Patch → Domain plots</strong> with a curve, surface, or volume selected.</p>
 <table>
 <thead>
 <tr>
@@ -192,7 +213,31 @@
 </table>
 <p>The <a href="../tutorials/explore-studio.html#inspect-a-volume-patch">Chess tutorial</a> shows how the probe corresponds to a point on the geometry.</p>
 <h2 id="display-the-model">Display the model</h2>
-<p>The <strong>Display</strong> menu in the viewport toolbar groups shading, presets and guides. <strong>Control structure</strong> makes the control lattice visible on selected geometry. <strong>Clean preview</strong> clears the construction guides. Turn on <strong>Knot lines</strong> to see knot boundaries on the physical patch.</p>
+<p>The three buttons at the right of the viewport toolbar work independently in each project tab.</p>
+<table>
+<thead>
+<tr>
+<th>Button</th>
+<th>What it controls</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Geometry</strong></td>
+<td>Shows curves, surfaces, volumes and their guides. Turn it off to inspect a mesh on its own.</td>
+</tr>
+<tr>
+<td><strong>Meshes</strong></td>
+<td>Overlays mesh lines on visible geometry. Turn <strong>Geometry</strong> off to see the mesh alone. <strong>Mesh → Fill faces</strong> controls shading for standalone meshes and section cuts.</td>
+</tr>
+<tr>
+<td><strong>Render</strong></td>
+<td>Uses project materials, textures, lighting and ray effects. Turn it off for faster navigation with basic shading and object colors.</td>
+</tr>
+</tbody>
+</table>
+<p>New tabs start with <strong>Geometry</strong> on. Generating a mesh turns <strong>Meshes</strong> on. The buttons preserve individual eye settings in Scene and leave Undo history unchanged.</p>
+<p>Under <strong>View → Presets</strong>, choose <strong>Controls</strong> to show the control lattice on selected geometry or <strong>Clean</strong> to hide construction guides. The viewport toolbar also offers both presets under <strong>Display</strong>. Turn on <strong>Knot lines</strong> to see knot boundaries on the physical patch.</p>
 <table>
 <thead>
 <tr>
@@ -203,7 +248,7 @@
 <tbody>
 <tr>
 <td>Members of the selected multipatch</td>
-<td><strong>Multipatch → Patches</strong> temporarily colors neighboring patches and their shaded mesh faces.</td>
+<td><strong>Multipatch → Patch colors</strong> temporarily colors neighboring patches and their shaded mesh faces.</td>
 </tr>
 <tr>
 <td>Saved joins</td>
@@ -227,11 +272,11 @@
 </tr>
 <tr>
 <td>Adjust viewport detail</td>
-<td><strong>View → Viewport quality</strong>. Choose <strong>Fast</strong> for large scenes, <strong>Balanced</strong> for everyday work, <strong>Fine</strong> for smoother curves or <strong>Presentation</strong> for close-ups.</td>
+<td>Open <strong>View → Sampling</strong> to set spacing, tolerance and antialiasing.</td>
 </tr>
 <tr>
 <td>Keep navigation responsive</td>
-<td>Enable <strong>Fast navigation</strong> for a lighter preview during orbit, pan and zoom. The viewport restores the selected quality when movement stops.</td>
+<td>Turn on <strong>Auto FPS</strong> to adjust detail during orbit, pan and zoom. Full detail returns when the camera stops.</td>
 </tr>
 <tr>
 <td>Interior mesh cells</td>
@@ -239,9 +284,22 @@
 </tr>
 </tbody>
 </table>
-<p>To change a patch’s color, select it in Scene and choose <strong>View → Color</strong>. <strong>Translucent</strong> lets you see overlapping geometry. Use the eye next to the Scene row to toggle visibility.</p>
-<h3 id="customize-viewport-quality">Customize viewport quality</h3>
-<p>Open <strong>View</strong> and click the settings icon beside <strong>Fast navigation</strong>. Start from any preset. Editing a value selects <strong>Custom</strong> and updates the viewport. The slider recalls your last custom settings even after switching presets.</p>
+<p>Use the eye beside a Scene row to toggle visibility. <strong>View → Translucent</strong> lets you see overlapping geometry.</p>
+<h3 id="set-the-camera-lens">Set the camera lens</h3>
+<p>In <strong>View → Camera</strong>, click <strong>Camera lens</strong> below <strong>Isometric view</strong>. Keep <strong>Orthographic</strong> for parallel edges or choose <strong>Perspective</strong> to make distant objects appear smaller.</p>
+<ul>
+<li><strong>Lens</strong> sets the sensor width and focal length in millimetres. Edit <strong>FOV</strong> to specify the horizontal angle in degrees instead. For example, a 36 mm sensor and an 18 mm focal length give a 90° field of view.</li>
+<li><strong>Eye</strong> and <strong>Target</strong> position the camera and its aim point in World coordinates using model units.</li>
+<li><strong>Up</strong> sets the vertical direction in World coordinates. Use a vector that is not parallel to the viewing direction.</li>
+</ul>
+<p>Press <strong>Enter</strong> or leave a field to update the view. Camera changes stay in the current tab and leave the geometry and Undo history unchanged.</p>
+<h3 id="trace-a-still-image">Trace a still image</h3>
+<ol>
+<li>Turn on <strong>Geometry</strong> and <strong>Render</strong> and choose <strong>Shaded</strong>. Frame the model before starting.</li>
+<li>Open <strong>View → Camera lens → Output</strong>. Set <strong>Samples</strong> per pixel, <strong>Bounces</strong> for diffuse light and <strong>Scale</strong> for the output dimensions. For a quick direct-light check, use one sample and zero bounces.</li>
+<li>Choose <strong>Trace</strong>. Watch the sample count in the status bar. Use <strong>Screenshot</strong> when the image finishes. This saves the traced view without the interface. Check <strong>HDR file</strong> on <strong>Output</strong> to preserve linear radiance in a Radiance <code>.hdr</code> file instead of the displayed PNG.</li>
+<li>Choose <strong>Exit</strong> to return to modeling. <strong>Stop</strong>, a camera move or a scene edit discards the current image. Changing exposure can reuse the accumulated light.</li>
+</ol>
 <table>
 <thead>
 <tr>
@@ -251,27 +309,387 @@
 </thead>
 <tbody>
 <tr>
-<td><strong>Spacing</strong></td>
-<td>Target spacing in pixels for the base surface and volume display grids. Smaller values retain more detail on distant patches.</td>
+<td>Samples and bounces</td>
+<td>More samples reduce noise. Use 1–8 bounces for light reflected by nearby surfaces, including emissive textures. Zero keeps direct lighting and the material’s reflection and transmission settings.</td>
 </tr>
 <tr>
-<td><strong>Adaptive</strong></td>
-<td>Refine curved geometry as it grows on screen. Switch this off to use the base samples.</td>
+<td>Scale</td>
+<td>Multiply both dimensions by 1–8. Doubling scale needs four times the pixels. Reduce scale if the image exceeds the memory budget.</td>
 </tr>
 <tr>
-<td><strong>Tolerance</strong></td>
-<td>Target screen error in pixels for adaptive refinement. Smaller values make close-ups smoother.</td>
+<td>Limits</td>
+<td>Set a sampling time in seconds or an estimated RMS error in linear RGB, expressed as a percentage of 1. Zero disables that limit. The error check starts after four samples. The first limit reached ends the run. Allow time for at least one complete pass.</td>
 </tr>
 <tr>
-<td><strong>Antialiasing</strong></td>
-<td>Use 1×, 2×, 4×, 8× or 16× samples per pixel on shaded faces and meshes. Higher settings take longer to draw.</td>
+<td>Seed</td>
+<td>Keep the same seed, view and sample count for repeatable comparisons. Disable time and error limits when comparing fixed sample counts.</td>
+</tr>
+<tr>
+<td>Focus</td>
+<td>In <strong>Perspective</strong>, enter the aperture diameter and focus distance in model units. Zero aperture keeps a pinhole camera. Zero focus targets the camera’s aim point. Picking uses the geometric camera.</td>
+</tr>
+<tr>
+<td>AO radius</td>
+<td>With zero diffuse bounces, darken ambient light near neighboring faces within this distance. Zero disables ambient occlusion.</td>
 </tr>
 </tbody>
 </table>
-<p>ForCAD Studio remembers these settings when launched without arguments. Command-line captures start at <strong>Balanced</strong>. Display settings leave the geometry, mesh cells and picking unchanged.</p>
-<p>While a project is open, the status bar shows viewport performance just before <strong>Messages</strong>. <strong>fps</strong> measures the frame rate during consecutive redraws. A dash means there are too few frames to measure a rate. <strong>ms</strong> is the time to render the last frame. <strong>Cache</strong> measures the memory used by the viewport image and refined display grids. Compact windows keep the value in MiB and omit the Cache label. Home hides the readout.</p>
+<h3 id="edit-a-material">Edit a material</h3>
+<p>Select a patch or multipatch in <strong>Scene</strong> and choose <strong>View → Material</strong>. Click the color swatch or enter <code>#RRGGBB</code>. <strong>Opacity</strong> ranges from 0% (transparent) to 100% (opaque).</p>
+<p>For shaded surfaces and volumes, set <strong>Metallic</strong> from 0% (nonmetal) to 100% (metal). Lower <strong>Roughness</strong> for sharper highlights or raise it for softer reflections. With both fields set to <strong>Auto</strong>, Studio uses CAD shading until you enable <a href="#adjust-surface-detail">surface detail</a> or <a href="#adjust-hdr-output">HDR output</a>, or a <a href="#adjust-project-lighting">project light</a> or <a href="#light-the-model-with-a-sky">environment</a> contributes. Setting one uses 0% metallic or 50% roughness for the other until you edit it.</p>
+<p>Press <strong>Enter</strong> or leave a field to finish an edit. <strong>Mixed</strong> means that members have different values. Changing one field leaves the others alone. Each edit takes one <strong>Undo</strong>.</p>
+<h3 id="share-a-material">Share a material</h3>
+<p>Select a surface, volume or multipatch. Choose <strong>View → Material</strong>, then <strong>Library</strong> in the first menu. A new project starts with an empty library.</p>
+<ul>
+<li><strong>New</strong> copies the current values into a named material and assigns it. Enter a unique name first.</li>
+<li><strong>Assign</strong> uses an existing material. Editing <strong>Shared</strong> values updates every patch and face using it. For members with different links, assign a common material or detach them before editing.</li>
+<li>To rename a material, select it, enter a new name and click the pencil. Assignments and parameter links stay intact.</li>
+<li><strong>Detach</strong> keeps the current base color, opacity, metallic and roughness locally. The texture, maps and optical settings stay with the named material. <strong>Remove</strong> deletes an unused library entry.</li>
+<li>For a single volume, select <strong>Whole</strong> or one of its six faces in <strong>Library</strong>. A face override takes precedence over the whole volume. <strong>Clear</strong> restores inheritance on that face. <strong>Reset</strong> on the whole object also clears its face overrides.</li>
+</ul>
+<p>When a volume splits, its exterior keeps the original face materials. Each new cut face inherits its volume’s material, including on connected patches. Reversing U, V or W keeps the finish on the same physical face. An extracted boundary surface takes the face finish, while an interior section takes the volume finish.</p>
+<h3 id="map-a-texture">Map a texture</h3>
+<ol>
+<li>Select a surface, volume, face or multipatch. In <strong>View → Material → Library</strong>, create or assign a named material. For the image's original colors under neutral light, set the shared color to white. Other colors tint the image.</li>
+<li>Choose <strong>Texture → Import…</strong> and select an opaque PNG or JPEG, or choose an image already in the project. Set <strong>Repeat</strong> to tile it or <strong>Clamp</strong> to extend the edge colors. Choose <strong>None</strong> to clear the texture.</li>
+<li>In <strong>Texture</strong>, choose the projection and, when available, a frame. In <strong>Mapping</strong>, set the tile size, offsets and rotation. Each edit updates all uses of the named material and takes one <strong>Undo</strong> to reverse.</li>
+</ol>
+<table>
+<thead>
+<tr>
+<th>Projection</th>
+<th>Placement</th>
+<th>Tile U and Tile V</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Surface UV</strong></td>
+<td>Follows each face from its lower-left parameter corner. Splitting a patch restarts UV on each new face.</td>
+<td>Fractions of the parameter range. Set both to 1 for a single image.</td>
+</tr>
+<tr>
+<td><strong>Planar</strong></td>
+<td>Projects along local Z onto XY. Use one plane to span several patches.</td>
+<td>Both in model units.</td>
+</tr>
+<tr>
+<td><strong>Cylindrical</strong></td>
+<td>Wraps around local Z. Align the frame with the cylinder axis.</td>
+<td>U in turns, V in model units along Z.</td>
+</tr>
+<tr>
+<td><strong>Spherical</strong></td>
+<td>Wraps around the frame origin, from the south pole to the north pole.</td>
+<td>U in turns, V as a fraction of the pole-to-pole span.</td>
+</tr>
+<tr>
+<td><strong>Box</strong></td>
+<td>Chooses YZ, XZ or XY by the strongest component of the surface normal. Best for sharp corners.</td>
+<td>Both in model units.</td>
+</tr>
+<tr>
+<td><strong>Triplanar</strong></td>
+<td>Blends the three box projections on sloping and curved faces. Costs more per frame.</td>
+<td>Both in model units.</td>
+</tr>
+</tbody>
+</table>
+<p>For a pipe, choose <strong>Cylindrical</strong> with U = 0.25 and V = 20 in a millimetre project. The image repeats four times around the pipe and every 20 mm along it. A turn starts on +X and runs toward +Y. Use a whole number of repeats around the circumference to align the seam.</p>
+<p>Offsets are fractions of a tile. <strong>Turn °</strong> rotates counterclockwise. For spatial projections, choose how the image moves.</p>
+<ul>
+<li><strong>World</strong> or a <strong>named frame</strong> keeps one projection across patches. Studio captures the frame when selected. Select it again to pick up later frame edits.</li>
+<li><strong>Patch local</strong> moves and rotates with each patch while keeping physical tile lengths. The first control anchors the image. U sets the X axis and V sets the XY plane. At a collapsed corner, Studio uses the next independent directions. A patch with no usable plane keeps its base finish.</li>
+<li><strong>Shared #N</strong> follows member patch N of a selected multipatch. Every use of the material shares that origin and orientation, even if the anchor is hidden or belongs to another group.</li>
+</ul>
+<p>For a pattern that moves across joins, select the multipatch, choose <strong>Planar</strong> and pick <strong>Shared #N</strong> in the frame list. Choose a member whose first controls define stable directions. Reversing, splitting or reshaping that member can change the frame. If the anchor disappears or its controls no longer define a plane, the base finish remains. Restore the member or select another frame.</p>
+<p>A shared projection prevents the pattern from restarting at each patch. <strong>Box</strong> and <strong>Triplanar</strong> can still change across a crease. Check the placement hint for possible seams. Switching to <strong>Surface UV</strong> resets the frame.</p>
+<p>Use images you have permission to share. Studio accepts opaque PNG and JPEG files up to 64 MiB and 8,192 pixels per axis. The decoded images and their smaller filtering levels share a budget based on available memory. For example, a 4,096 × 4,096 image needs about 85 MiB including filtering levels. Clearing the last link lets Studio compress the image in memory. Its ID and storage reservation stay available for Undo until the project closes. <a href="../how-to/save-project.html">Saving</a> embeds only images still linked to materials.</p>
+<h3 id="generate-a-texture-from-a-formula">Generate a texture from a formula</h3>
+<p>To control the number of repeating gradients on a named material, use a project parameter.</p>
+<ol>
+<li>In <a href="../how-to/project-parameters.html">Model → Design → Parameters</a>, create a <strong>Number</strong> named <code>Bands</code> with value <code>8</code>.</li>
+<li>Select an object with the material assigned. In <strong>View → Material → Field</strong>, enter <code>frac(Bands*u)</code> and press <strong>Enter</strong>.</li>
+<li>Change <code>Bands</code> to <code>12</code>. Every use of the material now shows twelve gradients per tile. One <strong>Undo</strong> restores the parameter and texture together.</li>
+</ol>
+<p>Renaming the parameter updates the formula. Only independent project <strong>Number</strong> parameters can drive a field. The names <code>u</code>, <code>v</code> and <code>pi</code> are reserved.</p>
+<ul>
+<li><code>u</code> runs from left to right and <code>v</code> from bottom to top across one tile. Both range from 0 to 1.</li>
+<li><code>frac(x)</code> repeats a ramp, <code>mix(a,b,t)</code> blends from a to b as t goes from 0 to 1, and <code>noise(x,y)</code> gives smooth, repeatable variation.</li>
+<li>Use up to 256 characters and return a unitless intensity from 0 (black) to 1 (the material color). For a mottled gradient try <code>mix(u,v,noise(4*u,4*v))</code>.</li>
+</ul>
+<p>Set <strong>px / side</strong> for the square tile. <strong>Tile UV</strong> accepts 1–1024 pixels and starts at 256. Studio stores the chosen size with the image and resamples when the size, formula or its inputs change. <a href="#map-a-texture">Moving or resizing the mapping</a> reuses the image. Invalid edits keep the previous texture. Clear the formula to remove the field.</p>
+<h4 id="follow-a-volume-across-its-faces">Follow a volume across its faces</h4>
+<p>In <strong>View → Material → Field</strong>, select <strong>Volume UVW</strong> and enter <code>mix(u,v,w)</code>. The gradient follows U on the bottom face and V on the top face. The four connecting faces blend between them.</p>
+<ul>
+<li>Each volume uses its own normalized U, V and W axes. Surfaces use <code>w = 0</code>. The name <code>w</code> is reserved only in <strong>Volume UVW</strong>.</li>
+<li>Use a power of two from 2 to 1024 pixels per side. Studio samples all six faces at that resolution. The field follows the patch without a projection frame, wrapping or tile controls.</li>
+<li>Coordinates restart on each volume. For one pattern across a multipatch, use <strong>Tile UV</strong> with a shared planar or other spatial projection.</li>
+<li>To return to <strong>Tile UV</strong>, remove any reference to the W coordinate first. If a tile uses a Number called <code>W</code>, rename it before switching to <strong>Volume UVW</strong>.</li>
+</ul>
+<h3 id="adjust-surface-detail">Adjust surface detail</h3>
+<p>Select a shaded surface or volume with a <a href="#share-a-material">named material</a> and choose <strong>View → Material → Detail</strong>. Changes apply to every patch and face sharing that material.</p>
+<p>Use <strong>Amount %</strong> for optical properties. These work without an image.</p>
+<ul>
+<li><strong>Specular</strong> adjusts the reflection of a nonmetal seen straight on. The range from 0% to 100% corresponds to 0% to 4% reflectance.</li>
+<li><strong>Anisotropy</strong> stretches direct highlights along the texture tangent as you increase it from zero.</li>
+<li><strong>Clearcoat</strong> adds a glossy outer layer. At zero the base finish is uncovered.</li>
+</ul>
+<p>To vary roughness across a face without importing an image, enter <code>0.2+0.6*u</code> in <a href="#generate-a-texture-from-a-formula">Field</a>. In <strong>Detail</strong>, turn off <strong>Texture color</strong>, select <strong>Roughness map</strong> and choose <strong>Luminance</strong>. At <strong>Scale</strong> 1, roughness runs from 20% to 80% across the tile. The base color stays unchanged. Select <strong>Off</strong> to return to the shared roughness value.</p>
+<p>All maps use the same <a href="#map-a-texture">image or field and placement</a>. For a packed image, you can assign <strong>Green</strong> to roughness and <strong>Blue</strong> to metallic. The numeric channels use byte values divided by 255. Fields supply linear intensities. <strong>Luminance</strong> combines red, green and blue with weights 0.2126, 0.7152 and 0.0722. Keep <strong>Texture color</strong> on only if the image should also tint the base color.</p>
+<table>
+<thead>
+<tr>
+<th>Map</th>
+<th>Effect of <strong>Scale</strong> (0 to 100, default 1)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Roughness</strong>, <strong>Metallic</strong></td>
+<td>Replace the shared value with the selected channel times the scale, capped at 1.</td>
+</tr>
+<tr>
+<td><strong>Opacity</strong></td>
+<td>Multiply the shared opacity by the scaled channel, capped at 1. This controls transparency without refraction.</td>
+</tr>
+<tr>
+<td><strong>Emission</strong></td>
+<td>Add linear radiance from a single channel or <strong>RGB</strong>. Values can exceed 1. Use <a href="#adjust-hdr-output">HDR output</a> to control highlights. Emission does not light nearby objects.</td>
+</tr>
+<tr>
+<td><strong>Height</strong></td>
+<td>Scale the apparent relief from changes in the selected channel.</td>
+</tr>
+<tr>
+<td><strong>Normal</strong></td>
+<td>Scale the slope from a tangent-space <strong>RGB</strong> image. A pixel of (128, 128, 255) is flat.</td>
+</tr>
+</tbody>
+</table>
+<p>Material maps affect shaded surface and volume faces only. They leave geometry, mesh, picking and shadow caster shapes unchanged. Height and normal maps change shading without moving the silhouette. Clearing a texture disables the maps and turns <strong>Texture color</strong> back on. Map scales, their <a href="#drive-a-finish-with-a-parameter">links</a> and optical properties are retained.</p>
+<h3 id="reflect-and-transmit-the-scene">Reflect and transmit the scene</h3>
+<p>Select a shaded surface or volume with a <a href="#share-a-material">named material</a> and choose <strong>View → Material → Detail</strong>. Leave <strong>Opacity</strong> at 100% to see the full effect. Picking still selects the original geometry.</p>
+<ul>
+<li>For a mirror, set <strong>Reflection</strong> to 100%. Place another object in front of it. Rays that miss the model see the <a href="#light-the-model-with-a-sky">sky</a> when <strong>Background</strong> or <strong>Specular</strong> is enabled. Otherwise they return black.</li>
+<li>For a window, choose <strong>Boundary → Thin sheet</strong> and set <strong>Transmission</strong> to 100%. Light passes straight through. <strong>IOR</strong> (index of refraction, 1–4, default 1.5) controls how much light reflects at the two interfaces, especially at grazing angles.</li>
+<li>For a solid, assign the material to the <strong>Whole</strong> volume. Clear different face overrides and use a separate material for any surfaces. Choose <strong>Boundary → Closed volume</strong> and increase <strong>Transmission</strong>. Light bends at entry and exit according to <strong>IOR</strong>.</li>
+<li>To tint a closed volume, set <strong>Absorption</strong> to a distance in model units and enter the percentages of linear light remaining in <strong>Tint red</strong>, <strong>Tint green</strong> and <strong>Tint blue</strong>. With <strong>Absorption</strong> at 10 and <strong>Tint red</strong> at 50%, a path of 20 units retains 25% of its red light from absorption alone. Zero distance disables absorption.</li>
+</ul>
+<p>Both <strong>Reflection</strong> and <strong>Transmission</strong> start at 0%. Studio mixes reflection first. With 20% reflection and 50% transmission, 40% of the light goes through the glass calculation, which can reflect some of it again.</p>
+<p><strong>Ray depth</strong> limits scene hits after the first visible face to 1–8 (default 2). Increase it for reflections within reflections. More hits take longer. Inside a closed volume, Studio allows up to four boundary crossings per level of ray depth to handle total internal reflection. If a ray encounters another object before it exits, reaches the internal limit, cannot find an exit or meets an ambiguous boundary, Studio warns and uses local shading. Use a thin sheet for an open surface.</p>
+<h3 id="adjust-project-lighting">Adjust project lighting</h3>
+<p>Open <strong>View → Lighting</strong> with any project open. Lighting affects shaded surfaces, volumes and filled mesh faces. No geometry selection is required.</p>
+<ol>
+<li>In <strong>Sources</strong>, choose a type and click <strong>+</strong>. Give the light a unique name. To add another type, click <strong>+</strong> first, then change the new light’s type under <strong>Source</strong>.</li>
+<li>Select <strong>Frame</strong> and choose <strong>World</strong>, a named frame or <strong>Camera</strong>. Camera coordinates start at the target, with X right, Y down and Z toward the eye.</li>
+<li>Edit <strong>Position</strong>, <strong>Direction</strong> and <strong>Intensity</strong> as available. Direction points away from the light. Press <strong>Enter</strong> or leave the field to update the view.</li>
+</ol>
+<table>
+<thead>
+<tr>
+<th>Type</th>
+<th>Intensity</th>
+<th>Geometry</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Directional</td>
+<td>Illuminance in lux (lx)</td>
+<td>Parallel rays along <strong>Direction</strong></td>
+</tr>
+<tr>
+<td>Point</td>
+<td>Luminous intensity in candela (cd)</td>
+<td>Light in all directions from <strong>Position</strong></td>
+</tr>
+<tr>
+<td>Spot</td>
+<td>Luminous intensity in candela (cd)</td>
+<td><strong>Cone</strong> angles are measured from the beam axis. Keep the inner angle at or below the outer angle and both below 90°.</td>
+</tr>
+<tr>
+<td>Rectangle</td>
+<td>Luminance in cd/m²</td>
+<td>Full width and height in <strong>Size</strong>. <strong>Up axis</strong> sets the vertical orientation.</td>
+</tr>
+<tr>
+<td>Disk</td>
+<td>Luminance in cd/m²</td>
+<td>Full diameter in <strong>Size</strong></td>
+</tr>
+</tbody>
+</table>
+<p>Distances use model units. Unitless projects treat one unit as one metre for lighting. Local sources use inverse-square falloff. Set <strong>Cutoff</strong> to limit their reach or enter zero for no limit.</p>
+<p>Set <strong>Kelvin</strong> to 1000–40000 K for a color temperature or zero to use <strong>Linear RGB</strong>. Editing an RGB value switches back to RGB. The eye button hides a source without losing its settings. The trash button removes it. <strong>Undo</strong> reverses one edit.</p>
+<p>To drive the width of a rectangle light, create a length parameter named <code>Span</code> in <a href="../how-to/project-parameters.html">Model → Parameters</a>. Under <strong>Size</strong>, enter <code>=2*Span</code> for the width. Editing <code>Span</code> now updates the light. Enter a number to replace the expression.</p>
+<h3 id="cast-shadows-from-a-project-light">Cast shadows from a project light</h3>
+<p>In <strong>View → Lighting → Sources</strong>, select a light, choose <strong>Shadows</strong> and check <strong>Enabled</strong>. Only this light is blocked. Other lights and the fill can still illuminate the shadow. Shadows are off for new lights.</p>
+<ul>
+<li>For sharp shadows, use a directional, point or spot light. For softer edges, increase <strong>Size</strong> on a rectangle or disk. Increase <strong>Samples</strong> under <strong>Shadows</strong> to smooth stepped edges. The range is 1–256. More samples take longer to draw.</li>
+<li><strong>Cast by</strong> chooses which objects block the light. <strong>Receive on</strong> chooses where shadows appear. Select surfaces, volumes, meshes or a combination. Only filled mesh faces participate. A translucent face blocks light like an opaque one. Fully transparent faces do not block light.</li>
+<li>Leave <strong>Tolerance</strong> at zero for automatic handling of surface precision. A positive offset in model units ignores very close intersections. Too large a value can separate shadows from their objects. Use an expression such as <code>=Span/100000</code> to scale the offset with the model.</li>
+</ul>
+<p>Shadows use the model’s display quads, including objects outside the view. Mesh shading samples the center of each filled cell face. Mesh lines and selection marks keep their colors. Shadows, reflections and transmission share an index of these quads. Studio reuses it when the camera moves.</p>
+<p>Studio budgets a quarter of available memory for a new index. If the operating system cannot report available memory, Studio uses 256 MiB. If the index exceeds the budget, the viewport draws without the ray effects and reports the required and budgeted sizes. Hide unused objects or reduce display detail. Reducing ray depth alone keeps the same index.</p>
+<h3 id="light-the-model-with-a-sky">Light the model with a sky</h3>
+<p>Open <strong>View → Lighting → Environment</strong>. The project starts with the environment off and zero sky radiance.</p>
+<ol>
+<li>For a procedural sky, set <strong>Horizon</strong>, <strong>Zenith</strong> and <strong>Ground</strong> in linear RGB. Values can exceed 1. For a panorama, use <strong>Map → Import HDR…</strong> to select a latitude–longitude Radiance RGBE file (<code>.hdr</code>). Each project stores one map. Switching back to <strong>Procedural</strong> keeps it available.</li>
+<li>In <strong>Contributions</strong>, check <strong>Enabled</strong> and choose any combination of <strong>Background</strong> (visible sky), <strong>Diffuse</strong> (sky illumination) and <strong>Specular</strong> (sky reflections softened by material roughness). Leave <strong>Background</strong> off to keep the workspace backdrop. To reflect nearby objects, use <a href="#reflect-and-transmit-the-scene">Reflection</a> on a material.</li>
+<li>In <strong>Gain &amp; angle</strong>, adjust brightness or rotate the sky counterclockwise about world +Z. Enter a number or a parameter expression such as <code>=2*Gain</code>. A single Undo restores the previous edit.</li>
+</ol>
+<p>Use <a href="#set-the-camera-lens">perspective</a> to see the panorama. In orthographic view, parallel rays sample a single sky direction across the background.</p>
+<p>For a procedural sun, check <strong>Sun</strong>, set <strong>Sun direction</strong> toward the sun in world coordinates before rotation, then set <strong>Sun disc</strong> diameter in degrees and radiance. Check <strong>External sun</strong> if a separate source already provides sunlight. The disc stays visible without lighting the scene twice.</p>
+<p>HDR files must use <code>FORMAT=32-bit_rle_rgbe</code> with Y then X resolution. Studio reads scanlines in batches, checks the decoded size against available memory and preserves the imported resolution. It can use a smaller working map for lighting when memory is limited. The map replaces the procedural sky and sun. Importing another map replaces the previous one. <strong>Remove HDR map</strong> deletes it from the project.</p>
+<p>Saving a project embeds the decoded HDR pixels without the source path or header metadata. A whole-project import brings in the evaluated sky and its panorama only when the destination has no environment. Copying individual objects leaves the destination lighting unchanged.</p>
+<h3 id="adjust-the-key-light">Adjust the key light</h3>
+<p><strong>View → Lighting → Key light</strong> adjusts the standard key alongside project lights.</p>
+<table>
+<thead>
+<tr>
+<th>Control</th>
+<th>Effect</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>EV</strong></td>
+<td>Exposure from −8 to 8 stops. Each additional stop doubles the light before display conversion.</td>
+</tr>
+<tr>
+<td><strong>Key ×</strong></td>
+<td>Main light intensity from 0 to 8. Zero turns off the key while keeping the fill and project lights.</td>
+</tr>
+<tr>
+<td><strong>Camera → Azimuth</strong></td>
+<td>Horizontal angle from −180° to 180°. Zero faces the viewer. Positive angles move the light to the right.</td>
+</tr>
+<tr>
+<td><strong>Camera → Elevation</strong></td>
+<td>Vertical angle from −90° to 90°. Positive angles raise the light.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Camera</strong> follows the view. Choose <strong>Point</strong> to keep the light fixed as the camera moves. Enter <strong>X</strong>, <strong>Y</strong> and <strong>Z</strong> in the working frame and <strong>Range</strong> in model units. At that distance the key light falls to half strength. <strong>Reset</strong> restores the key and output settings while keeping project lights and materials.</p>
+<h3 id="adjust-hdr-output">Adjust HDR output</h3>
+<p>In <strong>View → Lighting → Output</strong>, choose <strong>HDR sRGB</strong> for normal viewing or <strong>HDR linear</strong> to display values without the sRGB transfer curve. Both retain bright detail until the final display conversion.</p>
+<ul>
+<li>If highlights look washed out, lower <strong>EV</strong> on the <strong>Key light</strong> page. Dropping one stop halves the light before compression.</li>
+<li>To keep detail in bright regions, raise <strong>Compress</strong> from 0 (off) toward 1 (strongest).</li>
+<li>Use <strong>R ×</strong>, <strong>G ×</strong> and <strong>B ×</strong> for white balance. Each gain ranges from 0 to 8. Leave all three at 1 for neutral color.</li>
+</ul>
+<p>Switch back to <strong>CAD</strong> to disable HDR and retain the output settings. HDR uses extra memory for linear colors. Mesh lines, selection marks and labels keep their usual colors.</p>
+<h3 id="drive-a-finish-with-a-parameter">Drive a finish with a parameter</h3>
+<p>Create a value or expression under <a href="../how-to/project-parameters.html">Model → Parameters</a>. In the assigned material's <strong>Links</strong> page, choose a property, select the parameter and click <strong>Set link</strong>.</p>
+<ul>
+<li>For <strong>Tile U</strong> and <strong>Tile V</strong>, use a positive <strong>Length</strong> for model units or a positive <strong>Number</strong> for fractions and turns. See <a href="#map-a-texture">projection units</a>. Changing projection drops incompatible links.</li>
+<li>For <strong>Offset U</strong> and <strong>Offset V</strong>, use a <strong>Number</strong> in tiles. For <strong>Rotation</strong>, use an <strong>Angle</strong>.</li>
+<li>For <strong>Absorption</strong>, use a <strong>Length</strong> from 0 to 10¹² model units.</li>
+<li>For <strong>IOR</strong>, use a <strong>Number</strong> from 1 to 4.</li>
+<li>For map scales, use a <strong>Number</strong> from 0 to 100 as a multiplier. A scale of 0.5 halves the effect. A roughness or metallic map takes precedence over that property’s linked base value.</li>
+<li>All other linked properties use a <strong>Number</strong> from 0 to 100 as a percentage, including <strong>Reflection</strong>, <strong>Transmission</strong> and the three tint channels.</li>
+</ul>
+<p>Change the parameter to update every use. To edit the value directly again, choose <strong>Literal</strong> and click <strong>Set link</strong>.</p>
+<h3 id="customize-viewport-quality">Customize viewport quality</h3>
+<p>Studio uses the degree and knot spans of each patch to choose its starting grid. Straight directions with a constant displacement and equal paired weights need only two endpoints. The exact NURBS geometry stays unchanged.</p>
+<p>Open <strong>View → Sampling</strong>. Changes take effect in the viewport. The NURBS geometry, mesh connectivity and picking stay unchanged.</p>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Initial value</th>
+<th>What to adjust</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Spacing</strong></td>
+<td>5 px</td>
+<td>Increase the spacing to draw fewer samples on small or distant patches. Decrease it to retain more detail.</td>
+</tr>
+<tr>
+<td><strong>Adaptive</strong></td>
+<td>On</td>
+<td>Refine curved areas as they grow on screen, within the available display memory. Turn it off to use only the base grid.</td>
+</tr>
+<tr>
+<td><strong>Tolerance</strong></td>
+<td>0.25 px</td>
+<td>Lower the target screen error for smoother close-ups. Applies when <strong>Adaptive</strong> is on.</td>
+</tr>
+<tr>
+<td><strong>AA</strong></td>
+<td>2×</td>
+<td>Increase samples per pixel to smooth edges while modeling or inspecting meshes. Use 1× to disable antialiasing.</td>
+</tr>
+<tr>
+<td><strong>Render AA</strong></td>
+<td>4×</td>
+<td>Set antialiasing separately for <strong>Render</strong>. Both AA controls support powers of two from 1× to 64×.</td>
+</tr>
+<tr>
+<td><strong>Target</strong></td>
+<td>60 fps</td>
+<td>Set the desired frame rate for <strong>Auto FPS</strong>. Larger scenes may run below this rate.</td>
+</tr>
+</tbody>
+</table>
+<p>For complex scenes, enable <strong>View → Auto FPS</strong>. Studio adjusts detail during orbit, pan and zoom using the time to draw the scene and its overlays. It limits the response to a single slow frame and restores detail gradually as frames get faster. When movement stops, the view returns to full quality. Leave <strong>Auto FPS</strong> off for fixed quality during navigation.</p>
+<p>The Assistant uses the same controls. For example, <code>set_workspace</code> accepts <code>{"spacing_px":5,"tolerance_px":0.25,"adaptive":true,"samples_per_pixel":2,"render_samples_per_pixel":4,"target_fps":60,"auto_fps":true}</code>. Omit any settings to keep their current values.</p>
+<p>Studio remembers these preferences when launched without arguments. Command-line captures use the initial values.</p>
+<p>While a project is open, the status bar shows viewport performance just before <strong>Messages</strong>. <strong>fps</strong> measures the frame rate during consecutive redraws. A dash means there are too few frames to measure a rate. <strong>ms</strong> is the time to render the last frame. <strong>Cache</strong> measures the memory used by the viewport image, refined display grids, HDR buffer and shadow index. Compact windows keep the value in MiB and omit the Cache label. Home hides the readout.</p>
+<h3 id="customize-navigation-and-appearance">Customize navigation and appearance</h3>
+<p>Open <strong>Project → Options → Interaction</strong> or <strong>Appearance</strong>. Choose a group in the bar below the ribbon. Changes are live. <strong>Reset</strong> restores just the active group. These are local preferences and leave the project and its Undo history unchanged.</p>
+<table>
+<thead>
+<tr>
+<th>Group</th>
+<th>What to adjust</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Navigation</strong></td>
+<td>Orbit speed in degrees per pixel, zoom factor per wheel step, and the delay in milliseconds before a zoom settles. <strong>Min. resolution</strong> limits how far Auto FPS can reduce the linear resolution. Set it to 50% to allow at most a two-pixel step.</td>
+</tr>
+<tr>
+<td><strong>Snap</strong></td>
+<td>Rotation and scale increments and the distance in pixels for finding a snap target. The <strong>Snap</strong> menu also opens this group. Grid spacing stays in model units.</td>
+</tr>
+<tr>
+<td><strong>Picking</strong></td>
+<td>Vertex, edge and control-point hit radii in pixels, and the on-screen length of transform handles.</td>
+</tr>
+<tr>
+<td><strong>Geometry edges</strong> and <strong>Mesh edges</strong></td>
+<td>Set color, width and opacity independently. Use <code>auto</code> for mesh edges to keep automatic contrast.</td>
+</tr>
+<tr>
+<td><strong>Selection</strong> and <strong>Control points</strong></td>
+<td>Change the highlight color, width and opacity, the marker radius, or the colors of individual and shared points.</td>
+</tr>
+<tr>
+<td><strong>Background</strong></td>
+<td>Enter top and bottom colors as <code>#RRGGBB</code>. Use the same color twice for a solid background.</td>
+</tr>
+<tr>
+<td><strong>Grid</strong> and <strong>Grid lines</strong></td>
+<td>Change the target number of visible divisions, major-line interval, line color, width and opacity. These settings leave snap distances unchanged.</td>
+</tr>
+<tr>
+<td><strong>Axes</strong></td>
+<td>Set size in pixels, position from the left and bottom as percentages, and label visibility. Size zero hides the axes.</td>
+</tr>
+</tbody>
+</table>
+<p>For example, the Assistant can set a 5° rotation increment and a solid background in one <code>set_workspace</code> call.</p>
+<div class="codehilite"><pre><span></span><code><span class="p">{</span><span class="nt">&quot;view_options&quot;</span><span class="p">:{</span><span class="nt">&quot;rotation_step_deg&quot;</span><span class="p">:</span><span class="mi">5</span><span class="p">,</span><span class="nt">&quot;background_top&quot;</span><span class="p">:</span><span class="s2">&quot;#182330&quot;</span><span class="p">,</span><span class="nt">&quot;background_bottom&quot;</span><span class="p">:</span><span class="s2">&quot;#182330&quot;</span><span class="p">}}</span><span class="w"></span>
+</code></pre></div>
+
 <h3 id="inspect-a-multipatch">Inspect a multipatch</h3>
-<p>Select one multipatch in <strong>Scene</strong>. Use <strong>Patches</strong> on its own or combine it with <strong>Continuity</strong> or <strong>Issues</strong>. The display colors leave the saved patch colors unchanged.</p>
+<p>Select one multipatch in <strong>Scene</strong>. Use <strong>Patch colors</strong> on its own or combine it with <strong>Continuity</strong> or <strong>Issues</strong>. The display colors leave the saved patch colors unchanged.</p>
 <p>Click a legend entry to isolate that category. Click it again to restore the full overlay. Hover over a marker or outline to highlight both patches and read their boundary names, orientation and validation result in the status bar.</p>
 <table>
 <thead>
@@ -311,8 +729,13 @@
 </tr>
 </tbody>
 </table>
-<p>Click a saved join to edit its continuity and orientation in the tool bar. <strong>C</strong> selects parametric continuity and <strong>G</strong> selects geometric continuity. Enter the order and, for geometric continuity above order zero, the transition derivatives. Each accepted change is one Undo step. Press Esc to close the controls.</p>
-<p>For an unjoined pair, review the boundaries in <strong>Edit multipatch</strong> before adding the join. Ordinary exterior boundaries need no join. <a href="../explanation/multipatch.html">How interface orientation works</a></p>
+<p>Click a saved join to edit the two boundaries named below the ribbon.</p>
+<ul>
+<li>Choose <strong>Free</strong>, <strong>C · Parametric</strong> or <strong>G · Geometric</strong>. For C or G, enter the continuity order. For G above order zero, enter one transition derivative per order, separated by spaces, in <strong>Derivatives</strong> (<strong>Jet</strong> in compact windows).</li>
+<li>For edges, <strong>Reverse</strong> changes the direction of the second edge. For faces, <strong>Flip</strong> reverses the indicated axis on the second face. <strong>Swap</strong> exchanges the two axes after the flips.</li>
+</ul>
+<p>Each accepted change takes one Undo step. Press <strong>Esc</strong> to close the controls.</p>
+<p>For an unjoined pair, choose <strong>Multipatch → Edit…</strong> to review the boundaries before adding the join. Ordinary exterior boundaries need no join. <a href="../explanation/multipatch.html">How interface orientation works</a></p>
 <h2 id="workspace">Workspace</h2>
 <table>
 <thead>
@@ -335,7 +758,7 @@
 <td>Ctrl+F</td>
 </tr>
 <tr>
-<td>Toggle Parameter panels</td>
+<td>Toggle domain plots</td>
 <td>Shift+F11</td>
 </tr>
 <tr>
@@ -356,7 +779,7 @@
 </tr>
 </tbody>
 </table>
-<p>The status bar shows selection details, command guidance and feedback after edits. When opening a large project, it tracks geometry loading, mesh loading and fitting the view. Editing resumes when the project is ready.</p>
+<p>The status bar shows progress, warnings and command guidance. Click the selection to open <strong>Inspector</strong>, the unit symbol to change project units, or <strong>Review</strong> to see a pending Assistant request. <strong>Messages</strong> opens at the latest entry for the current project. Scroll up to read older entries without losing your place as new ones arrive.</p>
 <p>Choose <strong>About ForCAD Studio</strong> at the right end of the ribbon’s top row to check the running version, see the author and license, or open the GitHub repository and handbook.</p>
 <h2 id="projects-and-edits">Projects and edits</h2>
 <table>
@@ -450,6 +873,10 @@
               <li><a href="../how-to/export-mesh-vtk.html">Export a generated mesh as VTK</a></li>
               <li><a href="../how-to/export-fortran.html">Export a project as Fortran</a></li>
               <li><a href="../how-to/exchange-files.html">Project and exchange commands</a></li>
+</ul></details></li>              <li><details class="guide-group">
+                <summary>Modeling</summary>
+                <ul>
+              <li><a href="../how-to/project-parameters.html">Drive geometry with project parameters</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Selection and inspection</summary>
                 <ul>
@@ -580,6 +1007,7 @@
           <li><a href="../assistant/index.html">AI Assistant overview</a></li>
               <li><a href="../assistant/connect-agent.html">Connect an agent</a></li>
               <li><a href="../assistant/first-edit.html">Approve your first edit</a></li>
+              <li><a href="../assistant/linked-dimensions.html">Edit linked dimensions</a></li>
               <li><a href="../assistant/attach-context.html">Attach context to a message</a></li>
               <li><a href="../assistant/review-edits.html">Review a tool request</a></li>
               <li><a href="../assistant/review-assembly-joins.html">Review assembly joins before applying them</a></li>
@@ -632,11 +1060,11 @@
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.2.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../../page/index.html">All guides</a>
       <a href="../../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.2.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

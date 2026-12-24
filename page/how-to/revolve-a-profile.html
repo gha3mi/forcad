@@ -56,13 +56,13 @@
       <h1>Revolve a profile</h1>
       <p>Make a quarter-cylinder wall by revolving a vertical line about the Z axis. The line is 2 units from the axis and 3 units long.</p>
 <ol>
-<li>Choose <strong>Create → Line</strong>. Name it <strong>Upright</strong> and choose <strong>End point</strong>. Set <strong>Start</strong> to <code>(2, 0, 0)</code> and <strong>End X</strong>, <strong>End Y</strong>, <strong>End Z</strong> to <code>2</code>, <code>0</code>, <code>3</code>. Press <strong>Enter</strong>.</li>
-<li>Activate the world frame. Choose <strong>Create → Revolve</strong> and pick <strong>Upright</strong> if it is not already selected.</li>
+<li>Activate the world frame and choose <strong>Create → Line</strong>. Name it <strong>Upright</strong> and choose <strong>XYZ</strong>. Set <strong>Start</strong> to <code>(2, 0, 0)</code> and the end coordinates to <code>(2, 0, 3)</code>. Press <strong>Enter</strong>.</li>
+<li>Choose <strong>Create → Revolve</strong> and pick <strong>Upright</strong> if it is not already selected.</li>
 <li>Drag the angle dial and release, or enter <strong>90</strong> degrees and press <strong>Enter</strong>. The axis passes through the frame origin along its Z direction.</li>
 </ol>
 <p>The new surface spans a quarter turn from +X toward +Y. Its upper edge ends at <code>(0, 2, 3)</code>. The original line remains in <strong>Scene</strong>.</p>
-<p>To use an existing axis, choose <strong>Pick edge</strong> or <strong>Two points</strong> in the bar. The direction runs from the first vertex to the second. Positive angles follow the right-hand rule.</p>
-<p>For a parallel axis, choose <strong>X axis</strong>, <strong>Y axis</strong> or <strong>Z axis</strong> and enter the point it passes <strong>Through</strong>. These coordinates use the working frame. With a local frame active, <strong>Place in frame</strong> maps the original XY profile onto that frame before revolving it.</p>
+<p>To use an existing axis, use the edge or two-point icon in the bar. The direction runs from the first vertex to the second. Positive angles follow the right-hand rule.</p>
+<p>For a parallel axis, choose <strong>X axis</strong>, <strong>Y axis</strong> or <strong>Z axis</strong> and enter the point it passes <strong>Through</strong>. For a custom direction in a narrow window, switch between <strong>Axis</strong> and <strong>Point</strong> to edit both sets of coordinates. With a local frame active, <strong>Frame XY</strong> maps the original XY profile onto that frame before revolving it.</p>
 <figure class="doc-figure">
 <p><a href="../../media/revolve-quarter-wall.webp"><img alt="The selected quarter-cylinder wall with two straight vertical sides and curved upper and lower edges" src="../../media/revolve-quarter-wall.webp"></a></p>
 <figcaption>The straight sides are the initial and final positions of the line. The curved edges trace the paths of its endpoints.</figcaption>
@@ -116,6 +116,10 @@
               <li><a href="export-mesh-vtk.html">Export a generated mesh as VTK</a></li>
               <li><a href="export-fortran.html">Export a project as Fortran</a></li>
               <li><a href="exchange-files.html">Project and exchange commands</a></li>
+</ul></details></li>              <li><details class="guide-group">
+                <summary>Modeling</summary>
+                <ul>
+              <li><a href="project-parameters.html">Drive geometry with project parameters</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Selection and inspection</summary>
                 <ul>
@@ -246,6 +250,7 @@
           <li><a href="../assistant/index.html">AI Assistant overview</a></li>
               <li><a href="../assistant/connect-agent.html">Connect an agent</a></li>
               <li><a href="../assistant/first-edit.html">Approve your first edit</a></li>
+              <li><a href="../assistant/linked-dimensions.html">Edit linked dimensions</a></li>
               <li><a href="../assistant/attach-context.html">Attach context to a message</a></li>
               <li><a href="../assistant/review-edits.html">Review a tool request</a></li>
               <li><a href="../assistant/review-assembly-joins.html">Review assembly joins before applying them</a></li>
@@ -298,11 +303,11 @@
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.2.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../../page/index.html">All guides</a>
       <a href="../../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.2.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

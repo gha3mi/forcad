@@ -75,7 +75,7 @@ u_{\mathrm{exact}}(x,y) &= \frac{\sin(2\pi x)\sin(2\pi y)}{8\pi^2}.
 <p><a href="../../media/iga-poisson-field.webp"><img alt="Computed scalar field on the unit square. Positive peaks lie in the lower-left and upper-right quadrants, with negative peaks in the other two." src="../../media/iga-poisson-field.webp"></a></p>
 <figcaption>The field evaluated on a 50 × 50 grid from the example’s VTK output. The color scale is in thousandths. The analysis uses an 8 × 8 grid of knot spans.</figcaption>
 </figure>
-<p>The companion file <code>examples/output/vtk/poisson_iga_solver_2d.vtk</code> stores solution coefficients on the control net. To see how the program turns those coefficients into the pictured field, find the call to <code>basis</code> and the multiplication by the coefficient vector in the <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/examples/core/poisson_iga_solver_2d.f90">example source</a>.</p>
+<p>The companion file <code>examples/output/vtk/poisson_iga_solver_2d.vtk</code> stores solution coefficients on the control net. To see how the program turns those coefficients into the pictured field, find the call to <code>basis</code> and the multiplication by the coefficient vector in the <a href="https://github.com/gha3mi/forcad/blob/v1.2.0/examples/core/poisson_iga_solver_2d.f90">example source</a>.</p>
     </div>
   </article>
   <nav class="guide-nav" id="guide-contents" aria-label="Guide contents" tabindex="-1">
@@ -123,6 +123,10 @@ u_{\mathrm{exact}}(x,y) &= \frac{\sin(2\pi x)\sin(2\pi y)}{8\pi^2}.
               <li><a href="../how-to/export-mesh-vtk.html">Export a generated mesh as VTK</a></li>
               <li><a href="../how-to/export-fortran.html">Export a project as Fortran</a></li>
               <li><a href="../how-to/exchange-files.html">Project and exchange commands</a></li>
+</ul></details></li>              <li><details class="guide-group">
+                <summary>Modeling</summary>
+                <ul>
+              <li><a href="../how-to/project-parameters.html">Drive geometry with project parameters</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Selection and inspection</summary>
                 <ul>
@@ -253,6 +257,7 @@ u_{\mathrm{exact}}(x,y) &= \frac{\sin(2\pi x)\sin(2\pi y)}{8\pi^2}.
           <li><a href="../assistant/index.html">AI Assistant overview</a></li>
               <li><a href="../assistant/connect-agent.html">Connect an agent</a></li>
               <li><a href="../assistant/first-edit.html">Approve your first edit</a></li>
+              <li><a href="../assistant/linked-dimensions.html">Edit linked dimensions</a></li>
               <li><a href="../assistant/attach-context.html">Attach context to a message</a></li>
               <li><a href="../assistant/review-edits.html">Review a tool request</a></li>
               <li><a href="../assistant/review-assembly-joins.html">Review assembly joins before applying them</a></li>
@@ -305,11 +310,11 @@ u_{\mathrm{exact}}(x,y) &= \frac{\sin(2\pi x)\sin(2\pi y)}{8\pi^2}.
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.2.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../../page/index.html">All guides</a>
       <a href="../../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.2.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

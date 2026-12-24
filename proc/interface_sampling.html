@@ -60,7 +60,7 @@
 
             <li class="list-inline-item" id="statements"><i class="fa fa-list-ol"></i>
               <a data-bs-toggle="tooltip" data-bs-placement="bottom" data-bs-html="true"
-                 title=" 0.5% of total for procedures.">40 statements</a>
+                 title=" 0.5% of total for procedures.">61 statements</a>
             </li>
 
         </ul>
@@ -116,11 +116,12 @@
     </div>
     
     <div class="col-md-9" id='text'>
-    <h2>public pure subroutine interface_sampling(ndim, npatch, connections, nconnection, res, synchronize, resolution, err)  
+    <h2>public pure subroutine interface_sampling(ndim, npatch, connections, nconnection, res, synchronize, resolution, err, conflicts, different)  
 </h2>
     
 
-    <p>Connected tangential axes share the largest requested sampling count.</p>
+    <p>Connected tangential axes share the largest requested count. Report
+direct conflicts in input order, before transitive synchronization.</p>
 
 
     <h3>Arguments</h3>
@@ -136,7 +137,7 @@
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-ndim~22"></span>
+              <span class="anchor" id="variable-ndim~16"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -151,7 +152,7 @@
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-npatch~8"></span>
+              <span class="anchor" id="variable-npatch~10"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -166,7 +167,7 @@
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-connections~5"></span>
+              <span class="anchor" id="variable-connections~6"></span>
               type(<a href='../type/multipatch_connection.html'>multipatch_connection</a>),
             </td>
 <td>intent(in),</td>
@@ -181,7 +182,7 @@
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-nconnection~4"></span>
+              <span class="anchor" id="variable-nconnection~5"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -196,7 +197,7 @@
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-res~25"></span>
+              <span class="anchor" id="variable-res~27"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -226,7 +227,7 @@
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-resolution~5"></span>
+              <span class="anchor" id="variable-resolution~2"></span>
               integer,
             </td>
 <td>intent(out),</td>
@@ -241,7 +242,7 @@
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-err~73"></span>
+              <span class="anchor" id="variable-err~104"></span>
               type(debug),
             </td>
 <td>intent(inout)</td>
@@ -250,6 +251,36 @@
             </td>
             <td>::</td>
             <td><strong>err</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-conflicts~4"></span>
+              type(<a href='../type/mesh_axis_conflict.html'>mesh_axis_conflict</a>),
+            </td>
+<td>intent(out),</td>
+              <td>optional,</td>            <td>
+              allocatable
+            </td>
+            <td>::</td>
+            <td><strong>conflicts</strong>(:)</td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-different~2"></span>
+              logical,
+            </td>
+<td>intent(out),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>different</strong></td>
             <td>
                 
             </td>
@@ -277,11 +308,11 @@
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.2.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../page/index.html">All guides</a>
       <a href="../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.2.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

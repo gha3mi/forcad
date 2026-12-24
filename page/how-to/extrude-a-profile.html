@@ -56,7 +56,7 @@
       <h1>Extrude a profile</h1>
       <p>Extrude a curve to make a surface, or extrude a surface to make a volume. The displacement gives both the direction and distance from the original profile.</p>
 <ol>
-<li>Choose <strong>Create → Extrude</strong>. Pick a curve or surface in the viewport, or select it with <strong>Choose by name</strong>.</li>
+<li>Choose <strong>Create → Extrude</strong>. Pick a curve or surface in the viewport, or choose its name from <strong>Pick profile</strong>.</li>
 <li>Drag the distance handle and release, or enter a signed distance and press <strong>Enter</strong>. For a rectangle in the XY plane, a distance of <strong>0.5</strong> along +Z gives a block half a unit high.</li>
 <li>Find the new surface or volume in <strong>Scene</strong>. The original profile remains available. One <strong>Undo</strong> removes the extrusion.</li>
 </ol>
@@ -64,7 +64,7 @@
   <a href="../../media/extrude-profile.webp"><img src="../../media/extrude-profile.webp" width="1156" height="40" alt="The Extrude bar with a signed distance of 0.5 mm along the automatic normal."></a>
 </figure>
 
-<p>Choose <strong>Auto normal</strong> for a planar face, or choose an axis in the working frame. <strong>Custom</strong> accepts a direction vector. The signed distance sets the extrusion length. With a local frame active, <strong>Place in frame</strong> treats the source XY coordinates as coordinates on the working plane.</p>
+<p>Choose <strong>Auto normal</strong> for a planar face, or choose an axis in the working frame. <strong>Custom</strong> accepts a direction vector. The signed distance sets the extrusion length. With a local frame active, <strong>Frame XY</strong> treats the source XY coordinates as coordinates on the working plane.</p>
 <p>To extend a multipatch, select an exterior volume face, choose the <strong>Extend</strong> entry for its assembly and enter an outward displacement. One Undo removes both the volume and the join.</p>
 <p><strong>Fortran equivalent.</strong> <a href="../fortran/extrude-a-surface.html">Extrude the same surface with the public API</a> and check the resulting volume.</p>
     </div>
@@ -114,6 +114,10 @@
               <li><a href="export-mesh-vtk.html">Export a generated mesh as VTK</a></li>
               <li><a href="export-fortran.html">Export a project as Fortran</a></li>
               <li><a href="exchange-files.html">Project and exchange commands</a></li>
+</ul></details></li>              <li><details class="guide-group">
+                <summary>Modeling</summary>
+                <ul>
+              <li><a href="project-parameters.html">Drive geometry with project parameters</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Selection and inspection</summary>
                 <ul>
@@ -244,6 +248,7 @@
           <li><a href="../assistant/index.html">AI Assistant overview</a></li>
               <li><a href="../assistant/connect-agent.html">Connect an agent</a></li>
               <li><a href="../assistant/first-edit.html">Approve your first edit</a></li>
+              <li><a href="../assistant/linked-dimensions.html">Edit linked dimensions</a></li>
               <li><a href="../assistant/attach-context.html">Attach context to a message</a></li>
               <li><a href="../assistant/review-edits.html">Review a tool request</a></li>
               <li><a href="../assistant/review-assembly-joins.html">Review assembly joins before applying them</a></li>
@@ -296,11 +301,11 @@
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.2.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../../page/index.html">All guides</a>
       <a href="../../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.2.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

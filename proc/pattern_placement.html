@@ -60,7 +60,7 @@
 
             <li class="list-inline-item" id="statements"><i class="fa fa-list-ol"></i>
               <a data-bs-toggle="tooltip" data-bs-placement="bottom" data-bs-html="true"
-                 title=" 1.0% of total for procedures.">73 statements</a>
+                 title=" 0.2% of total for procedures.">24 statements</a>
             </li>
 
         </ul>
@@ -116,11 +116,12 @@
     </div>
     
     <div class="col-md-9" id='text'>
-    <h2>public pure subroutine pattern_placement(pattern, i, linear, offset, pivot, error, step_angle)  
+    <h2>public pure subroutine pattern_placement(pattern, i, linear, offset, pivot, error, step_angle, diagnostic, prepared)  
 </h2>
     
 
-    <p>Return the exact affine placement of additional copy i relative to the original.</p>
+    <p>Return the affine placement of additional copy i relative to the original.
+Request prepared to reuse the transform on multiple members at that position.</p>
 
 
     <h3>Arguments</h3>
@@ -136,7 +137,7 @@
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-pattern"></span>
+              <span class="anchor" id="variable-pattern~6"></span>
               type(<a href='../type/geometry_pattern.html'>geometry_pattern</a>),
             </td>
 <td>intent(in)</td>
@@ -151,7 +152,7 @@
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-i~173"></span>
+              <span class="anchor" id="variable-i~89"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -166,7 +167,7 @@
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-linear~15"></span>
+              <span class="anchor" id="variable-linear~13"></span>
               real(kind=rk),
             </td>
 <td>intent(out)</td>
@@ -181,7 +182,7 @@
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-offset~25"></span>
+              <span class="anchor" id="variable-offset~7"></span>
               real(kind=rk),
             </td>
 <td>intent(out)</td>
@@ -196,7 +197,7 @@
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-pivot~6"></span>
+              <span class="anchor" id="variable-pivot"></span>
               real(kind=rk),
             </td>
 <td>intent(out)</td>
@@ -211,7 +212,7 @@
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-error~14"></span>
+              <span class="anchor" id="variable-error~21"></span>
               character(len=:),
             </td>
 <td>intent(out),</td>
@@ -239,6 +240,36 @@
                 
             </td>
         </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-diagnostic~19"></span>
+              type(debug),
+            </td>
+<td>intent(out),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>diagnostic</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-prepared~2"></span>
+              type(<a href='../type/pattern_transform.html'>pattern_transform</a>),
+            </td>
+<td>intent(out),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>prepared</strong></td>
+            <td>
+                
+            </td>
+        </tr>
     </tbody>
   </table>
 
@@ -262,11 +293,11 @@
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.2.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../page/index.html">All guides</a>
       <a href="../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.2.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

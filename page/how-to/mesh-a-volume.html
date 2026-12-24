@@ -90,11 +90,19 @@
 </tr>
 </tbody>
 </table>
+<h2 id="drive-sizing-with-parameters">Drive sizing with parameters</h2>
+<p>Under <strong>Model → Parameters</strong>, define a Number such as <code>Cuts = 4</code> or a Length such as <code>Width = 20 mm</code>.</p>
+<ul>
+<li>In <strong>Cells</strong>, switch on <strong>ƒx</strong>. Enter <code>2*Cuts</code> for U, <code>Cuts</code> for V and <code>2</code> for W. This gives 64 hexes. Counts must evaluate to positive whole numbers.</li>
+<li>In <strong>Size</strong>, enter <code>=Width/10</code> to target 2 mm. Studio estimates counts from the geometry.</li>
+</ul>
+<p>Changing a referenced parameter marks the mesh for regeneration. Use <strong>Update stale</strong> in manual mode. Switching off <strong>ƒx</strong> or replacing a size expression with a number returns to fixed sizing.</p>
+<h2 id="example">Example</h2>
 <p>The screenshots show the box. Start with <strong>Create → Box</strong> to try the same counts.</p>
 <figure class="doc-figure">
     <a href="../../media/volume-mesh-counts.webp">
       <picture>
-        <source media="(max-width: 32rem)" srcset="../../media/volume-mesh-counts-detail.webp" width="318" height="40">
+        <source media="(max-width: 32rem)" srcset="../../media/volume-mesh-counts-detail.webp" width="348" height="40">
         <img src="../../media/volume-mesh-counts.webp" width="1156" height="40" alt="The U, V and W cell counts are set to 4, 3 and 2.">
       </picture>
     </a>
@@ -106,6 +114,31 @@
     <figcaption>The top surface has 12 quadrilateral faces. Two layers fill the volume.</figcaption>
 </figure>
 
+<h2 id="update-meshes-after-geometry-edits">Update meshes after geometry edits</h2>
+<p>When a source changes, <strong>Scene → Meshes</strong> marks its mesh <strong>Needs update</strong>. Studio hides the old cells and excludes them from picking. Choose a policy under <strong>Mesh → Updates</strong>.</p>
+<table>
+<thead>
+<tr>
+<th>Mode</th>
+<th>When the mesh rebuilds</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Manual</strong> (default)</td>
+<td>Choose <strong>Update stale</strong> to rebuild all outdated meshes in one Undo step.</td>
+</tr>
+<tr>
+<td><strong>Automatic</strong></td>
+<td>After a geometry edit ends and the mouse is released.</td>
+</tr>
+<tr>
+<td><strong>Deferred</strong></td>
+<td>After half a second without another edit. Useful when changing several dimensions.</td>
+</tr>
+</tbody>
+</table>
+<p>Automatic and deferred updates share the geometry edit’s Undo step. Rebuilding keeps fixed cell counts or recalculates them from the saved target size. If a mesh still needs an update, check its source and choose <strong>Remesh</strong> to adjust the sizing.</p>
 <p><a href="export-mesh-vtk.html">Export these nodes and cells as VTK</a>. To export a fresh sampling of the geometry instead, use <a href="export-geometry-vtk.html">Export sampled geometry as VTK</a>.</p>
 <p><strong>Fortran equivalent.</strong> <a href="../fortran/sample-volume-mesh.html">Sample a volume into hexahedra</a> uses <script type="math/tex">5\times4\times3</script> sample points for the same cell counts.</p>
     </div>
@@ -155,6 +188,10 @@
               <li><a href="export-mesh-vtk.html">Export a generated mesh as VTK</a></li>
               <li><a href="export-fortran.html">Export a project as Fortran</a></li>
               <li><a href="exchange-files.html">Project and exchange commands</a></li>
+</ul></details></li>              <li><details class="guide-group">
+                <summary>Modeling</summary>
+                <ul>
+              <li><a href="project-parameters.html">Drive geometry with project parameters</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Selection and inspection</summary>
                 <ul>
@@ -285,6 +322,7 @@
           <li><a href="../assistant/index.html">AI Assistant overview</a></li>
               <li><a href="../assistant/connect-agent.html">Connect an agent</a></li>
               <li><a href="../assistant/first-edit.html">Approve your first edit</a></li>
+              <li><a href="../assistant/linked-dimensions.html">Edit linked dimensions</a></li>
               <li><a href="../assistant/attach-context.html">Attach context to a message</a></li>
               <li><a href="../assistant/review-edits.html">Review a tool request</a></li>
               <li><a href="../assistant/review-assembly-joins.html">Review assembly joins before applying them</a></li>
@@ -337,11 +375,11 @@
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.2.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../../page/index.html">All guides</a>
       <a href="../../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.2.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

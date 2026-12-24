@@ -56,17 +56,17 @@
       <h1>Join two volume patches</h1>
       <p>Create one volume assembly from two patches that share a face. To reproduce the example, <a href="extrude-a-profile.html">extrude a block</a> and <a href="split-a-patch.html">split it</a> halfway along U. Its lower and upper pieces share a face with aligned V and W directions.</p>
 <ol>
-<li>Choose <strong>Multipatch → New multipatch</strong>. Set <strong>Patch type</strong> to <strong>Volume</strong>, name the assembly and check both volumes under <strong>Members</strong>.</li>
+<li>Choose <strong>Multipatch → New…</strong>. Set <strong>Patch type</strong> to <strong>Volume</strong>, name the assembly and check both volumes under <strong>Members</strong>.</li>
 <li>Under <strong>Interfaces</strong>, choose <strong>Add</strong>. Select the lower piece as <strong>Patch A</strong> and its <strong>U max</strong> boundary. Select the upper piece as <strong>Patch B</strong> and its <strong>U min</strong> boundary.</li>
-<li>For this split, keep <strong>Parametric</strong> continuity at <strong>Order 0</strong> and leave the orientation boxes clear. Choose <strong>Check this interface</strong>, then <strong>Add to draft</strong>.</li>
-<li>Choose <strong>Check interfaces</strong>. When the row reads <strong>Passed</strong>, choose <strong>Create multipatch</strong>. Select the new entry under <strong>Scene → Multipatches</strong> to see the member and interface counts.</li>
+<li>For this split, keep <strong>Parametric</strong> continuity at <strong>Order 0</strong> and leave the orientation boxes clear. Choose <strong>Check interface</strong>, then <strong>Add interface</strong>.</li>
+<li>Choose <strong>Check interfaces</strong>. When the row reads <strong>Passed</strong>, choose <strong>Create</strong>. Select the new entry under <strong>Scene → Multipatches</strong> to see the member and interface counts.</li>
 </ol>
 <figure class="doc-figure">
-<p><a href="../../media/volume-interface.webp"><img alt="New multipatch dialog with two volume members selected and one C0 interface marked Passed between U max and U min" src="../../media/volume-interface.webp"></a></p>
-<figcaption>The selected row identifies the two faces. The detail below the table confirms their orientation and continuity.</figcaption>
+<p><a href="../../media/volume-interface.webp"><img alt="Edit multipatch window with two volume members selected and one C0 interface marked Passed between U max and U min" src="../../media/volume-interface.webp"></a></p>
+<figcaption>Reopen the assembly with <strong>Multipatch → Edit</strong> to inspect the two faces. The detail below the table confirms their orientation and continuity.</figcaption>
 </figure>
 <p>If the check fails, select the interface and choose <strong>Edit</strong>. Verify the two boundary labels and the orientation of their tangential directions before checking again. <a href="../explanation/multipatch.html">How interface orientation works</a></p>
-<p>To inspect the shared face in the viewport, turn on <strong>Multipatch → Patches</strong> and <strong>Continuity</strong>. A blue outline marks the C0 join. Hover over it to identify both faces, or click it to <a href="../reference/studio.html#inspect-a-multipatch">edit the join</a>.</p>
+<p>To inspect the shared face in the viewport, turn on <strong>Multipatch → Patch colors</strong> and <strong>Continuity</strong>. A blue outline marks the C0 join. Hover over it to identify both faces, or click it to <a href="../reference/studio.html#inspect-a-multipatch">edit the join</a>.</p>
 <p><strong>Fortran equivalent.</strong> <a href="../fortran/join-volume-patches.html">Register and verify the two volume patches in Fortran</a>. To generate a conforming mesh in Studio, <a href="mesh-a-multipatch.html">mesh the assembly</a>.</p>
     </div>
   </article>
@@ -115,6 +115,10 @@
               <li><a href="export-mesh-vtk.html">Export a generated mesh as VTK</a></li>
               <li><a href="export-fortran.html">Export a project as Fortran</a></li>
               <li><a href="exchange-files.html">Project and exchange commands</a></li>
+</ul></details></li>              <li><details class="guide-group">
+                <summary>Modeling</summary>
+                <ul>
+              <li><a href="project-parameters.html">Drive geometry with project parameters</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Selection and inspection</summary>
                 <ul>
@@ -245,6 +249,7 @@
           <li><a href="../assistant/index.html">AI Assistant overview</a></li>
               <li><a href="../assistant/connect-agent.html">Connect an agent</a></li>
               <li><a href="../assistant/first-edit.html">Approve your first edit</a></li>
+              <li><a href="../assistant/linked-dimensions.html">Edit linked dimensions</a></li>
               <li><a href="../assistant/attach-context.html">Attach context to a message</a></li>
               <li><a href="../assistant/review-edits.html">Review a tool request</a></li>
               <li><a href="../assistant/review-assembly-joins.html">Review assembly joins before applying them</a></li>
@@ -297,11 +302,11 @@
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.2.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../../page/index.html">All guides</a>
       <a href="../../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.2.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

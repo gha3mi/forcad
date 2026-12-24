@@ -66,7 +66,45 @@
 <li><a href="#grids-and-numerical-utilities">Grids and numerical utilities</a></li>
 <li><a href="#patch-data-and-evaluation">Patch data and evaluation</a></li>
 <li><a href="#point-queries-fitting-and-analysis">Point queries, fitting, and analysis</a></li>
-<li><a href="#diagnostics">Diagnostics</a></li>
+<li><a href="#project-a-point-and-recover-its-position">Project a point and recover its position</a></li>
+<li><a href="#texture-a-quad-grid">Texture a quad grid</a><ul>
+<li><a href="#use-a-texture-as-material-data">Use a texture as material data</a></li>
+</ul>
+</li>
+<li><a href="#generate-a-texture">Generate a texture</a><ul>
+<li><a href="#use-a-field-on-six-volume-faces">Use a field on six volume faces</a></li>
+</ul>
+</li>
+<li><a href="#position-the-key-light">Position the key light</a></li>
+<li><a href="#illuminate-a-surface-with-multiple-lights">Illuminate a surface with multiple lights</a><ul>
+<li><a href="#cast-shadows-from-native-quads">Cast shadows from native quads</a></li>
+<li><a href="#reflect-another-surface">Reflect another surface</a></li>
+<li><a href="#trace-a-still-image">Trace a still image</a></li>
+</ul>
+</li>
+<li><a href="#sample-the-environment">Sample the environment</a></li>
+<li><a href="#redisplay-a-bright-surface">Redisplay a bright surface</a></li>
+<li><a href="#diagnostics">Diagnostics</a><ul>
+<li><a href="#updating-code-that-used-earlier-diagnostics">Updating code that used earlier diagnostics</a></li>
+<li><a href="#constructor-dimensions">Constructor dimensions</a></li>
+<li><a href="#evaluation-and-sections">Evaluation and sections</a></li>
+<li><a href="#profile-construction">Profile construction</a></li>
+<li><a href="#corners-and-boundary-fills">Corners and boundary fills</a></li>
+<li><a href="#mirror-and-patterns">Mirror and patterns</a></li>
+<li><a href="#affine-transforms">Affine transforms</a></li>
+<li><a href="#free-form-deformation">Free-form deformation</a></li>
+<li><a href="#control-edits">Control edits</a></li>
+<li><a href="#knot-values-and-parameter-intervals">Knot values and parameter intervals</a></li>
+<li><a href="#degree-changes-and-refinement">Degree changes and refinement</a></li>
+<li><a href="#multipatch-interfaces">Multipatch interfaces</a></li>
+<li><a href="#mesh-sizing">Mesh sizing</a></li>
+<li><a href="#projection-fitting-and-integration">Projection, fitting and integration</a></li>
+<li><a href="#volume-orientation">Volume orientation</a></li>
+<li><a href="#face-extension">Face extension</a></li>
+<li><a href="#parametric-models">Parametric models</a></li>
+<li><a href="#file-export">File export</a></li>
+</ul>
+</li>
 </ul>
 </div>
 <h2 id="geometry-and-construction">Geometry and construction</h2>
@@ -240,7 +278,7 @@ i=i_u+n_u(i_v-1)+n_u n_v(i_w-1).
 </p>
 <p>For a surface, omit the last term. For example, the volume control <script type="math/tex">(2,2,2)</script> is row 8 when each direction has two controls. <a href="../fortran/move-volume-control.html">Move this control in Fortran</a>.</p>
 <p>A polynomial patch can store its unit weights implicitly. For a valid patch with no stored weights, <code>get_Wc()</code> returns an empty array. Studio shows their effective value of one in the control editor.</p>
-<p>Use <code>cmp_Xg</code> to evaluate positions at specified parameters. Use <code>create</code> to retain a sampled grid for <code>export_Xg</code>. After <code>modify_Xc</code> or <code>modify_Wc</code>, call <code>create()</code> to refresh the positions on a previously sampled grid.</p>
+<p>Use <code>cmp_Xg</code> to evaluate positions at specified parameters. Use <code>create</code> to retain a sampled grid for <code>export_Xg</code>. Both <code>modify_Xc</code> and <code>modify_Wc</code> accept the optional logical output <code>changed=</code> for a single value or a complete array. Call <code>create()</code> to refresh an existing grid only when <code>changed</code> is true. Rejected and identical edits keep the previous samples. Check <code>patch%err%has_error()</code> to distinguish a rejection from an unchanged value.</p>
 <p>See <a href="../fortran/evaluate-a-surface.html">Evaluate a surface point and its tangents</a> for physical derivatives and <a href="../fortran/evaluate-rational-basis.html">Evaluate the rational basis</a> for the contribution of each control point.</p>
 <h2 id="point-queries-fitting-and-analysis">Point queries, fitting, and analysis</h2>
 <table>
@@ -284,8 +322,1467 @@ i=i_u+n_u(i_v-1)+n_u n_v(i_w-1).
 </tr>
 </tbody>
 </table>
+<h2 id="project-a-point-and-recover-its-position">Project a point and recover its position</h2>
+<p>This example uses an 800 × 600 viewport, a 36 mm sensor and a 50 mm lens. The printed distance should be close to zero.</p>
+<div class="codehilite"><pre><span></span><code><span class="k">program </span><span class="n">camera_point</span><span class="w"></span>
+<span class="w">    </span><span class="k">use </span><span class="n">iso_fortran_env</span><span class="p">,</span><span class="w"> </span><span class="k">only</span><span class="p">:</span><span class="w"> </span><span class="n">dp</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">real64</span><span class="w"></span>
+<span class="w">    </span><span class="k">use </span><span class="n">forcad_camera</span><span class="p">,</span><span class="w"> </span><span class="k">only</span><span class="p">:</span><span class="w"> </span><span class="n">viewport_camera</span><span class="p">,</span><span class="w"> </span><span class="n">camera_pose</span><span class="p">,</span><span class="w"> </span><span class="n">configure_perspective</span><span class="p">,</span><span class="w"> </span><span class="p">&amp;</span><span class="w"></span>
+<span class="w">        </span><span class="n">project_vertex</span><span class="p">,</span><span class="w"> </span><span class="n">camera_visible</span><span class="p">,</span><span class="w"> </span><span class="n">camera_ray</span><span class="w"></span>
+<span class="w">    </span><span class="k">implicit none</span>
+
+<span class="k">    type</span><span class="p">(</span><span class="n">viewport_camera</span><span class="p">)</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">cam</span><span class="w"></span>
+<span class="w">    </span><span class="kt">real</span><span class="p">(</span><span class="n">dp</span><span class="p">)</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">distance</span><span class="p">,</span><span class="w"> </span><span class="n">p</span><span class="p">(</span><span class="mi">3</span><span class="p">),</span><span class="w"> </span><span class="n">screen</span><span class="p">(</span><span class="mi">3</span><span class="p">),</span><span class="w"> </span><span class="n">origin</span><span class="p">(</span><span class="mi">3</span><span class="p">),</span><span class="w"> </span><span class="n">ray</span><span class="p">(</span><span class="mi">3</span><span class="p">)</span><span class="w"></span>
+<span class="w">    </span><span class="kt">logical</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">ok</span><span class="w"></span>
+
+<span class="w">    </span><span class="n">cam</span><span class="p">%</span><span class="n">center</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">]</span><span class="w"></span>
+<span class="w">    </span><span class="n">cam</span><span class="p">%</span><span class="n">screen</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="mi">400</span><span class="p">,</span><span class="w"> </span><span class="mi">300</span><span class="p">]</span><span class="w"></span>
+<span class="w">    </span><span class="k">call </span><span class="n">camera_pose</span><span class="p">([</span><span class="mi">3</span><span class="p">,</span><span class="mi">4</span><span class="p">,</span><span class="mi">12</span><span class="p">]</span><span class="o">*</span><span class="mf">1.0_dp</span><span class="p">,</span><span class="w"> </span><span class="n">cam</span><span class="p">%</span><span class="n">center</span><span class="p">,</span><span class="w"> </span><span class="p">[</span><span class="mi">0</span><span class="p">,</span><span class="mi">0</span><span class="p">,</span><span class="mi">1</span><span class="p">]</span><span class="o">*</span><span class="mf">1.0_dp</span><span class="p">,</span><span class="w"> </span><span class="n">cam</span><span class="p">%</span><span class="n">basis</span><span class="p">,</span><span class="w"> </span><span class="n">distance</span><span class="p">,</span><span class="w"> </span><span class="n">ok</span><span class="p">)</span><span class="w"></span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(.</span><span class="nb">not</span><span class="p">.</span><span class="w"> </span><span class="n">ok</span><span class="p">)</span><span class="w"> </span><span class="k">error stop</span><span class="w"> </span><span class="s2">&quot;Invalid camera pose&quot;</span><span class="w"></span>
+<span class="w">    </span><span class="k">call </span><span class="n">configure_perspective</span><span class="p">(</span><span class="n">cam</span><span class="p">,</span><span class="w"> </span><span class="n">distance</span><span class="p">,</span><span class="w"> </span><span class="mi">80</span><span class="mf">0.0_dp</span><span class="p">,</span><span class="w"> </span><span class="mi">3</span><span class="mf">6.0_dp</span><span class="p">,</span><span class="w"> </span><span class="mi">5</span><span class="mf">0.0_dp</span><span class="p">,</span><span class="w"> </span><span class="n">ok</span><span class="p">)</span><span class="w"></span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(.</span><span class="nb">not</span><span class="p">.</span><span class="w"> </span><span class="n">ok</span><span class="p">)</span><span class="w"> </span><span class="k">error stop</span><span class="w"> </span><span class="s2">&quot;Invalid lens&quot;</span><span class="w"></span>
+
+<span class="w">    </span><span class="n">p</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="mi">2</span><span class="p">]</span><span class="w"></span>
+<span class="w">    </span><span class="n">screen</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">project_vertex</span><span class="p">(</span><span class="n">cam</span><span class="p">,</span><span class="w"> </span><span class="n">p</span><span class="p">)</span><span class="w"></span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(.</span><span class="nb">not</span><span class="p">.</span><span class="w"> </span><span class="n">camera_visible</span><span class="p">(</span><span class="n">cam</span><span class="p">,</span><span class="w"> </span><span class="n">screen</span><span class="p">(</span><span class="mi">3</span><span class="p">)))</span><span class="w"> </span><span class="k">error stop</span><span class="w"> </span><span class="s2">&quot;Behind the near plane&quot;</span><span class="w"></span>
+<span class="w">    </span><span class="k">call </span><span class="n">camera_ray</span><span class="p">(</span><span class="n">cam</span><span class="p">,</span><span class="w"> </span><span class="n">screen</span><span class="p">(:</span><span class="mi">2</span><span class="p">),</span><span class="w"> </span><span class="n">origin</span><span class="p">,</span><span class="w"> </span><span class="n">ray</span><span class="p">)</span><span class="w"></span>
+<span class="w">    </span><span class="k">print</span><span class="w"> </span><span class="o">*</span><span class="p">,</span><span class="w"> </span><span class="nb">norm2</span><span class="p">(</span><span class="n">origin</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">screen</span><span class="p">(</span><span class="mi">3</span><span class="p">)</span><span class="o">*</span><span class="n">ray</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="n">p</span><span class="p">)</span><span class="w"></span>
+<span class="k">end program</span><span class="w"></span>
+</code></pre></div>
+
+<p>Screen Y increases downward. Depth is measured from the target plane toward the eye in model units. The ray starts on that plane and advances by one depth unit per step. For orthographic projection, set <code>cam%scale</code> in pixels per model unit and omit <code>configure_perspective</code>.</p>
+<h2 id="texture-a-quad-grid">Texture a quad grid</h2>
+<p><code>forcad_raster</code> takes decoded RGB pixels in <code>(column, row)</code> order, starting at the top left. Each integer holds <code>0x00RRGGBB</code>. Prepare each image once and pass its one-based index to <code>bind_texture</code>. Several grids can share the same image array.</p>
+<p>This example maps a two-by-two image to a single quad with white vertex colors. The first grid axis varies fastest. UV starts at the lower left, so the second sample on raster row two reads blue.</p>
+<div class="codehilite"><pre><span></span><code><span class="k">program </span><span class="n">textured_quad</span><span class="w"></span>
+<span class="w">    </span><span class="k">use </span><span class="n">iso_fortran_env</span><span class="p">,</span><span class="w"> </span><span class="k">only</span><span class="p">:</span><span class="w"> </span><span class="n">int32</span><span class="p">,</span><span class="w"> </span><span class="n">real64</span><span class="w"></span>
+<span class="w">    </span><span class="k">use </span><span class="n">forcad_raster</span><span class="p">,</span><span class="w"> </span><span class="k">only</span><span class="p">:</span><span class="w"> </span><span class="n">face_raster</span><span class="p">,</span><span class="w"> </span><span class="n">raster_texture</span><span class="p">,</span><span class="w"> </span><span class="n">raster_mapping</span><span class="p">,</span><span class="w"> </span><span class="p">&amp;</span><span class="w"></span>
+<span class="w">        </span><span class="n">texture_binding</span><span class="p">,</span><span class="w"> </span><span class="n">bind_texture</span><span class="p">,</span><span class="w"> </span><span class="n">render_grid</span><span class="w"></span>
+<span class="w">    </span><span class="k">implicit none</span>
+<span class="k">    type</span><span class="p">(</span><span class="n">face_raster</span><span class="p">)</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">buffer</span><span class="w"></span>
+<span class="w">    </span><span class="k">type</span><span class="p">(</span><span class="n">raster_texture</span><span class="p">)</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="k">images</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span><span class="w"></span>
+<span class="w">    </span><span class="k">type</span><span class="p">(</span><span class="n">texture_binding</span><span class="p">)</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">binding</span><span class="w"></span>
+<span class="w">    </span><span class="kt">real</span><span class="p">(</span><span class="n">real64</span><span class="p">)</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">grid</span><span class="p">(</span><span class="mi">3</span><span class="p">,</span><span class="mi">4</span><span class="p">),</span><span class="w"> </span><span class="n">colors</span><span class="p">(</span><span class="mi">3</span><span class="p">,</span><span class="mi">4</span><span class="p">)</span><span class="w"></span>
+<span class="w">    </span><span class="kt">integer</span><span class="p">(</span><span class="n">int32</span><span class="p">)</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">row</span><span class="p">(</span><span class="mi">6</span><span class="p">)</span><span class="w"></span>
+<span class="w">    </span><span class="kt">integer</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">status</span><span class="w"></span>
+
+<span class="w">    </span><span class="k">allocate</span><span class="p">(</span><span class="k">images</span><span class="p">(</span><span class="mi">1</span><span class="p">)%</span><span class="n">pixels</span><span class="p">(</span><span class="mi">2</span><span class="p">,</span><span class="mi">2</span><span class="p">))</span><span class="w"></span>
+<span class="w">    </span><span class="k">images</span><span class="p">(</span><span class="mi">1</span><span class="p">)%</span><span class="n">pixels</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nb">reshape</span><span class="p">([</span><span class="mi">16711680</span><span class="p">,</span><span class="w"> </span><span class="mi">65280</span><span class="p">,</span><span class="w"> </span><span class="mi">255</span><span class="p">,</span><span class="w"> </span><span class="mi">16777215</span><span class="p">],</span><span class="w"> </span><span class="p">[</span><span class="mi">2</span><span class="p">,</span><span class="mi">2</span><span class="p">])</span><span class="w"></span>
+<span class="w">    </span><span class="k">call images</span><span class="p">(</span><span class="mi">1</span><span class="p">)%</span><span class="n">prepare</span><span class="p">(</span><span class="n">status</span><span class="p">)</span><span class="w"></span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">status</span><span class="w"> </span><span class="o">/=</span><span class="w"> </span><span class="mi">0</span><span class="p">)</span><span class="w"> </span><span class="k">error stop</span><span class="w"> </span><span class="s1">&#39;Invalid image&#39;</span><span class="w"></span>
+<span class="w">    </span><span class="k">call </span><span class="n">bind_texture</span><span class="p">(</span><span class="n">binding</span><span class="p">,</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="n">raster_mapping</span><span class="p">(</span><span class="nb">repeat</span><span class="o">=</span><span class="p">.</span><span class="n">false</span><span class="p">.),</span><span class="w"> </span><span class="p">[</span><span class="mi">2</span><span class="p">,</span><span class="mi">2</span><span class="p">])</span><span class="w"></span>
+
+<span class="w">    </span><span class="n">grid</span><span class="p">(</span><span class="mi">1</span><span class="p">,:)</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="mi">0</span><span class="p">,</span><span class="mi">6</span><span class="p">,</span><span class="mi">0</span><span class="p">,</span><span class="mi">6</span><span class="p">]</span><span class="w"></span>
+<span class="w">    </span><span class="n">grid</span><span class="p">(</span><span class="mi">2</span><span class="p">,:)</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="mi">0</span><span class="p">,</span><span class="mi">0</span><span class="p">,</span><span class="mi">6</span><span class="p">,</span><span class="mi">6</span><span class="p">]</span><span class="w"></span>
+<span class="w">    </span><span class="n">grid</span><span class="p">(</span><span class="mi">3</span><span class="p">,:)</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span><span class="w"></span>
+<span class="w">    </span><span class="n">colors</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">255</span><span class="w"></span>
+<span class="w">    </span><span class="k">call </span><span class="n">buffer</span><span class="p">%</span><span class="n">initialize</span><span class="p">(</span><span class="mi">6</span><span class="p">,</span><span class="w"> </span><span class="mi">6</span><span class="p">,</span><span class="w"> </span><span class="n">sample_count</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span><span class="w"></span>
+<span class="w">    </span><span class="k">call </span><span class="n">render_grid</span><span class="p">(</span><span class="n">buffer</span><span class="p">,</span><span class="w"> </span><span class="n">grid</span><span class="p">,</span><span class="w"> </span><span class="mi">2</span><span class="p">,</span><span class="w"> </span><span class="n">colors</span><span class="o">=</span><span class="n">colors</span><span class="p">,</span><span class="w"> </span><span class="n">texture</span><span class="o">=</span><span class="n">binding</span><span class="p">,</span><span class="w"> </span><span class="k">images</span><span class="o">=</span><span class="k">images</span><span class="p">)</span><span class="w"></span>
+<span class="w">    </span><span class="k">call </span><span class="n">buffer</span><span class="p">%</span><span class="n">resolve_row</span><span class="p">(</span><span class="mi">2</span><span class="p">,</span><span class="w"> </span><span class="n">row</span><span class="p">)</span><span class="w"></span>
+<span class="w">    </span><span class="k">print</span><span class="w"> </span><span class="s1">&#39;(z6.6)&#39;</span><span class="p">,</span><span class="w"> </span><span class="nb">ibits</span><span class="p">(</span><span class="n">row</span><span class="p">(</span><span class="mi">2</span><span class="p">),</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="mi">24</span><span class="p">)</span><span class="w">  </span><span class="c">! 0000FF</span>
+<span class="k">end program </span><span class="n">textured_quad</span><span class="w"></span>
+</code></pre></div>
+
+<p>The default is <code>projection_uv</code>. To wrap a pipe parallel to Z, import <code>projection_cylindrical</code> from <code>forcad_raster</code> and replace the binding call with</p>
+<div class="codehilite"><pre><span></span><code><span class="k">call </span><span class="n">bind_texture</span><span class="p">(</span><span class="n">binding</span><span class="p">,</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="n">raster_mapping</span><span class="p">(</span><span class="n">projection</span><span class="o">=</span><span class="n">projection_cylindrical</span><span class="p">,</span><span class="w"> </span><span class="p">&amp;</span><span class="w"></span>
+<span class="w">    </span><span class="nb">scale</span><span class="o">=</span><span class="p">[</span><span class="mf">0.25_real64</span><span class="p">,</span><span class="w"> </span><span class="mi">2</span><span class="mf">0.0_real64</span><span class="p">]),</span><span class="w"> </span><span class="p">[</span><span class="mi">2</span><span class="p">,</span><span class="mi">2</span><span class="p">])</span><span class="w"></span>
+</code></pre></div>
+
+<p>The other choices are <code>projection_planar</code>, <code>projection_spherical</code>, <code>projection_box</code> and <code>projection_triplanar</code>. Supply <code>origin</code> and orthonormal <code>x</code> and <code>y</code> axes for a local frame. For perspective, pass the same <code>camera=cam</code> to <code>buffer%initialize</code>, <code>bind_texture</code> and <code>grid_lighting</code>. <code>projection_lengths(projection)</code> identifies the tile axes measured in model units. See <a href="studio.html#map-a-texture">texture placement</a> for orientation and scale.</p>
+<p>To attach a planar texture to a patch, import <code>coordinate_frame</code> from <code>forcad_utils</code> and <code>patch_texture_frame</code> and <code>projection_planar</code> from <code>forcad_raster</code>. Declare <code>type(coordinate_frame) :: placement</code> and <code>logical :: ok</code>. In the quad example above, move the binding call below the grid initialization and replace it with</p>
+<div class="codehilite"><pre><span></span><code><span class="k">call </span><span class="n">patch_texture_frame</span><span class="p">(</span><span class="n">grid</span><span class="p">,</span><span class="w"> </span><span class="p">[</span><span class="mi">2</span><span class="p">,</span><span class="mi">2</span><span class="p">,</span><span class="mi">1</span><span class="p">],</span><span class="w"> </span><span class="n">placement</span><span class="p">,</span><span class="w"> </span><span class="n">ok</span><span class="p">)</span><span class="w"></span>
+<span class="k">if</span><span class="w"> </span><span class="p">(.</span><span class="nb">not</span><span class="p">.</span><span class="w"> </span><span class="n">ok</span><span class="p">)</span><span class="w"> </span><span class="k">error stop</span><span class="w"> </span><span class="s1">&#39;No independent control directions&#39;</span><span class="w"></span>
+<span class="k">call </span><span class="n">bind_texture</span><span class="p">(</span><span class="n">binding</span><span class="p">,</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="n">raster_mapping</span><span class="p">(</span><span class="n">projection</span><span class="o">=</span><span class="n">projection_planar</span><span class="p">,</span><span class="w"> </span><span class="p">&amp;</span><span class="w"></span>
+<span class="w">    </span><span class="n">patch_local</span><span class="o">=</span><span class="p">.</span><span class="n">true</span><span class="p">.,</span><span class="w"> </span><span class="nb">scale</span><span class="o">=</span><span class="p">[</span><span class="mf">6.0_real64</span><span class="p">,</span><span class="w"> </span><span class="mf">6.0_real64</span><span class="p">]),</span><span class="w"> </span><span class="p">[</span><span class="mi">2</span><span class="p">,</span><span class="mi">2</span><span class="p">],</span><span class="w"> </span><span class="n">attachment</span><span class="o">=</span><span class="n">placement</span><span class="p">)</span><span class="w"></span>
+</code></pre></div>
+
+<p>Here the four corners are also the control net. For higher degrees, pass the Cartesian controls in a <code>(3,n)</code> array with U varying fastest. The counts are <code>[nu,nv,1]</code> for a surface or <code>[nu,nv,nw]</code> for a volume. For a moving assembly, compute the frame from one anchor patch and pass the same <code>attachment=placement</code> to each member’s <code>bind_texture</code> call. Supply each face’s own grid counts. Recompute the frame when the anchor controls change. Reuse the sampled image across frames.</p>
+<h3 id="use-a-texture-as-material-data">Use a texture as material data</h3>
+<p>In the quad example above, import <code>surface_detail</code> from <code>forcad_texture</code> and <code>grid_lighting</code> from <code>forcad_raster</code>. Declare <code>type(surface_detail), target :: detail</code> and <code>type(grid_lighting) :: light</code>. Replace the <code>render_grid</code> call with the following code to use green for roughness and blue for metallic, keeping the base color separate.</p>
+<div class="codehilite"><pre><span></span><code><span class="n">detail</span><span class="p">%</span><span class="n">albedo</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">.</span><span class="n">false</span><span class="p">.</span><span class="w"></span>
+<span class="n">detail</span><span class="p">%</span><span class="n">channel</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="mi">2</span><span class="p">,</span><span class="mi">3</span><span class="p">,</span><span class="mi">0</span><span class="p">,</span><span class="mi">0</span><span class="p">,</span><span class="mi">0</span><span class="p">,</span><span class="mi">0</span><span class="p">]</span><span class="w"></span>
+<span class="n">detail</span><span class="p">%</span><span class="n">strength</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mf">0.8_real64</span><span class="w"></span>
+<span class="n">detail</span><span class="p">%</span><span class="n">clearcoat</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mf">0.25_real64</span><span class="w"></span>
+<span class="k">if</span><span class="w"> </span><span class="p">(.</span><span class="nb">not</span><span class="p">.</span><span class="w"> </span><span class="n">detail</span><span class="p">%</span><span class="n">valid</span><span class="p">())</span><span class="w"> </span><span class="k">error stop</span><span class="w"> </span><span class="s1">&#39;Invalid finish&#39;</span><span class="w"></span>
+<span class="k">call images</span><span class="p">(</span><span class="mi">1</span><span class="p">)%</span><span class="n">prepare_data</span><span class="p">(</span><span class="n">status</span><span class="p">)</span><span class="w"></span>
+<span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">status</span><span class="w"> </span><span class="o">/=</span><span class="w"> </span><span class="mi">0</span><span class="p">)</span><span class="w"> </span><span class="k">error stop</span><span class="w"> </span><span class="s1">&#39;Could not filter material data&#39;</span><span class="w"></span>
+<span class="n">light</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">grid_lighting</span><span class="p">(</span><span class="mf">1.0_real64</span><span class="p">,</span><span class="w"> </span><span class="n">colors</span><span class="p">(:,</span><span class="mi">1</span><span class="p">),</span><span class="w"> </span><span class="n">colors</span><span class="p">(:,</span><span class="mi">1</span><span class="p">),</span><span class="w"> </span><span class="mf">0.0_real64</span><span class="p">,</span><span class="w"> </span><span class="n">detail</span><span class="o">=</span><span class="n">detail</span><span class="p">)</span><span class="w"></span>
+<span class="k">call </span><span class="n">render_grid</span><span class="p">(</span><span class="n">buffer</span><span class="p">,</span><span class="w"> </span><span class="n">grid</span><span class="p">,</span><span class="w"> </span><span class="mi">2</span><span class="p">,</span><span class="w"> </span><span class="n">lighting</span><span class="o">=</span><span class="n">light</span><span class="p">,</span><span class="w"> </span><span class="n">texture</span><span class="o">=</span><span class="n">binding</span><span class="p">,</span><span class="w"> </span><span class="k">images</span><span class="o">=</span><span class="k">images</span><span class="p">)</span><span class="w"></span>
+</code></pre></div>
+
+<p><code>detail_fields</code> lists the six properties in order. Select a channel by its index in <code>channel_names(0:5)</code> — off, red, green, blue, luminance or RGB. RGB is available for emission and required for normal maps. Specular, anisotropy and clearcoat use fractions from 0 to 1 in Core.</p>
+<p>Call <code>prepare_data</code> once per packed image after <code>prepare</code> to average numeric values without a color conversion. For a grayscale field encoded in sRGB, set <code>field=.true.</code> in <code>bind_texture</code> and reuse the ordinary filtered levels. Keep the detail target and image storage alive during rendering. See <a href="studio.html#adjust-surface-detail">surface detail</a> for the map conventions.</p>
+<h2 id="generate-a-texture">Generate a texture</h2>
+<p><code>sample_field</code> evaluates a <a href="studio.html#generate-a-texture-from-a-formula">scalar field</a> at tile pixel centers. Each axis can have 1 to 1024 pixels. Linear intensity becomes a grayscale sRGB value in the same format as <code>raster_texture%pixels</code>.</p>
+<div class="codehilite"><pre><span></span><code><span class="k">program </span><span class="n">field_tile</span><span class="w"></span>
+<span class="w">    </span><span class="k">use </span><span class="n">iso_fortran_env</span><span class="p">,</span><span class="w"> </span><span class="k">only</span><span class="p">:</span><span class="w"> </span><span class="n">int32</span><span class="w"></span>
+<span class="w">    </span><span class="k">use </span><span class="n">forcad_kinds</span><span class="p">,</span><span class="w"> </span><span class="k">only</span><span class="p">:</span><span class="w"> </span><span class="n">rk</span><span class="w"></span>
+<span class="w">    </span><span class="k">use </span><span class="n">forcad_parameters</span><span class="p">,</span><span class="w"> </span><span class="k">only</span><span class="p">:</span><span class="w"> </span><span class="n">field_input</span><span class="p">,</span><span class="w"> </span><span class="n">sample_field</span><span class="w"></span>
+<span class="w">    </span><span class="k">implicit none</span>
+<span class="k">    </span><span class="kt">integer</span><span class="p">(</span><span class="n">int32</span><span class="p">)</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">pixels</span><span class="p">(</span><span class="mi">256</span><span class="p">,</span><span class="mi">256</span><span class="p">)</span><span class="w"></span>
+<span class="w">    </span><span class="k">type</span><span class="p">(</span><span class="n">field_input</span><span class="p">)</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">inputs</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span><span class="w"></span>
+<span class="w">    </span><span class="kt">integer</span><span class="p">,</span><span class="w"> </span><span class="k">allocatable</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">used</span><span class="p">(:)</span><span class="w"></span>
+<span class="w">    </span><span class="kt">character</span><span class="p">(:),</span><span class="w"> </span><span class="k">allocatable</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">error</span><span class="w"></span>
+
+<span class="w">    </span><span class="n">inputs</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">field_input</span><span class="p">(</span><span class="s1">&#39;Bands&#39;</span><span class="p">,</span><span class="w"> </span><span class="mf">8.0_rk</span><span class="p">)</span><span class="w"></span>
+<span class="w">    </span><span class="k">call </span><span class="n">sample_field</span><span class="p">(</span><span class="s1">&#39;frac(Bands*u)&#39;</span><span class="p">,</span><span class="w"> </span><span class="n">pixels</span><span class="p">,</span><span class="w"> </span><span class="n">error</span><span class="p">,</span><span class="w"> </span><span class="n">inputs</span><span class="o">=</span><span class="n">inputs</span><span class="p">,</span><span class="w"> </span><span class="n">used</span><span class="o">=</span><span class="n">used</span><span class="p">)</span><span class="w"></span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">error</span><span class="p">)</span><span class="w"> </span><span class="o">&gt;</span><span class="w"> </span><span class="mi">0</span><span class="p">)</span><span class="w"> </span><span class="k">error stop </span><span class="n">error</span><span class="w"></span>
+<span class="w">    </span><span class="k">print</span><span class="w"> </span><span class="s1">&#39;(z6.6)&#39;</span><span class="p">,</span><span class="w"> </span><span class="n">pixels</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span><span class="mi">1</span><span class="p">)</span><span class="w"></span>
+<span class="k">end program </span><span class="n">field_tile</span><span class="w"></span>
+</code></pre></div>
+
+<p>Both <code>inputs</code> and <code>used</code> are optional. Provide finite, unitless values and distinct names (case-insensitive). Check names with <code>valid_field_name</code>. On success, <code>used</code> lists each referenced input index once, in order of first use. Here <code>used</code> is <code>[1]</code> because the tile coordinate <code>u</code> is built in.</p>
+<p>Two routines in <code>forcad_parameters</code> work without sampling pixels.</p>
+<ul>
+<li><code>field_references(text, inputs, used, error)</code> checks the syntax and resolves names.</li>
+<li><code>rewrite_field(text, inputs, replacements, rewritten, error)</code> changes only input references. Supply one replacement per input. For this example, <code>['Count']</code> renames <code>Bands</code> and <code>['(8)']</code> fixes its value at eight.</li>
+</ul>
+<p>Pass an allocated image's <code>pixels</code> array directly to <code>sample_field</code>, then call <code>prepare</code> on success. Discard the output on error. Keep the image when changing projection or view.</p>
+<h3 id="use-a-field-on-six-volume-faces">Use a field on six volume faces</h3>
+<p>Pass <code>volume=.true.</code> to sample the boundary of the normalized parameter cube. Set the image shape to <code>(6*n,n)</code>, where <code>n</code> is a power of two from 2 to 1024. The six square tiles share one image and include both endpoints of each axis.</p>
+<div class="codehilite"><pre><span></span><code><span class="k">program </span><span class="n">volume_field</span><span class="w"></span>
+<span class="w">    </span><span class="k">use </span><span class="n">forcad_parameters</span><span class="p">,</span><span class="w"> </span><span class="k">only</span><span class="p">:</span><span class="w"> </span><span class="n">sample_field</span><span class="w"></span>
+<span class="w">    </span><span class="k">use </span><span class="n">forcad_raster</span><span class="p">,</span><span class="w"> </span><span class="k">only</span><span class="p">:</span><span class="w"> </span><span class="n">raster_texture</span><span class="p">,</span><span class="w"> </span><span class="n">raster_mapping</span><span class="p">,</span><span class="w"> </span><span class="n">projection_uvw</span><span class="p">,</span><span class="w"> </span><span class="p">&amp;</span><span class="w"></span>
+<span class="w">        </span><span class="n">texture_binding</span><span class="p">,</span><span class="w"> </span><span class="n">bind_texture</span><span class="w"></span>
+<span class="w">    </span><span class="k">implicit none</span>
+<span class="k">    type</span><span class="p">(</span><span class="n">raster_texture</span><span class="p">)</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="k">images</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span><span class="w"></span>
+<span class="w">    </span><span class="k">type</span><span class="p">(</span><span class="n">texture_binding</span><span class="p">)</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">binding</span><span class="w"></span>
+<span class="w">    </span><span class="kt">integer</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">status</span><span class="w"></span>
+<span class="w">    </span><span class="kt">character</span><span class="p">(:),</span><span class="w"> </span><span class="k">allocatable</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">error</span><span class="w"></span>
+
+<span class="w">    </span><span class="k">allocate</span><span class="p">(</span><span class="k">images</span><span class="p">(</span><span class="mi">1</span><span class="p">)%</span><span class="n">pixels</span><span class="p">(</span><span class="mi">6</span><span class="o">*</span><span class="mi">256</span><span class="p">,</span><span class="mi">256</span><span class="p">))</span><span class="w"></span>
+<span class="w">    </span><span class="k">call </span><span class="n">sample_field</span><span class="p">(</span><span class="s1">&#39;mix(u,v,w)&#39;</span><span class="p">,</span><span class="w"> </span><span class="k">images</span><span class="p">(</span><span class="mi">1</span><span class="p">)%</span><span class="n">pixels</span><span class="p">,</span><span class="w"> </span><span class="n">error</span><span class="p">,</span><span class="w"> </span><span class="n">volume</span><span class="o">=</span><span class="p">.</span><span class="n">true</span><span class="p">.)</span><span class="w"></span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">error</span><span class="p">)</span><span class="w"> </span><span class="o">&gt;</span><span class="w"> </span><span class="mi">0</span><span class="p">)</span><span class="w"> </span><span class="k">error stop </span><span class="n">error</span><span class="w"></span>
+<span class="w">    </span><span class="k">call images</span><span class="p">(</span><span class="mi">1</span><span class="p">)%</span><span class="n">prepare</span><span class="p">(</span><span class="n">status</span><span class="p">)</span><span class="w"></span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">status</span><span class="w"> </span><span class="o">/=</span><span class="w"> </span><span class="mi">0</span><span class="p">)</span><span class="w"> </span><span class="k">error stop</span><span class="w"> </span><span class="s1">&#39;Cannot prepare image&#39;</span><span class="w"></span>
+
+<span class="w">    </span><span class="c">! The U-minimum face has a 17 by 33 grid in V and W.</span>
+<span class="w">    </span><span class="k">call </span><span class="n">bind_texture</span><span class="p">(</span><span class="n">binding</span><span class="p">,</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="n">raster_mapping</span><span class="p">(</span><span class="n">projection</span><span class="o">=</span><span class="n">projection_uvw</span><span class="p">,</span><span class="w"> </span><span class="p">&amp;</span><span class="w"></span>
+<span class="w">        </span><span class="nb">repeat</span><span class="o">=</span><span class="p">.</span><span class="n">false</span><span class="p">.),</span><span class="w"> </span><span class="p">[</span><span class="mi">17</span><span class="p">,</span><span class="mi">33</span><span class="p">],</span><span class="w"> </span><span class="n">face</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span><span class="w"></span>
+<span class="w">    </span><span class="k">print</span><span class="w"> </span><span class="o">*</span><span class="p">,</span><span class="w"> </span><span class="n">binding</span><span class="p">%</span><span class="n">image</span><span class="w"></span>
+<span class="k">end program </span><span class="n">volume_field</span><span class="w"></span>
+</code></pre></div>
+
+<p>Reuse the image for each face. Set <code>face</code> to match the supplied grid, then pass the binding and images to <code>render_grid</code> as in the textured quad example.</p>
+<table>
+<thead>
+<tr>
+<th>Face</th>
+<th>Fixed coordinate</th>
+<th>Grid axes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1, 2</td>
+<td>U at 0, 1</td>
+<td>V, W</td>
+</tr>
+<tr>
+<td>3, 4</td>
+<td>V at 0, 1</td>
+<td>W, U</td>
+</tr>
+<tr>
+<td>5, 6</td>
+<td>W at 0, 1</td>
+<td>U, V</td>
+</tr>
+</tbody>
+</table>
+<p>Omitting <code>face</code> selects face 5, the surface at <code>w = 0</code>. Keep the default scale, offset, rotation and frame. Pass <code>volume=.true.</code> to <code>valid_field_name</code>, <code>field_references</code> and <code>rewrite_field</code> for the same name rules.</p>
+<h2 id="position-the-key-light">Position the key light</h2>
+<p>Pass <code>raster_light(point=.true., position=xyz, range=r)</code> as the <code>light</code> argument of <code>shade_sample_grid</code> with metallic or roughness set. Use the same coordinates as the projected grid for <code>xyz</code> (screen X and Y, model depth Z), a positive distance in model units for <code>r</code>, and pixels per model unit for <code>scale</code>. The point light has half its initial strength at distance <code>r</code>.</p>
+<h2 id="illuminate-a-surface-with-multiple-lights">Illuminate a surface with multiple lights</h2>
+<p>This example lights a 100 mm square with two point sources. The default orthographic camera looks down the Z axis. Its screen Y axis points down, so a world Y of −100 mm projects to row 100. The printed RGB values are linear, before exposure and tone mapping.</p>
+<div class="codehilite"><pre><span></span><code><span class="k">program </span><span class="n">light_a_grid</span><span class="w"></span>
+<span class="w">    </span><span class="k">use </span><span class="n">iso_fortran_env</span><span class="p">,</span><span class="w"> </span><span class="k">only</span><span class="p">:</span><span class="w"> </span><span class="n">dp</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">real64</span><span class="w"></span>
+<span class="w">    </span><span class="k">use </span><span class="n">forcad_lights</span><span class="p">,</span><span class="w"> </span><span class="k">only</span><span class="p">:</span><span class="w"> </span><span class="n">light_source</span><span class="p">,</span><span class="w"> </span><span class="n">light_point</span><span class="p">,</span><span class="w"> </span><span class="n">prepared_lights</span><span class="p">,</span><span class="w"> </span><span class="n">prepare_lights</span><span class="w"></span>
+<span class="w">    </span><span class="k">use </span><span class="n">forcad_raster</span><span class="p">,</span><span class="w"> </span><span class="k">only</span><span class="p">:</span><span class="w"> </span><span class="n">grid_lighting</span><span class="p">,</span><span class="w"> </span><span class="n">shade_grid_colors</span><span class="w"></span>
+<span class="w">    </span><span class="k">implicit none</span>
+<span class="k">    type</span><span class="p">(</span><span class="n">light_source</span><span class="p">)</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">lamp</span><span class="p">(</span><span class="mi">2</span><span class="p">)</span><span class="w"></span>
+<span class="w">    </span><span class="k">type</span><span class="p">(</span><span class="n">prepared_lights</span><span class="p">),</span><span class="w"> </span><span class="k">target</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">rig</span><span class="w"></span>
+<span class="w">    </span><span class="k">type</span><span class="p">(</span><span class="n">grid_lighting</span><span class="p">)</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">grid</span><span class="w"></span>
+<span class="w">    </span><span class="kt">real</span><span class="p">(</span><span class="n">dp</span><span class="p">)</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">points</span><span class="p">(</span><span class="mi">3</span><span class="p">,</span><span class="mi">4</span><span class="p">)</span><span class="w"></span>
+<span class="w">    </span><span class="kt">real</span><span class="p">(</span><span class="n">dp</span><span class="p">),</span><span class="w"> </span><span class="k">allocatable</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">rgb</span><span class="p">(:,:)</span><span class="w"></span>
+<span class="w">    </span><span class="kt">logical</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">ok</span><span class="w"></span>
+
+<span class="w">    </span><span class="n">grid</span><span class="p">%</span><span class="nb">scale</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">1</span><span class="w"></span>
+<span class="w">    </span><span class="n">grid</span><span class="p">%</span><span class="n">base</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">180</span><span class="w"></span>
+<span class="w">    </span><span class="n">grid</span><span class="p">%</span><span class="n">tint</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span><span class="w"></span>
+<span class="w">    </span><span class="n">grid</span><span class="p">%</span><span class="n">amount</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span><span class="w"></span>
+<span class="w">    </span><span class="n">grid</span><span class="p">%</span><span class="n">light</span><span class="p">%</span><span class="n">hdr</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">.</span><span class="n">true</span><span class="p">.</span><span class="w"></span>
+<span class="w">    </span><span class="n">points</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nb">reshape</span><span class="p">(</span><span class="kt">real</span><span class="p">([</span><span class="mi">0</span><span class="p">,</span><span class="mi">0</span><span class="p">,</span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="mi">100</span><span class="p">,</span><span class="mi">0</span><span class="p">,</span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="mi">100</span><span class="p">,</span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="mi">100</span><span class="p">,</span><span class="mi">100</span><span class="p">,</span><span class="mi">0</span><span class="p">],</span><span class="w"> </span><span class="n">dp</span><span class="p">),</span><span class="w"> </span><span class="p">[</span><span class="mi">3</span><span class="p">,</span><span class="mi">4</span><span class="p">])</span><span class="w"></span>
+<span class="w">    </span><span class="n">lamp</span><span class="p">(</span><span class="mi">1</span><span class="p">)%</span><span class="nb">kind</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">light_point</span><span class="w"></span>
+<span class="w">    </span><span class="n">lamp</span><span class="p">(</span><span class="mi">1</span><span class="p">)%</span><span class="n">position</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="mi">0</span><span class="p">,</span><span class="mi">0</span><span class="p">,</span><span class="mi">500</span><span class="p">]</span><span class="w"></span>
+<span class="w">    </span><span class="n">lamp</span><span class="p">(</span><span class="mi">1</span><span class="p">)%</span><span class="n">intensity</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">2</span><span class="w"></span>
+<span class="w">    </span><span class="n">lamp</span><span class="p">(</span><span class="mi">1</span><span class="p">)%</span><span class="n">temperature</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">3200</span><span class="w"></span>
+<span class="w">    </span><span class="n">lamp</span><span class="p">(</span><span class="mi">2</span><span class="p">)</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">lamp</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span><span class="w"></span>
+<span class="w">    </span><span class="n">lamp</span><span class="p">(</span><span class="mi">2</span><span class="p">)%</span><span class="n">position</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="mi">100</span><span class="p">,</span><span class="o">-</span><span class="mi">100</span><span class="p">,</span><span class="mi">500</span><span class="p">]</span><span class="w"></span>
+<span class="w">    </span><span class="n">lamp</span><span class="p">(</span><span class="mi">2</span><span class="p">)%</span><span class="n">temperature</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">6500</span><span class="w"></span>
+
+<span class="w">    </span><span class="k">call </span><span class="n">prepare_lights</span><span class="p">(</span><span class="n">lamp</span><span class="p">,</span><span class="w"> </span><span class="n">grid</span><span class="p">%</span><span class="n">camera</span><span class="p">,</span><span class="w"> </span><span class="mf">0.001_dp</span><span class="p">,</span><span class="w"> </span><span class="n">rig</span><span class="p">,</span><span class="w"> </span><span class="n">ok</span><span class="p">)</span><span class="w"></span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(.</span><span class="nb">not</span><span class="p">.</span><span class="w"> </span><span class="n">ok</span><span class="p">)</span><span class="w"> </span><span class="k">error stop</span><span class="w"> </span><span class="s2">&quot;Invalid light&quot;</span><span class="w"></span>
+<span class="w">    </span><span class="n">grid</span><span class="p">%</span><span class="n">sources</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">rig</span><span class="w"></span>
+<span class="w">    </span><span class="k">call </span><span class="n">shade_grid_colors</span><span class="p">(</span><span class="n">points</span><span class="p">,</span><span class="w"> </span><span class="p">[</span><span class="mi">2</span><span class="p">,</span><span class="mi">2</span><span class="p">],</span><span class="w"> </span><span class="n">grid</span><span class="p">,</span><span class="w"> </span><span class="n">rgb</span><span class="p">)</span><span class="w"></span>
+<span class="w">    </span><span class="k">print</span><span class="w"> </span><span class="o">*</span><span class="p">,</span><span class="w"> </span><span class="n">rgb</span><span class="p">(:,</span><span class="mi">1</span><span class="p">)</span><span class="w"></span>
+<span class="k">end program</span><span class="w"></span>
+</code></pre></div>
+
+<p>Pass metres per model unit to <code>prepare_lights</code>. Reuse the prepared array for every grid with the same camera pose, sources and model units. Keep the target alive until the last grid is shaded. For positions relative to the camera target, set <code>camera=.true.</code>. Positive axes point right, down and toward the eye.</p>
+<table>
+<thead>
+<tr>
+<th>Source kind</th>
+<th>Intensity</th>
+<th>Geometry</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>light_directional</code></td>
+<td>Lux</td>
+<td>Direction of emitted rays</td>
+</tr>
+<tr>
+<td><code>light_point</code></td>
+<td>Candela</td>
+<td>Position</td>
+</tr>
+<tr>
+<td><code>light_spot</code></td>
+<td>Candela</td>
+<td>Position, direction and inner and outer half angles in degrees</td>
+</tr>
+<tr>
+<td><code>light_rectangle</code></td>
+<td>cd/m²</td>
+<td>Center, direction, up vector, full width and height</td>
+</tr>
+<tr>
+<td><code>light_disk</code></td>
+<td>cd/m²</td>
+<td>Center, direction and diameter in <code>width</code></td>
+</tr>
+</tbody>
+</table>
+<p>These sources add to the existing key and fill. A positive <code>cutoff</code> fades local sources to zero at that radius. Zero keeps inverse-square falloff without a cutoff. A positive <code>temperature</code> uses a three-band approximation, neutral at 6500 K. Set it to zero to use linear RGB. Area lights use four samples with shadows off.</p>
+<h3 id="cast-shadows-from-native-quads">Cast shadows from native quads</h3>
+<p>Add <code>use forcad_visibility, only: visibility_index, visibility_quad</code> to the program above. Declare these variables alongside <code>lamp</code>.</p>
+<div class="codehilite"><pre><span></span><code><span class="k">type</span><span class="p">(</span><span class="n">visibility_index</span><span class="p">),</span><span class="w"> </span><span class="k">target</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">scene</span><span class="w"></span>
+<span class="k">type</span><span class="p">(</span><span class="n">visibility_quad</span><span class="p">),</span><span class="w"> </span><span class="k">allocatable</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">faces</span><span class="p">(:)</span><span class="w"></span>
+</code></pre></div>
+
+<p>Insert the following before <code>call prepare_lights</code>. A 20 mm square between the first lamp and the origin blocks that lamp at the first grid point. The second lamp still contributes.</p>
+<div class="codehilite"><pre><span></span><code><span class="k">allocate</span><span class="p">(</span><span class="n">faces</span><span class="p">(</span><span class="mi">1</span><span class="p">))</span><span class="w"></span>
+<span class="n">faces</span><span class="p">(</span><span class="mi">1</span><span class="p">)%</span><span class="n">xyz</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nb">reshape</span><span class="p">(</span><span class="kt">real</span><span class="p">([</span><span class="o">-</span><span class="mi">10</span><span class="p">,</span><span class="o">-</span><span class="mi">10</span><span class="p">,</span><span class="mi">250</span><span class="p">,</span><span class="w"> </span><span class="mi">10</span><span class="p">,</span><span class="o">-</span><span class="mi">10</span><span class="p">,</span><span class="mi">250</span><span class="p">,</span><span class="w"> </span><span class="mi">10</span><span class="p">,</span><span class="mi">10</span><span class="p">,</span><span class="mi">250</span><span class="p">,</span><span class="w"> </span><span class="o">-</span><span class="mi">10</span><span class="p">,</span><span class="mi">10</span><span class="p">,</span><span class="mi">250</span><span class="p">],</span><span class="w"> </span><span class="n">dp</span><span class="p">),</span><span class="w"> </span><span class="p">[</span><span class="mi">3</span><span class="p">,</span><span class="mi">4</span><span class="p">])</span><span class="w"></span>
+<span class="n">faces</span><span class="p">(</span><span class="mi">1</span><span class="p">)%</span><span class="nb">kind</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">2</span><span class="w"></span>
+<span class="k">call </span><span class="n">scene</span><span class="p">%</span><span class="n">build</span><span class="p">(</span><span class="n">faces</span><span class="p">,</span><span class="w"> </span><span class="n">ok</span><span class="p">)</span><span class="w"></span>
+<span class="k">if</span><span class="w"> </span><span class="p">(.</span><span class="nb">not</span><span class="p">.</span><span class="w"> </span><span class="n">ok</span><span class="p">)</span><span class="w"> </span><span class="k">error stop</span><span class="w"> </span><span class="s2">&quot;Invalid shadow geometry&quot;</span><span class="w"></span>
+<span class="n">grid</span><span class="p">%</span><span class="n">visibility</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">scene</span><span class="w"></span>
+<span class="n">grid</span><span class="p">%</span><span class="n">receiver</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">2</span><span class="w"></span>
+<span class="n">lamp</span><span class="p">(</span><span class="mi">1</span><span class="p">)%</span><span class="n">shadows</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">.</span><span class="n">true</span><span class="p">.</span><span class="w"></span>
+</code></pre></div>
+
+<p>Use <code>visibility_storage(n)</code> from <code>forcad_visibility</code> to estimate the bytes for <code>n</code> quads before allocating. Both the count and the result are <code>integer(int64)</code>. For an edit with the same face count, call <code>index%take_faces(quads)</code>, edit the coordinates and call <code>index%refit(quads, ok)</code>. Queries miss while the faces are detached. Rebuild the index when the topology changes.</p>
+<p>Supply corners in perimeter order in world coordinates. Use kind 2 for surfaces, 3 for volume faces and 4 for meshes. A light’s <code>casters</code> and <code>receivers</code> are independent masks. Add 1 for surfaces, 2 for volumes and 4 for meshes. The default 7 includes all three. For disk or rectangular lights, set <code>samples</code> from 1 to 256. Zero <code>tolerance</code> chooses an automatic lower bound on intersection distance. Positive values are in model units.</p>
+<p>A successful <code>build</code> takes ownership of the array. Keep <code>scene</code> alive while shading. Reuse it across light and camera changes. For motion, call <code>scene%refit(faces, ok)</code> with new coordinates and unchanged kind, object, part, face and cell IDs in the same order. Rebuild if the topology changes. Use <code>scene%blocked(origin, ray, limit, mask, tolerance)</code> for a visibility test or <code>call scene%nearest(origin, ray, limit, mask, tolerance, hit)</code> to recover a <code>visibility_hit</code>. Pass a unit world direction and a positive maximum distance. A miss returns <code>hit%kind == 0</code>.</p>
+<p><code>shade_grid_colors</code> evaluates vertices. Use <code>render_grid</code> for shadows inside coarse quads.</p>
+<p>See <a href="studio.html#adjust-project-lighting">Adjust project lighting</a> for named frames and parameter expressions in ForCAD Studio.</p>
+<h3 id="reflect-another-surface">Reflect another surface</h3>
+<p>This mirror fills a single pixel. A red quad above it is the only object in the visibility index. The ray from the mirror hits the quad, so red should dominate the resolved pixel.</p>
+<div class="codehilite"><pre><span></span><code><span class="k">program </span><span class="n">mirror</span><span class="w"></span>
+<span class="w">    </span><span class="k">use </span><span class="n">iso_fortran_env</span><span class="p">,</span><span class="w"> </span><span class="k">only</span><span class="p">:</span><span class="w"> </span><span class="n">dp</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">real64</span><span class="p">,</span><span class="w"> </span><span class="n">int32</span><span class="w"></span>
+<span class="w">    </span><span class="k">use </span><span class="n">forcad_visibility</span><span class="p">,</span><span class="w"> </span><span class="k">only</span><span class="p">:</span><span class="w"> </span><span class="n">visibility_index</span><span class="p">,</span><span class="w"> </span><span class="n">visibility_quad</span><span class="w"></span>
+<span class="w">    </span><span class="k">use </span><span class="n">forcad_texture</span><span class="p">,</span><span class="w"> </span><span class="k">only</span><span class="p">:</span><span class="w"> </span><span class="n">surface_detail</span><span class="w"></span>
+<span class="w">    </span><span class="k">use </span><span class="n">forcad_raster</span><span class="p">,</span><span class="w"> </span><span class="k">only</span><span class="p">:</span><span class="w"> </span><span class="n">face_raster</span><span class="p">,</span><span class="w"> </span><span class="n">grid_lighting</span><span class="p">,</span><span class="w"> </span><span class="n">ray_scene</span><span class="p">,</span><span class="w"> </span><span class="n">render_grid</span><span class="w"></span>
+<span class="w">    </span><span class="k">implicit none</span>
+<span class="k">    type</span><span class="p">(</span><span class="n">visibility_index</span><span class="p">),</span><span class="w"> </span><span class="k">target</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="nb">index</span>
+<span class="nb">    </span><span class="k">type</span><span class="p">(</span><span class="n">visibility_quad</span><span class="p">),</span><span class="w"> </span><span class="k">allocatable</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">faces</span><span class="p">(:)</span><span class="w"></span>
+<span class="w">    </span><span class="k">type</span><span class="p">(</span><span class="n">ray_scene</span><span class="p">),</span><span class="w"> </span><span class="k">target</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">scene</span><span class="w"></span>
+<span class="w">    </span><span class="k">type</span><span class="p">(</span><span class="n">surface_detail</span><span class="p">),</span><span class="w"> </span><span class="k">target</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">finish</span><span class="w"></span>
+<span class="w">    </span><span class="k">type</span><span class="p">(</span><span class="n">grid_lighting</span><span class="p">)</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">light</span><span class="w"></span>
+<span class="w">    </span><span class="k">type</span><span class="p">(</span><span class="n">face_raster</span><span class="p">)</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">buffer</span><span class="w"></span>
+<span class="w">    </span><span class="kt">real</span><span class="p">(</span><span class="n">dp</span><span class="p">)</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">grid</span><span class="p">(</span><span class="mi">3</span><span class="p">,</span><span class="mi">4</span><span class="p">)</span><span class="w"></span>
+<span class="w">    </span><span class="kt">integer</span><span class="p">(</span><span class="n">int32</span><span class="p">)</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">row</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span><span class="w"></span>
+<span class="w">    </span><span class="kt">logical</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">ok</span><span class="w"></span>
+
+<span class="w">    </span><span class="k">allocate</span><span class="p">(</span><span class="n">faces</span><span class="p">(</span><span class="mi">1</span><span class="p">))</span><span class="w"></span>
+<span class="w">    </span><span class="n">faces</span><span class="p">(</span><span class="mi">1</span><span class="p">)%</span><span class="nb">kind</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">2</span><span class="w"></span>
+<span class="w">    </span><span class="n">faces</span><span class="p">(</span><span class="mi">1</span><span class="p">)%</span><span class="n">object</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">1</span><span class="w"></span>
+<span class="w">    </span><span class="n">faces</span><span class="p">(</span><span class="mi">1</span><span class="p">)%</span><span class="n">xyz</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nb">reshape</span><span class="p">(</span><span class="kt">real</span><span class="p">([</span><span class="mi">0</span><span class="p">,</span><span class="o">-</span><span class="mi">1</span><span class="p">,</span><span class="mi">2</span><span class="p">,</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span><span class="o">-</span><span class="mi">1</span><span class="p">,</span><span class="mi">2</span><span class="p">,</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span><span class="mi">0</span><span class="p">,</span><span class="mi">2</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="mi">0</span><span class="p">,</span><span class="mi">2</span><span class="p">],</span><span class="w"> </span><span class="n">dp</span><span class="p">),</span><span class="w"> </span><span class="p">[</span><span class="mi">3</span><span class="p">,</span><span class="mi">4</span><span class="p">])</span><span class="w"></span>
+<span class="w">    </span><span class="k">call </span><span class="nb">index</span><span class="p">%</span><span class="n">build</span><span class="p">(</span><span class="n">faces</span><span class="p">,</span><span class="w"> </span><span class="n">ok</span><span class="p">)</span><span class="w"></span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(.</span><span class="nb">not</span><span class="p">.</span><span class="w"> </span><span class="n">ok</span><span class="p">)</span><span class="w"> </span><span class="k">error stop</span><span class="w"> </span><span class="s1">&#39;Invalid geometry&#39;</span><span class="w"></span>
+<span class="w">    </span><span class="k">allocate</span><span class="p">(</span><span class="n">scene</span><span class="p">%</span><span class="n">first</span><span class="p">(</span><span class="mi">3</span><span class="p">,</span><span class="mi">1</span><span class="p">),</span><span class="w"> </span><span class="n">scene</span><span class="p">%</span><span class="n">faces</span><span class="p">(</span><span class="mi">1</span><span class="p">))</span><span class="w"></span>
+<span class="w">    </span><span class="n">scene</span><span class="p">%</span><span class="n">first</span><span class="p">(:,</span><span class="mi">1</span><span class="p">)</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="mi">1</span><span class="p">,</span><span class="mi">0</span><span class="p">,</span><span class="mi">0</span><span class="p">]</span><span class="w"></span>
+<span class="w">    </span><span class="n">scene</span><span class="p">%</span><span class="n">faces</span><span class="p">(</span><span class="mi">1</span><span class="p">)%</span><span class="n">rgb</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="mi">255</span><span class="p">,</span><span class="mi">0</span><span class="p">,</span><span class="mi">0</span><span class="p">]</span><span class="w"></span>
+
+<span class="w">    </span><span class="n">finish</span><span class="p">%</span><span class="n">reflection</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">1</span><span class="w"></span>
+<span class="w">    </span><span class="n">light</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">grid_lighting</span><span class="p">(</span><span class="mf">1.0_dp</span><span class="p">,</span><span class="w"> </span><span class="p">[</span><span class="mf">0.0_dp</span><span class="p">,</span><span class="mf">0.0_dp</span><span class="p">,</span><span class="mf">0.0_dp</span><span class="p">],</span><span class="w"> </span><span class="p">[</span><span class="mf">0.0_dp</span><span class="p">,</span><span class="mf">0.0_dp</span><span class="p">,</span><span class="mf">0.0_dp</span><span class="p">],</span><span class="w"> </span><span class="mf">0.0_dp</span><span class="p">,</span><span class="w"> </span><span class="p">&amp;</span><span class="w"></span>
+<span class="w">        </span><span class="n">visibility</span><span class="o">=</span><span class="nb">index</span><span class="p">,</span><span class="w"> </span><span class="n">scene</span><span class="o">=</span><span class="n">scene</span><span class="p">,</span><span class="w"> </span><span class="n">detail</span><span class="o">=</span><span class="n">finish</span><span class="p">)</span><span class="w"></span>
+<span class="w">    </span><span class="n">grid</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nb">reshape</span><span class="p">(</span><span class="kt">real</span><span class="p">([</span><span class="mi">0</span><span class="p">,</span><span class="mi">0</span><span class="p">,</span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span><span class="mi">0</span><span class="p">,</span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="mi">1</span><span class="p">,</span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span><span class="mi">1</span><span class="p">,</span><span class="mi">0</span><span class="p">],</span><span class="w"> </span><span class="n">dp</span><span class="p">),</span><span class="w"> </span><span class="p">[</span><span class="mi">3</span><span class="p">,</span><span class="mi">4</span><span class="p">])</span><span class="w"></span>
+<span class="w">    </span><span class="k">call </span><span class="n">buffer</span><span class="p">%</span><span class="n">initialize</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="n">sample_count</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span><span class="w"></span>
+<span class="w">    </span><span class="k">call </span><span class="n">render_grid</span><span class="p">(</span><span class="n">buffer</span><span class="p">,</span><span class="w"> </span><span class="n">grid</span><span class="p">,</span><span class="w"> </span><span class="mi">2</span><span class="p">,</span><span class="w"> </span><span class="n">lighting</span><span class="o">=</span><span class="n">light</span><span class="p">)</span><span class="w"></span>
+<span class="w">    </span><span class="k">call </span><span class="n">buffer</span><span class="p">%</span><span class="n">resolve_row</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="n">row</span><span class="p">)</span><span class="w"></span>
+<span class="w">    </span><span class="k">print</span><span class="w"> </span><span class="o">*</span><span class="p">,</span><span class="w"> </span><span class="nb">ibits</span><span class="p">(</span><span class="n">row</span><span class="p">(</span><span class="mi">1</span><span class="p">),</span><span class="w"> </span><span class="p">[</span><span class="mi">16</span><span class="p">,</span><span class="mi">8</span><span class="p">,</span><span class="mi">0</span><span class="p">],</span><span class="w"> </span><span class="mi">8</span><span class="p">)</span><span class="w"></span>
+<span class="k">end program </span><span class="n">mirror</span><span class="w"></span>
+</code></pre></div>
+
+<p>Set <code>scene%first(kind-1, object)</code> to the first finish in <code>scene%faces</code>. Reserve one entry per surface or mesh and six consecutive entries per volume in face order. Keep the index, scene and finish alive while drawing. Set <code>finish%ray_depth</code> from 1 to 8 to limit further hits.</p>
+<p>For a thin sheet, set <code>reflection = 0</code>, <code>transmission = 1</code> and <code>ior</code> to the refractive index. For a closed solid, index all six faces, set <code>light%receiver = 3</code>, supply its positive <code>light%object</code> ID and use <code>finish%boundary = 1</code>. The linear RGB <code>tint</code> is the fraction left after one <code>absorption_distance</code> in model units. Zero distance disables absorption. Check <code>buffer%unsupported_boundary</code> after rendering for unresolved crossings. See <a href="studio.html#reflect-and-transmit-the-scene">Reflect and transmit the scene</a> for the limits.</p>
+<h3 id="trace-a-still-image">Trace a still image</h3>
+<p>Reuse the <a href="#reflect-another-surface">mirror example</a> to trace its indexed red quad directly. Only indexed faces participate, so include every visible surface and any offscreen faces that can reflect or emit light. Add these imports before <code>implicit none</code> and declare the image after it.</p>
+<div class="codehilite"><pre><span></span><code><span class="k">use </span><span class="n">iso_fortran_env</span><span class="p">,</span><span class="w"> </span><span class="k">only</span><span class="p">:</span><span class="w"> </span><span class="n">int64</span><span class="w"></span>
+<span class="k">use </span><span class="n">forcad_progressive</span><span class="p">,</span><span class="w"> </span><span class="k">only</span><span class="p">:</span><span class="w"> </span><span class="n">progressive_image</span><span class="p">,</span><span class="w"> </span><span class="n">render_settings</span><span class="w"></span>
+<span class="k">use </span><span class="n">forcad_rgbe</span><span class="p">,</span><span class="w"> </span><span class="k">only</span><span class="p">:</span><span class="w"> </span><span class="n">write_rgbe</span><span class="w"></span>
+<span class="c">! Place this declaration after implicit none.</span>
+<span class="k">type</span><span class="p">(</span><span class="n">progressive_image</span><span class="p">)</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">image</span><span class="w"></span>
+</code></pre></div>
+
+<p>Append these calls before <code>end program mirror</code>. The output is a 64 × 64 scene-linear image with a 1 MiB buffer budget.</p>
+<div class="codehilite"><pre><span></span><code><span class="n">light</span><span class="p">%</span><span class="n">camera</span><span class="p">%</span><span class="nb">scale</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">64</span><span class="w"></span>
+<span class="k">call </span><span class="n">image</span><span class="p">%</span><span class="n">initialize</span><span class="p">(</span><span class="n">render_settings</span><span class="p">(</span><span class="n">samples</span><span class="o">=</span><span class="mi">8</span><span class="p">,</span><span class="w"> </span><span class="n">bounces</span><span class="o">=</span><span class="mi">1</span><span class="p">),</span><span class="w"> </span><span class="mi">64</span><span class="p">,</span><span class="w"> </span><span class="mi">64</span><span class="p">,</span><span class="w"> </span><span class="mi">1048576_int64</span><span class="p">,</span><span class="w"> </span><span class="n">ok</span><span class="p">)</span><span class="w"></span>
+<span class="k">if</span><span class="w"> </span><span class="p">(.</span><span class="nb">not</span><span class="p">.</span><span class="w"> </span><span class="n">ok</span><span class="p">)</span><span class="w"> </span><span class="k">error stop</span><span class="w"> </span><span class="s1">&#39;Invalid settings or insufficient memory&#39;</span><span class="w"></span>
+<span class="k">do while</span><span class="w"> </span><span class="p">(.</span><span class="nb">not</span><span class="p">.</span><span class="w"> </span><span class="n">image</span><span class="p">%</span><span class="n">finished</span><span class="p">)</span><span class="w"></span>
+<span class="w">    </span><span class="k">call </span><span class="n">image</span><span class="p">%</span><span class="n">advance</span><span class="p">(</span><span class="n">light</span><span class="p">,</span><span class="w"> </span><span class="n">packet</span><span class="o">=</span><span class="mi">1024</span><span class="p">,</span><span class="w"> </span><span class="n">threads</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span><span class="w"> </span><span class="n">elapsed</span><span class="o">=</span><span class="mf">0.0_dp</span><span class="p">)</span><span class="w"></span>
+<span class="k">end do</span>
+<span class="k">call </span><span class="n">write_rgbe</span><span class="p">(</span><span class="s1">&#39;quad.hdr&#39;</span><span class="p">,</span><span class="w"> </span><span class="n">image</span><span class="p">%</span><span class="n">rgb</span><span class="p">,</span><span class="w"> </span><span class="n">ok</span><span class="p">)</span><span class="w"></span>
+<span class="k">if</span><span class="w"> </span><span class="p">(.</span><span class="nb">not</span><span class="p">.</span><span class="w"> </span><span class="n">ok</span><span class="p">)</span><span class="w"> </span><span class="k">error stop</span><span class="w"> </span><span class="s1">&#39;Choose a new, writable file name&#39;</span><span class="w"></span>
+</code></pre></div>
+
+<p>Each call processes up to <code>packet</code> pixels. Keep the scene fixed between calls and restart with <code>initialize</code> after an edit. For a time limit, set <code>seconds</code> and supply elapsed wall time in seconds. Wait for <code>image%passes &gt; 0</code> before reading the entire image. Set <code>tolerance</code> as a fraction of reference white. <a href="studio.html#trace-a-still-image">ForCAD Studio</a> displays it as a percentage.</p>
+<h2 id="sample-the-environment">Sample the environment</h2>
+<p>The <a href="studio.html#light-the-model-with-a-sky">Studio environment</a> uses world directions. The positive Z axis points up. This example compares the visible sky, the diffuse contribution and a reflection at 40% roughness. All three return linear RGB before exposure.</p>
+<div class="codehilite"><pre><span></span><code><span class="k">program </span><span class="n">sample_sky</span><span class="w"></span>
+<span class="w">    </span><span class="k">use </span><span class="n">iso_fortran_env</span><span class="p">,</span><span class="w"> </span><span class="k">only</span><span class="p">:</span><span class="w"> </span><span class="n">dp</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">real64</span><span class="w"></span>
+<span class="w">    </span><span class="k">use </span><span class="n">forcad_environment</span><span class="p">,</span><span class="w"> </span><span class="k">only</span><span class="p">:</span><span class="w"> </span><span class="n">environment_cache</span><span class="p">,</span><span class="w"> </span><span class="n">environment_settings</span><span class="p">,</span><span class="w"> </span><span class="n">prepare_environment</span><span class="w"></span>
+<span class="w">    </span><span class="k">implicit none</span>
+<span class="k">    type</span><span class="p">(</span><span class="n">environment_settings</span><span class="p">)</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">sky</span><span class="w"></span>
+<span class="w">    </span><span class="k">type</span><span class="p">(</span><span class="n">environment_cache</span><span class="p">),</span><span class="w"> </span><span class="k">target</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">cache</span><span class="w"></span>
+<span class="w">    </span><span class="kt">real</span><span class="p">(</span><span class="n">dp</span><span class="p">),</span><span class="w"> </span><span class="k">parameter</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">up</span><span class="p">(</span><span class="mi">3</span><span class="p">)</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="mf">0.0_dp</span><span class="p">,</span><span class="mf">0.0_dp</span><span class="p">,</span><span class="mf">1.0_dp</span><span class="p">]</span><span class="w"></span>
+<span class="w">    </span><span class="kt">logical</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">ok</span><span class="w"></span>
+
+<span class="w">    </span><span class="n">sky</span><span class="p">%</span><span class="n">enabled</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">.</span><span class="n">true</span><span class="p">.</span><span class="w"></span>
+<span class="w">    </span><span class="n">sky</span><span class="p">%</span><span class="n">background</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">.</span><span class="n">true</span><span class="p">.</span><span class="w"></span>
+<span class="w">    </span><span class="n">sky</span><span class="p">%</span><span class="n">diffuse</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">.</span><span class="n">true</span><span class="p">.</span><span class="w"></span>
+<span class="w">    </span><span class="n">sky</span><span class="p">%</span><span class="n">specular</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">.</span><span class="n">true</span><span class="p">.</span><span class="w"></span>
+<span class="w">    </span><span class="n">sky</span><span class="p">%</span><span class="n">horizon</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="mf">0.7_dp</span><span class="p">,</span><span class="mf">0.8_dp</span><span class="p">,</span><span class="mf">1.0_dp</span><span class="p">]</span><span class="w"></span>
+<span class="w">    </span><span class="n">sky</span><span class="p">%</span><span class="n">zenith</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="mf">0.1_dp</span><span class="p">,</span><span class="mf">0.3_dp</span><span class="p">,</span><span class="mf">1.5_dp</span><span class="p">]</span><span class="w"></span>
+<span class="w">    </span><span class="n">sky</span><span class="p">%</span><span class="n">ground</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mf">0.1_dp</span><span class="w"></span>
+<span class="w">    </span><span class="k">call </span><span class="n">prepare_environment</span><span class="p">(</span><span class="n">sky</span><span class="p">,</span><span class="w"> </span><span class="n">cache</span><span class="p">,</span><span class="w"> </span><span class="n">ok</span><span class="p">)</span><span class="w"></span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(.</span><span class="nb">not</span><span class="p">.</span><span class="w"> </span><span class="n">ok</span><span class="p">)</span><span class="w"> </span><span class="k">error stop</span><span class="w"> </span><span class="s2">&quot;Invalid sky&quot;</span><span class="w"></span>
+<span class="w">    </span><span class="k">print</span><span class="w"> </span><span class="o">*</span><span class="p">,</span><span class="w"> </span><span class="n">cache</span><span class="p">%</span><span class="n">sky</span><span class="p">(</span><span class="n">up</span><span class="p">)</span><span class="w"></span>
+<span class="w">    </span><span class="k">print</span><span class="w"> </span><span class="o">*</span><span class="p">,</span><span class="w"> </span><span class="n">cache</span><span class="p">%</span><span class="n">irradiance</span><span class="p">(</span><span class="n">up</span><span class="p">)</span><span class="w"></span>
+<span class="w">    </span><span class="k">print</span><span class="w"> </span><span class="o">*</span><span class="p">,</span><span class="w"> </span><span class="n">cache</span><span class="p">%</span><span class="n">reflection</span><span class="p">(</span><span class="n">up</span><span class="p">,</span><span class="w"> </span><span class="mf">0.4_dp</span><span class="p">)</span><span class="w"></span>
+<span class="k">end program </span><span class="n">sample_sky</span><span class="w"></span>
+</code></pre></div>
+
+<p>Supply unit vectors. The diffuse lookup returns irradiance divided by π. The reflection lookup takes the reflected viewing direction and roughness from 0 to 1. The lookups always return the field. The independent switches control which parts appear in the rendered image. Set <code>grid%environment =&gt; cache</code> in <a href="#illuminate-a-surface-with-multiple-lights">the lighting example</a> and keep the cache alive while shading.</p>
+<p>To use a latitude–longitude <a href="https://radsite.lbl.gov/radiance/refer/Notes/picture_format.html">Radiance RGBE</a> image, add these imports and declarations to the example.</p>
+<div class="codehilite"><pre><span></span><code><span class="k">use </span><span class="n">iso_fortran_env</span><span class="p">,</span><span class="w"> </span><span class="k">only</span><span class="p">:</span><span class="w"> </span><span class="n">real32</span><span class="p">,</span><span class="w"> </span><span class="n">int64</span><span class="w"></span>
+<span class="k">use </span><span class="n">forcad_rgbe</span><span class="p">,</span><span class="w"> </span><span class="k">only</span><span class="p">:</span><span class="w"> </span><span class="n">read_rgbe</span><span class="w"></span>
+<span class="c">! Place these declarations after implicit none.</span>
+<span class="kt">real</span><span class="p">(</span><span class="n">real32</span><span class="p">),</span><span class="w"> </span><span class="k">allocatable</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">pixels</span><span class="p">(:,:,:)</span><span class="w"></span>
+<span class="kt">character</span><span class="p">(:),</span><span class="w"> </span><span class="k">allocatable</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">error</span><span class="w"></span>
+</code></pre></div>
+
+<p>Replace the call to <code>prepare_environment</code> with</p>
+<div class="codehilite"><pre><span></span><code><span class="k">call </span><span class="n">read_rgbe</span><span class="p">(</span><span class="s2">&quot;scene.hdr&quot;</span><span class="p">,</span><span class="w"> </span><span class="n">pixels</span><span class="p">,</span><span class="w"> </span><span class="n">error</span><span class="p">)</span><span class="w"></span>
+<span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">error</span><span class="p">)</span><span class="w"> </span><span class="o">&gt;</span><span class="w"> </span><span class="mi">0</span><span class="p">)</span><span class="w"> </span><span class="k">error stop </span><span class="n">error</span><span class="w"></span>
+<span class="k">call </span><span class="n">prepare_environment</span><span class="p">(</span><span class="n">sky</span><span class="p">,</span><span class="w"> </span><span class="n">cache</span><span class="p">,</span><span class="w"> </span><span class="n">ok</span><span class="p">,</span><span class="w"> </span><span class="n">pixels</span><span class="p">,</span><span class="w"> </span><span class="n">revision</span><span class="o">=</span><span class="mi">1_int64</span><span class="p">)</span><span class="w"></span>
+</code></pre></div>
+
+<p>The array has shape <code>(3, width, height)</code> in linear RGB. North is at the top. The central meridian is +X and longitude increases toward +Y. Use a unique revision for each image, including edits to the same array. Keep that revision when changing intensity or rotation to reuse filtered levels. Omitting it rebuilds the filters on every call. Pass an optional <code>integer(int64)</code> byte budget with <code>max_work_bytes=</code>. The filter starts at source resolution and can skip the largest levels to fit. The project keeps the original pixels.</p>
+<h2 id="redisplay-a-bright-surface">Redisplay a bright surface</h2>
+<p>With <code>hdr=.true.</code>, <code>render_grid</code> accepts scene-linear <code>colors</code> instead of 0–255 display codes. A linear intensity of 1 represents reference white. Values above 1 survive texture filtering, blending and antialiasing. When using <code>lighting=</code>, set <code>lighting%light</code> to the same light as <code>display=</code> and supply the material base color in sRGB as usual.</p>
+<p>This example recovers a highlight by lowering exposure three stops. Only the display conversion runs a second time.</p>
+<div class="codehilite"><pre><span></span><code><span class="k">program </span><span class="n">redisplay</span><span class="w"></span>
+<span class="w">    </span><span class="k">use </span><span class="n">iso_fortran_env</span><span class="p">,</span><span class="w"> </span><span class="k">only</span><span class="p">:</span><span class="w"> </span><span class="n">real64</span><span class="p">,</span><span class="w"> </span><span class="n">int32</span><span class="w"></span>
+<span class="w">    </span><span class="k">use </span><span class="n">forcad_raster</span><span class="p">,</span><span class="w"> </span><span class="k">only</span><span class="p">:</span><span class="w"> </span><span class="n">face_raster</span><span class="p">,</span><span class="w"> </span><span class="n">raster_light</span><span class="p">,</span><span class="w"> </span><span class="n">radiance_pixel</span><span class="p">,</span><span class="w"> </span><span class="p">&amp;</span><span class="w"></span>
+<span class="w">        </span><span class="n">render_grid</span><span class="p">,</span><span class="w"> </span><span class="n">display_row</span><span class="p">,</span><span class="w"> </span><span class="n">transfer_linear</span><span class="w"></span>
+<span class="w">    </span><span class="k">implicit none</span>
+<span class="k">    type</span><span class="p">(</span><span class="n">face_raster</span><span class="p">)</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">buffer</span><span class="w"></span>
+<span class="w">    </span><span class="k">type</span><span class="p">(</span><span class="n">raster_light</span><span class="p">)</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">light</span><span class="w"></span>
+<span class="w">    </span><span class="k">type</span><span class="p">(</span><span class="n">radiance_pixel</span><span class="p">)</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">saved</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span><span class="w"></span>
+<span class="w">    </span><span class="kt">real</span><span class="p">(</span><span class="n">real64</span><span class="p">)</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">grid</span><span class="p">(</span><span class="mi">3</span><span class="p">,</span><span class="mi">4</span><span class="p">),</span><span class="w"> </span><span class="n">colors</span><span class="p">(</span><span class="mi">3</span><span class="p">,</span><span class="mi">4</span><span class="p">)</span><span class="w"></span>
+<span class="w">    </span><span class="kt">integer</span><span class="p">(</span><span class="n">int32</span><span class="p">)</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">pixel</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span><span class="w"></span>
+
+<span class="w">    </span><span class="n">grid</span><span class="p">(</span><span class="mi">1</span><span class="p">,:)</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="mi">0</span><span class="p">,</span><span class="mi">1</span><span class="p">,</span><span class="mi">0</span><span class="p">,</span><span class="mi">1</span><span class="p">]</span><span class="w"></span>
+<span class="w">    </span><span class="n">grid</span><span class="p">(</span><span class="mi">2</span><span class="p">,:)</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="mi">0</span><span class="p">,</span><span class="mi">0</span><span class="p">,</span><span class="mi">1</span><span class="p">,</span><span class="mi">1</span><span class="p">]</span><span class="w"></span>
+<span class="w">    </span><span class="n">grid</span><span class="p">(</span><span class="mi">3</span><span class="p">,:)</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span><span class="w"></span>
+<span class="w">    </span><span class="n">colors</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nb">spread</span><span class="p">([</span><span class="mi">4</span><span class="p">,</span><span class="mi">2</span><span class="p">,</span><span class="mi">1</span><span class="p">],</span><span class="w"> </span><span class="nb">dim</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span><span class="w"> </span><span class="n">ncopies</span><span class="o">=</span><span class="mi">4</span><span class="p">)</span><span class="w"></span>
+<span class="w">    </span><span class="n">light</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">raster_light</span><span class="p">(</span><span class="n">hdr</span><span class="o">=</span><span class="p">.</span><span class="n">true</span><span class="p">.,</span><span class="w"> </span><span class="nb">transfer</span><span class="o">=</span><span class="n">transfer_linear</span><span class="p">)</span><span class="w"></span>
+<span class="w">    </span><span class="k">call </span><span class="n">buffer</span><span class="p">%</span><span class="n">initialize</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="n">display</span><span class="o">=</span><span class="n">light</span><span class="p">)</span><span class="w"></span>
+<span class="w">    </span><span class="k">call </span><span class="n">render_grid</span><span class="p">(</span><span class="n">buffer</span><span class="p">,</span><span class="w"> </span><span class="n">grid</span><span class="p">,</span><span class="w"> </span><span class="mi">2</span><span class="p">,</span><span class="w"> </span><span class="n">colors</span><span class="o">=</span><span class="n">colors</span><span class="p">)</span><span class="w"></span>
+<span class="w">    </span><span class="k">call </span><span class="n">buffer</span><span class="p">%</span><span class="n">resolve_row</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="n">pixel</span><span class="p">,</span><span class="w"> </span><span class="n">linear</span><span class="o">=</span><span class="n">saved</span><span class="p">)</span><span class="w"></span>
+<span class="w">    </span><span class="k">print</span><span class="w"> </span><span class="s1">&#39;(z6.6)&#39;</span><span class="p">,</span><span class="w"> </span><span class="nb">ibits</span><span class="p">(</span><span class="n">pixel</span><span class="p">(</span><span class="mi">1</span><span class="p">),</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="mi">24</span><span class="p">)</span><span class="w">  </span><span class="c">! FFFFFF</span>
+<span class="w">    </span><span class="n">light</span><span class="p">%</span><span class="n">exposure</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="o">-</span><span class="mi">3</span><span class="w"></span>
+<span class="w">    </span><span class="k">call </span><span class="n">display_row</span><span class="p">(</span><span class="n">saved</span><span class="p">,</span><span class="w"> </span><span class="n">light</span><span class="p">,</span><span class="w"> </span><span class="n">pixel</span><span class="p">)</span><span class="w"></span>
+<span class="w">    </span><span class="k">print</span><span class="w"> </span><span class="s1">&#39;(z6.6)&#39;</span><span class="p">,</span><span class="w"> </span><span class="nb">ibits</span><span class="p">(</span><span class="n">pixel</span><span class="p">(</span><span class="mi">1</span><span class="p">),</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="mi">24</span><span class="p">)</span><span class="w">  </span><span class="c">! 804020</span>
+<span class="k">end program </span><span class="n">redisplay</span><span class="w"></span>
+</code></pre></div>
+
+<p>For linear RGB channel <script type="math/tex">L</script>, white balance gain <script type="math/tex">g</script>, exposure <script type="math/tex">e</script> in stops and compression <script type="math/tex">c</script>, the display input is <script type="math/tex">x = Lg2^e</script>. The display maps <script type="math/tex">x/(1+cx)</script> into the unit interval, then applies <code>transfer_srgb</code> or <code>transfer_linear</code>. Use <code>display_input</code> for the exposed values and <code>display_color</code> for unrounded output codes. Rebuild the saved rows when the scene, camera or light source changes.</p>
 <h2 id="diagnostics">Diagnostics</h2>
-<p>Check <code>patch%err%ok</code> after a construction or edit. <a href="../fortran/handle-errors.html">Recover from a rejected edit</a> shows how to print the diagnostic and retry with corrected input.</p>
+<p>Check <code>patch%err%has_error()</code> before using a result. A warning can accompany a usable result. The ForDebug flag <code>%ok</code> is true only when the diagnostic is empty. Use <code>%has_warning()</code> or <code>%has_info()</code> to distinguish nonfatal notices. <a href="../fortran/handle-errors.html">Recover from a rejected edit</a> shows how to reset an object before retrying.</p>
+<p>Read the cause with <code>%get_code()</code>, <code>%get_category()</code>, <code>%get_location()</code>, <code>%get_message()</code>, <code>%get_suggestion()</code> and <code>%get_severity()</code>. Use <code>%format()</code> for plain text. A parametric model's <code>%message()</code> also includes the affected sample and feature when available.</p>
+<p>The code identifies the cause across curves, surfaces and volumes. The location identifies the operation that detected it. For example, a failed design sweep can report a geometry or integration code directly.</p>
+<table>
+<thead>
+<tr>
+<th>Range</th>
+<th>Category</th>
+<th>Covers</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1000–1099</td>
+<td><code>geometry</code></td>
+<td>Controls, weights, transformations and deformation</td>
+</tr>
+<tr>
+<td>1100–1199</td>
+<td><code>parameterization</code></td>
+<td>Knots, degrees, parameter intervals and evaluation</td>
+</tr>
+<tr>
+<td>1200–1299</td>
+<td><code>construction</code></td>
+<td>Profiles, fills and patterns</td>
+</tr>
+<tr>
+<td>1300–1399</td>
+<td><code>analysis</code></td>
+<td>Closest points, fitting and integration</td>
+</tr>
+<tr>
+<td>1400–1499</td>
+<td><code>multipatch</code></td>
+<td>Members, joins, continuity and shared controls</td>
+</tr>
+<tr>
+<td>1500–1599</td>
+<td><code>mesh</code></td>
+<td>Resolution, connectivity and conformity</td>
+</tr>
+<tr>
+<td>1600–1699</td>
+<td><code>design</code></td>
+<td>Expressions, feature dependencies and constraints</td>
+</tr>
+<tr>
+<td>1700–1799</td>
+<td><code>exchange</code></td>
+<td>File formats and I/O</td>
+</tr>
+</tbody>
+</table>
+<p>Four earlier codes keep their specific meanings. <strong>108</strong> marks a failed quadrature contribution, <strong>109</strong> a nonlinear fit that did not converge, <strong>110</strong> an unsupported IGES volume and <strong>205</strong> incomplete or invalid assembly data. Use the ranges above for other causes. Studio reserves 2000–2099 for <code>workspace</code> and 2100–2199 for <code>assistant</code>.</p>
+<h3 id="updating-code-that-used-earlier-diagnostics">Updating code that used earlier diagnostics</h3>
+<p>Use <code>%has_error()</code> for a general failure check. If a program recovers from a specific cause, match the code at the operation that produced it. Several previous codes covered unrelated causes.</p>
+<table>
+<thead>
+<tr>
+<th>Previous code</th>
+<th>Operation or cause</th>
+<th>Current codes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>100–103</td>
+<td>Controls, dimensions, frames or missing geometry</td>
+<td>1001–1035. For knots and evaluation see <a href="#knot-values-and-parameter-intervals">parameter checks</a> and <a href="#evaluation-and-sections">sampling</a>.</td>
+</tr>
+<tr>
+<td>100, 102, 108</td>
+<td>Constructing profiles, corners or fills</td>
+<td>1201–1282 by operation. Check the originating geometry code if a parent patch failed.</td>
+</tr>
+<tr>
+<td>104</td>
+<td>Missing sampled export data</td>
+<td>1701</td>
+</tr>
+<tr>
+<td>105</td>
+<td>Nonfinite or nonpositive weight</td>
+<td>1003</td>
+</tr>
+<tr>
+<td>106</td>
+<td>Fewer samples than control points</td>
+<td>1321</td>
+</tr>
+<tr>
+<td>107</td>
+<td>Parameter, query point or solver inputs</td>
+<td>1163–1174, 1304–1312 or 1327–1329</td>
+</tr>
+<tr>
+<td>108–109</td>
+<td>Numerical failure or iteration limit</td>
+<td>108 for a failed quadrature contribution, 109 for a nonlinear fit that did not converge, 1316 for a projection iteration limit. See <a href="#projection-fitting-and-integration">analysis</a> for other failures.</td>
+</tr>
+<tr>
+<td>201–204</td>
+<td>Connections, splits and constraints</td>
+<td>1417–1424, 1431–1440. For a face extension see <a href="#face-extension">face extension</a>.</td>
+</tr>
+<tr>
+<td>205</td>
+<td>Assembly state</td>
+<td>205 for incomplete or invalid data. Specific topology and sensitivity failures use 1441–1476.</td>
+</tr>
+<tr>
+<td>206</td>
+<td>Interface sampling and mesh sizing</td>
+<td>1415–1416 and 1501–1506</td>
+</tr>
+<tr>
+<td>207–208</td>
+<td>Transforms, extension, quadrature or sensitivities</td>
+<td>1013–1025, 1407–1408 and 1436–1449</td>
+</tr>
+</tbody>
+</table>
+<h3 id="constructor-dimensions">Constructor dimensions</h3>
+<p>With full knot vectors and <code>Xc</code>, <code>set</code> can infer the degrees. For a curve, subtract the number of point rows plus one from the knot count. For a surface or volume, ForCAD first tries each leading knot multiplicity minus one. If those degrees do not fit, exactly one valid combination must match the row count. The first parameter direction varies fastest.</p>
+<p>For example, two knot vectors of length six with distinct knots and twelve points can define either a <script type="math/tex">4 \times 3</script> or a <script type="math/tex">3 \times 4</script> net. Use <code>call surface%set(u,v,Xc,degree=[1,2])</code> for the first layout or <code>degree=[2,1]</code> for the second. In an Assistant <code>nurbs</code> step, the corresponding field is <code>degrees</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Code</th>
+<th>Cause</th>
+<th>Correction</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1009–1010</td>
+<td>Missing or nonpositive control counts</td>
+<td>Supply a positive count per direction.</td>
+</tr>
+<tr>
+<td>1011–1012</td>
+<td>The product of control counts overflows or differs from the point count</td>
+<td>Split an oversized net or supply one row per control point.</td>
+</tr>
+<tr>
+<td>1138</td>
+<td>Several degree combinations fit</td>
+<td>Give the degree in each direction.</td>
+</tr>
+<tr>
+<td>1139</td>
+<td>No degree combination fits</td>
+<td>Check the knot lengths and the number of point rows.</td>
+</tr>
+<tr>
+<td>1140–1141</td>
+<td>Incomplete degree or wrapping array</td>
+<td>Supply one value per direction.</td>
+</tr>
+<tr>
+<td>1142</td>
+<td>Knot count exceeds the index range</td>
+<td>Reduce the number of controls or repeated knots.</td>
+</tr>
+<tr>
+<td>1143–1145</td>
+<td>Inconsistent breakpoints or continuities</td>
+<td>Supply strictly increasing breakpoints and a continuity from <script type="math/tex">-1</script> to <script type="math/tex">p</script> for each one. The value <script type="math/tex">p</script> omits that breakpoint.</td>
+</tr>
+<tr>
+<td>1146</td>
+<td>Precision cannot distinguish the uniform spans</td>
+<td>Reduce the span count or increase the real precision.</td>
+</tr>
+</tbody>
+</table>
+<p>The breakpoint constructor also accepts a spline space without <code>Xc</code> for fitting. If weights are supplied, their count must still match the control count.</p>
+<h3 id="evaluation-and-sections">Evaluation and sections</h3>
+<p>A surface or volume <code>slice</code> returns the diagnostic on the extracted patch. The fixed direction follows the source wrapping policy by default. Use <code>patch%slice(axis, upper, wrap=.false.)</code> to take the literal upper trace of a wrapped direction. Retained directions keep their original wrapping.</p>
+<table>
+<thead>
+<tr>
+<th>Code</th>
+<th>Cause</th>
+<th>Correction</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1026–1027</td>
+<td>Invalid frame or embedding</td>
+<td>Supply an orthonormal frame and three coordinates per point.</td>
+</tr>
+<tr>
+<td>1028–1029</td>
+<td>Incomplete spline or unrepresentable sample</td>
+<td>Check the controls, knots and weights. Rescale large coordinates.</td>
+</tr>
+<tr>
+<td>1030–1032</td>
+<td>Input or output of <code>put_to_nurbs</code></td>
+<td>Supply finite points spanning every parameter direction.</td>
+</tr>
+<tr>
+<td>1033–1035</td>
+<td>Grid dimension or extracted controls</td>
+<td>Use two or three grid coordinates. Rescale extreme controls and weights before extraction.</td>
+</tr>
+<tr>
+<td>1150</td>
+<td>Invalid normalized position</td>
+<td>Use a value from zero to one.</td>
+</tr>
+<tr>
+<td>1160–1162</td>
+<td>Missing knots, invalid element or unstable Bernstein extraction</td>
+<td>Select an active span and check its knot spacing.</td>
+</tr>
+<tr>
+<td>1163–1167</td>
+<td>Parameter mapping or slice</td>
+<td>Use finite, nonzero intervals and a parameter within the domain for an unwrapped slice.</td>
+</tr>
+<tr>
+<td>1168–1172</td>
+<td>Trace, sample grid, parameter or derivative order</td>
+<td>Use a trace of −1, 0 or 1. Supply finite coordinates and nonnegative orders for each direction.</td>
+</tr>
+<tr>
+<td>1173–1174</td>
+<td>Wrapping or local derivatives exceed precision</td>
+<td>Rescale the knot domain.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="profile-construction">Profile construction</h3>
+<p>Extrude or revolve a curve to create a surface, or a surface to create a volume. The displacement vector sets the extrusion direction and distance. <code>revolve</code> takes a signed angle in radians. Pass <code>single_turn=.true.</code> to limit the angle to one turn, as Studio and named features do.</p>
+<p>Check the result's <code>%err</code> before using the geometry. A rejected input keeps its original diagnostic. For a strict loft, retry with section matching only when the spline spaces differ.</p>
+<div class="codehilite"><pre><span></span><code><span class="c">! sections contains NURBS curves in their intended order.</span>
+<span class="k">type</span><span class="p">(</span><span class="n">nurbs_surface</span><span class="p">)</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">skin</span><span class="w"></span>
+
+<span class="n">skin</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">loft</span><span class="p">(</span><span class="n">sections</span><span class="p">)</span><span class="w"></span>
+<span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">skin</span><span class="p">%</span><span class="n">err</span><span class="p">%</span><span class="n">get_code</span><span class="p">()</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="mi">1237</span><span class="p">)</span><span class="w"> </span><span class="n">skin</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">loft_matched</span><span class="p">(</span><span class="n">sections</span><span class="p">)</span><span class="w"></span>
+<span class="k">if</span><span class="w"> </span><span class="p">(.</span><span class="nb">not</span><span class="p">.</span><span class="w"> </span><span class="n">skin</span><span class="p">%</span><span class="n">err</span><span class="p">%</span><span class="n">ok</span><span class="p">)</span><span class="w"> </span><span class="k">call </span><span class="n">skin</span><span class="p">%</span><span class="n">err</span><span class="p">%</span><span class="k">print</span><span class="p">()</span><span class="w"></span>
+</code></pre></div>
+
+<p>Matching adjusts copies of the input sections. It does not choose their order or orientation. Supply signed axis maps when the parameter directions differ.</p>
+<table>
+<thead>
+<tr>
+<th>Code</th>
+<th>What to check</th>
+<th>How to proceed</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1147</td>
+<td>Signed parameter axes</td>
+<td>Use each direction once. A negative sign reverses it.</td>
+</tr>
+<tr>
+<td>1201–1202</td>
+<td>Profile placement or coordinates</td>
+<td>Place an XY profile in the working frame. Use one to three coordinates per control point.</td>
+</tr>
+<tr>
+<td>1203–1204</td>
+<td>Control count or memory</td>
+<td>Reduce the number of controls or split the construction.</td>
+</tr>
+<tr>
+<td>1205–1206</td>
+<td>Extrusion displacement</td>
+<td>Give a finite, nonzero vector with at least as many components as the profile.</td>
+</tr>
+<tr>
+<td>1207–1211</td>
+<td>Revolution axis, angle or arc count</td>
+<td>Supply a 3D point, a nonzero axis and a nonzero signed angle within the requested limit.</td>
+</tr>
+<tr>
+<td>1212–1214</td>
+<td>Sweep origin, path or tolerance</td>
+<td>Check the path and origin. For a following sweep, give a positive absolute tolerance in model units.</td>
+</tr>
+<tr>
+<td>1215–1218</td>
+<td>Tangent, reference or attachment</td>
+<td>Avoid stationary points and parallel references. Supply a 3D attachment or omit it to use the start of the path.</td>
+</tr>
+<tr>
+<td>1219–1221</td>
+<td>Path join or closed seam</td>
+<td>Smooth the join or split the path. For a rotational seam, use a fixed reference.</td>
+</tr>
+<tr>
+<td>1222–1224</td>
+<td>Sweep resolution</td>
+<td>Increase the tolerance or use a shorter path.</td>
+</tr>
+<tr>
+<td>1230–1233</td>
+<td>Loft sections, degree or parameters</td>
+<td>Use at least two sections, a positive degree below their count and strictly increasing parameters.</td>
+</tr>
+<tr>
+<td>1234–1236</td>
+<td>Section axes and control nets</td>
+<td>Supply one signed axis per curve or two per surface. Use the same coordinate dimension throughout.</td>
+</tr>
+<tr>
+<td>1237</td>
+<td>Incompatible spline spaces</td>
+<td>Match the wrapping, then use <code>loft_matched</code> to align degrees and knots.</td>
+</tr>
+<tr>
+<td>1238–1240</td>
+<td>Loft size, interpolation or weights</td>
+<td>Simplify oversized sections. For interpolation failures, improve parameter spacing or try degree one.</td>
+</tr>
+<tr>
+<td>1241</td>
+<td>Exterior knots or end multiplicities</td>
+<td>Clamp the inputs or match the exterior knots and multiplicities before lofting or filling.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="corners-and-boundary-fills">Corners and boundary fills</h3>
+<p>Use <a href="../fortran/round-a-profile-corner.html">corner candidates</a> to select interior control indices. For two adjacent corners, the outgoing setback of the first and the incoming setback of the second must add up to less than the length of their shared span. On success, <code>trim_points(:,:,i)</code> belongs to the <strong>i</strong>th requested corner, even if the indices are out of order.</p>
+<p>For a <a href="../fortran/fill-from-boundaries.html">boundary fill</a>, inspect the result's <code>%err</code> and the returned <code>error</code> text. A rejected input keeps its original diagnostic. The text includes its one-based section number. After arrangement, <code>side_sources</code> maps U min, U max, V min, V max and, for volumes, W min and W max back to the inputs. If a shared edge fails, check both sides of that edge.</p>
+<table>
+<thead>
+<tr>
+<th>Code</th>
+<th>What to check</th>
+<th>How to proceed</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1242–1248</td>
+<td>Corner selection, size or profile</td>
+<td>Select distinct turns between straight spans of an open, clamped Bézier chain. Use positive sizes.</td>
+</tr>
+<tr>
+<td>1249–1251</td>
+<td>Radius or setback</td>
+<td>Keep each trim point strictly inside its span and distinct from both ends at the working precision.</td>
+</tr>
+<tr>
+<td>1252</td>
+<td>Overlapping trims</td>
+<td>Reduce the two setbacks on the indicated span.</td>
+</tr>
+<tr>
+<td>1254–1258</td>
+<td>Boundaries</td>
+<td>Supply four open curves or six open surfaces with compatible coordinate dimensions and clamped knots.</td>
+</tr>
+<tr>
+<td>1259–1261</td>
+<td>Anchor and output arrays</td>
+<td>Use a valid input position for U min. Reserve one source index and one or two signed axes per side.</td>
+</tr>
+<tr>
+<td>1262–1270</td>
+<td>Gaps, duplicate sides or ambiguous orientation</td>
+<td>Check that every corner meets two curves or three faces. Check the order of corners on each face.</td>
+</tr>
+<tr>
+<td>1271–1278</td>
+<td>Boundary data or basis</td>
+<td>Check the controls, weights and knots. Use <code>fill_matched_checked</code> to align different degrees or knot vectors.</td>
+</tr>
+<tr>
+<td>1279, 1281</td>
+<td>Weight scaling or interior blend</td>
+<td>Rescale boundary weights by a common factor per side or adjust boundary geometry to keep interior weights positive.</td>
+</tr>
+<tr>
+<td>1280, 1282</td>
+<td>Shared edge or corner</td>
+<td>Compare the oriented control points (1280) and relative weights (1282) along the entire shared edge.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="mirror-and-patterns">Mirror and patterns</h3>
+<p>Pass <code>diagnostic=issue</code> to <code>pattern_placement</code> or <code>apply_pattern_placement</code>, with <code>type(debug) :: issue</code> from ForDebug. A failed copy reports the original source or <a href="#affine-transforms">affine transform</a> error when available. When a specific copy fails, the Assistant returns its one-based <code>copy_index</code> separately from the diagnostic.</p>
+<table>
+<thead>
+<tr>
+<th>Code</th>
+<th>What to check</th>
+<th>How to proceed</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1283–1285</td>
+<td>Copy index or mirror plane</td>
+<td>Count additional copies from one. Mirror produces one copy and needs a nonzero, finite normal.</td>
+</tr>
+<tr>
+<td>1286–1289</td>
+<td>Linear spacing</td>
+<td>Use a nonzero step or total displacement. Check the first step and the final displacement against the coordinate range.</td>
+</tr>
+<tr>
+<td>1290–1291</td>
+<td>Circular spacing</td>
+<td>Use <code>pattern_full</code> for a complete ring. A step or extent that lands on the source repeats it.</td>
+</tr>
+<tr>
+<td>1292–1295</td>
+<td>Operation, placement, source or frame</td>
+<td>Select a supported mode, check the source patch and frame, and prepare the placement again.</td>
+</tr>
+</tbody>
+</table>
+<p>See <a href="../fortran/transform-a-patch.html#mirror-and-pattern-copies">mirror and pattern copies</a> for the single-patch and assembly calls.</p>
+<h3 id="affine-transforms">Affine transforms</h3>
+<p>Use <code>transform</code> to move control points and cached samples together. For a multipatch, call it once on the assembly. A failed operation leaves every member unchanged. Read <code>assembly%err</code> and reset it before retrying.</p>
+<div class="codehilite"><pre><span></span><code><span class="kt">real</span><span class="p">(</span><span class="n">rk</span><span class="p">),</span><span class="w"> </span><span class="k">parameter</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">identity</span><span class="p">(</span><span class="mi">3</span><span class="p">,</span><span class="mi">3</span><span class="p">)</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nb">reshape</span><span class="p">([</span><span class="mi">1</span><span class="p">,</span><span class="mi">0</span><span class="p">,</span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="mi">1</span><span class="p">,</span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="mi">0</span><span class="p">,</span><span class="mi">1</span><span class="p">],</span><span class="w"> </span><span class="p">[</span><span class="mi">3</span><span class="p">,</span><span class="mi">3</span><span class="p">])</span><span class="w"></span>
+
+<span class="c">! Move the assembly by five model units along the frame&#39;s local Z axis.</span>
+<span class="k">call </span><span class="n">assembly</span><span class="p">%</span><span class="n">transform</span><span class="p">(</span><span class="n">identity</span><span class="p">,</span><span class="w"> </span><span class="n">translation</span><span class="o">=</span><span class="mf">5.0_rk</span><span class="o">*</span><span class="n">frame</span><span class="p">%</span><span class="n">axes</span><span class="p">(:,</span><span class="mi">3</span><span class="p">),</span><span class="w"> </span><span class="p">&amp;</span><span class="w"></span>
+<span class="w">                        </span><span class="n">spatial</span><span class="o">=</span><span class="p">.</span><span class="n">true</span><span class="p">.,</span><span class="w"> </span><span class="n">invertible</span><span class="o">=</span><span class="p">.</span><span class="n">true</span><span class="p">.)</span><span class="w"></span>
+</code></pre></div>
+
+<p><code>spatial=.true.</code> accepts a 3D map on planar geometry and adds the missing coordinates only when needed. <code>invertible=.true.</code> requires a full-rank 3D map, as in Studio. Reflections are valid. Omit this option for intentional projections.</p>
+<table>
+<thead>
+<tr>
+<th>Code</th>
+<th>Cause</th>
+<th>Correction</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1013–1015</td>
+<td>Wrong matrix, translation or pivot size</td>
+<td>Match the coordinate dimension or supply a 3D spatial map.</td>
+</tr>
+<tr>
+<td>1016–1019</td>
+<td>Nonfinite matrix entry, displacement, pivot or angle</td>
+<td>Supply finite values. Rotation angles are in degrees.</td>
+</tr>
+<tr>
+<td>1020–1021</td>
+<td>The offset or a transformed point exceeds the numerical range</td>
+<td>Reduce the displacement or scale, or move the pivot closer.</td>
+</tr>
+<tr>
+<td>1022–1023</td>
+<td>Cached samples or assembly members use inconsistent dimensions</td>
+<td>Rebuild the samples or embed the members in the same space.</td>
+</tr>
+<tr>
+<td>1024</td>
+<td>A spatial direction would collapse</td>
+<td>Use nonzero factors and independent matrix columns.</td>
+</tr>
+<tr>
+<td>1025</td>
+<td>Invalid rotation axis</td>
+<td>Supply a finite, nonzero direction.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="free-form-deformation">Free-form deformation</h3>
+<p>Pass <code>diagnostic=issue</code> to the control lattice's <code>fit</code>, <code>edit_handle</code>, <code>evaluate</code> or <code>rebase</code> method to get the cause alongside the error text.</p>
+<table>
+<thead>
+<tr>
+<th>Code</th>
+<th>Cause</th>
+<th>Correction</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1040–1043, 1045</td>
+<td>Source controls, mask or lattice bounds</td>
+<td>Include at least one movable point and at least two handles per direction.</td>
+</tr>
+<tr>
+<td>1046–1048</td>
+<td>Invalid handle or displacement</td>
+<td>Select an existing handle and provide a position or an offset in the chosen frame.</td>
+</tr>
+<tr>
+<td>1049–1054</td>
+<td>Stale binding, pin mask or coordinate range</td>
+<td>Match the original controls and pins. Refit after a topology change.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="control-edits">Control edits</h3>
+<p>Curves, surfaces and volumes use the same <code>geometry</code> diagnostics. The location identifies <code>set</code>, <code>modify_xc</code> or <code>modify_wc</code>. Control indices start at one.</p>
+<table>
+<thead>
+<tr>
+<th>Code</th>
+<th>Cause</th>
+<th>Correction</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1001</td>
+<td>Weight index out of bounds</td>
+<td>Select an existing control point.</td>
+</tr>
+<tr>
+<td>1002</td>
+<td>Weight count mismatch</td>
+<td>Supply one weight per control point.</td>
+</tr>
+<tr>
+<td>1003</td>
+<td>Invalid weight</td>
+<td>Use a finite value greater than zero.</td>
+</tr>
+<tr>
+<td>1004</td>
+<td>Point index out of bounds</td>
+<td>Check the row in the control array.</td>
+</tr>
+<tr>
+<td>1005</td>
+<td>Coordinate direction out of bounds</td>
+<td>Choose an existing coordinate column.</td>
+</tr>
+<tr>
+<td>1006</td>
+<td>Missing coordinates</td>
+<td>Initialize the control array with at least one point and one coordinate.</td>
+</tr>
+<tr>
+<td>1007</td>
+<td>Nonfinite coordinate</td>
+<td>Replace NaN or infinity with a finite coordinate.</td>
+</tr>
+<tr>
+<td>1008</td>
+<td>Replacement shape mismatch</td>
+<td>Keep the array shape or pass <code>spatial=.true.</code> when promoting coordinates to XYZ.</td>
+</tr>
+</tbody>
+</table>
+<p>A shared control edit can also fail while solving for continuity. The optional <code>diagnostic=</code> output of <code>continuity_control_correction</code> distinguishes incompatible array dimensions or an invalid control map (1409), numerical range (1410), workspace limits (1411), conflicting constraints (1412), nonpositive dependent weights (1413) and malformed equations (1414).</p>
+<h3 id="knot-values-and-parameter-intervals">Knot values and parameter intervals</h3>
+<p>Use <code>modify_knots</code> to move whole interior knot groups. The curve form takes the complete vector. For a surface or volume, pass the direction first (1 for U, 2 for V, 3 for W). Moving knots can change the shape. The control points, weights and active endpoints stay fixed.</p>
+<div class="codehilite"><pre><span></span><code><span class="c">! Move an existing group at V = 0.5 to 0.4 on a volume.</span>
+<span class="n">knots</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">volume</span><span class="p">%</span><span class="n">get_knot</span><span class="p">(</span><span class="mi">2</span><span class="p">)</span><span class="w"></span>
+<span class="k">where</span><span class="w"> </span><span class="p">(</span><span class="n">knots</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="mf">0.5_rk</span><span class="p">)</span><span class="w"> </span><span class="n">knots</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mf">0.4_rk</span><span class="w"></span>
+<span class="k">call </span><span class="n">volume</span><span class="p">%</span><span class="n">modify_knots</span><span class="p">(</span><span class="mi">2</span><span class="p">,</span><span class="w"> </span><span class="n">knots</span><span class="p">,</span><span class="w"> </span><span class="n">changed</span><span class="p">)</span><span class="w"></span>
+<span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">volume</span><span class="p">%</span><span class="n">err</span><span class="p">%</span><span class="n">has_error</span><span class="p">())</span><span class="w"> </span><span class="k">error stop </span><span class="n">volume</span><span class="p">%</span><span class="n">err</span><span class="p">%</span><span class="n">get_message</span><span class="p">()</span><span class="w"></span>
+<span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">changed</span><span class="p">)</span><span class="w"> </span><span class="k">call </span><span class="n">volume</span><span class="p">%</span><span class="n">create</span><span class="p">()</span><span class="w"></span>
+</code></pre></div>
+
+<p>Declare <code>knots</code> as <code>real(rk), allocatable :: knots(:)</code> and <code>changed</code> as <code>logical</code>. An identical vector keeps the current samples. To change the bounds, use <code>reparameterize</code>. To change multiplicity, use <code>insert_knots</code> or <a href="../fortran/remove-a-knot.html">remove knots</a>. A valid removal can accept fewer copies than requested, including zero. Check <code>removed</code> before updating dependent data.</p>
+<table>
+<thead>
+<tr>
+<th>Code</th>
+<th>Cause</th>
+<th>Correction</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1101–1102</td>
+<td>Invalid degree or knot count</td>
+<td>Use a degree below the control count and provide control count + degree + 1 knots.</td>
+</tr>
+<tr>
+<td>1103–1106</td>
+<td>Nonfinite, decreasing or over-repeated knots, or a zero-length active domain</td>
+<td>Use finite nondecreasing groups with at most degree + 1 copies and distinct active endpoints.</td>
+</tr>
+<tr>
+<td>1107–1108</td>
+<td>Missing patch data or a changed knot count</td>
+<td>Initialize the patch and start from its complete knot vector.</td>
+</tr>
+<tr>
+<td>1109–1110</td>
+<td>A fixed knot moved or a group split, crossed or merged</td>
+<td>Keep the endpoints and exterior knots fixed. Move repeated values together between adjacent groups.</td>
+</tr>
+<tr>
+<td>1111–1112</td>
+<td>Mismatched request lengths or negative counts</td>
+<td>Provide one nonnegative count per value.</td>
+</tr>
+<tr>
+<td>1113</td>
+<td>Split or linked insertion outside the open interval</td>
+<td>Choose a value strictly between the active endpoints.</td>
+</tr>
+<tr>
+<td>1114–1116</td>
+<td>Invalid bounds, out-of-domain extraction or loss of distinct knots</td>
+<td>Use finite increasing bounds. Keep extractions within the active domain and allow enough precision for each span.</td>
+</tr>
+<tr>
+<td>1117–1118</td>
+<td>Insertion outside the domain or above the multiplicity limit</td>
+<td>Check the domain and existing copies. Periodic knots allow at most degree copies.</td>
+</tr>
+<tr>
+<td>1119–1120</td>
+<td>Unavailable removal or invalid tolerance</td>
+<td>Use exact stored interior values, available counts and a finite nonnegative tolerance.</td>
+</tr>
+<tr>
+<td>1121</td>
+<td>Invalid knot direction</td>
+<td>Choose an axis present on the patch.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="degree-changes-and-refinement">Degree changes and refinement</h3>
+<p>Use <code>refine</code> to combine exact degree elevation and <a href="../fortran/refine-a-patch.html">span subdivision</a>. For example, <code>call surface%refine(dir=2, divisions=3, degree_steps=1)</code> raises the V degree by one and divides each nonempty V span into thirds. Omit <code>dir</code> on a curve. The degree increase defaults to zero. A failed operation leaves the original geometry intact.</p>
+<p>For <a href="../fortran/reduce-degree.html">degree reduction</a>, check <code>patch%err</code> first. Read <code>reduced</code> and <code>error_bound</code> for the steps accepted within the tolerance. Pass <code>diagnostic=</code> with a <code>type(debug)</code> variable from <code>fordebug</code> to distinguish a warning about the next step from an error. A warning leaves the accepted geometry usable.</p>
+<table>
+<thead>
+<tr>
+<th>Code</th>
+<th>Cause</th>
+<th>How to correct it</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1121–1122</td>
+<td>Unknown direction or invalid source</td>
+<td>Check the patch and select one of its parameter directions.</td>
+</tr>
+<tr>
+<td>1123–1125</td>
+<td>Index overflow, insufficient workspace or indistinguishable interior knots</td>
+<td>Reduce the subdivision count or degree increase. Rescale very narrow intervals.</td>
+</tr>
+<tr>
+<td>1126</td>
+<td>Invalid refinement request</td>
+<td>Set at least one division and a nonnegative degree increase.</td>
+</tr>
+<tr>
+<td>1127–1128</td>
+<td>Invalid elevation or refinement result</td>
+<td>Check the degree, active knot interval and control data.</td>
+</tr>
+<tr>
+<td>1129–1130</td>
+<td>Error bound or homogeneous coordinates outside the numerical range</td>
+<td>Rescale coordinates or reduce the relative weight range.</td>
+</tr>
+<tr>
+<td>1131</td>
+<td>Incompatible insertion topology</td>
+<td>Check the knot values and multiplicities against the active interval.</td>
+</tr>
+<tr>
+<td>1132–1133</td>
+<td>Invalid reduction request</td>
+<td>Use a decrement from zero to the current degree and a finite, nonnegative tolerance.</td>
+</tr>
+<tr>
+<td>1134</td>
+<td>Periodic degree limit reached</td>
+<td>Keep at least degree one in a periodic direction.</td>
+</tr>
+<tr>
+<td>1135</td>
+<td>Reduced control net could not be constructed</td>
+<td>Check the knots and control net before retrying.</td>
+</tr>
+<tr>
+<td>1136–1137</td>
+<td>Another step would exceed the error budget or make weights nonpositive</td>
+<td>Keep the accepted steps or adjust the tolerance or weights as appropriate.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="multipatch-interfaces">Multipatch interfaces</h3>
+<p>Use <code>check_connection</code> on a curve, surface or volume assembly to test one join in isolation. A gap elsewhere does not invalidate this result. The call leaves the connections and <code>group%err</code> unchanged.</p>
+<p>For example, after adding two patches to <code>group</code>, test the U maximum of the first against the U minimum of the second. Declare <code>proposed</code> as <code>type(multipatch_connection)</code> from <code>forcad</code> and <code>issue</code> as <code>type(debug)</code> from <code>fordebug</code>.</p>
+<div class="codehilite"><pre><span></span><code><span class="k">call </span><span class="n">proposed</span><span class="p">%</span><span class="n">set</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="mi">2</span><span class="p">,</span><span class="w"> </span><span class="mi">2</span><span class="p">,</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">)</span><span class="w">  </span><span class="c">! Patch, side, patch, side, continuity order</span>
+<span class="k">call </span><span class="n">group</span><span class="p">%</span><span class="n">check_connection</span><span class="p">(</span><span class="n">proposed</span><span class="p">,</span><span class="w"> </span><span class="n">issue</span><span class="p">)</span><span class="w"></span>
+<span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">issue</span><span class="p">%</span><span class="n">has_error</span><span class="p">())</span><span class="w"> </span><span class="k">print</span><span class="w"> </span><span class="o">*</span><span class="p">,</span><span class="w"> </span><span class="n">issue</span><span class="p">%</span><span class="k">format</span><span class="p">()</span><span class="w"></span>
+</code></pre></div>
+
+<p>To check an existing join, pass its one-based index instead of <code>proposed</code>. Use <code>call group%check_interfaces(issue)</code> to check the whole assembly. With <code>selected=[1, 3]</code> only those two joins are checked, using the assembly’s common origin and weight convention. Both methods accept optional nonnegative <code>rtol</code> and <code>atol</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Code</th>
+<th>Cause</th>
+<th>How to correct it</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1417–1419</td>
+<td>Invalid patch, side or continuity order</td>
+<td>Use the IDs returned by <code>add_patch</code> and an order supported by both normal degrees.</td>
+</tr>
+<tr>
+<td>1420–1421</td>
+<td>Invalid reparameterization or incompatible trace spaces</td>
+<td>Check the derivative mapping and match tangential degrees and knots. Order zero also allows clamped nested traces.</td>
+</tr>
+<tr>
+<td>1422–1424</td>
+<td>Interface scaling, weight or coefficient error</td>
+<td>Check knot scaling and boundary weights. Read the diagnostic for the failing constraint.</td>
+</tr>
+<tr>
+<td>1425–1426</td>
+<td>Invalid connection index or tolerance</td>
+<td>Select an existing join and use finite, nonnegative tolerances.</td>
+</tr>
+<tr>
+<td>1427–1428</td>
+<td>Inconsistent coordinate dimensions or invalid assembly data</td>
+<td>Check each member and its dimension before connecting it.</td>
+</tr>
+<tr>
+<td>1429</td>
+<td>Geometry fails continuity</td>
+<td>Match the oriented boundary controls and weights, then check derivatives for higher orders.</td>
+</tr>
+<tr>
+<td>1430</td>
+<td>Orientation does not apply to this patch kind</td>
+<td>Reverse surface edges or swap and flip volume face axes.</td>
+</tr>
+<tr>
+<td>1431–1435</td>
+<td>Incompatible member split</td>
+<td>Choose an active direction and a cut that preserves joins and wrapped seams.</td>
+</tr>
+<tr>
+<td>1436–1440</td>
+<td>Interface quadrature or solver rows</td>
+<td>Check the paired rules and the shared field numbering.</td>
+</tr>
+<tr>
+<td>1441–1449</td>
+<td>Geometry sensitivities</td>
+<td>Match local partials to the control layout and check nested dependencies.</td>
+</tr>
+<tr>
+<td>1450–1458</td>
+<td>Block layout</td>
+<td>Use finite, positive extents with connected faces and disjoint interiors.</td>
+</tr>
+<tr>
+<td>1459–1466</td>
+<td>Radial layout</td>
+<td>Check station order, radii and connected sector selections.</td>
+</tr>
+<tr>
+<td>1467–1476</td>
+<td>Assembly membership, topology or shared edit</td>
+<td>Use distinct members of the same rank. Verify orientations and boundary ownership before editing shared controls.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="mesh-sizing">Mesh sizing</h3>
+<p><a href="../fortran/sample-a-multipatch.html">Check cell counts before sampling</a> with <code>resolve_mesh_cells</code>. Each entry in <code>conflicts</code> identifies the interface, both members and the corresponding axes. With synchronization off, unequal counts are allowed for separate grids.</p>
+<table>
+<thead>
+<tr>
+<th>Code</th>
+<th>Cause</th>
+<th>Correction</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1415</td>
+<td>Connection count outside the supplied array</td>
+<td>Pass the number of active connections.</td>
+</tr>
+<tr>
+<td>1416</td>
+<td>Invalid connection metadata</td>
+<td>Check patch IDs, sides and orientation.</td>
+</tr>
+<tr>
+<td>1501</td>
+<td>Node or cell indices would overflow</td>
+<td>Reduce the counts or increase the target size.</td>
+</tr>
+<tr>
+<td>1502</td>
+<td>Unequal face counts on a conforming mesh</td>
+<td>Enable synchronization or match the mapped directions.</td>
+</tr>
+<tr>
+<td>1503</td>
+<td>Invalid array shape or nonpositive counts</td>
+<td>Supply a positive count for each direction and patch.</td>
+</tr>
+<tr>
+<td>1504–1506</td>
+<td>Invalid sizing</td>
+<td>Set a positive target size and consistent limits in each direction.</td>
+</tr>
+<tr>
+<td>1507–1511</td>
+<td>Mesh dimension, cells or join coordinates</td>
+<td>Check the sampled grids, cell nodes and coincident interface points.</td>
+</tr>
+</tbody>
+</table>
+<p>Use <code>diagnostic=issue</code> on <code>get_conforming_mesh</code>, <code>check_volume_mesh_joins</code> or <code>join_volume_mesh</code> to inspect a failed join.</p>
+<h3 id="projection-fitting-and-integration">Projection, fitting and integration</h3>
+<p>For <code>nearest_point2</code>, <code>ansatz</code>, <code>ansatz_element</code> and the measure routines, <code>err=issue</code> directs diagnostics to the caller and leaves the patch diagnostic unchanged. A failed integral may include valid contributions from other points. Check the diagnostic before using the total.</p>
+<table>
+<thead>
+<tr>
+<th>Code</th>
+<th>Cause</th>
+<th>Correction</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1302–1303</td>
+<td>Measure overflow or missing geometry</td>
+<td>Check the target and the scale of the combined measure.</td>
+</tr>
+<tr>
+<td>1304–1312</td>
+<td>Closest-point inputs</td>
+<td>Match the physical and parameter dimensions. Use a finite query, a valid seed and nonnegative solver limits.</td>
+</tr>
+<tr>
+<td>1313–1318</td>
+<td>Projection failed</td>
+<td>Try a closer seed. For 1316 increase the iteration limit. For extreme coordinates rescale the patch.</td>
+</tr>
+<tr>
+<td>1320–1323</td>
+<td>Incompatible fitting data or rank deficiency</td>
+<td>Provide enough independent samples and check the control count and weights.</td>
+</tr>
+<tr>
+<td>1324–1326</td>
+<td>Rational fit failed</td>
+<td>Check the initial weights and rescale the samples.</td>
+</tr>
+<tr>
+<td>1327–1329</td>
+<td>Solver settings</td>
+<td>Use a positive iteration limit and finite, nonnegative tolerances and damping.</td>
+</tr>
+<tr>
+<td>1330</td>
+<td>A Gauss point rounds to the span boundary</td>
+<td>Increase the knot spacing or use higher precision.</td>
+</tr>
+<tr>
+<td>1331–1333</td>
+<td>Invalid Gauss rule or point</td>
+<td>Use positive counts and a one-based point index within the rule.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="volume-orientation">Volume orientation</h3>
+<p>Pass a caller-owned diagnostic to keep a warning separate from the volume's own state. The default integral uses the magnitude of the Jacobian. With <code>warn_reversed=.true.</code>, code <code>1301</code> means at least one sampled Jacobian had negative orientation. Use <code>strict=.true.</code> to reject reversed contributions instead. A quadrature check cannot establish that the map is one-to-one.</p>
+<div class="codehilite"><pre><span></span><code><span class="k">program </span><span class="n">check_orientation</span><span class="w"></span>
+<span class="w">    </span><span class="k">use </span><span class="n">forcad</span><span class="p">,</span><span class="w"> </span><span class="k">only</span><span class="p">:</span><span class="w"> </span><span class="n">rk</span><span class="p">,</span><span class="w"> </span><span class="n">nurbs_volume</span><span class="w"></span>
+<span class="w">    </span><span class="k">use </span><span class="n">fordebug</span><span class="p">,</span><span class="w"> </span><span class="k">only</span><span class="p">:</span><span class="w"> </span><span class="n">debug</span><span class="w"></span>
+<span class="w">    </span><span class="k">implicit none</span>
+<span class="k">    type</span><span class="p">(</span><span class="n">nurbs_volume</span><span class="p">)</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">box</span><span class="p">,</span><span class="w"> </span><span class="n">reversed</span><span class="w"></span>
+<span class="w">    </span><span class="k">type</span><span class="p">(</span><span class="n">debug</span><span class="p">)</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">issue</span><span class="w"></span>
+<span class="w">    </span><span class="kt">real</span><span class="p">(</span><span class="n">rk</span><span class="p">)</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">volume</span><span class="w"></span>
+
+<span class="w">    </span><span class="k">call </span><span class="n">box</span><span class="p">%</span><span class="n">set_hexahedron</span><span class="p">([</span><span class="mf">2._rk</span><span class="p">,</span><span class="w"> </span><span class="mf">3._rk</span><span class="p">,</span><span class="w"> </span><span class="mf">4._rk</span><span class="p">],</span><span class="w"> </span><span class="p">[</span><span class="mi">2</span><span class="p">,</span><span class="w"> </span><span class="mi">2</span><span class="p">,</span><span class="w"> </span><span class="mi">2</span><span class="p">])</span><span class="w"></span>
+<span class="w">    </span><span class="n">reversed</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">box</span><span class="p">%</span><span class="n">reverse</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span><span class="w"></span>
+<span class="w">    </span><span class="k">call </span><span class="n">reversed</span><span class="p">%</span><span class="n">cmp_volume</span><span class="p">(</span><span class="n">volume</span><span class="p">,</span><span class="w"> </span><span class="n">err</span><span class="o">=</span><span class="n">issue</span><span class="p">,</span><span class="w"> </span><span class="n">warn_reversed</span><span class="o">=</span><span class="p">.</span><span class="n">true</span><span class="p">.)</span><span class="w"></span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">issue</span><span class="p">%</span><span class="n">has_error</span><span class="p">())</span><span class="w"> </span><span class="k">error stop </span><span class="n">issue</span><span class="p">%</span><span class="k">format</span><span class="p">()</span><span class="w"></span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">issue</span><span class="p">%</span><span class="n">has_warning</span><span class="p">())</span><span class="w"> </span><span class="k">print</span><span class="w"> </span><span class="s1">&#39;(a)&#39;</span><span class="p">,</span><span class="w"> </span><span class="n">issue</span><span class="p">%</span><span class="k">format</span><span class="p">()</span><span class="w"></span>
+<span class="w">    </span><span class="k">print</span><span class="w"> </span><span class="s1">&#39;(f6.2)&#39;</span><span class="p">,</span><span class="w"> </span><span class="n">volume</span><span class="w">  </span><span class="c">! 24.00</span>
+<span class="k">end program</span><span class="w"></span>
+</code></pre></div>
+
+<h3 id="face-extension">Face extension</h3>
+<p><code>extend_face</code> and <code>prepare_face_extension</code> report the same cause. These codes apply to the <code>extend_face</code> location in the <code>multipatch</code> category. At this location, 201 became 1403–1405, 202 became 1401–1402, 205 became 1406 and 207 became 1407–1408.</p>
+<table>
+<thead>
+<tr>
+<th>Code</th>
+<th>Cause</th>
+<th>Correction</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1401</td>
+<td>Periodic seam</td>
+<td>Select a face in an open direction.</td>
+</tr>
+<tr>
+<td>1402</td>
+<td>Existing connection</td>
+<td>Select an unconnected exterior face.</td>
+</tr>
+<tr>
+<td>1403</td>
+<td>Missing member</td>
+<td>Check the assembly member index.</td>
+</tr>
+<tr>
+<td>1404</td>
+<td>Invalid side</td>
+<td>Choose a side from 1 to 6.</td>
+</tr>
+<tr>
+<td>1405</td>
+<td>Invalid displacement</td>
+<td>Supply three finite components.</td>
+</tr>
+<tr>
+<td>1406</td>
+<td>Unsupported embedding</td>
+<td>Use a volume with three physical coordinates.</td>
+</tr>
+<tr>
+<td>1407</td>
+<td>Singular face centre</td>
+<td>Repair the mapping or choose a regular face.</td>
+</tr>
+<tr>
+<td>1408</td>
+<td>Zero, tangent or inward displacement</td>
+<td>Direct the vector out of the volume.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="parametric-models">Parametric models</h3>
+<p>Check <code>model%err</code> after regeneration. If an edit fails, the previous definitions and outputs remain available. Use <code>model%message()</code> to locate the affected feature, constraint or sample.</p>
+<table>
+<thead>
+<tr>
+<th>Code</th>
+<th>Cause</th>
+<th>Correction</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1055–1058</td>
+<td>Unavailable patch edit</td>
+<td>Select an editable feature and an existing control or section.</td>
+</tr>
+<tr>
+<td>1601–1619</td>
+<td>Expression syntax, units or arithmetic</td>
+<td>Check names, argument counts, dimensions and function domains.</td>
+</tr>
+<tr>
+<td>1620–1639</td>
+<td>Dependency or parameter edit</td>
+<td>Resolve cycles and references before renaming, removing or changing a driver.</td>
+</tr>
+<tr>
+<td>1640–1663</td>
+<td>Feature definition</td>
+<td>Match the source kind, frame, shape and number of inputs to the operation.</td>
+</tr>
+<tr>
+<td>1664–1673, 1685</td>
+<td>Design sweep or sensitivity</td>
+<td>Check driver and response names, sample columns and perturbation steps.</td>
+</tr>
+<tr>
+<td>1674–1681, 1686</td>
+<td>Lookup or file operation</td>
+<td>Verify the feature type, units, name prefix and data stream.</td>
+</tr>
+<tr>
+<td>1682–1684, 1687–1699</td>
+<td>Regeneration or constrained sketch</td>
+<td>Check the reported definition, driving dimensions and starting geometry.</td>
+</tr>
+</tbody>
+</table>
+<p>This edit would make <code>Width</code> depend on itself through <code>Length</code>. ForCAD rejects it with code 1620. After the reset, changing the original driver to 25 mm gives a length of 50 mm.</p>
+<div class="codehilite"><pre><span></span><code><span class="k">program </span><span class="n">retry_a_dimension</span><span class="w"></span>
+<span class="w">    </span><span class="k">use </span><span class="n">forcad</span><span class="p">,</span><span class="w"> </span><span class="k">only</span><span class="p">:</span><span class="w"> </span><span class="n">parametric_model</span><span class="p">,</span><span class="w"> </span><span class="n">rk</span><span class="w"></span>
+<span class="w">    </span><span class="k">implicit none</span>
+<span class="k">    type</span><span class="p">(</span><span class="n">parametric_model</span><span class="p">)</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">model</span><span class="w"></span>
+<span class="w">    </span><span class="kt">real</span><span class="p">(</span><span class="n">rk</span><span class="p">)</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">length</span><span class="w"></span>
+
+<span class="w">    </span><span class="k">call </span><span class="n">model</span><span class="p">%</span><span class="n">set_parameter</span><span class="p">(</span><span class="s1">&#39;Width&#39;</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;20 mm&#39;</span><span class="p">)</span><span class="w"></span>
+<span class="w">    </span><span class="k">call </span><span class="n">model</span><span class="p">%</span><span class="n">set_parameter</span><span class="p">(</span><span class="s1">&#39;Length&#39;</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;2 * Width&#39;</span><span class="p">)</span><span class="w"></span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">model</span><span class="p">%</span><span class="n">err</span><span class="p">%</span><span class="n">has_error</span><span class="p">())</span><span class="w"> </span><span class="k">error stop </span><span class="n">model</span><span class="p">%</span><span class="n">message</span><span class="p">()</span><span class="w"></span>
+
+<span class="w">    </span><span class="k">call </span><span class="n">model</span><span class="p">%</span><span class="n">set_parameter</span><span class="p">(</span><span class="s1">&#39;Width&#39;</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;Length / 2&#39;</span><span class="p">)</span><span class="w"></span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">model</span><span class="p">%</span><span class="n">err</span><span class="p">%</span><span class="n">get_code</span><span class="p">()</span><span class="w"> </span><span class="o">/=</span><span class="w"> </span><span class="mi">1620</span><span class="p">)</span><span class="w"> </span><span class="k">error stop</span><span class="w"> </span><span class="s2">&quot;Expected a cycle&quot;</span><span class="w"></span>
+<span class="w">    </span><span class="k">print</span><span class="w"> </span><span class="s1">&#39;(a)&#39;</span><span class="p">,</span><span class="w"> </span><span class="n">model</span><span class="p">%</span><span class="n">message</span><span class="p">()</span><span class="w"></span>
+<span class="w">    </span><span class="k">print</span><span class="w"> </span><span class="s1">&#39;(a)&#39;</span><span class="p">,</span><span class="w"> </span><span class="nb">trim</span><span class="p">(</span><span class="n">model</span><span class="p">%</span><span class="n">err</span><span class="p">%</span><span class="n">get_suggestion</span><span class="p">())</span><span class="w"></span>
+<span class="w">    </span><span class="k">call </span><span class="n">model</span><span class="p">%</span><span class="n">err</span><span class="p">%</span><span class="n">reset</span><span class="p">()</span><span class="w"></span>
+
+<span class="w">    </span><span class="k">call </span><span class="n">model</span><span class="p">%</span><span class="n">set_value</span><span class="p">(</span><span class="s1">&#39;Width&#39;</span><span class="p">,</span><span class="w"> </span><span class="mi">2</span><span class="mf">5.0_rk</span><span class="p">)</span><span class="w"></span>
+<span class="w">    </span><span class="k">call </span><span class="n">model</span><span class="p">%</span><span class="n">get_parameter</span><span class="p">(</span><span class="s1">&#39;Length&#39;</span><span class="p">,</span><span class="w"> </span><span class="n">length</span><span class="p">)</span><span class="w"></span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">model</span><span class="p">%</span><span class="n">err</span><span class="p">%</span><span class="n">has_error</span><span class="p">())</span><span class="w"> </span><span class="k">error stop </span><span class="n">model</span><span class="p">%</span><span class="n">message</span><span class="p">()</span><span class="w"></span>
+<span class="w">    </span><span class="k">print</span><span class="w"> </span><span class="s1">&#39;(f5.1)&#39;</span><span class="p">,</span><span class="w"> </span><span class="n">length</span><span class="w"></span>
+<span class="k">end program</span><span class="w"></span>
+</code></pre></div>
+
+<h3 id="file-export">File export</h3>
+<p>Pass <code>err=issue</code> to <code>export_Xth</code> or <code>export_vtk_legacy</code> to catch export failures. The VTK writer validates metadata before opening the destination. For a trivariate volume, extract the required boundary surfaces before writing IGES.</p>
+<table>
+<thead>
+<tr>
+<th>Code</th>
+<th>Cause</th>
+<th>Correction</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1701–1704</td>
+<td>Missing samples, filename or write failure</td>
+<td>Generate the samples and check the destination and available space.</td>
+</tr>
+<tr>
+<td>1705–1708</td>
+<td>VTK size, encoding or connectivity</td>
+<td>Choose ASCII or binary and use supported cells with one-based node IDs.</td>
+</tr>
+<tr>
+<td>1709–1710</td>
+<td>VTK field layout</td>
+<td>Supply one row per point or cell and one name per field.</td>
+</tr>
+<tr>
+<td>1711</td>
+<td>Binary representation unavailable</td>
+<td>Select ASCII output.</td>
+</tr>
+<tr>
+<td>1750–1755</td>
+<td>Combined visualization data</td>
+<td>Check member samples, coordinate dimensions, cell orders and combined size.</td>
+</tr>
+</tbody>
+</table>
     </div>
   </article>
   <nav class="guide-nav" id="guide-contents" aria-label="Guide contents" tabindex="-1">
@@ -333,6 +1830,10 @@ i=i_u+n_u(i_v-1)+n_u n_v(i_w-1).
               <li><a href="../how-to/export-mesh-vtk.html">Export a generated mesh as VTK</a></li>
               <li><a href="../how-to/export-fortran.html">Export a project as Fortran</a></li>
               <li><a href="../how-to/exchange-files.html">Project and exchange commands</a></li>
+</ul></details></li>              <li><details class="guide-group">
+                <summary>Modeling</summary>
+                <ul>
+              <li><a href="../how-to/project-parameters.html">Drive geometry with project parameters</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Selection and inspection</summary>
                 <ul>
@@ -463,6 +1964,7 @@ i=i_u+n_u(i_v-1)+n_u n_v(i_w-1).
           <li><a href="../assistant/index.html">AI Assistant overview</a></li>
               <li><a href="../assistant/connect-agent.html">Connect an agent</a></li>
               <li><a href="../assistant/first-edit.html">Approve your first edit</a></li>
+              <li><a href="../assistant/linked-dimensions.html">Edit linked dimensions</a></li>
               <li><a href="../assistant/attach-context.html">Attach context to a message</a></li>
               <li><a href="../assistant/review-edits.html">Review a tool request</a></li>
               <li><a href="../assistant/review-assembly-joins.html">Review assembly joins before applying them</a></li>
@@ -515,11 +2017,11 @@ i=i_u+n_u(i_v-1)+n_u n_v(i_w-1).
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.2.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../../page/index.html">All guides</a>
       <a href="../../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.2.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

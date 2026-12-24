@@ -60,7 +60,7 @@
 
             <li class="list-inline-item" id="statements"><i class="fa fa-list-ol"></i>
               <a data-bs-toggle="tooltip" data-bs-placement="bottom" data-bs-html="true"
-                 title="<p> 2.1% of total for derived types.</p>Including implementation: 249 statements,  2.8% of total for derived types.">13 statements</a>
+                 title="<p> 1.2% of total for derived types.</p>Including implementation: 364 statements,  3.0% of total for derived types.">13 statements</a>
             </li>
 
         </ul>
@@ -97,7 +97,7 @@
       </a>
       <div id="vars-0" class="collapse">
         <div class="list-group list-group-flush">
-            <a class="list-group-item" href="../type/nurbs_control_lattice.html#variable-volume~7">volume</a>
+            <a class="list-group-item" href="../type/nurbs_control_lattice.html#variable-volume~15">volume</a>
         </div>
       </div>
     </div>
@@ -125,7 +125,7 @@
       <div id="boundprocs-0" class="collapse">
         <div class="list-group list-group-flush">
             <a class="list-group-item" href="../type/nurbs_control_lattice.html#boundprocedure-edit_handle">edit_handle</a>
-            <a class="list-group-item" href="../type/nurbs_control_lattice.html#boundprocedure-evaluate~2">evaluate</a>
+            <a class="list-group-item" href="../type/nurbs_control_lattice.html#boundprocedure-evaluate">evaluate</a>
             <a class="list-group-item" href="../type/nurbs_control_lattice.html#boundprocedure-fit">fit</a>
             <a class="list-group-item" href="../type/nurbs_control_lattice.html#boundprocedure-get_frame">get_frame</a>
             <a class="list-group-item" href="../type/nurbs_control_lattice.html#boundprocedure-handle_position">handle_position</a>
@@ -162,7 +162,7 @@
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-volume~7"></span>
+              <span class="anchor" id="variable-volume~15"></span>
               type(<a href='nurbs_volume.html'>nurbs_volume</a>),
             </td>
               <td>public</td>
@@ -200,7 +200,7 @@
       <ul class="list-group">
           <li class="list-group-item">
                     <h3>
-    private pure subroutine edit_handle(this, id, error, row, position, offset, weight, frame)  
+    private pure subroutine edit_handle(this, id, error, row, position, offset, weight, frame, diagnostic)  
 </h3>
 
   <p>Move one handle or its U, V or W row, optionally setting its weight.
@@ -340,6 +340,21 @@ edit before writing any coordinates or weights.</p>
                 
             </td>
         </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              type(debug),
+            </td>
+<td>intent(out),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>diagnostic</strong></td>
+            <td>
+                
+            </td>
+        </tr>
     </tbody>
   </table>
 
@@ -352,7 +367,7 @@ edit before writing any coordinates or weights.</p>
           <div class="row">
               <div class="card mt-3">
     <div class="card-header codesum">
-      <span class="anchor" id="boundprocedure-evaluate~2"></span>
+      <span class="anchor" id="boundprocedure-evaluate"></span>
       <h3>
           procedure, public ::
   <strong>evaluate</strong> => evaluate_lattice
@@ -362,7 +377,7 @@ edit before writing any coordinates or weights.</p>
       <ul class="list-group">
           <li class="list-group-item">
                     <h3>
-    private pure subroutine evaluate_lattice(this, points, error, pinned)  
+    private pure subroutine evaluate_lattice(this, points, error, pinned, diagnostic)  
 </h3>
 
   <p>Evaluate the edited lattice at the original binding. Repeated previews
@@ -439,6 +454,21 @@ always use the source geometry and never accumulate displacements.</p>
                 
             </td>
         </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              type(debug),
+            </td>
+<td>intent(out),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>diagnostic</strong></td>
+            <td>
+                
+            </td>
+        </tr>
     </tbody>
   </table>
 
@@ -461,7 +491,7 @@ always use the source geometry and never accumulate displacements.</p>
       <ul class="list-group">
           <li class="list-group-item">
                     <h3>
-    private pure subroutine fit_lattice(this, points, error, nc, movable, frame, spatial)  
+    private pure subroutine fit_lattice(this, points, error, nc, movable, frame, spatial, diagnostic)  
 </h3>
 
   <p>Bind physical control coordinates to an initially affine box. Rows with
@@ -582,6 +612,21 @@ An optional frame orients the box enclosing the world XYZ controls.</p>
             </td>
             <td>::</td>
             <td><strong>spatial</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              type(debug),
+            </td>
+<td>intent(out),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>diagnostic</strong></td>
             <td>
                 
             </td>
@@ -754,7 +799,7 @@ An optional frame orients the box enclosing the world XYZ controls.</p>
       <ul class="list-group">
           <li class="list-group-item">
                     <h3>
-    private pure subroutine rebase_lattice(this, points, error)  
+    private pure subroutine rebase_lattice(this, points, error, diagnostic)  
 </h3>
 
   <p>Keep the fitted lattice and start the next deformation at the accepted positions.</p>
@@ -815,6 +860,21 @@ An optional frame orients the box enclosing the world XYZ controls.</p>
                 
             </td>
         </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              type(debug),
+            </td>
+<td>intent(out),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>diagnostic</strong></td>
+            <td>
+                
+            </td>
+        </tr>
     </tbody>
   </table>
 
@@ -834,11 +894,11 @@ An optional frame orients the box enclosing the world XYZ controls.</p>
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.2.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../page/index.html">All guides</a>
       <a href="../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.2.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

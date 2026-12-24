@@ -66,12 +66,12 @@
 <p>Clone the repository and select the release tag.</p>
 <div class="codehilite"><pre><span></span><code>git clone https://github.com/gha3mi/forcad.git
 <span class="nb">cd</span> forcad
-git switch --detach v1.1.0
+git switch --detach v1.2.0
 </code></pre></div>
 
 <p>Run the Pixi commands below from this folder. The first build fetches the dependencies.</p>
 <h2 id="supported-compilers">Supported compilers</h2>
-<p>CI runs the debug and release tests and checks Studio on the platforms below. The GNU, Intel and LLVM versions are pinned in <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/pixi.lock">pixi.lock</a>. The NVIDIA toolchain comes from the HPC SDK.</p>
+<p>CI runs the debug and release tests and checks Studio on the platforms below. The GNU, Intel and LLVM versions are pinned in <a href="https://github.com/gha3mi/forcad/blob/v1.2.0/pixi.lock">pixi.lock</a>. The NVIDIA toolchain comes from the HPC SDK.</p>
 <table>
 <thead>
 <tr>
@@ -108,7 +108,7 @@ git switch --detach v1.1.0
 </tr>
 </tbody>
 </table>
-<p>The <code>lfortran</code> environment is experimental. LFortran 0.70 is included in CI on Linux, macOS and Windows, but the full test suite does not yet pass.</p>
+<p>The <code>lfortran</code> environment is experimental. CI tests it on Linux, macOS and Windows. The version in <code>pixi.lock</code> does not yet pass the full test suite.</p>
 <p>On macOS, GNU Fortran builds the Fortran code and Clang++ builds the Qt bindings against libc++.</p>
 <p>On Linux, <code>nvhpc</code> selects <code>nvfortran</code>, <code>nvc</code> and <code>nvc++</code> from the installed SDK. Both Fortran profiles use <code>-Kieee</code> to preserve subnormal values and IEEE floating-point behavior.</p>
 <h2 id="build-and-run">Build and run</h2>
@@ -153,7 +153,7 @@ git switch --detach v1.1.0
 </table>
 <p>See <a href="examples.html#benchmarks">Benchmarks</a> for project selection, timings and compiler comparisons.</p>
 <p>Use <code>debug</code> for development or <code>release</code> for optimized builds. With <code>--features</code>, include the build mode in the feature list and omit <code>--profile</code>. For example, <code>pixi run -e gnu fpm test --features core-tests,release</code> runs the optimized Core tests.</p>
-<p>The compiler flags for each platform and build mode are in <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/fpm.toml">fpm.toml</a>. <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/pixi.toml">pixi.toml</a> defines the tool versions and Qt environment.</p>
+<p>The compiler flags for each platform and build mode are in <a href="https://github.com/gha3mi/forcad/blob/v1.2.0/fpm.toml">fpm.toml</a>. <a href="https://github.com/gha3mi/forcad/blob/v1.2.0/pixi.toml">pixi.toml</a> defines the tool versions and Qt environment.</p>
 <h2 id="working-precision">Working precision</h2>
 <p>ForCAD requests 15 decimal digits by default. Use the library's <code>rk</code> kind in
 your code. Set at most one macro for a build.</p>
@@ -272,6 +272,10 @@ your code. Set at most one macro for a build.</p>
               <li><a href="../how-to/export-mesh-vtk.html">Export a generated mesh as VTK</a></li>
               <li><a href="../how-to/export-fortran.html">Export a project as Fortran</a></li>
               <li><a href="../how-to/exchange-files.html">Project and exchange commands</a></li>
+</ul></details></li>              <li><details class="guide-group">
+                <summary>Modeling</summary>
+                <ul>
+              <li><a href="../how-to/project-parameters.html">Drive geometry with project parameters</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Selection and inspection</summary>
                 <ul>
@@ -402,6 +406,7 @@ your code. Set at most one macro for a build.</p>
           <li><a href="../assistant/index.html">AI Assistant overview</a></li>
               <li><a href="../assistant/connect-agent.html">Connect an agent</a></li>
               <li><a href="../assistant/first-edit.html">Approve your first edit</a></li>
+              <li><a href="../assistant/linked-dimensions.html">Edit linked dimensions</a></li>
               <li><a href="../assistant/attach-context.html">Attach context to a message</a></li>
               <li><a href="../assistant/review-edits.html">Review a tool request</a></li>
               <li><a href="../assistant/review-assembly-joins.html">Review assembly joins before applying them</a></li>
@@ -454,11 +459,11 @@ your code. Set at most one macro for a build.</p>
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.2.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../../page/index.html">All guides</a>
       <a href="../../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.2.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

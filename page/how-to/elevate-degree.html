@@ -57,17 +57,11 @@
       <p>Raise the polynomial degree in one direction while preserving the patch geometry.</p>
 <ol>
 <li>Select a single patch and choose <strong>Patch → Elevate degree</strong>.</li>
-<li>Choose the direction. Enter <strong>Degrees to add</strong> and compare <strong>Current degree</strong> with <strong>Requested degree</strong>. To change a quadratic direction to cubic, add one.</li>
-<li>Choose <strong>Elevate</strong>. Read the result in the main status bar. Use <strong>Undo</strong> to restore the previous representation.</li>
+<li>In the bar below the ribbon, choose <strong>U</strong>, <strong>V</strong> or <strong>W</strong>. Set <strong>Degree</strong> to the increase. For a linear direction, <strong>+1</strong> shows <strong>1 → 2</strong>.</li>
+<li>Choose <strong>Elevate</strong> or press <strong>Enter</strong>. The status bar reports the result.</li>
 </ol>
 <figure class="doc-figure">
-  <a href="../../media/elevate-degree.webp">
-    <picture>
-      <source media="(max-width: 32rem)" srcset="../../media/elevate-degree-detail.webp" width="352" height="58">
-      <img src="../../media/elevate-degree.webp" width="472" height="290" alt="Elevate degree on U, with Degrees to add set to 1 and a preview from degree 2 to 3.">
-    </picture>
-  </a>
-  <figcaption>The preview shows the degree along U. V keeps its current degree.</figcaption>
+  <a href="../../media/elevate-degree.webp"><img src="../../media/elevate-degree.webp" width="678" height="40" alt="Elevate bar with V selected and degree increasing from 1 to 2."></a>
 </figure>
 
 <p>To elevate across connected directions, select the assembly and use <strong>Multipatch → Elevate degree</strong>.</p>
@@ -119,6 +113,10 @@
               <li><a href="export-mesh-vtk.html">Export a generated mesh as VTK</a></li>
               <li><a href="export-fortran.html">Export a project as Fortran</a></li>
               <li><a href="exchange-files.html">Project and exchange commands</a></li>
+</ul></details></li>              <li><details class="guide-group">
+                <summary>Modeling</summary>
+                <ul>
+              <li><a href="project-parameters.html">Drive geometry with project parameters</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Selection and inspection</summary>
                 <ul>
@@ -249,6 +247,7 @@
           <li><a href="../assistant/index.html">AI Assistant overview</a></li>
               <li><a href="../assistant/connect-agent.html">Connect an agent</a></li>
               <li><a href="../assistant/first-edit.html">Approve your first edit</a></li>
+              <li><a href="../assistant/linked-dimensions.html">Edit linked dimensions</a></li>
               <li><a href="../assistant/attach-context.html">Attach context to a message</a></li>
               <li><a href="../assistant/review-edits.html">Review a tool request</a></li>
               <li><a href="../assistant/review-assembly-joins.html">Review assembly joins before applying them</a></li>
@@ -301,11 +300,11 @@
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.2.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../../page/index.html">All guides</a>
       <a href="../../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.2.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

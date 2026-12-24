@@ -57,16 +57,16 @@
       <p>Connect two circles of different radii to make a tapered surface. The order of the circles determines which end is the start of the loft.</p>
 <ol>
 <li>Create two circles. For exact placement choose <strong>Create → Circle</strong>. Name the first <strong>Base</strong>, with center <code>(0, 0, 0)</code> and radius <code>2</code>. Name the second <strong>Rim</strong>, with center <code>(0, 0, 3)</code> and radius <code>1</code>.</li>
-<li>Clear the selection and choose <strong>Create → Loft</strong>. Pick <strong>Base</strong>, then <strong>Rim</strong> in the viewport or use <strong>Choose by name</strong>. The surface appears when both sections are selected.</li>
-<li>Leave the degree at 0 for automatic selection, or enter a degree. To change the order, use the <strong>Clear picks</strong> icon and pick the sections again. Click empty space in the viewport or press <strong>Enter</strong> to finish.</li>
+<li>Clear the selection and choose <strong>Create → Loft</strong>. Pick <strong>Base</strong>, then <strong>Rim</strong> in the viewport or choose each name from <strong>Add section</strong>. The surface appears when both sections are selected.</li>
+<li>Leave <strong>Degree</strong> on <strong>Auto</strong> or enter a degree. To change the order, use the <strong>Clear picks</strong> icon and pick the sections again. Click empty space in the viewport or press <strong>Enter</strong> to finish.</li>
 </ol>
 <figure class="doc-figure">
   <a href="../../media/loft-section-order.webp"><img src="../../media/loft-section-order.webp" width="1156" height="40" alt="The Loft bar shows Rim as the second section, automatic degree and matching knots and degrees."></a>
 </figure>
 
 <p>The new surface meets both circles. At half its height, the radius is 1.5 units.</p>
-<p>In the bar above the viewport, select a section by name and set its axes. Reverse a curve or swap and reverse the U/V directions of a surface to control which corners correspond. <strong>Match</strong> prepares copies of the input sections for lofting. Clear it to require the original degrees and knot vectors to match.</p>
-<p>Sections use evenly spaced parameters by default. Enable <strong>Parameter</strong>, select each section and enter its value. Use strictly increasing values. For example, <code>0, 0.25, 1</code> places the middle section at one quarter of the loft parameter range.</p>
+<p>In the bar above the viewport, select a section by name and set its axes. Reverse a curve or swap and reverse the U/V directions of a surface to control which corners correspond. <strong>Match knots</strong> makes the knot vectors and degrees compatible on copies of the input sections. Clear it to require the original degrees and knot vectors to match.</p>
+<p>Sections use evenly spaced parameters by default. Enable <strong>Set t</strong>, select each section and enter its value. Use strictly increasing values. For example, <code>0, 0.25, 1</code> places the middle section at one quarter of the loft parameter range.</p>
 <p><span id="in-fortran"></span>
 <strong>Fortran equivalent.</strong> <a href="../fortran/loft-sections.html">Loft a surface between two curves</a>.</p>
     </div>
@@ -116,6 +116,10 @@
               <li><a href="export-mesh-vtk.html">Export a generated mesh as VTK</a></li>
               <li><a href="export-fortran.html">Export a project as Fortran</a></li>
               <li><a href="exchange-files.html">Project and exchange commands</a></li>
+</ul></details></li>              <li><details class="guide-group">
+                <summary>Modeling</summary>
+                <ul>
+              <li><a href="project-parameters.html">Drive geometry with project parameters</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Selection and inspection</summary>
                 <ul>
@@ -246,6 +250,7 @@
           <li><a href="../assistant/index.html">AI Assistant overview</a></li>
               <li><a href="../assistant/connect-agent.html">Connect an agent</a></li>
               <li><a href="../assistant/first-edit.html">Approve your first edit</a></li>
+              <li><a href="../assistant/linked-dimensions.html">Edit linked dimensions</a></li>
               <li><a href="../assistant/attach-context.html">Attach context to a message</a></li>
               <li><a href="../assistant/review-edits.html">Review a tool request</a></li>
               <li><a href="../assistant/review-assembly-joins.html">Review assembly joins before applying them</a></li>
@@ -298,11 +303,11 @@
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.2.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../../page/index.html">All guides</a>
       <a href="../../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.2.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

@@ -55,16 +55,17 @@
     <div id="text">
       <h1>Set model and display units</h1>
       <ol>
-<li>Choose <strong>Project → Units</strong>, or click the unit at the right of the main status bar.</li>
+<li>Choose <strong>Project → Units</strong> or click the unit in the status bar. Both open the same row below the ribbon.</li>
 <li>Set <strong>Model unit</strong> to the unit of the stored coordinates. For example, if a stored width of <code>4</code> represents 4 mm, choose <strong>Millimeters (mm)</strong>. Assigning the model unit changes how the stored numbers are interpreted.</li>
 <li>Choose <strong>Display unit</strong> for measurements and unit-aware coordinate fields. Choose <strong>Same as model</strong> to use the stored unit, or select a different unit to convert displayed values.</li>
-<li>Choose <strong>Apply units</strong>. To check the conversion, select the <a href="create-a-box.html">4 × 2 × 1 block</a> and choose <strong>Model → Measure</strong>. Its volume of 8 mm³ is 0.008 cm³.</li>
+<li>Choose <strong>Set units</strong> or press <strong>Enter</strong>. Press <strong>Esc</strong> to leave the settings unchanged. One <strong>Undo</strong> restores both units.</li>
 </ol>
 <figure class="doc-figure">
-  <a href="../../media/choose-model-display-units.webp"><img src="../../media/choose-model-display-units.webp" width="436" height="259" alt="Project units dialog with Millimeters for Model unit and Centimeters for Display unit."></a>
-  <figcaption>Leave the model unit at millimeters when you only want to read measurements in centimeters.</figcaption>
+  <a href="../../media/choose-model-display-units.webp"><img src="../../media/choose-model-display-units.webp" width="640" height="40" alt="Project units bar with Millimeters for Model unit and Centimeters for Display unit."></a>
+  <figcaption>The stored coordinates use millimeters. Measurements use centimeters.</figcaption>
 </figure>
 
+<p>To check the conversion, select the <a href="create-a-box.html">4 × 2 × 1 mm block</a> and choose <strong>Model → Measure</strong>. With the settings above, the volume is 0.008 cm³.</p>
 <p><a href="save-project.html">Save the project</a> to retain its settings. Parameter values such as U and V have their own <a href="set-domain.html">domain</a>.</p>
     </div>
   </article>
@@ -113,6 +114,10 @@
               <li><a href="export-mesh-vtk.html">Export a generated mesh as VTK</a></li>
               <li><a href="export-fortran.html">Export a project as Fortran</a></li>
               <li><a href="exchange-files.html">Project and exchange commands</a></li>
+</ul></details></li>              <li><details class="guide-group">
+                <summary>Modeling</summary>
+                <ul>
+              <li><a href="project-parameters.html">Drive geometry with project parameters</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Selection and inspection</summary>
                 <ul>
@@ -243,6 +248,7 @@
           <li><a href="../assistant/index.html">AI Assistant overview</a></li>
               <li><a href="../assistant/connect-agent.html">Connect an agent</a></li>
               <li><a href="../assistant/first-edit.html">Approve your first edit</a></li>
+              <li><a href="../assistant/linked-dimensions.html">Edit linked dimensions</a></li>
               <li><a href="../assistant/attach-context.html">Attach context to a message</a></li>
               <li><a href="../assistant/review-edits.html">Review a tool request</a></li>
               <li><a href="../assistant/review-assembly-joins.html">Review assembly joins before applying them</a></li>
@@ -295,11 +301,11 @@
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.2.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../../page/index.html">All guides</a>
       <a href="../../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.2.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

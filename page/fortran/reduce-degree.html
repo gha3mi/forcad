@@ -57,8 +57,10 @@
       <p>Find out how far a cubic curve can be simplified within a given distance in model units. The arch below has an exact quadratic representation. A straight line cannot follow it within the chosen tolerance.</p>
 <div class="codehilite"><pre><span></span><code><span class="k">program </span><span class="n">reduce_curve_degree</span><span class="w"></span>
 <span class="w">    </span><span class="k">use </span><span class="n">forcad</span><span class="p">,</span><span class="w"> </span><span class="k">only</span><span class="p">:</span><span class="w"> </span><span class="n">rk</span><span class="p">,</span><span class="w"> </span><span class="n">nurbs_curve</span><span class="w"></span>
+<span class="w">    </span><span class="k">use </span><span class="n">fordebug</span><span class="p">,</span><span class="w"> </span><span class="k">only</span><span class="p">:</span><span class="w"> </span><span class="n">debug</span><span class="w"></span>
 <span class="w">    </span><span class="k">implicit none</span>
 <span class="k">    type</span><span class="p">(</span><span class="n">nurbs_curve</span><span class="p">)</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">arch</span><span class="w"></span>
+<span class="w">    </span><span class="k">type</span><span class="p">(</span><span class="n">debug</span><span class="p">)</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">issue</span><span class="w"></span>
 <span class="w">    </span><span class="kt">real</span><span class="p">(</span><span class="n">rk</span><span class="p">)</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">controls</span><span class="p">(</span><span class="mi">4</span><span class="p">,</span><span class="w"> </span><span class="mi">2</span><span class="p">),</span><span class="w"> </span><span class="n">bound</span><span class="w"></span>
 <span class="w">    </span><span class="kt">real</span><span class="p">(</span><span class="n">rk</span><span class="p">),</span><span class="w"> </span><span class="k">parameter</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">tolerance</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nb">sqrt</span><span class="p">(</span><span class="nb">epsilon</span><span class="p">(</span><span class="mf">1._rk</span><span class="p">))</span><span class="w"></span>
 <span class="w">    </span><span class="kt">integer</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">reduced</span><span class="w"></span>
@@ -68,8 +70,9 @@
 <span class="w">    </span><span class="k">call </span><span class="n">arch</span><span class="p">%</span><span class="n">set</span><span class="p">(</span><span class="n">Xc</span><span class="o">=</span><span class="n">controls</span><span class="p">)</span><span class="w"></span>
 <span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(.</span><span class="nb">not</span><span class="p">.</span><span class="w"> </span><span class="n">arch</span><span class="p">%</span><span class="n">err</span><span class="p">%</span><span class="n">ok</span><span class="p">)</span><span class="w"> </span><span class="k">error stop</span><span class="w"> </span><span class="s2">&quot;Could not create the arch&quot;</span><span class="w"></span>
 
-<span class="w">    </span><span class="k">call </span><span class="n">arch</span><span class="p">%</span><span class="n">reduce_degree</span><span class="p">(</span><span class="n">t</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span><span class="w"> </span><span class="n">tol</span><span class="o">=</span><span class="n">tolerance</span><span class="p">,</span><span class="w"> </span><span class="n">reduced</span><span class="o">=</span><span class="n">reduced</span><span class="p">,</span><span class="w"> </span><span class="n">error_bound</span><span class="o">=</span><span class="n">bound</span><span class="p">)</span><span class="w"></span>
+<span class="w">    </span><span class="k">call </span><span class="n">arch</span><span class="p">%</span><span class="n">reduce_degree</span><span class="p">(</span><span class="n">t</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span><span class="w"> </span><span class="n">tol</span><span class="o">=</span><span class="n">tolerance</span><span class="p">,</span><span class="w"> </span><span class="n">reduced</span><span class="o">=</span><span class="n">reduced</span><span class="p">,</span><span class="w"> </span><span class="n">error_bound</span><span class="o">=</span><span class="n">bound</span><span class="p">,</span><span class="w"> </span><span class="n">diagnostic</span><span class="o">=</span><span class="n">issue</span><span class="p">)</span><span class="w"></span>
 <span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(.</span><span class="nb">not</span><span class="p">.</span><span class="w"> </span><span class="n">arch</span><span class="p">%</span><span class="n">err</span><span class="p">%</span><span class="n">ok</span><span class="p">)</span><span class="w"> </span><span class="k">error stop</span><span class="w"> </span><span class="s2">&quot;Invalid degree reduction&quot;</span><span class="w"></span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(.</span><span class="nb">not</span><span class="p">.</span><span class="w"> </span><span class="n">issue</span><span class="p">%</span><span class="n">ok</span><span class="p">)</span><span class="w"> </span><span class="k">print</span><span class="w"> </span><span class="o">*</span><span class="p">,</span><span class="w"> </span><span class="n">issue</span><span class="p">%</span><span class="k">format</span><span class="p">()</span><span class="w"></span>
 <span class="w">    </span><span class="k">print</span><span class="w"> </span><span class="s1">&#39;(a,i0)&#39;</span><span class="p">,</span><span class="w"> </span><span class="s2">&quot;Degrees removed: &quot;</span><span class="p">,</span><span class="w"> </span><span class="n">reduced</span><span class="w"></span>
 <span class="w">    </span><span class="k">print</span><span class="w"> </span><span class="s1">&#39;(a,i0)&#39;</span><span class="p">,</span><span class="w"> </span><span class="s2">&quot;Final degree: &quot;</span><span class="p">,</span><span class="w"> </span><span class="n">arch</span><span class="p">%</span><span class="n">get_degree</span><span class="p">()</span><span class="w"></span>
 <span class="w">    </span><span class="k">print</span><span class="w"> </span><span class="s1">&#39;(a,es10.2)&#39;</span><span class="p">,</span><span class="w"> </span><span class="s2">&quot;Error bound: &quot;</span><span class="p">,</span><span class="w"> </span><span class="n">bound</span><span class="w"></span>
@@ -78,8 +81,8 @@
 <span class="k">end program</span><span class="w"></span>
 </code></pre></div>
 
-<p>ForCAD accepts one of the two requested steps. The final degree is 2, and the midpoint is <code>(1.500, 1.500)</code>. The returned <code>error_bound</code> bounds the physical change from the original curve across the whole call. Check <code>err%ok</code>, then read <code>reduced</code> to distinguish zero, partial, and full acceptance.</p>
-<p><strong>Studio equivalent.</strong> <a href="../how-to/reduce-degree.html">Reduce the degree of a patch</a> uses <strong>Degrees to remove</strong> and <strong>Error tolerance</strong> for the same two inputs.</p>
+<p>ForCAD accepts one of the two requested steps. Warning 1136 explains why the second step would exceed the tolerance. The final degree is 2, and the midpoint is <code>(1.500, 1.500)</code>. The returned <code>error_bound</code> bounds the physical change from the original curve across the whole call. Check <code>err%ok</code>, then read <code>reduced</code> to distinguish zero, partial, and full acceptance.</p>
+<p><strong>Studio equivalent.</strong> <a href="../how-to/reduce-degree.html">Reduce the degree of a patch</a> uses <strong>Degree</strong> and <strong>Tolerance</strong> for the same two inputs.</p>
     </div>
   </article>
   <nav class="guide-nav" id="guide-contents" aria-label="Guide contents" tabindex="-1">
@@ -127,6 +130,10 @@
               <li><a href="../how-to/export-mesh-vtk.html">Export a generated mesh as VTK</a></li>
               <li><a href="../how-to/export-fortran.html">Export a project as Fortran</a></li>
               <li><a href="../how-to/exchange-files.html">Project and exchange commands</a></li>
+</ul></details></li>              <li><details class="guide-group">
+                <summary>Modeling</summary>
+                <ul>
+              <li><a href="../how-to/project-parameters.html">Drive geometry with project parameters</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Selection and inspection</summary>
                 <ul>
@@ -257,6 +264,7 @@
           <li><a href="../assistant/index.html">AI Assistant overview</a></li>
               <li><a href="../assistant/connect-agent.html">Connect an agent</a></li>
               <li><a href="../assistant/first-edit.html">Approve your first edit</a></li>
+              <li><a href="../assistant/linked-dimensions.html">Edit linked dimensions</a></li>
               <li><a href="../assistant/attach-context.html">Attach context to a message</a></li>
               <li><a href="../assistant/review-edits.html">Review a tool request</a></li>
               <li><a href="../assistant/review-assembly-joins.html">Review assembly joins before applying them</a></li>
@@ -309,11 +317,11 @@
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.2.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../../page/index.html">All guides</a>
       <a href="../../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.2.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

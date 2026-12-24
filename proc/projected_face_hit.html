@@ -60,7 +60,7 @@
 
             <li class="list-inline-item" id="statements"><i class="fa fa-list-ol"></i>
               <a data-bs-toggle="tooltip" data-bs-placement="bottom" data-bs-html="true"
-                 title=" 0.7% of total for procedures.">49 statements</a>
+                 title=" 0.2% of total for procedures.">25 statements</a>
             </li>
 
         </ul>
@@ -116,7 +116,7 @@
     </div>
     
     <div class="col-md-9" id='text'>
-    <h2>public pure subroutine projected_face_hit(points, xy, weights, depth, hit)  
+    <h2>public pure subroutine projected_face_hit(points, xy, weights, depth, hit, camera)  
 </h2>
     
 
@@ -135,7 +135,7 @@
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-points~31"></span>
+              <span class="anchor" id="variable-points~12"></span>
               real(kind=dp),
             </td>
 <td>intent(in)</td>
@@ -150,7 +150,7 @@
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-xy~4"></span>
+              <span class="anchor" id="variable-xy~2"></span>
               real(kind=dp),
             </td>
 <td>intent(in)</td>
@@ -165,7 +165,7 @@
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-weights~17"></span>
+              <span class="anchor" id="variable-weights"></span>
               real(kind=dp),
             </td>
 <td>intent(out)</td>
@@ -180,7 +180,7 @@
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-depth~4"></span>
+              <span class="anchor" id="variable-depth~7"></span>
               real(kind=dp),
             </td>
 <td>intent(out)</td>
@@ -195,7 +195,7 @@
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-hit~2"></span>
+              <span class="anchor" id="variable-hit~10"></span>
               logical,
             </td>
 <td>intent(out)</td>
@@ -204,6 +204,21 @@
             </td>
             <td>::</td>
             <td><strong>hit</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-camera~11"></span>
+              type(<a href='../type/viewport_camera.html'>viewport_camera</a>),
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>camera</strong></td>
             <td>
                 
             </td>
@@ -231,11 +246,11 @@
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.2.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../page/index.html">All guides</a>
       <a href="../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.2.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

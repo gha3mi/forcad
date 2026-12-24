@@ -60,7 +60,7 @@
 
             <li class="list-inline-item" id="statements"><i class="fa fa-list-ol"></i>
               <a data-bs-toggle="tooltip" data-bs-placement="bottom" data-bs-html="true"
-                 title="<p> 3.6% of total for derived types.</p>Including implementation: 263 statements,  2.9% of total for derived types.">22 statements</a>
+                 title="<p> 2.7% of total for derived types.</p>Including implementation: 349 statements,  2.9% of total for derived types.">28 statements</a>
             </li>
 
         </ul>
@@ -90,7 +90,18 @@
       <div id="sidebar">
       <h3>Contents</h3>
   
-  
+      <div class="card mb-4">
+      <a data-bs-toggle="collapse" href="#vars-0"
+         aria-expanded="false" aria-controls="vars-0">
+         <h4 class="card-header bg-primary text-white">Variables</h4>
+      </a>
+      <div id="vars-0" class="collapse">
+        <div class="list-group list-group-flush">
+            <a class="list-group-item" href="../type/face_raster.html#variable-unsupported_boundary">unsupported_boundary</a>
+        </div>
+      </div>
+    </div>
+
   
   
   
@@ -119,9 +130,9 @@
             <a class="list-group-item" href="../type/face_raster.html#boundprocedure-grid_edges">grid_edges</a>
             <a class="list-group-item" href="../type/face_raster.html#boundprocedure-image_bounds">image_bounds</a>
             <a class="list-group-item" href="../type/face_raster.html#boundprocedure-initialize">initialize</a>
-            <a class="list-group-item" href="../type/face_raster.html#boundprocedure-line~8">line</a>
+            <a class="list-group-item" href="../type/face_raster.html#boundprocedure-line">line</a>
             <a class="list-group-item" href="../type/face_raster.html#boundprocedure-polyline">polyline</a>
-            <a class="list-group-item" href="../type/face_raster.html#boundprocedure-ready~5">ready</a>
+            <a class="list-group-item" href="../type/face_raster.html#boundprocedure-ready~3">ready</a>
             <a class="list-group-item" href="../type/face_raster.html#boundprocedure-resolve_row">resolve_row</a>
             <a class="list-group-item" href="../type/face_raster.html#boundprocedure-section_polygon">section_polygon</a>
             <a class="list-group-item" href="../type/face_raster.html#boundprocedure-shaded_grid">shaded_grid</a>
@@ -144,6 +155,40 @@
     
     <br>
 
+    <section>
+    <h2>Components</h2>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Visibility</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+<th></th><th scope="col">Initial</th>        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-unsupported_boundary"></span>
+              logical,
+            </td>
+              <td>public</td>
+            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>unsupported_boundary</strong></td>
+<td> =</td>
+                <td>.false.</td>
+            <td>
+                
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+    </section>
+    <br>
     
 
 
@@ -416,7 +461,7 @@
       <ul class="list-group">
           <li class="list-group-item">
                     <h3>
-    private  subroutine grid_edges(self, points, edges, strides, rgb, opacities, width, bias, rows)  
+    private  subroutine grid_edges(self, points, edges, strides, rgb, opacities, width, bias, rows, targets)  
 </h3>
 
   
@@ -567,6 +612,21 @@
                 
             </td>
         </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              integer,
+            </td>
+<td>intent(in),</td>
+              <td>optional,</td>            <td>
+              contiguous
+            </td>
+            <td>::</td>
+            <td><strong>targets</strong>(:,:)</td>
+            <td>
+                
+            </td>
+        </tr>
     </tbody>
   </table>
 
@@ -687,7 +747,7 @@
       <ul class="list-group">
           <li class="list-group-item">
                     <h3>
-    private  subroutine initialize(self, width, height, x_origin, y_origin, multisample, pixel_step, rows, sample_count)  
+    private  subroutine initialize(self, width, height, x_origin, y_origin, multisample, pixel_step, rows, sample_count, display, camera)  
 </h3>
 
   
@@ -838,6 +898,36 @@
                 
             </td>
         </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              type(<a href='raster_light.html'>raster_light</a>),
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>display</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              type(<a href='viewport_camera.html'>viewport_camera</a>),
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>camera</strong></td>
+            <td>
+                
+            </td>
+        </tr>
     </tbody>
   </table>
 
@@ -850,7 +940,7 @@
           <div class="row">
               <div class="card mt-3">
     <div class="card-header codesum">
-      <span class="anchor" id="boundprocedure-line~8"></span>
+      <span class="anchor" id="boundprocedure-line"></span>
       <h3>
           procedure, public ::
   <strong>line</strong>
@@ -1151,7 +1241,7 @@
           <div class="row">
               <div class="card mt-3">
     <div class="card-header codesum">
-      <span class="anchor" id="boundprocedure-ready~5"></span>
+      <span class="anchor" id="boundprocedure-ready~3"></span>
       <h3>
           procedure, public ::
   <strong>ready</strong>
@@ -1219,7 +1309,7 @@
       <ul class="list-group">
           <li class="list-group-item">
                     <h3>
-    private pure subroutine resolve_row(self, row, pixels)  
+    private pure subroutine resolve_row(self, row, pixels, linear)  
 </h3>
 
   
@@ -1276,6 +1366,21 @@
             </td>
             <td>::</td>
             <td><strong>pixels</strong>(:)</td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              type(<a href='radiance_pixel.html'>radiance_pixel</a>),
+            </td>
+<td>intent(out),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>linear</strong>(:)</td>
             <td>
                 
             </td>
@@ -1513,7 +1618,7 @@
       <ul class="list-group">
           <li class="list-group-item">
                     <h3>
-    private  subroutine shaded_quad(self, points, colors, opacity, rows)  
+    private  subroutine shaded_quad(self, points, colors, opacity, rows, texture, base, images, lighting)  
 </h3>
 
   
@@ -1604,6 +1709,66 @@
                 
             </td>
         </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              type(<a href='texture_binding.html'>texture_binding</a>),
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>texture</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              integer,
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>base</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              type(<a href='raster_texture.html'>raster_texture</a>),
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>images</strong>(:)</td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              type(<a href='grid_lighting.html'>grid_lighting</a>),
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>lighting</strong></td>
+            <td>
+                
+            </td>
+        </tr>
     </tbody>
   </table>
 
@@ -1623,11 +1788,11 @@
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.2.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../page/index.html">All guides</a>
       <a href="../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.2.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>
