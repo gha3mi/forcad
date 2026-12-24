@@ -1,10 +1,11 @@
 module studio_preferences
+    use studio_view_options, only: view_options_t,view_fields,option_valid
     use, intrinsic :: iso_c_binding, only: c_int
     use studio_platform_files, only: file_metadata,inspect_path,is_regular_file,create_private_file, &
         current_directory,close_file,restrict_file
     use studio_display_sampling_policy, only: quality_settings_t
     use studio_commands, only: viewport_layer_count, parameter_lines_layer, default_viewport_layers, workspace_panels, &
-        viewport_shaded,viewport_wireframe,quality_fast,quality_balanced,quality_custom
+        viewport_shaded,viewport_wireframe
     use, intrinsic :: iso_fortran_env, only: error_unit
     use qt_core_classes, only: QSettings, QSettings_NoError
     use studio_storage_paths, only: studio_application_directory
@@ -17,11 +18,12 @@ module studio_preferences
     character(*), parameter :: settings_group='workspace-v1'
 
     type :: workspace_preferences_t
-        integer :: entity_kind=2, knot_axis=1, surface_tool=1, viewport_style=viewport_shaded, viewport_quality=quality_balanced
-        type(quality_settings_t) :: custom_quality
+        integer :: entity_kind=2, knot_axis=1, surface_tool=1, viewport_style=viewport_shaded
+        type(view_options_t) :: options
+        type(quality_settings_t) :: viewport_quality
         integer :: sample_ids(3)=0
         logical :: save_sample(3)=.false., geometry_edges=.true.
-        logical :: basis_derivative=.false., basis_legend=.true., basis_probe_guide=.true., world_grid=.true., interactive_quality=.true.
+        logical :: basis_derivative=.false., basis_legend=.true., basis_probe_guide=.true., world_grid=.true.
         logical :: layers(viewport_layer_count)=default_viewport_layers
         logical :: domain_layers(5)=[.true.,.true.,.true.,.false.,.false.], visible_panels(size(workspace_panels))=.true.
         character(:), allocatable :: window_geometry
@@ -106,17 +108,26 @@ contains
             saved_style=settings%intValue('viewport-style',2)
             values%viewport_style=merge(viewport_wireframe,viewport_shaded,saved_style==3)
             values%geometry_edges=settings%boolValue('geometry-edges',saved_style/=1.and.saved_style/=4)
-            if(saved_style==4)values%viewport_quality=quality_fast
-            values%viewport_quality=settings%intValue('viewport-quality',values%viewport_quality)
-            if(values%viewport_quality<quality_fast.or.values%viewport_quality>quality_custom)values%viewport_quality=quality_balanced
-            associate(custom=>values%custom_quality)
-                custom%spacing=settings%doubleValue('quality-spacing',custom%spacing)
-                custom%tolerance=settings%doubleValue('quality-tolerance',custom%tolerance)
-                custom%samples=settings%intValue('quality-samples',custom%samples)
-                custom%adaptive=settings%boolValue('quality-adaptive',custom%adaptive)
-                if(.not.custom%valid())custom=quality_settings_t()
+            do i=1,size(view_fields)
+                associate(value=>values%options%value(i))
+                    value=settings%doubleValue('viewport/'//trim(view_fields(i)%key),view_fields(i)%initial)
+                    if(.not.option_valid(i,value))value=view_fields(i)%initial
+                end associate
+            end do
+            associate(q=>values%viewport_quality)
+                ! Older files also wrote unused Custom values for every preset.
+                ! Import them only if the user was editing their own settings.
+                if(settings%intValue('viewport-quality',5)==5)then
+                    q%spacing=settings%doubleValue('quality-spacing',q%spacing)
+                    q%tolerance=settings%doubleValue('quality-tolerance',q%tolerance)
+                    q%samples=settings%intValue('quality-samples',q%samples)
+                    q%render_samples=settings%intValue('render-samples',q%render_samples)
+                    q%adaptive=settings%boolValue('quality-adaptive',q%adaptive)
+                    q%auto_fps=settings%boolValue('auto-fps',q%auto_fps)
+                    q%target_fps=settings%doubleValue('target-fps',q%target_fps)
+                    if(.not.q%valid())q=quality_settings_t()
+                end if
             end associate
-            values%interactive_quality=settings%boolValue('interactive-quality',values%interactive_quality)
             do i=1,size(workspace_panels)
                 values%visible_panels(i)=settings%boolValue(item_key('panels',workspace_panels(i)),.true.)
             end do
@@ -169,14 +180,22 @@ contains
         call settings%setValue('world-grid',values%world_grid)
         saved_style=merge(2,1,values%geometry_edges)
         if(values%viewport_style==viewport_wireframe)saved_style=3
+        do i=1,size(view_fields)
+            call settings%setValue('viewport/'//trim(view_fields(i)%key),values%options%value(i))
+        end do
         call settings%setValue('viewport-style',saved_style)
         call settings%setValue('geometry-edges',values%geometry_edges)
-        call settings%setValue('viewport-quality',values%viewport_quality)
-        call settings%setValue('quality-spacing',values%custom_quality%spacing)
-        call settings%setValue('quality-tolerance',values%custom_quality%tolerance)
-        call settings%setValue('quality-samples',values%custom_quality%samples)
-        call settings%setValue('quality-adaptive',values%custom_quality%adaptive)
-        call settings%setValue('interactive-quality',values%interactive_quality)
+        associate(q=>values%viewport_quality)
+            call settings%remove('viewport-quality')
+            call settings%remove('interactive-quality')
+            call settings%setValue('quality-spacing',q%spacing)
+            call settings%setValue('quality-tolerance',q%tolerance)
+            call settings%setValue('quality-samples',q%samples)
+            call settings%setValue('render-samples',q%render_samples)
+            call settings%setValue('quality-adaptive',q%adaptive)
+            call settings%setValue('auto-fps',q%auto_fps)
+            call settings%setValue('target-fps',q%target_fps)
+        end associate
         do i=1,size(workspace_panels)
             call settings%setValue(item_key('panels',workspace_panels(i)),values%visible_panels(i))
         end do

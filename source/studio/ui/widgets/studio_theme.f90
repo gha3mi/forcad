@@ -1,7 +1,7 @@
 module studio_theme
-    use qt, only: QColor,QPalette,QPalette_Window,QPushButton,QVBoxLayout,QWidget
-    use studio_icons, only: stylesheet_icon, icon_chevron, icon_chevron_up, icon_chevron_right, icon_check, &
-        icon_scene_branch_closed, icon_scene_branch_open
+    use qt, only: QAbstractButton,QColor,QHBoxLayout,QIcon,QLabel,QPalette,QPalette_Window,QPushButton,QVBoxLayout,QWidget
+    use studio_icons, only: line_icon, stylesheet_icon, icon_chevron, icon_chevron_up, icon_chevron_right, icon_check, &
+        icon_scene_branch_closed, icon_scene_branch_open, icon_close
     use studio_commands, only: canvas_command, restore_layout_command, toggle_patch_inspection_command, find_command, &
         home_command, new_project_command, open_project_command, save_project_command, save_as_command, project_folder_command, &
         import_project_command, import_iges_command, export_iges_command, export_vtk_command, export_fortran_command, export_mesh_command, &
@@ -12,21 +12,26 @@ module studio_theme
         show_knots_command, domain_details_command, show_basis_command, elevate_degree_command, reduce_degree_command, refine_command, &
         split_patch_command, extract_patch_command, reverse_patch_command, new_multipatch_command, edit_multipatch_command, &
         validate_multipatch_command, interface_guides_command,patch_colors_command,interface_issues_command, remove_multipatch_command, insert_assembly_knot_command,elevate_assembly_degree_command, &
-        generate_mesh_command, open_mesh_dialog_command, mesh_pick_command, &
+        generate_mesh_command, mesh_sizing_command, mesh_pick_command, &
         extract_section_command, extract_face_command, &
-        mesh_only_command, mesh_shaded_command, mesh_edges_command, fit_scene_command, fit_selection_command, fit_around_panels_command, &
-        select_tool_command, orbit_tool_command, color_command, translucent_command, toggle_patch_visibility_command, interactive_quality_command, &
+        geometry_display_command,meshes_display_command,render_display_command, mesh_shaded_command, mesh_edges_command, fit_scene_command, fit_selection_command, fit_around_panels_command, &
+        select_tool_command, orbit_tool_command, color_command, lighting_command, translucent_command, toggle_patch_visibility_command, auto_fps_command, &
         physical_knots_command, project_duplicate_command, project_remove_command, project_rename_command, project_isolate_command, &
         project_show_all_command, scene_exit_isolation_command, clear_selection_command, measure_geometry_command, &
         undo_patch_command, redo_patch_command, toggle_assistant_command, toggle_inspector_command, reset_controls_command, reset_presentation_command, &
-        viewport_layer_base, parameter_lines_layer, fast_shaded_display_command, wireframe_display_command, &
+        viewport_layer_base, parameter_lines_layer, wireframe_display_command, &
         geometry_edges_command, shaded_display_command
     use studio_forcad_primitives, only: point_shape, line_shape, circle_shape, arc_shape, rectangle_shape, box_shape, cylinder_shape, tube_shape
-    use studio_commands, only: deform_command
+    use studio_commands, only: deform_command,project_expand_command,project_collapse_command,basis_legend_command,basis_probe_command
+    use studio_commands, only: pick_mode_base,pick_controls_command,pick_multipatch_command,project_hide_selection_command, &
+        snap_command,snap_off_command,snap_vertex_command,snap_closest_command,snap_grid_command,grid_spacing_command, &
+        control_drag_base,world_grid_command,box_selection_command,lasso_selection_command
     implicit none(type, external)
     private
 
-    public :: studio_style_sheet, studio_tooltip, studio_command_tooltip, studio_style_primary, build_opaque_panel
+    public :: apply_studio_theme, studio_tooltip, studio_command_tooltip, studio_style_primary, build_opaque_panel
+    public :: build_panel_header, style_panel_action
+    public :: dialog_layout,size_dialog,confirm_dialog
 
     character(*), parameter, public :: studio_frame_edge='#34495a', studio_divider='#2a3c4c'
     character(*), parameter :: studio_primary_text='#edf5fc', studio_muted_text='#9fb7cb'
@@ -60,16 +65,132 @@ contains
         call layout%addWidget(frame)
     end subroutine build_opaque_panel
 
-    subroutine studio_style_primary(button)
+    subroutine build_panel_header(header,row,title,icon_kind,label)
+        type(QWidget), intent(out) :: header
+        type(QHBoxLayout), intent(out) :: row
+        character(*), intent(in) :: title
+        integer, intent(in) :: icon_kind
+        type(QLabel), intent(out), optional :: label
+        type(QLabel) :: glyph,caption
+        type(QIcon) :: icon
+
+        header=QWidget()
+        call header%setObjectName('panelHeader')
+        call header%setFixedHeight(32)
+        row=QHBoxLayout(header)
+        call row%setContentsMargins(10,0,5,0)
+        call row%setSpacing(2)
+        glyph=QLabel('')
+        call glyph%setFixedSize(19,19)
+        call glyph%setScaledContents(.true.)
+        icon=line_icon(icon_kind,glyph)
+        call icon%delete()
+        call row%addWidget(glyph)
+        call row%addSpacing(4)
+        caption=QLabel(title)
+        call caption%setObjectName('panelTitle')
+        call row%addWidget(caption,1)
+        if(present(label))label=caption
+    end subroutine build_panel_header
+
+    subroutine style_panel_action(button)
+        class(QAbstractButton), intent(in) :: button
+
+        call button%setFixedSize(26,26)
+        call button%setIconSize(16,16)
+    end subroutine style_panel_action
+
+    subroutine dialog_layout(layout)
+        use qt, only: QLayout
+        class(QLayout),intent(inout) :: layout
+        call layout%setContentsMargins(14,12,14,12)
+        call layout%setSpacing(8)
+    end subroutine
+
+    ! Use logical Qt pixels on the parent's screen. The layout's minimum
+    ! size still protects the controls on unusually small displays.
+    subroutine size_dialog(dialog,parent,preferred_width,preferred_height)
+        use qt, only: QDialog,QScreen,QRect,QSize
+        class(QDialog),intent(inout) :: dialog
+        class(QWidget),intent(in) :: parent
+        integer,intent(in) :: preferred_width
+        integer,optional,intent(in) :: preferred_height
+        type(QScreen) :: screen
+        type(QRect) :: area
+        type(QSize) :: hint
+        integer :: width,height
+
+        screen=parent%screen()
+        area=screen%availableGeometry()
+        width=preferred_width
+        if(present(preferred_height))then
+            height=preferred_height
+        else
+            hint=dialog%sizeHint()
+            height=hint%height
+        end if
+        if(parent%isVisible())then
+            width=min(width,max(420,parent%width()-32))
+            height=min(height,max(320,parent%height()-48))
+        end if
+        call dialog%resize(min(width,max(1,area%width-32)),min(height,max(1,area%height-64)))
+    end subroutine
+
+    logical function confirm_dialog(parent,title,question,detail,action,icon) result(confirmed)
+        use qt, only: QMessageBox,QMessageBox_Icon_Question,QMessageBox_Yes,QMessageBox_Cancel
+        class(QWidget),intent(in) :: parent
+        character(*),intent(in) :: title,question,detail,action
+        integer,optional,intent(in) :: icon
+        type(QMessageBox) :: dialog
+        type(QAbstractButton) :: button
+
+        dialog=QMessageBox(parent)
+        call dialog%setWindowTitle(title)
+        call dialog%setIcon(QMessageBox_Icon_Question)
+        call dialog%setProperty('textFormat',0)
+        call dialog%setText(question)
+        if(len(detail)>0)call dialog%setInformativeText(detail)
+        call dialog%setStandardButtons(ior(QMessageBox_Yes,QMessageBox_Cancel))
+        call dialog%setDefaultButton(QMessageBox_Cancel)
+        button=dialog%button(QMessageBox_Yes)
+        call button%setText(action)
+        if(present(icon))call button%setIcon(line_icon(icon))
+        confirmed=dialog%exec()==QMessageBox_Yes
+        call dialog%delete()
+    end function
+
+    subroutine studio_style_primary(button,command)
+        use studio_command_registry, only: command_visual
         class(QPushButton), intent(in) :: button
+        integer,optional,intent(in) :: command
+
+        if(present(command))then
+            associate(visual=>command_visual(command,'',0))
+                if(visual%glyph>0)then
+                    call button%setIcon(line_icon(visual%glyph))
+                    call button%setIconSize(16,16)
+                end if
+            end associate
+        end if
 
         call button%setProperty('primary',.true.)
         call button%repolish()
     end subroutine studio_style_primary
 
+    ! Keep the same underlying control metrics below the Studio stylesheet
+    ! on all desktops. Qt keeps its platform style if Fusion is unavailable.
+    subroutine apply_studio_theme(window)
+        use qt, only: QApplication_setStyle
+        class(QWidget),intent(inout) :: window
+        logical,save :: installed=.false.
+
+        if(.not.installed)installed=QApplication_setStyle('Fusion')
+        call window%setStyleSheet(studio_style_sheet())
+    end subroutine
+
     function studio_style_sheet() result(css)
         character(:), allocatable :: css,down_arrow,up_arrow,closed_branch,open_branch,check_mark
-        character(:), allocatable :: closed_scene_branch,open_scene_branch
+        character(:), allocatable :: closed_scene_branch,open_scene_branch,clear_button
 
         down_arrow=stylesheet_icon(icon_chevron,8,5,'image')
         up_arrow=stylesheet_icon(icon_chevron_up,8,5,'image')
@@ -78,6 +199,7 @@ contains
         closed_scene_branch=stylesheet_icon(icon_scene_branch_closed,9,9,'image')
         open_scene_branch=stylesheet_icon(icon_scene_branch_open,9,9,'image')
         check_mark=stylesheet_icon(icon_check,14,14,'image')
+        clear_button=stylesheet_icon(icon_close,16,16,'lineedit-clear-button-icon')
         css = &
             'QWidget { color:'//studio_primary_text//'; font-family:"Inter","Segoe UI","Noto Sans","Adwaita Sans","Helvetica Neue","Sans Serif"; font-size:14px; }'// &
             'QMainWindow,QWidget#workspace,QWidget#root { background:#10161c; }'// &
@@ -117,7 +239,7 @@ contains
             'QLabel#studioAboutVersion { color:#a0e3de; font-weight:600; }'// &
             'QTextBrowser#studioAboutInfo { background:transparent; color:#e4edf3; border:0; padding:0; }'// &
             'QDialog QLabel#studioDialogTitle,QDialog QLabel[dialogRole="title"] {'// &
-            'color:#f4f9fd; font-size:19px; font-weight:700; padding:5px 9px;'// &
+            'color:#f4f9fd; font-size:17px; font-weight:650; padding:4px 8px;'// &
             'background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 #233949,stop:1 '//studio_heading//');'// &
             'border:0; border-left:2px solid '//studio_active_edge//'; border-bottom:1px solid #354957; }'// &
             'QMessageBox QLabel#qt_msgbox_label { color:#f1f8fd; font-weight:600; }'// &
@@ -133,13 +255,19 @@ contains
             'QWidget#panelHeader { font-weight:600; font-size:14px;'// &
             'border:0; border-bottom:1px solid '//studio_divider//'; background:'//studio_heading//'; }'// &
             'QLabel#panelTitle { color:'//studio_primary_text//'; font-size:14px; font-weight:600; border:0; background:transparent; }'// &
-            'QWidget[liveTool="true"] { background:'//studio_viewport_controls_fill//'; border:1px solid '//studio_frame_edge// &
+            'QWidget#studioToolStrip { background:'//studio_viewport_controls_fill//'; border:1px solid '//studio_frame_edge// &
             '; border-left:3px solid '//studio_active_edge//'; }'// &
-            'QWidget#studioFrameRow { background:'//studio_viewport_controls_fill//'; border:1px solid '//studio_frame_edge//'; }'// &
-            'QScrollArea#studioToolStrip QComboBox { padding:2px 6px; min-height:20px; }'// &
-            'QScrollArea#studioToolStrip QComboBox::drop-down { width:18px; }'// &
-            'QScrollArea#studioToolStrip QScrollBar:horizontal { height:6px; }'// &
-            'QLabel#studioToolCaption { font-weight:600; color:#daedf9; padding-right:6px; }'// &
+            'QWidget[liveTool="true"],QWidget#studioFrameRow { background:transparent; border:0; }'// &
+            'QScrollArea#studioToolScroll QComboBox { padding:2px 4px; min-height:20px; }'// &
+            'QScrollArea#studioToolScroll QComboBox::drop-down { width:16px; }'// &
+            'QScrollArea#studioToolScroll QScrollBar:horizontal { height:6px; }'// &
+            'QScrollArea#studioToolScroll QLineEdit,QScrollArea#studioToolScroll QSpinBox,'// &
+            'QScrollArea#studioToolScroll QDoubleSpinBox { padding:2px 4px; min-height:20px; }'// &
+            'QScrollArea#studioToolScroll QPushButton { padding:2px 5px; min-height:20px; }'// &
+            'QPushButton[toolExit="true"] { padding:0; background:transparent; border:1px solid transparent; }'// &
+            'QPushButton[toolExit="true"]:hover { background:'//studio_hover//'; }'// &
+            'QPushButton[toolExit="true"]:focus { border-color:'//studio_focus//'; }'// &
+            'QLabel#studioToolCaption { font-weight:600; color:#daedf9; padding-right:2px; }'// &
             'QLabel#sectionHeader { font-size:14px; font-weight:600; padding:8px 12px;'// &
             'background:'//studio_heading//'; border:0; }'// &
             'QWidget#inspectorSection { background:'//studio_panel_fill//'; border:0; }'// &
@@ -172,8 +300,10 @@ contains
             'border-left-color:'//studio_active_edge//'; }'// &
             'QMenu#studioViewportContext::item:disabled, QMenu#studioProjectContextMenu::item:disabled {'// &
             'color:'//studio_secondary_text//'; }'// &
-            'QMenu[viewportMenu="true"]::item:checked { color:#e5ffff; background:#21444d;'// &
+            'QMenu[viewportMenu="true"]::item { padding:4px 20px 4px 8px; }'// &
+            'QMenu[viewportMenu="true"]::item:checked { color:#e5ffff; background:'//studio_selected_fill//';'// &
             'border-left-color:'//studio_active_edge//'; }'// &
+            'QMenu[viewportMenu="true"]::item:selected:enabled { background:#315367; border-left-color:'//studio_focus//'; }'// &
             'QMenu[viewportMenu="true"]::indicator:checked { '//check_mark//' width:13px; height:13px; }'// &
             'QMenu::separator { background:'//studio_divider//'; height:1px; margin:3px 7px; }')
 
@@ -196,7 +326,6 @@ contains
             'QWidget#studioViewportControlsFrame { background:'//studio_viewport_controls_fill// &
             '; border:1px solid '//studio_frame_edge//'; }'// &
             'QWidget#studioViewerDivider { background:'//studio_divider//'; }'// &
-            'QWidget#studioCanvasMeshControls { border-top:1px solid '//studio_divider//'; }'// &
             'QLabel#studioCanvasMeshValue { color:#c5dbeb; font-weight:600; }'// &
             'QSlider[viewportSlider="true"] { background:transparent; border:0; }'// &
             'QSlider[viewportSlider="true"]::groove:horizontal { height:4px; background:#385061; }'// &
@@ -218,6 +347,10 @@ contains
             'QToolButton#studioSceneFilterButton:hover { background:'//studio_hover//'; border-color:#5f7f90; }'// &
             'QToolButton#studioSceneFilterButton:checked { background:'//studio_selected_fill//'; border-color:#62b6ba; }'// &
             'QToolButton#studioSceneFilterButton:focus { border-color:'//studio_focus//'; }'// &
+            'QAbstractButton[panelScope="true"] { background:'//studio_selected_fill//'; color:'//studio_primary_text//';'// &
+            'border:1px solid #47737c; padding:2px 6px; font-size:13px; }'// &
+            'QAbstractButton[panelScope="true"]:hover { background:#29565e; border-color:'//studio_active_edge//'; }'// &
+            'QAbstractButton[panelScope="true"]:focus { border-color:'//studio_focus//'; }'// &
             'QToolButton#studioSceneExitIsolation { color:#f7d8a4; background:#352e25;'// &
             'border-color:#6c5943; margin:0 8px 4px; }'// &
             'QToolButton#studioSceneExitIsolation:hover { background:#493b2b; border-color:#ac895b; }'// &
@@ -226,20 +359,18 @@ contains
             'QToolButton[viewerSettings="true"]:hover,QToolButton[viewerSettings="true"]:pressed { background:'//studio_hover//'; }'// &
             'QToolButton[viewerSettings="true"]::menu-indicator { image:none; width:0; }'// &
             'QToolButton[viewportMenu="true"] { padding:0 11px 0 1px; }'// &
-            'QToolButton[viewportMenu="true"]:focus { border-color:'//studio_active_edge//'; }'// &
             'QToolButton[viewportMenu="true"]::menu-indicator { '//down_arrow// &
             'subcontrol-origin:border; subcontrol-position:right center; right:3px; width:7px; height:5px; }'// &
             'QToolButton[viewportSplit="true"] { padding:0 12px 0 0; }'// &
             'QToolButton[viewportSplit="true"]::menu-button { width:11px; border-left:1px solid '//studio_divider//'; }'// &
             'QToolButton[viewportSplit="true"]::menu-button:hover { background:'//studio_hover//'; }'// &
             'QToolButton[viewportSplit="true"]::menu-arrow { '//down_arrow//' width:7px; height:5px; }'// &
-            'QToolButton#studioViewportSnapButton:checked,QToolButton#studioViewportVisibilityButton:checked {'// &
+            'QToolButton[viewportMenu="true"]:checked {'// &
             'background:'//studio_selected_fill//'; border-color:'//studio_active_edge//'; }'// &
-            'QToolButton#studioViewportPickButton { background:'//studio_heading//';'// &
-            'border-color:'//studio_divider//'; }'// &
-            'QToolButton#studioViewportPickButton:hover { background:'//studio_hover//'; border-color:'//studio_frame_edge//'; }'// &
-            'QToolButton#studioViewportPickButton:focus { border-color:'//studio_active_edge//'; }'// &
-            'QPushButton#studioExitCanvasOnly { padding:0; }'// &
+            'QToolButton[viewportMenu="true"]:focus,QPushButton#studioExitCanvasOnly:focus {'// &
+            'background:#315367; border-color:'//studio_focus//'; }'// &
+            'QPushButton#studioExitCanvasOnly { padding:0; background:'//studio_heading//'; border-color:'//studio_frame_edge//'; }'// &
+            'QPushButton#studioExitCanvasOnly:hover { background:'//studio_hover//'; border-color:'//studio_active_edge//'; }'// &
             'QWidget#studioDomainKnotTools { background:'//studio_panel_fill//'; border-top:1px solid '//studio_divider//'; }')
 
         css = css//( &
@@ -254,6 +385,9 @@ contains
             'QWidget#studioRibbonFrame { background:'//studio_ribbon_fill//'; border:0; border-bottom:1px solid '//studio_frame_edge//'; }'// &
             'QWidget#ribbonGroup { background:transparent; border:0; border-left:1px solid '//studio_divider//'; }'// &
             'QWidget#ribbonGroup[firstRibbonGroup="true"] { border-left:0; }'// &
+            'QWidget#ribbonGroup QComboBox { min-height:20px; padding:1px 18px 1px 6px; }'// &
+            'QWidget#ribbonGroup QComboBox::drop-down { width:18px; }'// &
+            'QPushButton#studioUpdateMeshes { min-height:20px; padding-top:1px; padding-bottom:1px; }'// &
             'QWidget#studioRibbonQuickDivider { background:'//studio_divider//'; }'// &
             'QToolButton[ribbonQuickAction="true"] { padding:3px 7px; font-size:13px;'// &
             ' color:#dce9f1; background:transparent; border:1px solid transparent; }'// &
@@ -287,11 +421,14 @@ contains
             'QPushButton#axisTab:checked { background:'//studio_selected_fill//'; border-color:'//studio_active_edge//'; }'// &
             'QPushButton#axisTab:focus { border-color:'//studio_focus//'; }'// &
             'QPushButton#entity:checked { border-bottom:3px solid '//studio_active_edge//'; padding-bottom:0; font-weight:600; }'// &
-            'QPushButton#titleControl,QPushButton#panelClose { padding:0; border:1px solid transparent;'// &
+            'QPushButton#titleControl,QWidget#panelHeader QAbstractButton { padding:0; border:1px solid transparent;'// &
             'background:transparent; }'// &
-            'QPushButton#titleControl:hover,QPushButton#panelClose:hover { background:#2c4050; }'// &
+            'QPushButton#titleControl:hover,QWidget#panelHeader QAbstractButton:hover { background:'//studio_hover//'; }'// &
+            'QWidget#panelHeader QAbstractButton:checked { background:'//studio_selected_fill//'; border-color:'//studio_active_edge//'; }'// &
+            'QWidget#panelHeader QPushButton#panelClose:hover,QWidget#panelHeader QPushButton#studioAssistantClose:hover {'// &
+            'background:#593844; border-color:#805160; }'// &
             'QPushButton#titleControl[windowClose="true"]:hover { background:#703744; }'// &
-            'QPushButton#titleControl:focus,QPushButton#panelClose:focus { border-color:'//studio_focus//'; }'// &
+            'QPushButton#titleControl:focus,QWidget#panelHeader QAbstractButton:focus { border-color:'//studio_focus//'; }'// &
             'QPushButton#viewportTool,QPushButton[viewerTool="true"] {'// &
             'min-height:22px; padding:0; background:transparent; border:1px solid transparent; }'// &
             'QPushButton#viewportTool:hover,QPushButton[viewerTool="true"]:hover { background:'//studio_hover//'; }'// &
@@ -303,9 +440,7 @@ contains
             'min-height:20px; padding:2px 7px; selection-background-color:#256176; }'// &
             'QDoubleSpinBox:hover,QSpinBox:hover,QLineEdit:hover { border-color:#6a8799; }'// &
             'QDoubleSpinBox:focus,QSpinBox:focus,QLineEdit:focus,QTextEdit:focus,QPlainTextEdit:focus { border-color:'//studio_focus//'; }'// &
-            'QLineEdit#studioSceneSearch { background:'//studio_field//'; border-color:'//studio_field_edge//'; padding:2px 8px; }'// &
-            'QLineEdit#studioSceneSearch:hover { border-color:#607f93; }'// &
-            'QLineEdit#studioSceneSearch:focus { border-color:'//studio_focus//'; }')
+            'QLineEdit { '//clear_button//' }')
 
         css = css//( &
             'QComboBox { background:'//studio_field//'; border:1px solid '//studio_field_edge//'; '// &
@@ -374,19 +509,21 @@ contains
             'QSplitter::handle:horizontal { border-left:3px solid #182735; border-right:3px solid #182735;'// &
             'background:'//studio_divider//'; }'// &
             'QWidget#studioStatusContent { background:#151e27; border-top:1px solid '//studio_frame_edge//' }'// &
-            'QLabel#studioStatusWarning { color:#ffcd89; }'// &
-            'QLabel#studioViewportPerformance { color:#80dcd3; border-left:1px solid #334653; padding:0 6px; }'// &
+            'QWidget#studioStatusContent QLabel,QWidget#studioStatusContent QToolButton { font-size:13px; }'// &
+            'QLabel#studioStatusScene,QLabel#studioViewportPerformance { color:'//studio_secondary_text//';'// &
+            'border-left:1px solid '//studio_frame_edge//'; padding:0 6px; }'// &
+            'QLabel#studioViewportPerformance { color:#80dcd3; }'// &
             'QProgressBar#studioStatusProgress { background:#283d4c; border:0; }'// &
             'QProgressBar#studioStatusProgress::chunk { background:'//studio_active_edge//'; }'// &
             'QLabel#studioStatusGuidance { color:#d4e4ef; }'// &
-            'QWidget#studioStatusContent QToolButton { color:#c1d5e1; background:transparent; border:0; '// &
-            'border-left:1px solid #334653; padding:3px 8px; min-height:19px; }'// &
-            'QWidget#studioStatusContent QToolButton:hover,QWidget#studioStatusContent QToolButton:focus { '// &
-            'background:#273a49; border-left-color:#65b6bd; color:#f1f7fb; }'// &
-            'QToolButton#studioStatusAssistant { color:#b9e2e3; }'// &
-            'QLabel#studioAssistantElapsed { color:#a9c4d6; padding:0 3px; }'// &
-            'QWidget#studioMessagesFrame { background:'//studio_messages_fill//'; border:1px solid #4a6476; }'// &
-            'QLabel#studioMessagesTitle { color:#e5eef5; font-weight:700; }'// &
+            'QLabel#studioStatusGuidance[warning="true"] { color:#ffcd89; }'// &
+            'QWidget#studioStatusContent QToolButton { color:#c1d5e1; background:transparent; border:1px solid transparent;'// &
+            'border-left-color:'//studio_frame_edge//'; padding:2px 5px; min-height:19px; }'// &
+            'QWidget#studioStatusContent QToolButton#studioStatusAssistant { color:#b9e2e3; }'// &
+            'QWidget#studioStatusContent QToolButton#studioStatusAssistant[approval="true"] { color:#ffcd89; background:#3b3026; }'// &
+            'QWidget#studioStatusContent QToolButton:hover { background:'//studio_hover//'; border-left-color:'//studio_active_edge//'; }'// &
+            'QWidget#studioStatusContent QToolButton:focus { background:'//studio_hover//'; border-color:'//studio_focus//'; }'// &
+            'QWidget#studioMessagesFrame { background:'//studio_messages_fill//'; border:1px solid '//studio_frame_edge//'; }'// &
             'QPlainTextEdit#studioMessagesList { background:#14212b; border:1px solid #364b5b; padding:6px; }'// &
             'QScrollBar:vertical { width:8px; background:#17212a; }'// &
             'QScrollBar::handle:vertical { min-height:24px; background:#4c6474; }'// &
@@ -406,11 +543,11 @@ contains
 
         tip=trim(title)
         if(len(tip)==0)return
-        if(present(description))then
-            if(len_trim(description)>0)tip=tip//' · '//trim(description)
-        end if
         if(present(shortcut))then
             if(len_trim(shortcut)>0)tip=tip//' · '//trim(shortcut)
+        end if
+        if(present(description))then
+            if(len_trim(description)>0)tip=tip//' · '//trim(description)
         end if
     end function studio_tooltip
 
@@ -446,7 +583,7 @@ contains
         case(primitive_command+box_shape); description='Create a box volume from a corner and its three side lengths.'
         case(primitive_command+cylinder_shape); description='Create a cylindrical surface along the placement normal from a base center, radius, and height.'
         case(primitive_command+tube_shape); description='Create a hollow volume along the placement normal from two radii and a height.'
-        case(add_patch_command); description='Create a new patch from an existing patch of the same kind.'
+        case(add_patch_command); description='Choose a source patch, name the copy and set its offset in the working frame.'
         case(extrude_command); description='Extend a curve or surface along a specified direction and distance.'
         case(revolve_command); description='Rotate a curve or surface profile around an axis through a specified angle.'
         case(sweep_command); description='Move a curve or surface profile along a guide curve.'
@@ -456,7 +593,7 @@ contains
         case(scale_geometry_command); description='Resize the selection using viewport handles or axis scale factors.'
         case(deform_command); description='Reshape the selection with a NURBS control lattice. Edit its handles, weights, knots and degree in the 3D view.'
         case(affine_geometry_command); description='Enter an exact affine matrix, offset, and optional pivot.'
-        case(transform_command); description='Choose Move, Rotate, Scale, or Affine and enter exact values for the selection.'
+        case(transform_command); description='Focus the active transform inputs or start Move.'
         case(edit_controls_command); description='Edit control-point coordinates and weights for a patch or multipatch.'
         case(edit_interval_command); description='Choose a direction and set its parameter bounds.'
         case(insert_knot_command); description='Choose a direction and insert a knot while preserving the patch shape.'
@@ -481,26 +618,46 @@ contains
         case(elevate_assembly_degree_command); description='Elevate a starting degree and propagate to connected directions.'
         case(remove_multipatch_command); description='Remove the assembly and keep its member patches.'
         case(generate_mesh_command); description='Generate or replace the selected geometry’s structured mesh.'
-        case(open_mesh_dialog_command); description='Use axis handles or enter a target size. Existing meshes update after you pause.'
+        case(mesh_sizing_command); description='Use axis handles or enter a target size. Existing meshes update after you pause.'
         case(extract_section_command); description='Create an exact native section at a literal U, V, or W value.'
         case(extract_face_command); description='Create an editable surface from a selected volume boundary.'
         case(mesh_pick_command); description='Select individual cells in visible meshes. Press Esc to clear the selection.'
-        case(mesh_only_command); description='Hide geometry temporarily and show only visible meshes.'
-        case(mesh_shaded_command); description='Switch between filled mesh faces and wireframe.'
+        case(geometry_display_command); description='Show or hide geometry and its guides.'
+        case(meshes_display_command); description='Show or hide generated meshes. Individual visibility settings are retained.'
+        case(render_display_command); description='Use project materials, textures and lighting. Switch off for simple shading.'
+        case(mesh_shaded_command); description='Fill mesh faces where the source geometry is hidden or sectioned.'
         case(mesh_edges_command); description='Show or hide meshes that belong to the selection.'
-        case(interactive_quality_command); description='Use a lighter preview during orbit, pan and zoom, then restore the selected viewport quality.'
+        case(auto_fps_command); description='Adjust detail during navigation to target the requested frame rate.'
         case(clean_display_command); description='Show the shaded scene with CAD control guides turned off.'
         case(control_structure_command); description='Show the control net, control points, and parameter lines for the selection.'
-        case(fast_shaded_display_command); description='Keep filled faces with lighter rendering, even when the camera stops.'
         case(wireframe_display_command); description='Draw geometry and mesh edges without filled faces.'
         case(geometry_edges_command); description='Show or hide boundary edges on shaded geometry. Wireframe always shows edges.'
         case(shaded_display_command); description='Show filled geometry with the current edge and quality settings.'
-        case(fit_scene_command); description='Frame all visible geometry and meshes in the viewport.'
-        case(fit_selection_command); description='Frame the current selection without changing its geometry.'
-        case(fit_around_panels_command); description='Frame the scene within the viewport area clear of panels.'
+        case(fit_scene_command); description='Frame visible geometry and meshes.'
+        case(fit_selection_command); description='Frame the selected objects.'
+        case(fit_around_panels_command); description='Fit the scene between open panels.'
+        case(box_selection_command); description='Drag right to enclose or left to cross. Shift adds, Ctrl toggles, Esc cancels.'
+        case(lasso_selection_command); description='Draw around or across objects. Shift adds, Ctrl toggles, Esc cancels.'
         case(select_tool_command); description='Pick objects or elements in the viewport.'
+        case(pick_mode_base); description='Pick the feature under the pointer.'
+        case(pick_mode_base+1); description='Pick faces on surfaces and volumes.'
+        case(pick_mode_base+2); description='Pick a boundary edge.'
+        case(pick_mode_base+3); description='Pick a corner or curve endpoint.'
+        case(pick_controls_command); description='Select and drag control points.'
+        case(pick_multipatch_command); description='Pick an entire multipatch through any member.'
+        case(snap_command); description='Toggle snapping. Hold Shift to snap temporarily.'
+        case(snap_off_command); description='Turn off snapping and keep the last target.'
+        case(snap_vertex_command); description='Snap to a nearby corner or endpoint.'
+        case(snap_closest_command); description='Snap to the nearest point on visible geometry.'
+        case(snap_grid_command); description='Snap to the working grid at the chosen spacing.'
+        case(grid_spacing_command); description='Set the snap interval in project display units.'
+        case(control_drag_base); description='Drag a control point without an axis constraint.'
+        case(control_drag_base+1:control_drag_base+3); description='Drag along this axis of the working frame.'
+        case(control_drag_base+4); description='Drag in the working XY plane at constant local Z.'
+        case(world_grid_command); description='Show or hide the working grid.'
         case(orbit_tool_command); description='Drag to rotate the camera around the displayed scene.'
-        case(color_command); description='Change the display color of the selected patch or multipatch.'
+        case(lighting_command); description='Edit project lights, exposure and display output.'
+        case(color_command); description='Edit color, opacity, metallic and roughness for a patch or multipatch.'
         case(translucent_command); description='Toggle transparency to see geometry behind the selection.'
         case(toggle_patch_visibility_command); description='Show or hide the selected geometry in the scene.'
         case(physical_knots_command); description='Show knot locations on selected curves and knot-span boundaries on selected surfaces and volumes.'
@@ -510,10 +667,15 @@ contains
         case(viewport_layer_base+3); description='Show control points on the selected geometry.'
         case(viewport_layer_base+parameter_lines_layer-1)
             description='Show evenly sampled lines on the selected surface or volume, or sample marks and a direction arrow on the selected curve.'
-        case(project_duplicate_command); description='Create a separate copy of the selected patch.'
+        case(project_duplicate_command); description='Copy the selected patch in place, keeping its appearance.'
         case(project_rename_command); description='Change the selected scene object’s name.'
         case(project_remove_command); description='Remove the selected objects from the scene. Undo restores them.'
         case(project_isolate_command); description='Show only the selection until you exit isolation.'
+        case(project_hide_selection_command); description='Hide the selected items without deleting them.'
+        case(project_expand_command); description='Expand all branches in the Scene tree.'
+        case(project_collapse_command); description='Collapse all branches without hiding objects.'
+        case(basis_legend_command); description='Show or hide the series key in the basis plot.'
+        case(basis_probe_command); description='Mark the probe position in the basis plot.'
         case(project_show_all_command); description='Show all scene objects and exit isolation.'
         case(scene_exit_isolation_command); description='Restore the visibility settings from before isolation.'
         case(clear_selection_command); description='Deselect every item in the scene and viewport.'

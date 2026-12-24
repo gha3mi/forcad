@@ -67,14 +67,18 @@
 module forcad
 
     use forcad_kinds, only: rk
+    use forcad_model, only: parametric_model, design_response, design_definition
+    use forcad_model_sketch, only: sketch_constraint
     use forcad_nurbs_curve, only: nurbs_curve
     use forcad_nurbs_surface, only: nurbs_surface
     use forcad_nurbs_volume, only: nurbs_volume, nurbs_control_lattice
     use forcad_nurbs_construction, only: geometry_pattern,mirror_copy,linear_pattern,circular_pattern,pattern_step,pattern_extent,pattern_full
-    use forcad_nurbs_construction, only: pattern_placement,apply_pattern_placement,pattern_side,pattern_join
+    use forcad_nurbs_construction, only: pattern_placement,apply_pattern_placement,pattern_side,pattern_join,pattern_transform,pattern_displacement
     use forcad_nurbs_construction, only: loft_checked,loft_matched_checked,sweep_follow_checked
     use forcad_nurbs_construction, only: fill_matched_checked,fillet_corners_checked,chamfer_corners_checked,corner_candidates
-    use forcad_nurbs_construction, only: place_profile, extrude, revolve, sweep, loft, loft_matched, sweep_follow, fillet_corner, chamfer_corner
+    use forcad_nurbs_construction, only: place_profile, circular_arc, extrude, revolve, sweep, loft, loft_matched, &
+        sweep_follow, fillet_corner, chamfer_corner
+    use forcad_multipatch, only: mesh_axis_conflict, resolve_mesh_cells, check_mesh_conformity
     use forcad_multipatch, only: multipatch_connection, opposite_side, continuity_control_correction, apply_control_correction
     use forcad_multipatch_curve, only: nurbs_multipatch_curve
     use forcad_multipatch_surface, only: nurbs_multipatch_surface
@@ -89,13 +93,15 @@ module forcad
     implicit none
 
     private
+    public parametric_model, design_response, design_definition, sketch_constraint
     public rk, nurbs_curve, nurbs_surface, nurbs_volume, nurbs_control_lattice
     public geometry_pattern,mirror_copy,linear_pattern,circular_pattern,pattern_step,pattern_extent,pattern_full
-    public pattern_placement,apply_pattern_placement,pattern_side,pattern_join
+    public pattern_placement,apply_pattern_placement,pattern_side,pattern_join,pattern_transform,pattern_displacement
     public loft_checked,loft_matched_checked,sweep_follow_checked
     public fill_matched_checked,fillet_corners_checked,chamfer_corners_checked,corner_candidates
-    public place_profile, extrude, revolve, sweep, loft, loft_matched, sweep_follow, fillet_corner, chamfer_corner
+    public place_profile, circular_arc, extrude, revolve, sweep, loft, loft_matched, sweep_follow, fillet_corner, chamfer_corner
     public continuity_control_correction, apply_control_correction
+    public :: mesh_axis_conflict, resolve_mesh_cells, check_mesh_conformity
     public opposite_side, multipatch_connection, nurbs_multipatch_curve, nurbs_multipatch_surface, nurbs_multipatch_volume
     public structured_mesh_part, check_volume_mesh_joins, join_volume_mesh, volume_mesh_matches
     public radial_volume_station, build_radial_volume, build_block_volume, radial_core_count, radial_sector_count

@@ -34,4 +34,4 @@ end program
 
 The tangent components give the change in physical position per unit of the corresponding parameter. See the [surface type reference](../../type/nurbs_surface.html) for mixed derivatives and one-sided limits at knots.
 
-**Studio equivalent.** Select a surface and open **Inspector → Selection and probe**. Enter U and V to inspect its position and first derivatives. The Inspector uses [normalized probe coordinates](../explanation/spline-geometry.html).
+**Studio equivalent.** Select a surface and open **Inspector → Selection → Probe**. Enter [normalized U and V coordinates](../explanation/spline-geometry.html) to inspect the point. Expand **First derivatives** for the tangent vectors.

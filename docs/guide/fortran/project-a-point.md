@@ -36,4 +36,4 @@ The result is \((u,v)=(0.75,0.25)\), which gives the physical point \((3,0.5,0)\
 
 On a folded surface, several local minima can exist. To start near a known feature, pass an in-domain parameter pair as `initial_Xt`. For a position inside a solid, [query the volume](locate-a-point-in-a-volume.html).
 
-**Related Studio control.** In the viewport **Snap** menu, choose **Snap to closest point** and drag a control point near another visible patch. For a numerical query from a program, use the [surface API](../../type/nurbs_surface.html).
+**Related Studio control.** In the viewport **Snap** menu, choose **Closest point** and drag a control point near another visible patch. For a numerical query from a program, use the [surface API](../../type/nurbs_surface.html).

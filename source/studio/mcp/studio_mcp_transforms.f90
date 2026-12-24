@@ -1,7 +1,7 @@
 module studio_mcp_transforms
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use, intrinsic :: iso_fortran_env, only: int64
-    use qt, only: QJsonArray, QJsonObject, QJsonValue_Array, QJsonValue_Double, QJsonValue_Object
+    use qt, only: QJsonValue_String,QJsonArray, QJsonObject, QJsonValue_Array, QJsonValue_Double, QJsonValue_Object
     use studio_deformation_edit, only: deformation_edit,edit_lattice_structure,apply_deformation_edit,preview_deformation_edit,pin_geometry_control
     use forcad, only: coordinate_frame,align_frames,geometry_pattern,mirror_copy,linear_pattern,circular_pattern,pattern_step,pattern_extent,pattern_full
     use studio_forcad, only: affine_transform_t, rotation_matrix
@@ -34,26 +34,31 @@ contains
         use studio_ui, only: show_workspace_copies
         use studio_construction_draft, only: construction_draft
         use studio_mcp_construction, only: construction_targets,display_construction_draft,describe_draft
-        use studio_mcp_inspection, only: append_selection_target
+        use studio_mcp_inspection, only: append_selection_target,describe_diagnostic
+        use fordebug, only: debug
         use studio_mcp_arguments, only: optional_boolean
         type(studio_t),intent(inout),target :: s
         type(QJsonObject),intent(in) :: args
         type(QJsonObject),intent(inout) :: result
         character(:),allocatable,intent(out) :: error
+        character(:),allocatable :: parameter
         type(geometry_pattern) :: pattern
         type(selection_target_t),allocatable :: targets(:),added(:),refs(:)
         type(selection_set_t) :: sources
         type(construction_draft),allocatable :: draft
         type(QJsonArray) :: ids,objects
-        integer :: i
+        type(debug) :: issue
+        integer :: i,failed_copy
+        logical :: preview
 
         error='arguments.preview: supply true or false.'
         if(.not.optional_boolean(args,'preview'))return
-        if(allocated(s%construction).and..not.args%boolValue('preview',.false.))then
+        preview=args%boolValue('preview',.false.)
+        if(allocated(s%construction).and..not.preview)then
             error='An on-screen preview is pending. Apply its preview_revision, revise the preview, or discard it before creating copies.'
             return
         end if
-        call read_pattern_placement(s,args,pattern,refs,error)
+        call read_pattern_placement(s,args,pattern,refs,error,parameter)
         if(len(error)>0)return
         if(args%contains('targets'))then
             if(.not.construction_targets(s,args,'targets',targets,error))return
@@ -69,15 +74,21 @@ contains
             if(sources%count()==0)return
             call move_alloc(sources%items,targets)
         end if
-        if(args%boolValue('preview',.false.))then
-            call prepare_pattern_draft(s%document,targets,pattern,draft,error)
-            if(len(error)>0)return
+        if(preview)then
+            call prepare_pattern_draft(s%document,targets,pattern,draft,error,issue,failed_copy,parameter)
+        else
+            call pattern_geometry(s%document,targets,pattern,added,error,issue,failed_copy,parameter)
+        end if
+        if(len(error)>0)then
+            if(.not.issue%ok)call describe_diagnostic(result,issue)
+            if(failed_copy>0)call result%insert('copy_index',failed_copy)
+            return
+        end if
+        if(preview)then
             call display_construction_draft(s,draft)
             call describe_draft(s%construction,0,default_scene_page,result)
             return
         end if
-        call pattern_geometry(s%document,targets,pattern,added,error)
-        if(len(error)>0)return
         call show_workspace_copies(s,added)
         ids=QJsonArray()
         objects=QJsonArray()
@@ -94,7 +105,9 @@ contains
         call objects%delete()
     end subroutine pattern_selected
 
-    subroutine read_pattern_placement(s,args,pattern,refs,error)
+    subroutine read_pattern_placement(s,args,pattern,refs,error,parameter)
+        use studio_patterns, only: pattern_parameter_value
+        use forcad, only: pattern_displacement
         use studio_selection, only: selection_target_t
         use studio_construction, only: resolve_pattern_reference
         use studio_mcp_construction, only: construction_targets
@@ -103,14 +116,16 @@ contains
         type(QJsonObject),intent(in) :: args
         type(geometry_pattern),intent(out) :: pattern
         character(:),allocatable,intent(out) :: error
+        character(:),allocatable,intent(out) :: parameter
         character(*),parameter :: common='|op|targets|references|direction|frame|working_frame|unit|preview|'
         type(coordinate_frame) :: frame
         type(selection_target_t),allocatable,intent(out) :: refs(:)
         character(:),allocatable :: units
-        real(dp) :: distance,scale
+        real(dp) :: distance
         integer :: axis,unit
         logical :: referenced
 
+        parameter=''
         select case(args%stringValue('op'))
         case('mirror')
             pattern%mode=mirror_copy
@@ -149,7 +164,14 @@ contains
                 pattern%angle=merge(-360.0_dp,360.0_dp,args%boolValue('reverse',.false.))
             else
                 error='arguments.angle: supply a signed angle in degrees for step or extent, and omit reverse.'
-                if(args%contains('reverse').or..not.number_arg(args,'angle',pattern%angle))return
+                if(args%contains('reverse'))return
+                if(args%valueType('angle')==QJsonValue_String)then
+                    parameter=args%stringValue('angle')
+                    call pattern_parameter_value(s%document,parameter,.true.,pattern%angle,error)
+                    if(len(error)>0)return
+                else if(.not.number_arg(args,'angle',pattern%angle))then
+                    return
+                end if
             end if
         end if
         error='Choose exactly one placement input: direction, plane, axis or references.'
@@ -208,11 +230,15 @@ contains
         if(pattern%mode==linear_pattern)then
             if(args%contains('distance').or.referenced.or.args%contains('axis'))then
                 error='arguments.distance: supply a signed distance along the nonzero direction in project or specified units.'
-                if(.not.number_arg(args,'distance',distance))return
-                scale=maxval(abs(pattern%direction))
-                if(scale==0.0_dp)return
-                pattern%direction=pattern%direction/scale
-                pattern%direction=(pattern%direction/norm2(pattern%direction))*model_length(distance,s%document%model_unit,unit)
+                if(args%valueType('distance')==QJsonValue_String)then
+                    parameter=args%stringValue('distance')
+                    call pattern_parameter_value(s%document,parameter,.false.,distance,error)
+                    if(len(error)>0)return
+                else
+                    if(.not.number_arg(args,'distance',distance))return
+                    distance=model_length(distance,s%document%model_unit,unit)
+                end if
+                pattern%direction=pattern_displacement(pattern%direction,distance)
             else
                 pattern%direction=model_length(pattern%direction,s%document%model_unit,unit)
             end if
@@ -224,7 +250,71 @@ contains
         error=''
     end subroutine read_pattern_placement
 
+    subroutine link_lattice(s,args,result,error)
+        use fordebug, only: debug
+        use studio_deformation_edit, only: create_deformed_copy
+        use studio_ui, only: prepare_workspace_deformation,show_workspace_copies
+        use studio_mcp_inspection, only: describe_diagnostic
+        use studio_selection, only: selection_target_t,selection_patch
+        use studio_presentation_text, only: number_text
+        type(studio_t),intent(inout),target :: s
+        type(QJsonObject),intent(in) :: args
+        type(QJsonObject),intent(inout) :: result
+        character(:),allocatable,intent(out) :: error
+        type(QJsonObject) :: request
+        type(QJsonArray) :: offset
+        type(mcp_coordinates) :: coordinates
+        type(deformation_edit) :: edit
+        type(debug) :: issue
+        character(:),allocatable :: target,inputs(:)
+        integer :: i,id,handle,row
+
+        error='Use linked_copy with an optional unit on one linked patch. Close the current deformation first.'
+        if(allocated(s%deformation%draft).or..not.only_fields(args,'|linked_copy|unit|'))return
+        call read_coordinates(args,s%document%frames,s%document%model_unit,coordinates,error)
+        if(len(error)>0)return
+        request=args%objectValue('linked_copy')
+        handle=bounded_integer(request,'handle',1,huge(1))
+        row=0
+        if(request%contains('row'))row=axis_number(request%stringValue('row'),'uvw')
+        offset=request%arrayValue('offset')
+        if(handle<1.or.offset%size()/=3.or.(row==0.and.request%contains('row')))then
+            error='Give a one-based handle, XYZ offset and optional U, V or W row.'
+        else
+            allocate(character(256)::inputs(4))
+            do i=1,3
+                if(offset%typeAt(i-1)==QJsonValue_String)then
+                    inputs(i)=offset%stringAt(i-1)
+                else
+                    inputs(i)=number_text(offset%doubleAt(i-1))
+                end if
+            end do
+            inputs(4)='1'
+            if(request%valueType('weight')==QJsonValue_String)then
+                inputs(4)=request%stringValue('weight')
+            else if(request%contains('weight'))then
+                inputs(4)=number_text(request%doubleValue('weight'))
+            end if
+        end if
+        call offset%delete()
+        call request%delete()
+        if(len(error)>0)return
+        call prepare_workspace_deformation(s,edit,target,error,issue)
+        if(len(error)==0)call create_deformed_copy(s%document,edit,handle,row,inputs,coordinates%unit,id,error,issue)
+        if(.not.issue%ok)call describe_diagnostic(result,issue)
+        if(len(error)>0)return
+        call show_workspace_copies(s,[selection_target_t(selection_patch,id,rank=edit%kind)])
+        call result%insert('changed',.true.)
+        call result%insert('target',target)
+        call result%insert('linked_copy',id)
+        call result%insert('lattice_frame',edit%frame_name)
+        call result%insert('draft_open',.false.)
+        call describe_selection(s,result)
+    end subroutine
+
     subroutine handle_deformation_request(s,args,result,error,inspect)
+        use fordebug, only: debug
+        use studio_mcp_inspection, only: describe_diagnostic
         use studio_ui, only: prepare_workspace_deformation,active_length_unit
         use studio_viewport_deformation, only: open_deformation_controls,close_deformation_controls,sync_lattice_preview
         type(studio_t),intent(inout),target :: s
@@ -233,6 +323,7 @@ contains
         character(:),allocatable,intent(out) :: error
         logical,intent(in) :: inspect
         type(deformation_edit),allocatable :: edit
+        type(debug) :: issue
         type(QJsonArray) :: steps
         type(QJsonObject) :: item
         type(mcp_coordinates) :: coordinates
@@ -241,6 +332,10 @@ contains
         integer :: i,offset,control_limit,handle_offset,handle_limit
         logical :: changed,opened
 
+        if(.not.inspect.and.args%contains('linked_copy'))then
+            call link_lattice(s,args,result,error)
+            return
+        end if
         opened=allocated(s%deformation%draft)
         offset=-1
         mode='apply'
@@ -309,7 +404,8 @@ contains
             name=s%deformation%target
             error=''
         else
-            call prepare_workspace_deformation(s,edit,name,error)
+            call prepare_workspace_deformation(s,edit,name,error,issue)
+            if(.not.issue%ok)call describe_diagnostic(result,issue)
             if(len(error)>0)return
         end if
         call resolve_lattice_coordinates(s,args,edit,coordinates,result,error)
@@ -322,7 +418,14 @@ contains
                     error='Expected a lattice edit object.'
                 else
                     item=steps%objectAt(i-1)
-                    call apply_lattice_step(edit,item,coordinates,error)
+                    call apply_lattice_step(edit,item,coordinates,error,issue)
+                    ! Later handles depend on the requested topology. Keep a rejected step's failure even for a core warning.
+                    if(.not.issue%ok)then
+                        call describe_diagnostic(result,issue)
+                        call result%insert('edit_index',i-1)
+                        if(item%contains('handle'))call result%insert('handle',item%intValue('handle'))
+                        if(item%contains('row'))call result%insert('row',item%stringValue('row'))
+                    end if
                     if(.not.inspect.and.i==steps%size().and.len(error)==0.and.item%contains('handle'))then
                         point=edit%lattice%handle_position(item%intValue('handle'))
                         call insert_numbers(result,'handle_position',point)
@@ -343,7 +446,8 @@ contains
         call result%insert('target',name)
         if(inspect.or.mode=='preview')then
             if(args%contains('edits'))then
-                call preview_deformation_edit(edit,error)
+                call preview_deformation_edit(edit,error,issue)
+                if(.not.issue%ok)call describe_diagnostic(result,issue)
                 if(len(error)>0)return
             end if
             if(inspect)then
@@ -358,7 +462,8 @@ contains
                 call result%insert('changed',.false.)
             end if
         else
-            call apply_deformation_edit(s%document,edit,changed,error)
+            call apply_deformation_edit(s%document,edit,changed,error,diagnostic=issue)
+            if(.not.issue%ok)call describe_diagnostic(result,issue,error)
             if(len(error)>0)return
             if(opened)call close_deformation_controls(s)
             if(changed)call refresh_rotated_scene(s)
@@ -381,7 +486,9 @@ contains
         call result%insert('lattice_frame',edit%frame_name)
     end subroutine
 
-    subroutine apply_lattice_step(edit,item,coordinates,error)
+    subroutine apply_lattice_step(edit,item,coordinates,error,issue)
+        use fordebug, only: debug
+        type(debug),intent(out) :: issue
         type(deformation_edit),intent(inout) :: edit
         type(QJsonObject),intent(in) :: item
         type(mcp_coordinates),intent(in) :: coordinates
@@ -432,18 +539,15 @@ contains
                 if(tol<0.0_dp)return
                 tol=model_length(tol,coordinates%model_unit,coordinates%unit)
             end if
-            call edit_lattice_structure(edit,op,axis,error,value,tol,upper)
+            call edit_lattice_structure(edit,op,axis,error,value,tol,upper,issue)
             return
         end if
         error='Supply a current handle with a position, offset or positive weight.'
         if(.not.only_fields(item,'|handle|offset|position|weight|row|'))return
         if(item%contains('offset').and.item%contains('position'))return
         if(.not.(item%contains('offset').or.item%contains('position').or.item%contains('weight')))return
-        id=bounded_integer(item,'handle',1,product(edit%lattice%volume%get_nc()))
-        if(id<=0)then
-            error='Choose a handle between 1 and '//integer_text(product(edit%lattice%volume%get_nc()))//'. Use inspect_lattice for current IDs.'
-            return
-        end if
+        id=bounded_integer(item,'handle',1,huge(1))
+        if(id<=0)return
         axis=0
         if(item%contains('row'))then
             axis=axis_number(item%stringValue('row'),'uvw')
@@ -460,7 +564,8 @@ contains
             if(.not.number_arg(item,'weight',value))return
             weight=value
         end if
-        call edit%lattice%edit_handle(id,error,row=axis,offset=offset,position=position,weight=weight,frame=coordinates%frame)
+        call edit%lattice%edit_handle(id,error,row=axis,offset=offset,position=position,weight=weight, &
+            frame=coordinates%frame,diagnostic=issue)
     end subroutine
 
     subroutine describe_lattice(edit,coordinates,result,offset,control_limit,handle_offset,handle_limit)
@@ -568,6 +673,10 @@ contains
     end subroutine
 
     subroutine transform_scene(s,args,result,error)
+        use studio_diagnostics, only: record_studio_diagnostic
+        use fordebug, only: debug
+        use studio_mcp_inspection, only: describe_diagnostic
+        type(debug) :: issue
         type(studio_t),intent(inout),target :: s
         type(QJsonObject),intent(in) :: args
         type(QJsonObject),intent(inout) :: result
@@ -614,7 +723,9 @@ contains
             return
         end do
         call list%delete()
-        call commit_scene_transforms(targets,steps,s%document%model_unit,changed,error,catalog=s%document%patches,frame=coordinates%frame,world_pivot=pivot)
+        call commit_scene_transforms(targets,steps,s%document%model_unit,changed,error,catalog=s%document%patches,frame=coordinates%frame,world_pivot=pivot,diagnostic=issue)
+        call record_studio_diagnostic(s,issue,detail=error,operation='transform')
+        if(.not.issue%ok)call describe_diagnostic(result,issue)
         if(len(error)>0)return
         if(changed)call refresh_rotated_scene(s)
         call result%insert('changed',changed)
@@ -625,6 +736,9 @@ contains
     end subroutine transform_scene
 
     subroutine transform_selection(s,args,result,error)
+        use fordebug, only: debug
+        use studio_mcp_inspection, only: describe_diagnostic
+        type(debug) :: issue
         type(coordinate_frame) :: frame,destination
         type(studio_t),intent(inout),target :: s
         type(QJsonObject),intent(in) :: args
@@ -669,10 +783,6 @@ contains
         case('scale')
             if(.not.only_fields(args,'|op|factors|pivot|unit|frame|working_frame|'))return
             if(.not.vector_arg(args,'factors',values))return
-            if(any(values==0.0_dp))then
-                error='Scale factors must be nonzero.'
-                return
-            end if
             call transform%set_scale(values)
         case('affine')
             if(.not.only_fields(args,'|op|matrix|offset|pivot|unit|frame|working_frame|'))return
@@ -709,7 +819,8 @@ contains
             end if
         end if
 
-        call apply_geometry_transform(s,transform,fit_after=.false.,changed_out=changed,error_out=error,reveal=.false.)
+        call apply_geometry_transform(s,transform,fit_after=.false.,changed_out=changed,error_out=error,reveal=.false.,diagnostic=issue)
+        if(.not.issue%ok)call describe_diagnostic(result,issue)
         if(len(error)>0)return
         call result%insert('changed',changed)
         call result%insert('operation',operation)
@@ -748,7 +859,7 @@ contains
             if(args%contains('unit'))return
             step%op=scene_rotate
         case('scale')
-            if(args%contains('unit').or.step%value==0.0_dp)return
+            if(args%contains('unit'))return
             step%op=scene_scale
         case('move')
             if(args%contains('unit'))then

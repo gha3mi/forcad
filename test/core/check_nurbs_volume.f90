@@ -22407,8 +22407,13 @@ contains
         axis=volume%get_Xt(1)
         call volume%cmp_volume(value,ngauss=[1,1,1],err=local_err)
         correct=local_err%ok .and. abs(value-2.0_rk)<1.0e-13_rk
-        call volume%cmp_volume(value,ngauss=[1,1,1],strict=.true.,err=local_err)
-        correct=correct .and. .not.local_err%ok .and. volume%err%ok .and. abs(value-1.0_rk)<1.0e-13_rk
+        call volume%cmp_volume(value,ngauss=[1,1,1],err=local_err,warn_reversed=.true.)
+        call ut%test(ti)%check(name="An orientation warning retains the complete unsigned volume", &
+            res=local_err%has_warning().and.local_err%get_code()==1301.and.volume%err%ok.and.abs(value-2.0_rk)<1.0e-13_rk, &
+            expected=.true.,group="forcad_nurbs_volume")
+        ti=ti+1
+        call volume%cmp_volume(value,ngauss=[1,1,1],strict=.true.,err=local_err,warn_reversed=.true.)
+        correct=correct .and. local_err%has_error() .and. volume%err%ok .and. abs(value-1.0_rk)<1.0e-13_rk
         call volume%err%set(code=100,severity=1,category="test",message="existing diagnostic", &
             location="integration test",suggestion="Reset after caller-owned diagnostics are checked.")
         call volume%cmp_volume(value)
@@ -24931,9 +24936,13 @@ contains
 
     subroutine check_lattice_binding(ut,ti)
         use forcad, only: nurbs_control_lattice
+        use fordebug, only: debug
+        use, intrinsic :: ieee_arithmetic, only: ieee_value,ieee_quiet_nan
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
         type(nurbs_control_lattice) :: lattice
+        type(debug) :: issue
+        real(rk) :: bad(4,3)
         real(rk) :: xyz(4,3),delta(3)
         real(rk),allocatable :: mapped(:,:),net(:,:),before(:,:)
         character(:),allocatable :: error
@@ -24974,6 +24983,48 @@ contains
         correct=correct.and.len(error)==0.and.all(before==mapped)
         call ut%test(ti)%check(res=correct,expected=.true.,msg='Rejected binding preserves the previous lattice')
         ti=ti+1
+        call lattice%fit(xyz,error,nc=[huge(1),2,2],diagnostic=issue)
+        correct=issue%get_code()==1011.and.issue%get_location()=='set'
+        call lattice%fit(xyz,error,movable=[.true.],diagnostic=issue)
+        correct=correct.and.issue%get_code()==1041.and.issue%get_category()=='geometry'
+        call lattice%evaluate(mapped,error,pinned=[.false.],diagnostic=issue)
+        correct=correct.and.issue%get_code()==1053.and.issue%has_error().and..not.allocated(mapped)
+        call ut%test(ti)%check(res=correct,expected=.true.,msg='Invalid lattice extents and masks fail before indexing')
+        ti=ti+1
+
+        call lattice%rebase(xyz(1:3,:),error,issue)
+        correct=issue%get_code()==1052.and.issue%get_location()=='rebase_lattice'
+        bad=xyz
+        bad(2,2)=ieee_value(0.0_rk,ieee_quiet_nan)
+        call lattice%rebase(bad,error,issue)
+        correct=correct.and.issue%get_code()==1007.and.issue%get_location()=='rebase_lattice'
+        call lattice%evaluate(mapped,error,pinned=[.true.,.false.,.false.,.false.],diagnostic=issue)
+        correct=correct.and.issue%ok.and.len(error)==0.and.all(mapped==before)
+        call ut%test(ti)%check(res=correct,expected=.true.,msg='An invalid rebase keeps the previous source and binding')
+        ti=ti+1
+
+        call lattice%edit_handle(2,error,row=1,offset=delta,weight=0.0_rk,diagnostic=issue)
+        correct=issue%get_code()==1003.and.issue%get_location()=='edit_handle'.and. &
+            issue%get_message()==error.and.len_trim(issue%get_suggestion())>0
+        call lattice%evaluate(mapped,error,pinned=[.true.,.false.,.false.,.false.],diagnostic=issue)
+        correct=correct.and.issue%ok.and.all(mapped==before)
+        call lattice%rebase(mapped,error,issue)
+        call lattice%evaluate(mapped,error,pinned=[.true.,.true.,.true.,.true.],diagnostic=issue)
+        correct=correct.and.issue%ok.and.all(mapped==before)
+        call ut%test(ti)%check(res=correct,expected=.true.,msg='Rejected weighted row leaves the net intact and all pins retain their source')
+        ti=ti+1
+
+        call lattice%volume%create(3,3,3)
+        net=lattice%volume%get_Xg()
+        call lattice%edit_handle(7,error,offset=[0.0_rk,0.0_rk,0.0_rk],weight=3.0_rk,diagnostic=issue)
+        correct=issue%ok.and.size(net,1)==27.and.all(shape(lattice%volume%get_Xg())==shape(net))
+        if(correct)correct=all(lattice%volume%get_Xg()==net)
+        call lattice%volume%modify_Wc(-1.0_rk,7)
+        call lattice%evaluate(mapped,error,diagnostic=issue)
+        correct=correct.and.issue%get_code()==1003.and.issue%get_location()==lattice%volume%err%get_location()
+        call ut%test(ti)%check(res=correct,expected=.true.,msg='Unchanged handles keep samples and a bad volume forwards its own cause')
+        ti=ti+1
+
         correct=.true.
         do i=1,2
             call lattice%fit(xyz(:,:i),error)

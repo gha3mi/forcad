@@ -4,17 +4,19 @@ module studio_mcp_interfaces
     use studio_state, only: studio_t,dp
     use studio_edit_history, only: document_undo_stamp
     use studio_mcp_arguments, only: only_fields,bounded_integer,integer_array_arg,optional_boolean,number_arg,real_array_arg
-    use studio_mcp_inspection, only: patch_kind,default_scene_page,max_scene_page,revision_text
+    use fordebug, only: debug
+    use studio_mcp_inspection, only: describe_diagnostic,patch_kind,default_scene_page,max_scene_page,revision_text
     use studio_multipatch_collection, only: count_multipatches
     use studio_single_patch, only: single_patch_count
     use studio_scene, only: project_patch_exists
     use studio_forcad, only: multipatch_join,multipatch_side_label
-    use studio_multipatch, only: multipatch_draft,same_join
+    use studio_multipatch, only: multipatch_draft,same_join,inspect_multipatch,multipatch_result
     use studio_interface_preview, only: preview_patch_interfaces,interface_review,plan_interface_joins,interface_row,interface_join,interface_status, &
         unjoined,matched,ambiguous,missing,wrong_orientation,open_boundary,continuity_mismatch,unconstrained
     use studio_presentation_text, only: integer_text
     implicit none(type,external)
     private
+    public :: read_assembly,assembly_approval_summary
     public :: preview_interfaces,interface_preview_revision,read_expected,interface_item,read_interface,reviewed_assembly
 contains
     subroutine preview_interfaces(s,args,result,error)
@@ -228,7 +230,67 @@ contains
         error=''
     end function
 
-    subroutine reviewed_assembly(s,args,id,draft,error)
+    subroutine read_assembly(s,args,id,draft,error,diagnostic)
+        type(studio_t),intent(in) :: s
+        type(QJsonObject),intent(in) :: args
+        integer,intent(out) :: id
+        type(multipatch_draft),intent(out) :: draft
+        character(:),allocatable,intent(out) :: error
+        type(debug),intent(out) :: diagnostic
+        integer :: i,available
+        logical,allocatable :: oriented(:)
+
+        error='Supply a name, one patch kind, member IDs, and explicit joins.'
+        if(.not.only_fields(args,'|id|name|kind|members|joins|preview_revision|'))return
+        if(args%contains('preview_revision'))then
+            call reviewed_assembly(s,args,id,draft,error,diagnostic)
+            if(len(error)>0)return
+        else
+            draft%name=trim(args%stringValue('name'))
+            if(len(draft%name)==0.or.index(draft%name,achar(0))/=0)return
+            draft%kind=patch_kind(args%stringValue('kind'))
+            if(draft%kind==0)return
+            available=single_patch_count(draft%kind,catalog=s%document%patches)
+            if(.not.integer_array_arg(args,'members',draft%members,2,available,available))return
+            do i=1,size(draft%members)
+                if(.not.project_patch_exists(s%document%show_templates,draft%kind,draft%members(i),patches=s%document%patches))return
+            end do
+            if(args%valueType('joins')/=QJsonValue_Array)return
+            if(.not.read_expected(args,draft%kind,draft%joins,oriented,error,'joins'))return
+            id=bounded_integer(args,'id',1,count_multipatches(s%document%multipatches),fallback=0)
+            if(id<0)then
+                error='The assembly ID is unavailable.'
+                return
+            end if
+        end if
+        error=''
+    end subroutine
+
+    subroutine assembly_approval_summary(s,args,summary,error,diagnostic)
+        type(studio_t),intent(in) :: s
+        type(QJsonObject),intent(in) :: args
+        character(:),allocatable,intent(out) :: summary,error
+        type(debug),intent(out) :: diagnostic
+        type(multipatch_draft) :: draft
+        type(multipatch_result) :: checked
+        integer :: id
+
+        summary=''
+        call read_assembly(s,args,id,draft,error,diagnostic)
+        if(len(error)>0)return
+        call inspect_multipatch(draft,checked,catalog=s%document%patches)
+        if(.not.checked%valid)then
+            diagnostic=checked%diagnostic
+            error=checked%message
+            return
+        end if
+        summary='Apply multipatch '//draft%name//' with '//integer_text(size(draft%members))// &
+            ' members and '//integer_text(size(draft%joins))//' joins?'
+    end subroutine
+
+    subroutine reviewed_assembly(s,args,id,draft,error,diagnostic)
+        type(debug),optional,intent(out) :: diagnostic
+        integer :: i
         type(studio_t),intent(in) :: s
         type(QJsonObject),intent(in) :: args
         integer,intent(out) :: id
@@ -240,7 +302,17 @@ contains
         if(.not.current_review(s,args,error))return
         associate(review=>s%interfaces)
             error=review%blocked
-            if(len(error)>0)return
+            if(len(error)>0)then
+                do i=1,review%report%count
+                    associate(row=>review%report%rows(i))
+                        if(.not.row%proposed.or..not.allocated(row%diagnostic))cycle
+                        if(present(diagnostic))diagnostic=row%diagnostic
+                        error=trim(row%diagnostic%get_message())
+                        exit
+                    end associate
+                end do
+                return
+            end if
             error='The assembly target, members or joins differ from the reviewed plan. Run preview_interfaces for the intended edit.'
             id=review%id
             if(args%contains('id'))then
@@ -400,8 +472,10 @@ contains
         type(QJsonObject) :: item,join
         type(QJsonArray) :: flags
         type(multipatch_join) :: spec
+        character(:),allocatable :: detail
         spec=interface_join(kind,members,row,expected)
         item=QJsonObject()
+        if(allocated(row%diagnostic))call describe_diagnostic(item,row%diagnostic,detail)
         call item%insert('status',trim(interface_status(row%status)))
         call item%insert('proposed',row%proposed)
         if(row%intent_index>saved_count)then
@@ -442,10 +516,6 @@ contains
         end if
         if(row%status==ambiguous.and.row%intent_index>0)then
             call item%insert('hint','These sides match in multiple orientations. Specify reverse for an edge or swap and flip for a face.')
-        end if
-        if(row%status==continuity_mismatch)then
-            call item%insert('hint','The boundaries meet, but ForCAD rejected '//merge('G','C',spec%geometric)//integer_text(spec%continuity)// &
-                '. Check the adjacent patches and any normal transition derivatives in the declared A/B order.')
         end if
         if(any(row%status==[matched,unjoined,unconstrained]).or.(row%status==ambiguous.and.row%intent_index==0))then
             call item%insert('join',join)

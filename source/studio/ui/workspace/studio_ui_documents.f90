@@ -1,4 +1,5 @@
 submodule(studio_ui) studio_ui_documents
+    use studio_camera_controls, only: sync_camera_bar
     use studio_viewport_deformation, only: close_deformation_controls
     use qt, only: QShortcut,QTabBar,Qt_ElideMiddle
     use studio_document, only: move_studio_document,set_document_project_directory
@@ -243,6 +244,7 @@ contains
         type(studio_t),intent(inout),target :: s
         type(QTabWidget) :: ribbon
 
+        call s%strip%dismiss_editor()
         if(allocated(s%deformation%draft))call close_deformation_controls(s)
         associate(tab=>s%project_tabs%items(s%project_tabs%active))
             allocate(tab%document)
@@ -253,6 +255,7 @@ contains
                 if(allocated(view%isolated_meshes))deallocate(view%isolated_meshes)
                 if(allocated(s%isolation_mesh_names))view%isolated_meshes=s%isolation_mesh_names
                 view%camera_frame=s%camera_frame
+                view%lens=s%lens
                 view%grid_plane=s%grid_plane
                 view%working_views=s%working_views
                 view%camera=[s%yaw,s%pitch,s%zoom,s%pan_x,s%pan_y]
@@ -262,7 +265,7 @@ contains
                 view%axis=s%knot_axis
                 view%derivative=s%basis_derivative
                 view%feature=s%viewport_feature
-                view%mesh_only=s%mesh_only
+                view%display=s%display
                 view%mesh_pick=s%mesh_pick
                 view%mesh_shaded=s%mesh_shaded
                 view%mesh_display=[s%mesh_view,s%mesh_layer_axis,s%mesh_layer_index]
@@ -318,6 +321,7 @@ contains
     subroutine advance_document_revision(s)
         type(studio_t),intent(inout) :: s
 
+        call s%strip%dismiss_editor()
         if(allocated(s%deformation%draft))call close_deformation_controls(s)
         if(allocated(s%construction))deallocate(s%construction)
         if(allocated(s%interfaces))deallocate(s%interfaces)
@@ -335,6 +339,7 @@ contains
         s%isolation=view%isolation
         if(allocated(view%isolated_meshes))s%isolation_mesh_names=view%isolated_meshes
         s%camera_frame=view%camera_frame
+        s%lens=view%lens
         s%grid_plane=view%grid_plane
         s%working_views=view%working_views
         s%yaw=view%camera(1)
@@ -347,7 +352,7 @@ contains
         s%w=view%probe(3)
         s%knot_axis=view%axis
         s%basis_derivative=view%derivative
-        s%mesh_only=view%mesh_only
+        s%display=view%display
         s%mesh_pick=view%mesh_pick
         s%mesh_shaded=view%mesh_shaded
         s%mesh_view=view%mesh_display(1)
@@ -370,6 +375,7 @@ contains
         call s%workspace%findChild('studioRibbonTabs',ribbon)
         call ribbon%setCurrentIndex(view%ribbon)
         call sync_controls(s)
+        call sync_camera_bar(s,.true.)
         call repaint_all(s)
     end subroutine restore_tab_view
 
@@ -452,11 +458,7 @@ contains
             if(index<1.or.index>size(tabs%items))return
             active=index==tabs%active
             tabs%changing=.true.
-            if(active)then
-                allowed=confirm_project_change(s)
-            else
-                allowed=confirm_stored_document(s,index)
-            end if
+            allowed=confirm_project_tab(s,index)
             tabs%changing=.false.
             if(.not.allowed)return
             if(active)then
@@ -502,11 +504,11 @@ contains
     module procedure confirm_all_project_tabs
         integer :: i
 
-        allowed=confirm_project_change(s)
+        allowed=confirm_project_tab(s,s%project_tabs%active)
         if(.not.allowed.or..not.allocated(s%project_tabs%items))return
         do i=1,size(s%project_tabs%items)
             if(i==s%project_tabs%active)cycle
-            allowed=confirm_stored_document(s,i)
+            allowed=confirm_project_tab(s,i)
             if(.not.allowed)return
         end do
     end procedure confirm_all_project_tabs
@@ -627,7 +629,6 @@ contains
         s%live_scene%valid=.false.
         s%selected_multipatch=0
         call clear_mesh_selection(s)
-        if(s%mesh_only.and..not.has_visible_meshes(s))s%mesh_only=.false.
         call rebuild_project_tree(s)
         call pick_document_selection(s)
         call sync_controls(s)

@@ -1,4 +1,5 @@
 module studio_viewport_transform
+    use studio_view_options, only: opt_handle,opt_rotate,opt_scale
     use forcad, only: coordinate_frame
     use qt, only: QColor, QFont, QFontMetrics, QPainter, QPen, Qt_AlignCenter
     use studio_presentation_text, only: compact_scalar
@@ -10,7 +11,8 @@ module studio_viewport_transform
     use studio_multipatch_collection, only: count_multipatches
     use studio_single_patch, only: single_patch_revision
     use studio_viewport_camera, only: viewport_camera, prepare_camera, project_vertex, workspace_view_hit, workspace_view_bounds
-    use studio_viewport_camera, only: gizmo_screen_axes,axis_drag_amount,screen_drag_offset,min_axis_projection
+    use forcad_camera, only: camera_visible
+    use studio_viewport_camera, only: gizmo_screen_axes,screen_drag_offset,min_axis_projection
     use studio_viewport_primitives, only: draw_dot,segment_distance
     use studio_viewport_scene, only: active_patch_visible
     implicit none(type, external)
@@ -21,15 +23,17 @@ module studio_viewport_transform
     public :: begin_transform_drag, update_transform_drag, finish_transform_drag, cancel_transform_drag, transform_dragging
     public :: transform_drag_matches, paint_transform_gizmo,update_numeric_transform
 
-    real(dp), parameter :: gizmo_length=67.0_dp,gizmo_radius=54.0_dp,gizmo_pick=8.0_dp,gizmo_slop=3.0_dp
+    real(dp), parameter :: gizmo_slop=3.0_dp
     real(dp), parameter :: pi=acos(-1.0_dp)
     integer, parameter :: gizmo_colors(3,3)=reshape([245,128,125,116,222,171,127,177,247],[3,3])
     character(len=3), parameter :: gizmo_axes='XYZ'
 
 contains
 
-    subroutine selected_transform_target(s,kind,variants,ready)
+    subroutine selected_transform_target(s,kind,variants,ready,numeric)
         type(studio_t),intent(in) :: s
+        logical,intent(in),optional :: numeric
+        logical :: needs_handles
         integer,intent(out) :: kind
         integer,allocatable,intent(out) :: variants(:)
         logical,intent(out) :: ready
@@ -37,29 +41,36 @@ contains
 
         ready=.false.
         kind=s%live_scene%dimension
-        if(s%mesh_only)return
+        ! Exact entry remains available for a selected hidden patch. Never
+        ! draw handles or hit-test invisible geometry.
+        needs_handles=.true.
+        if(present(numeric))needs_handles=.not.numeric
+        if(s%selected_mesh>0.or.(.not.s%display%geometry.and.needs_handles))return
         id=s%selected_multipatch
         if(id==0)then
-            if(.not.active_patch_visible(s))return
+            if(.not.s%live_scene%valid)return
+            if(needs_handles.and..not.active_patch_visible(s))return
             variants=[s%live_scene%variant]
             ready=.true.
             return
         end if
         if(id<1.or.id>count_multipatches(s%document%multipatches))return
         associate(group=>s%document%multipatches%groups(id))
-            if(.not.allocated(group%native))return
+            if(needs_handles.and..not.allocated(group%native))return
             kind=group%definition%kind
             variants=group%definition%members
         end associate
-        ready=any([(scene_patch_drawn(s,kind,variants(id)),id=1,size(variants))])
+        ready=size(variants)>0
+        if(needs_handles)ready=any([(scene_patch_drawn(s,kind,variants(id)),id=1,size(variants))])
     end subroutine selected_transform_target
 
-    logical function transform_gizmo_available(s) result(ready)
+    logical function transform_gizmo_available(s,numeric) result(ready)
         type(studio_t),intent(in) :: s
+        logical,intent(in),optional :: numeric
         integer :: kind
         integer,allocatable :: variants(:)
 
-        call selected_transform_target(s,kind,variants,ready)
+        call selected_transform_target(s,kind,variants,ready,numeric)
     end function transform_gizmo_available
 
     function transform_gizmo_pivot(s) result(pivot)
@@ -84,7 +95,7 @@ contains
             end select
         end if
         pivot=frame%origin
-        call selected_transform_target(s,kind,variants,ready)
+        call selected_transform_target(s,kind,variants,ready,numeric=.true.)
         if(allocated(variants))pivot=geometry_center(s%document%scene,s%document%patches,spread(kind,1,size(variants)),variants)
     end function transform_gizmo_pivot
 
@@ -102,7 +113,8 @@ contains
         determinant=plane(1,1)*plane(2,2)-plane(1,2)*plane(2,1)
     end function determinant
 
-    logical function gizmo_point(axes,center,mode,axis,fraction,point) result(valid)
+    logical function gizmo_point(s,axes,center,mode,axis,fraction,point) result(valid)
+        type(studio_t),intent(in) :: s
         real(dp),intent(in) :: axes(2,3),center(2),fraction
         integer,intent(in) :: mode,axis
         real(dp),intent(out) :: point(2)
@@ -116,12 +128,12 @@ contains
             plane=gizmo_ring_plane(axes,axis)
             if(abs(determinant(plane))<0.11_dp)return
             angle=2.0_dp*pi*fraction
-            point=center+gizmo_radius*matmul(plane,[cos(angle),sin(angle)])
+            point=center+(s%options%value(opt_handle)*(54.0_dp/67))*matmul(plane,[cos(angle),sin(angle)])
             valid=.true.
         else
             length=norm2(axes(:,axis))
             if(length<min_axis_projection)return
-            point=center+gizmo_length*fraction*axes(:,axis)/length
+            point=center+s%options%value(opt_handle)*fraction*axes(:,axis)/length
             valid=.true.
         end if
     end function gizmo_point
@@ -132,24 +144,29 @@ contains
         real(dp),intent(in) :: fraction
         real(dp),intent(out) :: x,y
         type(viewport_camera) :: camera
-        real(dp) :: center(3),point(2)
+        real(dp) :: center(3),point(2),pivot(3)
 
         valid=.false.; x=0.0_dp; y=0.0_dp
         if(s%transform_mode<1.or.s%transform_mode>3.or.axis<1.or.axis>4)return
         if(.not.transform_gizmo_available(s).or..not.prepare_camera(s,camera))return
-        center=project_vertex(camera,transform_gizmo_pivot(s))
-        if(.not.gizmo_point(gizmo_screen_axes(camera,s%document%frames%current()),center(:2),s%transform_mode,axis,fraction,point))return
+        pivot=transform_gizmo_pivot(s)
+        center=project_vertex(camera,pivot)
+        if(.not.camera_visible(camera,center(3)))return
+        if(.not.gizmo_point(s,gizmo_screen_axes(camera,s%document%frames%current(),pivot),center(:2),s%transform_mode,axis,fraction,point))return
         x=point(1); y=point(2)
         valid=workspace_view_hit(s,x,y)
     end function transform_gizmo_point
 
-    integer function hit_gizmo(axes,center,mode,click) result(hit)
+    integer function hit_gizmo(s,axes,center,mode,click) result(hit)
+        type(studio_t),intent(in) :: s
+        real(dp) :: gizmo_pick
         real(dp),intent(in) :: axes(2,3),center(2),click(2)
         integer,intent(in) :: mode
         integer,parameter :: divisions=48
         real(dp) :: a(2),b(2),distance,nearest
         integer :: axis,i
 
+        gizmo_pick=max(4.0_dp,s%options%value(opt_handle)*(8.0_dp/67))
         hit=0
         if(mode/=2.and.norm2(click-center)<=gizmo_pick)then
             hit=4
@@ -158,16 +175,16 @@ contains
         nearest=gizmo_pick
         do axis=1,3
             if(mode==2)then
-                if(.not.gizmo_point(axes,center,mode,axis,0.0_dp,a))cycle
+                if(.not.gizmo_point(s,axes,center,mode,axis,0.0_dp,a))cycle
                 distance=huge(1.0_dp)
                 do i=1,divisions
-                    if(.not.gizmo_point(axes,center,mode,axis,real(i,dp)/divisions,b))exit
+                    if(.not.gizmo_point(s,axes,center,mode,axis,real(i,dp)/divisions,b))exit
                     distance=min(distance,segment_distance(click,a,b))
                     a=b
                 end do
             else
-                if(.not.gizmo_point(axes,center,mode,axis,0.22_dp,a))cycle
-                if(.not.gizmo_point(axes,center,mode,axis,1.0_dp,b))cycle
+                if(.not.gizmo_point(s,axes,center,mode,axis,0.22_dp,a))cycle
+                if(.not.gizmo_point(s,axes,center,mode,axis,1.0_dp,b))cycle
                 distance=segment_distance(click,a,b)
             end if
             if(distance>=nearest)cycle
@@ -196,6 +213,7 @@ contains
         integer,allocatable :: variants(:)
         logical :: ready
 
+        type(viewport_camera) :: camera
         matches=.false.
         if(.not.(transform_dragging(s).or.s%transform_drag%numeric).or.s%transform_mode/=s%transform_drag%mode)return
         associate(frame=>s%document%frames%current())
@@ -204,9 +222,13 @@ contains
         if(s%selected_multipatch/=s%transform_drag%group)return
         if(.not.s%transform_drag%numeric)then
             if(any([s%surface%width(),s%surface%height()]/=s%transform_drag%viewport_size))return
-            if(any([s%yaw,s%pitch,s%zoom,s%pan_x,s%pan_y,reshape(s%camera_frame%axes,[9])]/=s%transform_drag%view))return
+            if(.not.prepare_camera(s,camera))return
+            associate(saved=>s%transform_drag%camera)
+                if(any(saved%basis/=camera%basis).or.any(saved%center/=camera%center).or.any(saved%screen/=camera%screen))return
+                if(saved%scale/=camera%scale.or.saved%distance/=camera%distance)return
+            end associate
         end if
-        call selected_transform_target(s,kind,variants,ready)
+        call selected_transform_target(s,kind,variants,ready,s%transform_drag%numeric)
         if(.not.ready.or.kind/=s%transform_drag%kind)return
         if(size(variants)/=size(s%transform_drag%variants))return
         if(any(variants/=s%transform_drag%variants))return
@@ -255,12 +277,12 @@ contains
             if(all(modulo(values,360.0_dp)==0))return
             transform%linear=rotation_matrix(values)
         case(3)
-            if(any(values==0).or.all(values==1))return
+            if(all(values==1))return
             call transform%set_scale(values)
         case default
             return
         end select
-        call selected_transform_target(s,kind,variants,ready)
+        call selected_transform_target(s,kind,variants,ready,.true.)
         if(.not.ready)return
         pivot=transform_gizmo_pivot(s)
         call capture_transform_target(s,kind,variants,pivot)
@@ -286,8 +308,9 @@ contains
         if(.not.ready.or..not.prepare_camera(s,camera))return
         pivot=transform_gizmo_pivot(s)
         center=project_vertex(camera,pivot)
-        axes=gizmo_screen_axes(camera,s%document%frames%current())
-        axis=hit_gizmo(axes,center(:2),s%transform_mode,[x,y])
+        if(.not.camera_visible(camera,center(3)))return
+        axes=gizmo_screen_axes(camera,s%document%frames%current(),pivot)
+        axis=hit_gizmo(s,axes,center(:2),s%transform_mode,[x,y])
         if(axis==0)return
         call capture_transform_target(s,kind,variants,pivot)
         s%transform_drag%grid_spacing=s%grid_spacing
@@ -296,21 +319,25 @@ contains
             s%transform_drag%typed_values=[(s%widgets%transform_inputs(i)%value(),i=1,3)]
         end if
         s%transform_drag%viewport_size=[s%surface%width(),s%surface%height()]
-        s%transform_drag%view=[s%yaw,s%pitch,s%zoom,s%pan_x,s%pan_y,reshape(s%camera_frame%axes,[9])]
+        s%transform_drag%camera=camera
         s%transform_drag%screen=center(:2)
         s%transform_drag%start=[x,y]
         if(s%transform_mode==2)then
             s%transform_drag%plane=gizmo_ring_plane(axes,axis)
             s%transform_drag%spin_last=gizmo_angle(s%transform_drag%plane,[x,y]-center(:2))
         else
-            s%transform_drag%basis=transpose(axes)/camera%scale
             s%transform_drag%plane(:,1)=axes(:,min(axis,3))
-            s%transform_drag%plane(:,2)=[camera%scale,0.0_dp]
             if(s%transform_mode==3)s%transform_drag%amount=1.0_dp
         end if
         call s%surface%update()
         hit=.true.
     end function begin_transform_drag
+
+    pure real(dp) function snap_increment(value,step) result(snapped)
+        real(dp),intent(in) :: value,step
+        snapped=value
+        if(step>spacing(value))snapped=anint(value/step)*step
+    end function
 
     subroutine update_transform_drag(s,x,y,temporary_snap)
         type(studio_t),intent(inout) :: s
@@ -341,33 +368,32 @@ contains
                 s%transform_drag%spin_last=angle
             end if
             amount=s%transform_drag%spin_total*(180.0_dp/pi)
-            if(snap)amount=anint(amount/15.0_dp)*15.0_dp
+            if(snap)amount=snap_increment(amount,s%options%value(opt_rotate))
             angles=0.0_dp; angles(axis)=amount
             transform%linear=rotation_matrix(angles)
             call update_transform_fields(s,angles)
         case(1)
+            associate(d=>s%transform_drag)
+                if(.not.screen_drag_offset(d%camera,d%frame,displacement,merge(0,axis,axis==4),transform%offset,d%pivot))return
+            end associate
+            if(snap)transform%offset=anint(transform%offset/spacing)*spacing
             if(axis==4)then
-                transform%offset=matmul(s%transform_drag%basis,displacement)
-                if(snap)transform%offset=anint(transform%offset/spacing)*spacing
                 amount=norm2(transform%offset)
             else
-                projected=s%transform_drag%plane(:,1)
-                amount=axis_drag_amount(displacement,projected,s%transform_drag%plane(1,2))
-                if(snap)amount=anint(amount/spacing)*spacing
-                transform%offset(axis)=amount
+                amount=transform%offset(axis)
             end if
             call update_transform_fields(s,display_length(transform%offset,s%document%model_unit,s%document%display_unit))
         case(3)
             projected=[0.70710678_dp,-0.70710678_dp]
             if(axis<4)projected=s%transform_drag%plane(:,1)/norm2(s%transform_drag%plane(:,1))
-            amount=1.0_dp+dot_product(displacement,projected)/gizmo_length
-            if(snap)amount=anint(amount/0.1_dp)*0.1_dp
+            amount=1.0_dp+dot_product(displacement,projected)/s%options%value(opt_handle)
+            if(snap)amount=snap_increment(amount,s%options%value(opt_scale))
             factors=amount
             if(axis<4)then
                 factors=1.0_dp
                 factors(axis)=amount
             end if
-            if(amount/=0.0_dp)call transform%set_scale(factors)
+            call transform%set_scale(factors)
             call update_transform_fields(s,factors)
         case default
             return
@@ -395,7 +421,7 @@ contains
             select case(s%transform_drag%mode)
             case(1); changed=any(offset/=0.0_dp)
             case(2); changed=modulo(s%transform_drag%amount,360.0_dp)/=0
-            case default; changed=s%transform_drag%amount/=1.and.s%transform_drag%amount/=0
+            case default; changed=s%transform_drag%amount/=1
             end select
         end if
         call cancel_transform_drag(s)
@@ -427,7 +453,7 @@ contains
         integer :: mode
 
         hint=''
-        if(s%mesh_only)return
+        if(.not.s%display%geometry)return
         mode=s%transform_mode
         if(mode<1.or.mode>3)return
         if(.not.transform_drag_matches(s))then
@@ -439,7 +465,6 @@ contains
             return
         end if
         hint=trim(modes(mode))//' · '//transform_readout(s)//' · '//s%document%frames%name_at(s%document%frames%active)
-        if(mode==3.and.s%transform_drag%amount==0.0_dp)hint=hint//' · Choose a nonzero factor'
         if(s%transform_drag%snapped)hint=hint//' · Snap'
     end function transform_gizmo_hint
 
@@ -481,8 +506,8 @@ contains
         call metrics%delete()
         if(width>bounds(3)-bounds(1)-8.or.height>bounds(4)-bounds(2)-8)return
         x=max(bounds(1)+4,min(center(1)-width/2,bounds(3)-4-width))
-        y=center(2)-gizmo_length-height-18
-        if(y<bounds(2)+4)y=center(2)+gizmo_length+18
+        y=center(2)-s%options%value(opt_handle)-height-18
+        if(y<bounds(2)+4)y=center(2)+s%options%value(opt_handle)+18
         y=max(bounds(2)+4,min(y,bounds(4)-4-height))
         call painter%setPen(QPen(QColor('#76d8d4'),1.0_dp))
         call painter%setBrush(QColor('#15333e'))
@@ -511,9 +536,10 @@ contains
         integer :: i
 
         projected=project_vertex(camera,origin)
+        if(.not.camera_visible(camera,projected(3)))return
         if(.not.all(ieee_is_finite(projected)))return
         if(any(abs(projected(:2))>0.5_dp*huge(1)))return
-        axes=gizmo_screen_axes(camera,frame)
+        axes=gizmo_screen_axes(camera,frame,origin)
         call painter%save()
         do i=1,3
             if(present(axis))then
@@ -546,30 +572,31 @@ contains
             pivot=transform_gizmo_pivot(s)
         end if
         projected=project_vertex(camera,pivot)
+        if(.not.camera_visible(camera,projected(3)))return
         center=projected(:2)
-        axes=gizmo_screen_axes(camera,s%document%frames%current())
+        axes=gizmo_screen_axes(camera,s%document%frames%current(),pivot)
         call painter%setFont(QFont(family='Noto Sans',pointSize=8.5_dp,bold=.true.))
         do axis=1,3
-            if(.not.gizmo_point(axes,center,mode,axis,1.0_dp,point))cycle
+            if(.not.gizmo_point(s,axes,center,mode,axis,1.0_dp,point))cycle
             alpha=255
             if(preview.and.transform_dragging(s).and.axis/=s%transform_drag%axis)alpha=132
             color=QColor(gizmo_colors(1,axis),gizmo_colors(2,axis),gizmo_colors(3,axis),alpha)
             if(mode==2)then
                 do i=1,steps+1
-                    if(.not.gizmo_point(axes,center,mode,axis,real(i-1,dp)/steps,path(:,i)))exit
+                    if(.not.gizmo_point(s,axes,center,mode,axis,real(i-1,dp)/steps,path(:,i)))exit
                 end do
                 call painter%setPen(QPen(QColor(11,20,29,165),4.4_dp))
                 call painter%drawPolyline(path(1,:),path(2,:))
                 call painter%setPen(QPen(color,merge(2.8_dp,1.8_dp,preview.and.axis==s%transform_drag%axis)))
                 call painter%drawPolyline(path(1,:),path(2,:))
-                if(gizmo_point(axes,center,mode,axis,0.125_dp,point))then
+                if(gizmo_point(s,axes,center,mode,axis,0.125_dp,point))then
                     call painter%setPen(QPen(color,1.3_dp))
                     call painter%setBrush(QColor('#152531'))
                     call draw_dot(painter,point,8.0_dp)
                     call painter%drawText(point(1)-3.5_dp,point(2)+4.0_dp,gizmo_axes(axis:axis))
                 end if
             else
-                direction=(point-center)/gizmo_length
+                direction=(point-center)/s%options%value(opt_handle)
                 side=[-direction(2),direction(1)]
                 call painter%setPen(QPen(QColor(12,20,29,195),4.4_dp))
                 call painter%drawLine(center(1),center(2),point(1),point(2))

@@ -12801,86 +12801,40 @@ contains
 
 
     subroutine forcad_utils_0112(ut, ti)
+        use forcad, only: nurbs_surface
+        use fordebug, only: debug
+        type(nurbs_surface) :: space
         type(unit_tests), intent(inout) :: ut
         integer, intent(inout) :: ti
+        type(debug) :: status
+        real(rk), parameter :: points(2,2)=reshape([0.0_rk,1.0_rk,0.0_rk,1.0_rk],[2,2])
+        integer, parameter :: line(1,2)=reshape([1,2],[1,2])
+        character(:),allocatable :: filename
+        logical :: correct,exists
+        integer :: file_unit
 
-        integer  :: nc, degree
-        real(rk) :: knot(7)
-        real(rk) :: B4(4)
-        real(rk) :: B5(5)
-        real(rk) :: dB5(5)
-        real(rk), allocatable :: X1(:)
-        real(rk), allocatable :: R(:,:)
-        real(rk), allocatable :: knot_in(:)
-        real(rk), allocatable :: Wksi(:)
-        integer, allocatable :: conn1D(:,:)
-        real(rk), allocatable :: A_inv(:,:)
-        real(rk), allocatable :: Xband(:,:)
-        real(rk) :: A_band(0:1,3), B_rhs(3,1)
-
-        degree = 2
-        nc = 4
-        knot = [0.0_rk, 1.0_rk, 2.0_rk, 3.0_rk, 4.0_rk, 5.0_rk, 6.0_rk]
-
-        call basis_bspline_der_order(2.5_rk, knot, nc, degree, degree + 1, B4)
-
-        degree = 2
-        nc = 4
-        knot = 1.0e-20_rk*[0.0_rk, 0.0_rk, 0.0_rk, 1.0_rk, 2.0_rk, 2.0_rk, 2.0_rk]
-
-        B4 = basis_bspline(0.5e-20_rk, knot, nc, degree)
-
-        B4 = basis_bspline(0.5_rk, [0.0_rk, 0.0_rk, 0.0_rk, 1.0_rk, 1.0_rk], nc, degree)
-
-        degree = 2
-        nc = 4
-        knot = [0.0_rk, 1.0_rk, 2.0_rk, 3.0_rk, 4.0_rk, 5.0_rk, 6.0_rk]
-        call elemConn_Cn(nc, degree, active_knots(knot, nc, degree), active_knot_multiplicity(knot, nc, degree), conn1D)
-
-        call elemConn_Cn(0, 2, [0.0_rk, 1.0_rk], [1], conn1D)
-
-        call sparse_left_matmul(reshape([1.0_rk, 0.0_rk, 0.0_rk, 2.0_rk, 3.0_rk, 0.0_rk], [2, 3]), &
-            reshape([4.0_rk, 5.0_rk, 6.0_rk, 7.0_rk, 8.0_rk, 9.0_rk], [3, 2]), R)
-
-        call sparse_left_matmul(reshape([1.0_rk, 2.0_rk], [1, 2]), reshape([1.0_rk], [1, 1]), R)
-
-        if (allocated(knot_in)) deallocate(knot_in)
-        allocate(knot_in(8))
-        knot_in = [0.0_rk, 1.0_rk, 1.0_rk, 1.0_rk, 2.0_rk, 3.0_rk, 4.0_rk, 5.0_rk]
-
-        B5 = basis_bspline(1.0_rk, knot_in, 5, 2)
-
-        call basis_bspline_der_order(1.0_rk, knot_in, 5, 2, 1, dB5)
-
-        A_inv = inv(reshape([1.0_rk, 2.0_rk, 2.0_rk, 4.0_rk], [2, 2]))
-
-        A_inv = solve(reshape([1.0_rk, 2.0_rk, 3.0_rk, 4.0_rk, 5.0_rk, 6.0_rk], [2, 3]), &
-            reshape([1.0_rk, 2.0_rk], [2, 1]))
-
-        A_inv = solve(reshape([1.0_rk, 2.0_rk, 2.0_rk, 4.0_rk], [2, 2]), reshape([1.0_rk, 2.0_rk], [2, 1]))
-
-        A_band = 0.0_rk
-        Xband = solve_spd_banded(A_band, reshape([1.0_rk, 2.0_rk], [2, 1]))
-
-        A_band = 0.0_rk
-        A_band(0,:) = [0.0_rk, 0.0_rk, 1.0_rk]
-        A_band(1,:) = [1.0_rk, 0.0_rk, 0.0_rk]
-        B_rhs(:,1) = [1.0_rk, 2.0_rk, 3.0_rk]
-        Xband = solve_spd_banded(A_band, B_rhs)
-
-        call gauss_leg([1.0_rk, 0.0_rk], 1, X1, Wksi)
-
-        call export_vtk_legacy(output_dir//"test_invalid_export.vtk", reshape([1.0_rk, 2.0_rk, 3.0_rk], [1, 3]), &
-            reshape([1, 1, 1], [1, 3]), 12, encoding="invalid")
-
-        call ut%test(ti)%check(&
-            name     = "export_vtk_invalid_encoding_returns",&
-            res      = 1,&
-            expected = 1,&
-            msg      = "Invalid VTK export inputs should not terminate",&
-            group    = "forcad_utils")
-        ti = ti + 1
-
+        filename=output_dir//"test_invalid_export.vtk"
+        call export_vtk_legacy(filename,points,line,3,encoding="invalid",err=status)
+        correct=status%has_error().and.status%get_code()==1706.and.status%get_category()=="exchange".and. &
+            status%get_location()=="export_vtk_legacy".and.status%get_message()=="The VTK encoding is unknown.".and. &
+            status%get_suggestion()=="Choose ASCII or BINARY."
+        call export_vtk_legacy(filename,points,line+1,3,err=status)
+        inquire(file=filename,exist=exists)
+        correct=correct.and.status%get_code()==1708.and..not.exists
+        call space%export_Xth(filename,err=status)
+        correct=correct.and.status%get_code()==1160
+        call space%set(degree=[1,1],Xth_dir1=[0.0_rk,1.0_rk],continuity1=[-1,-1], &
+            Xth_dir2=[0.0_rk,1.0_rk],continuity2=[-1,-1])
+        call space%export_Xth(filename,err=status)
+        inquire(file=filename,exist=exists)
+        correct=correct.and.status%ok.and.exists
+        if(exists)then
+            open(newunit=file_unit,file=filename,status="old")
+            close(file_unit,status="delete")
+        end if
+        call ut%test(ti)%check(name="VTK export rejects invalid inputs before opening a file and permits a retry", &
+            res=correct,expected=.true.,group="forcad_utils")
+        ti=ti+1
     end subroutine forcad_utils_0112
 
 

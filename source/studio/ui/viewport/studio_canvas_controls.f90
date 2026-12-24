@@ -1,8 +1,10 @@
 module studio_canvas_controls
-    use qt, only: QFontMetrics,Qt_ElideRight,QWidget,QLabel,QLineEdit,QHBoxLayout,QVBoxLayout,QShortcut,Qt_WidgetWithChildrenShortcut,QRegularExpressionValidator
+    use qt, only: QFontMetrics,Qt_ElideMiddle,Qt_PlainText,QWidget,QLabel,QLineEdit,QHBoxLayout,QVBoxLayout, &
+        QPushButton,QShortcut,Qt_WidgetWithChildrenShortcut,QRegularExpressionValidator
     use studio_state, only: studio_t,dp,sync_tool_row,callback_workspace,clear_control_dependency_preview
+    use studio_tool_style, only: tool_row,tool_field,exit_control
     use forcad, only: coordinate_frame
-    use studio_units, only: model_length,display_length,unit_symbol
+    use studio_units, only: model_length,display_length,length_caption
     use studio_edit_history, only: document_undo_stamp
     use studio_parameter_editor, only: parameter_number_pattern,parse_parameter_number
     use studio_presentation_text, only: number_text,integer_text
@@ -31,6 +33,7 @@ contains
         type(QWidget),intent(in) :: parent
         procedure(control_writer) :: writer
         type(QHBoxLayout) :: row
+        type(QPushButton) :: dismiss
         type(QShortcut) :: escape
         character(6),parameter :: names(4)=[character(6)::'X','Y','Z','Weight']
         integer :: i
@@ -40,10 +43,10 @@ contains
             call c%bar%setProperty('liveTool',.true.)
             call c%bar%setObjectName('studioSelectedControlFields')
             row=QHBoxLayout(c%bar)
-            call row%setContentsMargins(8,2,8,2)
-            call row%setSpacing(8)
+            call tool_row(row)
             c%label=QLabel('')
             call c%label%setObjectName('studioToolCaption')
+            call c%label%setTextFormat(Qt_PlainText)
             call row%addWidget(c%label)
             c%validator=QRegularExpressionValidator(parameter_number_pattern,c%bar)
             do i=1,4
@@ -56,19 +59,34 @@ contains
                 else
                     call set_status_hint(c%field(i),'Move the selection along '//trim(names(i))//' · Enter to finish · Esc to reset')
                 end if
-                call c%field(i)%setMinimumWidth(60)
+                call tool_field(c%field(i))
                 call c%field(i)%setValidator(c%validator)
                 call connect_notification(c%field(i)%textChanged,values_changed,s)
                 call c%field(i)%returnPressed%connect(commit_fields,s%callback)
                 call row%addWidget(c%field(i),2)
             end do
             call row%addStretch()
+            dismiss=QPushButton('',c%bar)
+            call dismiss%setAccessibleName('Close control point fields')
+            call set_status_hint(dismiss,'Close control point fields and discard unfinished edits · Click a point to reopen')
+            call dismiss%clicked%connect(dismiss_fields,s)
+            call s%strip%add_exit(dismiss,exit_control)
             escape=QShortcut('Esc',c%bar)
             call escape%setContext(Qt_WidgetWithChildrenShortcut)
             call escape%activated%connect(reset_fields,s)
             call layout%addWidget(c%bar)
             call c%bar%hide()
         end associate
+    end subroutine
+
+    subroutine dismiss_fields(data)
+        class(*),optional,intent(inout) :: data
+        select type(s=>data)
+        type is(studio_t)
+            s%control_fields%dismissed=s%control_fields%point
+            call hide_control_fields(s)
+            call s%surface%setFocus()
+        end select
     end subroutine
 
     subroutine hide_control_fields(s)
@@ -80,6 +98,7 @@ contains
         end if
         s%control_fields%editing=.false.
         s%control_fields%point=0
+        if(s%selected_control==0)s%control_fields%dismissed=0
         s%control_fields%ready=.false.
         call sync_tool_row(s)
     end subroutine
@@ -89,6 +108,7 @@ contains
         integer,intent(in) :: point,unit
         real(dp),intent(in) :: world(3),weight
         type(coordinate_frame) :: frame
+        character(:),allocatable :: frame_name
         integer :: target(3)
         real(dp) :: values(4)
         associate(c=>s%control_fields)
@@ -97,14 +117,25 @@ contains
                 call hide_control_fields(s)
                 return
             end if
-            frame=s%document%frames%current()
-            values=[display_length(frame%point_to_local(world),s%document%model_unit,unit),weight]
             target=[s%entity_kind,s%live_scene%variant,s%selected_multipatch]
+            ! Inspector refreshes (including shared-point hover) are not new picks.
+            if(c%dismissed==point.and.all(c%target==target).and.c%document==s%document%document_revision)return
+            c%dismissed=0
+            frame=s%document%frames%current()
+            frame_name=s%document%frames%name_at(s%document%frames%active)
+            values=[display_length(frame%point_to_local(world),s%document%model_unit,unit),weight]
             if(c%point==point.and.all(c%target==target).and.c%document==s%document%document_revision.and. &
                 c%stamp==document_undo_stamp(s%document).and.c%unit==unit.and.all(c%values==values).and. &
-                all(c%frame%axes==frame%axes).and.all(c%frame%origin==frame%origin))return
+                all(c%frame%axes==frame%axes).and.all(c%frame%origin==frame%origin))then
+                if(c%frame_name/=frame_name)then
+                    c%frame_name=frame_name
+                    call control_caption(s)
+                end if
+                return
+            end if
             call hide_control_fields(s)
             c%frame=frame
+            c%frame_name=frame_name
             c%unit=unit
             c%point=point
             c%target=target
@@ -130,13 +161,11 @@ contains
             if(s%selected_multipatch>0.and.s%shared_controls%valid)then
                 if(s%shared_controls%copies(point)>1)caption='Shared #'//integer_text(point)
             end if
-            frame_name=s%document%frames%name_at(s%document%frames%active)
-            if(s%document%frames%active/=0)then
-                metrics=QFontMetrics(c%label%font())
-                frame_name=metrics%elidedText(frame_name,Qt_ElideRight,100)
-                call metrics%delete()
-            end if
-            caption=caption//' · '//frame_name//' · '//trim(unit_symbol(c%unit))
+            call set_status_hint(c%label,length_caption(caption//' · '//c%frame_name,c%unit))
+            metrics=QFontMetrics(c%label%font())
+            frame_name=metrics%elidedText(c%frame_name,Qt_ElideMiddle,160)
+            call metrics%delete()
+            caption=length_caption(caption//' · '//frame_name,c%unit)
             if(c%editing)then
                 patches=0
                 adjustments=0
@@ -156,7 +185,7 @@ contains
         s%control_fields%sync=.true.
         do i=1,4
             text=number_text(s%control_fields%values(i))
-            call s%control_fields%field(i)%setMaximumWidth(max(128,s%control_fields%field(i)%textWidth(text)+26))
+            call s%control_fields%field(i)%setMaximumWidth(max(116,s%control_fields%field(i)%textWidth(text)+26))
             call s%control_fields%field(i)%setText(text)
             call s%control_fields%field(i)%setProperty('cursorPosition',0)
         end do
@@ -194,7 +223,6 @@ contains
                 if(.not.parse_parameter_number(c%validator,c%field(i)%text(),values(i)))return
             end do
             weight=values(4)
-            if(weight<=0)return
             position=c%world+c%frame%vector_to_world(model_length(values(:3)-c%values(:3),s%document%model_unit,c%unit))
         end associate
         valid=.true.

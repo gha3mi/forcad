@@ -1,20 +1,34 @@
 submodule(studio_ui) studio_ui_project
+    use studio_document_tabs, only: viewport_display_t
     use studio_viewport_deformation, only: close_deformation_controls
-    use studio_display_refinement, only: finish_display_refinement
+    use studio_display_refinement, only: finish_display_refinement,prepare_viewport_capture
     use studio_document, only: set_document_project_directory
+    use studio_create_patch, only: begin_offset_copy,read_copy_fields,copy_patch_name,cancel_offset_copy
+    use studio_single_patch, only: add_single_patch
     use studio_fortran_export, only: export_project_fortran
+    use fordebug, only: debug
+    use studio_exchange, only: missing_export_selection
+    use studio_diagnostics, only: show_studio_diagnostic
     use studio_status_hints, only: register_status_menu
-    use qt, only: QFileDialog_ExistingFiles,QInputDialog_getItem, QHeaderView, QScrollBar, QFontMetrics, Qt_ControlModifier, Qt_Key_A, Qt_ElideRight
+    use qt, only: QFileDialog_ExistingFiles, QHeaderView, QScrollBar, Qt_ControlModifier, Qt_Key_A
     use studio_viewport_scene, only: pick_face, pick_edge, pick_vertex
-    use studio_icons, only: icon_measure
-    use studio_units, only: unit_labels
+    use studio_icons, only: icon_exit_isolation,icon_isolate,icon_edit
+    use studio_workspace_widgets, only: set_menu_heading,workspace_action,set_action_icon
+    use studio_theme, only: confirm_dialog
     use studio_commands, only: model_ribbon_tab, create_ribbon_tab, sweep_command, loft_command, rotate_geometry_command, scale_geometry_command
-    use studio_command_registry, only: command_visual
+    use studio_command_registry, only: command_visual,popup_label
     use studio_selection, only: selection_set_t, change_selection_batch
-    use studio_state, only: scene_patch_drawn, scene_mesh_drawn, scene_drawn_patch_count, studio_mesh_source_group
-    use studio_project_tree, only: project_row_visibility, scene_visibility_column, reveal_project_row, project_target_row
+    use studio_state, only: scene_patch_drawn, scene_mesh_drawn, scene_drawn_patch_count, studio_mesh_source_group,sync_tool_row
+    use studio_project_tree, only: project_row_visibility, scene_visibility_column, scene_feature_row, scene_features_branch, &
+        reveal_project_row, project_target_row
     use studio_workspace_selection, only: selection_mesh_records
     implicit none(type, external)
+
+    type :: project_write_t
+        type(studio_document_t),pointer :: document=>null()
+        character(:),allocatable :: path,error
+    end type project_write_t
+
 contains
     module procedure show_home
         type(QPushButton)::new_button
@@ -23,6 +37,8 @@ contains
             if(s%resume_assistant)call hide_studio_assistant(s)
         end if
         if(allocated(s%deformation%draft))call close_deformation_controls(s)
+        s%material%active=.false.
+        call close_unit_tool(s)
         s%home_active=.true.
         call s%widgets%resume_button%setVisible(s%document%document_started)
         call s%pages%setCurrentWidget(s%home_page)
@@ -82,6 +98,7 @@ contains
     end procedure reset_document
 
     module procedure prepare_document_view
+        use forcad_camera,only: camera_lens
         use studio_mesh_section,only: mesh_section_settings
         use forcad,only: world_frame,plane_xy
         type(QTabWidget)::tabs
@@ -89,8 +106,6 @@ contains
         if(allocated(s%deformation%draft))call close_deformation_controls(s)
 
         s%widgets%before_panel_bounds=0.0_dp
-        s%widgets%restore_chat_after_domain=.false.
-        s%widgets%restore_inspector_after_domain=.false.
         call cancel_transform_drag(s)
         call cancel_area_drag(s)
         call s%selection%clear()
@@ -98,7 +113,7 @@ contains
         if(allocated(s%isolation_mesh_names))deallocate(s%isolation_mesh_names)
         s%selected_multipatch=0
         call clear_mesh_selection(s)
-        s%mesh_only=.false.
+        s%display=viewport_display_t()
         s%mesh_pick=.false.
         s%mesh_shaded=.true.
         s%mesh_view=mesh_exterior; s%mesh_layer_axis=3; s%mesh_layer_index=1
@@ -116,6 +131,7 @@ contains
         s%live_probe_axis=0; s%live_plot_axis=0
         call reset_domain_view(s)
         s%camera_frame=world_frame
+        s%lens=camera_lens()
         s%working_views=.false.
         s%grid_plane=plane_xy
         s%yaw=0.0_dp
@@ -189,48 +205,43 @@ contains
         call sync_project_title(s)
     end procedure mark_project_saved
 
-    module procedure confirm_project_change
-        integer::choice
+    function tab_document(s,index) result(document)
+        type(studio_t),intent(inout),target :: s
+        integer,intent(in) :: index
+        type(studio_document_t),pointer :: document
 
-        allowed=.true.
-        if(.not.document_has_changes(s%document))return
-        choice=ask_to_save_changes(s%window,document_display_name(s%document))
-        allowed=choice==QMessageBox_Discard
-        if(choice==QMessageBox_Save)allowed=write_project(s,.false.)
-    end procedure confirm_project_change
+        ! Only inactive tabs store their own document. The active document may predate the first tab.
+        if(index==s%project_tabs%active)then
+            document=>s%document
+        else
+            document=>s%project_tabs%items(index)%document
+        end if
+    end function tab_document
 
-    module procedure confirm_stored_document
-        integer :: choice
-        character(:),allocatable :: name
-
-        allowed=.true.
-        associate(document=>s%project_tabs%items(index)%document)
-            if(.not.document_has_changes(document))return
-            name=document_display_name(document)
-        end associate
-        choice=ask_to_save_changes(s%window,name)
-        allowed=choice==QMessageBox_Discard
-        if(choice==QMessageBox_Save)allowed=write_tab_project(s,index,.false.)
-    end procedure confirm_stored_document
-
-    integer function ask_to_save_changes(parent,name) result(choice)
+    module procedure confirm_project_tab
         use qt, only: QMessageBox,QMessageBox_Icon_Question,QAbstractButton
-        type(QMainWindow), intent(in) :: parent
-        character(*), intent(in) :: name
+        type(studio_document_t),pointer :: document
+        integer :: choice
         type(QMessageBox) :: dialog
         type(QAbstractButton) :: discard
 
-        dialog=QMessageBox(parent)
+        document=>tab_document(s,index)
+        allowed=.true.
+        if(.not.document_has_changes(document))return
+        dialog=QMessageBox(s%window)
         call dialog%setWindowTitle('Save changes?')
         call dialog%setIcon(QMessageBox_Icon_Question)
-        call dialog%setText('Save changes to '//name//'?')
+        call dialog%setProperty('textFormat',Qt_PlainText)
+        call dialog%setText('Save changes to '//document_display_name(document)//'?')
         call dialog%setStandardButtons(ior(ior(QMessageBox_Save,QMessageBox_Discard),QMessageBox_Cancel))
         discard=dialog%button(QMessageBox_Discard)
         call discard%setText('&Discard')
         call dialog%setDefaultButton(QMessageBox_Save)
         choice=dialog%exec()
         call dialog%delete()
-    end function ask_to_save_changes
+        allowed=choice==QMessageBox_Discard
+        if(choice==QMessageBox_Save)allowed=write_tab_project(s,index,.false.)
+    end procedure confirm_project_tab
 
     module procedure write_project
         saved=write_tab_project(s,s%project_tabs%active,save_as)
@@ -245,11 +256,7 @@ contains
         integer :: opened
 
         saved=.false.
-        if(index==s%project_tabs%active)then
-            document=>s%document
-        else
-            document=>s%project_tabs%items(index)%document
-        end if
+        document=>tab_document(s,index)
         if(.not.document%document_started)return
         path='Untitled.fcad'
         if(allocated(document%sample_title))path=document%sample_title//'.fcad'
@@ -263,7 +270,7 @@ contains
             call s%status%showMessage('Project already open in another tab · Choose another file',6500,warning=.true.)
             return
         end if
-        call save_project_document(document,path,error,remember_path=.true.)
+        call save_tab_file(s,index,path,.true.,error)
         if(len(error)>0)then
             call s%status%showMessage('Could not save the project',6500,warning=.true.,detail=error)
             return
@@ -273,6 +280,69 @@ contains
         call s%status%showMessage('Saved '//document_display_name(document),3500)
         saved=.true.
     end function write_tab_project
+
+    ! The Assistant stages a private copy and remembers the path only after
+    ! the file has been published inside the approved working directory.
+    module procedure save_workspace_project
+        call save_tab_file(s,s%project_tabs%active,path,.false.,error)
+    end procedure save_workspace_project
+
+    subroutine save_tab_file(s,index,path,remember_path,error)
+        use qt,only: QThread,QThread_create
+        use studio_textures,only: uses_pending_texture,stage_import_backup
+        use studio_project_file,only: record_project_save
+        type(studio_t),intent(inout),target :: s
+        integer,intent(in) :: index
+        character(*),intent(in) :: path
+        logical,intent(in) :: remember_path
+        character(:),allocatable,intent(out) :: error
+        type(project_write_t),target :: project
+        type(QThread) :: worker
+        logical :: linked,collect
+
+        error='A project file operation is already in progress.'
+        if(s%project_io_busy)return
+        project%document=>tab_document(s,index)
+        associate(scene=>project%document%scene)
+            linked=allocated(scene%library%items)
+            if(linked)linked=any(scene%library%items%texture>0)
+            if(.not.linked)then
+                call save_project_document(project%document,path,error,remember_path)
+                return
+            end if
+            collect=.false.
+            if(associated(s%material%job))then
+                if(s%material%job%compressing)collect=uses_pending_texture(scene%textures,scene%library%items%texture)
+            end if
+            if(collect)then
+                call wait_project_worker(s,s%material%worker)
+                call stage_import_backup(scene%textures,s%material%job%image)
+            end if
+        end associate
+        ! Other linked images may lack backups under memory pressure.
+        ! Encode one at a time in the existing atomic writer, off the UI thread.
+        project%path=path
+        worker=QThread_create(write_project_worker,project)
+        if(worker%isNull())then
+            call write_project_worker(project)
+        else
+            call wait_project_worker(s,worker,start_write=.true.)
+            call worker%delete()
+        end if
+        if(collect)call finish_texture_import(s,shutdown=.false.)
+        call move_alloc(project%error,error)
+        if(len(error)==0.and.remember_path)call record_project_save(project%document,path)
+    end subroutine save_tab_file
+
+    subroutine write_project_worker(data)
+        use studio_project_file,only: write_project_data
+        class(*),intent(inout),optional :: data
+
+        select type(project=>data)
+        type is(project_write_t)
+            call write_project_data(project%document,project%path,project%error)
+        end select
+    end subroutine write_project_worker
 
     function choose_project_save_path(window,document,suggestion,save_as) result(path)
         type(QMainWindow),intent(in) :: window
@@ -307,17 +377,70 @@ contains
         end select
     end subroutine read_project_worker
 
-    module procedure read_workspace_project
-        use qt,only: QThread,QThread_create,QApplication_processEvents
+    ! Keep repaints and status updates flowing without admitting another
+    ! project operation, tab switch, mesh publication or import callback.
+    subroutine wait_project_worker(s,worker,reading,start_write)
+        use qt,only: QThread,QApplication_processEvents
         use studio_project_file,only: reading_meshes,framing_geometry
+        type(studio_t),intent(inout) :: s
+        type(QThread),intent(in) :: worker
+        integer,optional,intent(in) :: reading
+        logical,optional,intent(in) :: start_write
+        integer :: progress,previous
+        logical :: enabled,changing,writing
+
+        s%project_io_busy=.true.
+        writing=.false.
+        if(present(start_write))writing=start_write
+        if(.not.writing)call worker%wait(merge(150,30,present(reading)))
+        if(writing.or..not.worker%isFinished())then
+            enabled=s%window%isEnabled()
+            changing=s%project_tabs%changing
+            s%project_tabs%changing=.true.
+            call s%window%setEnabled(.false.)
+            ! Disabling a focused editor may finish its edit synchronously.
+            ! Start borrowing the live document only after those signals return.
+            if(writing)then
+                call worker%start()
+                call worker%wait(30)
+            end if
+            previous=-huge(1)
+            if(.not.present(reading))call s%status%setProgress('Saving project · Textures')
+            do while(.not.worker%isFinished())
+                if(present(reading))then
+                    !$omp atomic read
+                    progress=reading
+                    if(progress/=previous)then
+                        select case(progress)
+                        case(reading_meshes)
+                            call s%status%setProgress('Reading meshes')
+                        case(framing_geometry)
+                            call s%status%setProgress('Fitting the view')
+                        case default
+                            call s%status%setProgress('Opening project · Geometry',progress)
+                        end select
+                        previous=progress
+                    end if
+                end if
+                call QApplication_processEvents()
+                call worker%wait(30)
+            end do
+            call s%status%setProgress('')
+            call s%window%setEnabled(enabled)
+            s%project_tabs%changing=changing
+        end if
+        call worker%wait()
+        s%project_io_busy=.false.
+    end subroutine wait_project_worker
+
+    module procedure read_workspace_project
+        use qt,only: QThread,QThread_create
         use studio_viewport_camera,only: viewport_thread_count
         type(project_read_t),target :: project
         type(QThread) :: worker
-        integer :: progress,previous
-        logical :: enabled
 
-        error='A project is already opening.'
-        if(s%opening_project)return
+        error='A project file operation is already in progress.'
+        if(s%project_io_busy)return
         project%path=path
         project%threads=viewport_thread_count(8)
         worker=QThread_create(read_project_worker,project)
@@ -325,36 +448,9 @@ contains
             error='Could not start the project reader.'
             return
         end if
-        s%opening_project=.true.
         call worker%start()
-        call worker%wait(150)
-        if(.not.worker%isFinished())then
-            enabled=s%window%isEnabled()
-            call s%window%setEnabled(.false.)
-            previous=-huge(1)
-            do while(.not.worker%isFinished())
-                !$omp atomic read
-                progress=project%progress
-                if(progress/=previous)then
-                    select case(progress)
-                    case(reading_meshes)
-                        call s%status%setProgress('Reading meshes')
-                    case(framing_geometry)
-                        call s%status%setProgress('Fitting the view')
-                    case default
-                        call s%status%setProgress('Opening project · Geometry',progress)
-                    end select
-                    previous=progress
-                end if
-                call QApplication_processEvents()
-                call worker%wait(30)
-            end do
-            call s%status%setProgress('')
-            call s%window%setEnabled(enabled)
-        end if
-        call worker%wait()
+        call wait_project_worker(s,worker,project%progress)
         call worker%delete()
-        s%opening_project=.false.
         error=project%error
         if(len(error)>0)return
         if(present(incoming))then
@@ -416,11 +512,14 @@ contains
 
         s=>callback_workspace(data)
         if(.not.associated(s))return
-        if(s%opening_project)then
+        if(s%project_io_busy)then
             call event%ignore()
             return
         end if
+        ! A save prompt may start a nested event loop before the window actually closes.
+        if(associated(s%material%job))s%material%cancelled=.true.
         if(confirm_all_project_tabs(s))then
+            call finish_texture_import(s,shutdown=.true.)
             call close_mesh_sizing(s,shutdown=.true.)
             call finish_display_refinement(s)
             if(s%remember_workspace.and..not.s%home_active)call save_preferences(s)
@@ -429,43 +528,140 @@ contains
         end if
     end procedure on_studio_close
 
-    module procedure choose_units
-        use studio_operations,only: activate_command
-        use qt,only: QJsonObject
-        use studio_units,only: model_units,display_units
-        integer :: model_unit,display_unit
+    module procedure build_unit_strip
+        use studio_tool_style, only: tool_row,tool_shortcuts,exit_units
+        use studio_theme, only: studio_style_primary
+        use studio_units, only: unit_labels
+        type(QHBoxLayout) :: row
+        type(QPushButton) :: dismiss
+        integer :: i
+
+        associate(u=>s%unit_tool)
+            u%bar=QWidget(parent)
+            call u%bar%setObjectName('studioUnitsBar')
+            call u%bar%setProperty('liveTool',.true.)
+            row=QHBoxLayout(u%bar)
+            call tool_row(row)
+            call row%addWidget(QLabel('Model unit'))
+            u%model=QComboBox(u%bar)
+            call u%model%setObjectName('studioModelUnits')
+            call u%model%setAccessibleName('Model unit')
+            call set_status_hint(u%model,'Set the unit of stored coordinates without rescaling the geometry.')
+            call u%model%addItem(trim(unit_labels(unitless)))
+            call row%addWidget(u%model)
+            call row%addWidget(QLabel('Display unit'))
+            u%display=QComboBox(u%bar)
+            call u%display%setObjectName('studioDisplayUnits')
+            call u%display%setAccessibleName('Display unit')
+            call set_status_hint(u%display,'Choose the unit for measurements and numeric inputs.')
+            call u%display%addItem('Same as model')
+            do i=1,ubound(unit_labels,1)
+                call u%model%addItem(trim(unit_labels(i)))
+                call u%display%addItem(trim(unit_labels(i)))
+            end do
+            call u%model%currentIndexChanged%connect(model_unit_changed,u%display)
+            call row%addWidget(u%display)
+            u%set=QPushButton('Set units',u%bar)
+            call u%set%setObjectName('studioSetUnits')
+            call studio_style_primary(u%set)
+            call set_status_hint(u%set,'Set model and display units · Enter')
+            call u%set%clicked%connect(set_units,s)
+            call row%addWidget(u%set)
+            call row%addStretch()
+            dismiss=QPushButton('')
+            call dismiss%setAccessibleName('Exit project units')
+            call set_status_hint(dismiss,'Exit project units · Esc')
+            call dismiss%clicked%connect(dismiss_units,s)
+            call s%strip%add_exit(dismiss,exit_units)
+            call tool_shortcuts(u%bar,s,dismiss_units,set_units)
+            call stack%addWidget(u%bar)
+        end associate
+    end procedure build_unit_strip
+
+    subroutine model_unit_changed(index,data)
+        integer,intent(in) :: index
+        class(*),intent(inout),optional :: data
+        select type(display=>data)
+        type is(QComboBox)
+            call display%setEnabled(index/=unitless)
+            if(index==unitless)call display%setCurrentIndex(unitless)
+        end select
+    end subroutine
+
+    module procedure open_unit_tool
+        associate(u=>s%unit_tool,d=>s%document)
+            u%document=d%document_revision
+            u%initial=[d%model_unit,d%display_unit]
+            call u%model%setCurrentIndex(d%model_unit)
+            call u%display%setCurrentIndex(d%display_unit)
+            call model_unit_changed(d%model_unit,u%display)
+            u%active=.true.
+            call sync_tool_row(s)
+            call u%model%setFocus()
+        end associate
+    end procedure
+
+    module procedure close_unit_tool
+        if(.not.s%unit_tool%active)return
+        s%unit_tool%active=.false.
+        call sync_tool_row(s)
+    end procedure
+
+    subroutine dismiss_units(data)
+        class(*),intent(inout),optional :: data
+        select type(s=>data)
+        type is(studio_t)
+            call close_unit_tool(s)
+            call s%surface%setFocus()
+        end select
+    end subroutine
+
+    subroutine set_units(data)
+        use studio_operations, only: activate_command
+        use qt, only: QJsonObject
+        use studio_units, only: model_units,display_units
+        class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
         type(QJsonObject) :: inputs
 
-        model_unit=s%document%model_unit
-        display_unit=s%document%display_unit
-        if(.not.edit_project_units(s%window,model_unit,display_unit))return
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        ! Discard stale fields if the document or its units changed while editing.
+        call sync_tool_row(s)
+        if(.not.s%unit_tool%active)return
         inputs=QJsonObject()
-        call inputs%insert('model',trim(model_units(model_unit)))
-        call inputs%insert('display',trim(display_units(display_unit)))
+        call inputs%insert('model',trim(model_units(s%unit_tool%model%currentIndex())))
+        call inputs%insert('display',trim(display_units(s%unit_tool%display%currentIndex())))
+        call dismiss_units(s)
         call activate_command(s,units_command,inputs)
         call inputs%delete()
-    end procedure choose_units
+    end subroutine
 
     module procedure set_workspace_units
-        character(*), parameter :: history_error='Could not record the project units in the edit history.'
+        use studio_document, only: change_document_units
+        character(:),allocatable :: reason
 
         if(present(error))error=''
         if(s%document%model_unit==model_unit.and.s%document%display_unit==display_unit)return
-        if(.not.record_document_properties(s%document,'Project units',units=.true.))then
-            if(present(error))error=history_error
-            call s%status%showMessage(history_error,5000,warning=.true.)
+        if(.not.change_document_units(s%document,model_unit,display_unit,reason))then
+            if(present(error))error=reason
+            call s%status%showMessage(reason,5000,warning=.true.)
             return
         end if
-        s%document%model_unit=model_unit
-        s%document%display_unit=display_unit
         call reset_transform_values(s)
         call refresh_inspector(s)
         call repaint_all(s)
     end procedure set_workspace_units
 
     module procedure capture_workspace
+        use studio_progressive, only: output_active,save_output
         type(QPixmap) :: pixmap
 
+        if(output_active(s))then
+            saved=save_output(s,path)
+            return
+        end if
+        call prepare_viewport_capture(s)
         pixmap=s%window%grab()
         saved=pixmap%save(path)
         call pixmap%delete()
@@ -533,7 +729,7 @@ contains
 
         if(id<1.or.id>studio_mesh_count(s))return
         call forget_workspace_selection(s)
-        if(.not.s%focused_surface)call invoke_command(s,toggle_parameter_panels_command)
+        call hide_patch_plots(s)
         if(id/=s%selected_mesh)s%mesh_cell=0
         s%selected_mesh=id
         s%selected_multipatch=0
@@ -575,7 +771,7 @@ contains
         call forget_workspace_selection(s)
         show_members=.true.
         if(present(reveal))show_members=reveal
-        if(.not.s%focused_surface)call invoke_command(s,toggle_parameter_panels_command)
+        call hide_patch_plots(s)
         call clear_mesh_selection(s)
         if(id/=s%selected_multipatch)then
             s%selected_control=0
@@ -638,11 +834,10 @@ contains
         total=targets%count()
         visible_count=count([(scene_target_visible(s,targets%items(i)),i=1,total)])
         can_fit=any([(scene_target_drawn(s,targets%items(i)),i=1,total)])
-        if(s%mesh_only.and..not.can_fit)then
+        if(.not.s%display%geometry.and..not.can_fit)then
             mesh_ids=selection_mesh_records(s)
             can_fit=any([(scene_mesh_drawn(s,mesh_ids(i)),i=1,size(mesh_ids))])
         end if
-        call s%widgets%project_fit_action%setEnabled(can_fit)
         call s%widgets%ribbon%view_fit_action%setEnabled(can_fit)
         label='Show selection'
         if(total>0.and.visible_count==total)then
@@ -654,13 +849,9 @@ contains
         if(s%selection%count()>1)then
             label=label(:4)//' '//integer_text(s%selection%count())//' selected items'
         end if
-        call s%widgets%scene_selection_visibility_action%setEnabled(total>0)
-        call s%widgets%scene_selection_visibility_action%setText(label)
-        call set_status_hint(s%widgets%scene_selection_visibility_action,label)
         call s%widgets%ribbon%view_visibility_action%setEnabled(total>0)
         call s%widgets%ribbon%view_visibility_action%setText(label)
         call s%widgets%ribbon%view_visibility_action%setIconText(label(:4))
-        call s%widgets%scene_selection_visibility_action%setIcon(visibility_icon)
         call s%widgets%ribbon%view_visibility_action%setIcon(visibility_icon)
         call set_status_hint(s%widgets%ribbon%view_visibility_action,studio_tooltip(label,shortcut='Ctrl+Shift+H'))
         isolated=s%isolation%count()>0
@@ -678,7 +869,7 @@ contains
             end if
         end associate
         if(.not.s%widgets%viewport_visibility%isNull())then
-            call s%widgets%viewport_visibility%setChecked(isolated.or.s%mesh_only)
+            call s%widgets%viewport_visibility%setChecked(isolated)
             call s%widgets%viewport_hide_action%setEnabled(visible_count>0)
             call s%widgets%viewport_isolate_action%setEnabled(visible_count>0)
             call s%widgets%viewport_exit_isolation_action%setProperty('visible',isolated)
@@ -686,33 +877,27 @@ contains
             if(s%widgets%viewport_visibility%boolProperty('exitsIsolation').neqv.isolated)then
                 call s%widgets%viewport_visibility%setProperty('exitsIsolation',isolated)
                 if(isolated)then
-                    visibility_icon=line_icon(icon_restore)
+                    visibility_icon=line_icon(icon_exit_isolation)
                     call s%widgets%viewport_visibility%setIcon(visibility_icon)
+                    call s%widgets%project_browser%isolate%setIcon(visibility_icon)
                     call visibility_icon%delete()
                 else
                     call s%widgets%viewport_visibility%setIcon(s%widgets%project_browser%visible_icon)
+                    visibility_icon=line_icon(icon_isolate)
+                    call s%widgets%project_browser%isolate%setIcon(visibility_icon)
+                    call visibility_icon%delete()
                 end if
             end if
             if(isolated)then
                 call set_status_hint(s%widgets%viewport_visibility,'Exit isolation · Restore visibility before isolation')
                 call s%widgets%viewport_visibility%setAccessibleName('Exit isolation')
             else
-                label='Visibility · Hide or isolate objects, show all, or show meshes only'
-                if(s%mesh_only)label='Visibility · Meshes only is active'
+                label='Visibility · Hide or isolate objects, or show all'
                 call set_status_hint(s%widgets%viewport_visibility,label)
                 call s%widgets%viewport_visibility%setAccessibleName(label)
             end if
         end if
     end procedure sync_patch_visibility_button
-
-    module procedure multipatch_members_shown
-        integer::i
-
-        associate(definition=>s%document%multipatches%groups(s%selected_multipatch)%definition)
-            visible=all([(studio_scene_is_visible(s%document%scene,definition%kind,definition%members(i),catalog=s%document%patches), &
-                i=1,size(definition%members))])
-        end associate
-    end procedure multipatch_members_shown
 
     module procedure on_tree_selection
         integer::kind,variant,group,branch_kind,mesh
@@ -918,13 +1103,11 @@ contains
     end procedure on_project_context
 
     module procedure show_scene_context
-        integer, parameter :: select_target=-1,select_owner=-2
+        integer, parameter :: select_target=-1,select_owner=-2,edit_point=-3
         type(QMenu)::menu,submenu
         type(QAction)::choice,heading
-        type(QAction),allocatable::items(:)
-        type(QFontMetrics)::metrics
+        logical::has_actions
         type(selection_set_t)::targets,menu_selection
-        integer,allocatable::commands(:)
         integer::i,command,kind,id,group,branch,row_kind,row_id,row_group,profiles,curves
         integer(int64)::target_revision,tree_stamp,mesh_generation,document_revision
         logical::from_tree,multiple,subfeatures,drawn,show,can_restructure,source_available,can_remesh
@@ -944,7 +1127,7 @@ contains
             call menu%setObjectName('studioViewportContext')
             action_prefix='studioViewportContext'
         end if
-        allocate(items(0),commands(0))
+        has_actions=.false.
         heading=QAction('',menu)
         call heading%setObjectName('studioContextTarget')
         call heading%setEnabled(.false.)
@@ -978,24 +1161,24 @@ contains
             if(subfeatures)then
                 if(target%category==selection_patch)then
                     title=integer_text(menu_selection%count())//' control points selected'
-                    if(drawn.and.s%layers(4))call append('Fit control points',fit_selection_command,icon_fit_selection)
-                    call append('Select owning patch',select_owner,33)
+                    if(drawn.and.s%layers(4))call append(fit_selection_command,'Fit control points')
+                    call append(select_owner,'Select owning patch',33)
                 else
                     title=integer_text(menu_selection%count())//' mesh cells selected'
-                    if(drawn)call append('Fit cells',fit_selection_command,icon_fit_selection)
-                    call append('Select mesh',select_owner,icon_mesh)
+                    if(drawn)call append(fit_selection_command,'Fit cells')
+                    call append(select_owner,'Select mesh',icon_mesh)
                 end if
             else
                 targets=scene_visibility_targets(s)
                 title=integer_text(menu_selection%count())//' selected'
                 if(any([(scene_target_drawn(s,targets%items(i)),i=1,targets%count())]))then
-                    call append('Fit selection',fit_selection_command,icon_fit_selection)
-                    call append('Isolate selection',project_isolate_command,13)
+                    call append(fit_selection_command)
+                    call append(project_isolate_command)
                 end if
                 if(targets%count()>0)call append_visibility('selected objects')
                 if(len(document_deletion_error(s%document,menu_selection%items))==0)then
                     call menu%addSeparator()
-                    call append('Delete selection',project_remove_command,icon_delete)
+                    call append(project_remove_command)
                 end if
             end if
         else
@@ -1009,43 +1192,43 @@ contains
                         feature='('//control_index_text(target%item,s%live_scene%control_counts,kind)//')'
                     end if
                     title='Control point '//feature//' · '//object_name
-                    call append('Select control point',select_target,18)
-                    call append('Edit control point…',edit_controls_command,22,scoped=.true.)
-                    if(s%layers(4).and.scene_patch_drawn(s,kind,id))call append('Fit control point',fit_selection_command,icon_fit_selection)
+                    call append(select_target,'Select control point',18)
+                    call append(edit_point,'Edit control point',icon_edit)
+                    if(s%layers(4).and.scene_patch_drawn(s,kind,id))call append(fit_selection_command,'Fit control point')
                     call menu%addSeparator()
-                    call append('Select owning patch',select_owner,33)
-                    if(.not.from_tree)call append('Reveal in Scene',scene_reveal_command,2)
+                    call append(select_owner,'Select owning patch',33)
+                    if(.not.from_tree)call append(scene_reveal_command)
                 else if(target%feature>0.and.target%item>0)then
                     feature='Face'
                     if(target%feature==pick_edge)feature='Edge'
                     if(target%feature==pick_vertex)feature='Vertex'
                     title=feature//' '//integer_text(target%item)//' · '//object_name
-                    call append('Select '//feature,select_target,18)
-                    if(kind==3.and.target%feature==pick_face)call append('Extract face',extract_face_command,icon_extract_face)
-                    if(target%feature/=pick_vertex)call append('Measure '//feature//'…',measure_geometry_command,icon_measure,scoped=.true.)
-                    if(drawn)call append('Fit owning patch',fit_selection_command,icon_fit_selection)
+                    call append(select_target,'Select '//feature,18)
+                    if(kind==3.and.target%feature==pick_face)call append(extract_face_command)
+                    if(target%feature/=pick_vertex)call append(measure_geometry_command,'Measure '//feature)
+                    if(drawn)call append(fit_selection_command,'Fit owning patch')
                     call menu%addSeparator()
-                    call append('Select owning patch',select_owner,33)
-                    if(.not.from_tree)call append('Reveal in Scene',scene_reveal_command,2)
+                    call append(select_owner,'Select owning patch',33)
+                    if(.not.from_tree)call append(scene_reveal_command)
                 else
                     title=entity_name(kind)//' · '//object_name
-                    if(drawn)call append('Fit object',fit_selection_command,icon_fit_selection)
-                    if(.not.from_tree)call append('Reveal in Scene',scene_reveal_command,2)
-                    call append('Inspect parameters',inspect_patch_command,33)
-                    call append('Measure…',measure_geometry_command,icon_measure)
+                    if(drawn)call append(fit_selection_command,'Fit object')
+                    if(.not.from_tree)call append(scene_reveal_command)
+                    call append(inspect_patch_command)
+                    call append(measure_geometry_command)
                     call menu%addSeparator()
                     submenu=context_submenu('Transform',9)
-                    call append('Move',translate_geometry_command,9,submenu)
-                    call append('Rotate',rotate_geometry_command,60,submenu)
-                    call append('Scale',scale_geometry_command,61,submenu)
+                    call append(translate_geometry_command,host=submenu)
+                    call append(rotate_geometry_command,host=submenu)
+                    call append(scale_geometry_command,host=submenu)
                     submenu=context_submenu('Edit patch',22)
-                    call append('Control points and weights…',edit_controls_command,22,submenu)
+                    call append(edit_controls_command,host=submenu)
                     can_restructure=.not.document_patch_in_assembly(s%document,kind,id)
-                    if(can_restructure)call append('Split at parameter…',split_patch_command,90,submenu)
-                    call append('Extract parameter range…',extract_patch_command,91,submenu)
-                    if(kind>=2)call append('Extract section…',extract_section_command,icon_extract_section,submenu)
-                    if(kind==3)call append('Extract face…',extract_face_command,icon_extract_face,submenu)
-                    if(can_restructure)call append('Reverse parameter direction',reverse_patch_command,92,submenu)
+                    if(can_restructure)call append(split_patch_command,host=submenu)
+                    call append(extract_patch_command,host=submenu)
+                    if(kind>=2)call append(extract_section_command,host=submenu)
+                    if(kind==3)call append(extract_face_command,host=submenu)
+                    if(can_restructure)call append(reverse_patch_command,host=submenu)
                     if(kind<=2)then
                         submenu=context_submenu('Create from profile',77)
                         curves=context_patch_count(s,1)
@@ -1054,20 +1237,20 @@ contains
                         do i=1,size(construction_names)
                             if(construction_command+i-1==sweep_command.and.curves<merge(2,1,kind==1))cycle
                             if(construction_command+i-1==loft_command.and.profiles<2)cycle
-                            call append(trim(construction_names(i))//'…',construction_command+i-1,76+i,submenu)
+                            call append(construction_command+i-1,host=submenu)
                         end do
                     end if
-                    call append('Rename patch…',project_rename_command,68)
-                    call append('Duplicate patch',project_duplicate_command,11)
-                    call append('Generate mesh',open_mesh_dialog_command,icon_generate_mesh)
+                    call append(project_rename_command)
+                    call append(project_duplicate_command)
+                    call append(mesh_sizing_command)
                     call menu%addSeparator()
-                    call append('Object color…',color_command,37)
+                    call append(color_command)
                     targets=scene_visibility_targets(s,target)
                     call append_visibility('object')
-                    if(.not.show)call append('Isolate object',project_isolate_command,13,scoped=.true.)
+                    if(.not.show)call append(project_isolate_command,'Isolate object')
                     if(can_delete_document_patch(s%document,kind,id))then
                         call menu%addSeparator()
-                        call append('Delete patch',project_remove_command,icon_delete)
+                        call append(project_remove_command,'Delete patch')
                     end if
                 end if
             case(selection_mesh)
@@ -1083,21 +1266,22 @@ contains
                         return
                     end if
                     title=cell_label//' · '//object_name
-                    call append('Select cell',select_target,18)
-                    call append('Fit cell',fit_selection_command,icon_fit_selection)
+                    call append(select_target,'Select cell',18)
+                    call append(fit_selection_command,'Fit cell')
                     call menu%addSeparator()
-                    call append('Select mesh',select_owner,icon_mesh)
-                    if(.not.from_tree)call append('Reveal in Scene',scene_reveal_command,2)
-                    if(mesh_source_available_in_scene(s,id))call append('Select mesh source',scene_select_mesh_source_command,33)
+                    call append(select_owner,'Select mesh',icon_mesh)
+                    if(.not.from_tree)call append(scene_reveal_command)
+                    if(mesh_source_available_in_scene(s,id))call append(scene_select_mesh_source_command)
                 else
                     title='Mesh · '//object_name
-                    if(drawn)call append('Fit mesh',fit_selection_command,icon_fit_selection)
+                    if(drawn)call append(fit_selection_command,'Fit mesh')
+                    if(.not.from_tree)call append(scene_reveal_command)
                     if(studio_mesh_valid(s,id))then
-                        call append('Inspector',show_inspector_command,40)
-                        if(drawn.and..not.s%mesh_pick)call append('Pick mesh cells',mesh_pick_command,icon_mesh_pick)
+                        call append(show_inspector_command)
+                        if(drawn.and..not.s%mesh_pick)call append(mesh_pick_command,'Pick mesh cells')
                     end if
                     source_available=mesh_source_available_in_scene(s,id)
-                    if(source_available)call append('Select mesh source',scene_select_mesh_source_command,33)
+                    if(source_available)call append(scene_select_mesh_source_command)
                     group=studio_mesh_source_group(s,id)
                     can_remesh=source_available
                     if(group>0)can_remesh=allocated(s%document%multipatches%groups(group)%native)
@@ -1105,15 +1289,15 @@ contains
                         call menu%addSeparator()
                         targets=scene_visibility_targets(s,target)
                         call append_visibility('mesh')
-                        if(.not.show)call append('Isolate mesh',project_isolate_command,13,scoped=.true.)
-                        call append('Export mesh (VTK)…',export_mesh_command,icon_export)
+                        if(.not.show)call append(project_isolate_command,'Isolate mesh')
+                        call append(export_mesh_command)
                     end if
                     if(can_remesh)then
                         call menu%addSeparator()
-                        call append('Remesh',open_mesh_dialog_command,icon_generate_mesh,scoped=.true.)
+                        call append(mesh_sizing_command,'Remesh')
                     end if
                     call menu%addSeparator()
-                    call append('Delete mesh',project_remove_command,icon_delete)
+                    call append(project_remove_command,'Delete mesh')
                 end if
             case(selection_assembly)
                 group=id
@@ -1125,29 +1309,30 @@ contains
                 title='Multipatch · '//s%document%multipatches%groups(group)%definition%name
                 if(target%item>0)then
                     title='Control point '//integer_text(target%item)//' · '//title
-                    call append('Select control point',select_target,18)
-                    call append('Edit control point…',edit_controls_command,22,scoped=.true.)
+                    call append(select_target,'Select control point',18)
+                    call append(edit_point,'Edit control point',icon_edit)
                 else
                     targets=scene_visibility_targets(s,target)
                     if(any([(scene_target_drawn(s,targets%items(i)),i=1,targets%count())]))then
-                        call append('Fit members',fit_selection_command,icon_fit_selection)
+                        call append(fit_selection_command,'Fit members')
                     end if
-                    call append('Inspector',show_inspector_command,40)
+                    if(.not.from_tree)call append(scene_reveal_command)
+                    call append(show_inspector_command)
                     if(targets%count()>0)then
                         call append_visibility('members')
                         if(any([(scene_target_visible(s,targets%items(i)),i=1,targets%count())]))then
-                            call append('Isolate members',project_isolate_command,13,scoped=.true.)
+                            call append(project_isolate_command,'Isolate members')
                         end if
                     end if
                     call menu%addSeparator()
-                    call append('Edit multipatch…',edit_multipatch_command,88)
-                    call append('Check interfaces',validate_multipatch_command,89)
+                    call append(edit_multipatch_command)
+                    call append(validate_multipatch_command)
                     if(allocated(s%document%multipatches%groups(group)%native))then
-                        call append('Control points and weights…',edit_controls_command,22)
-                        call append('Generate mesh',open_mesh_dialog_command,icon_generate_mesh)
+                        call append(edit_controls_command)
+                        call append(mesh_sizing_command)
                     end if
                     call menu%addSeparator()
-                    call append('Dissolve multipatch',remove_multipatch_command,36)
+                    call append(remove_multipatch_command)
                 end if
             case default
                 if(from_tree)then
@@ -1156,52 +1341,47 @@ contains
                     case(-3)
                         title='Meshes'
                         if(studio_mesh_count(s)>0)then
-                            call append('Show all meshes',project_show_branch,31)
-                            call append('Hide all meshes',project_hide_branch,32)
+                            call append(project_show_branch,'Show all meshes',31)
+                            call append(project_hide_branch,'Hide all meshes',32)
                         end if
                     case(-1)
                         title='Multipatches'
-                        call append('Create multipatch…',new_multipatch_command,87)
-                    case(-4,-2,1:3)
+                        call append(new_multipatch_command)
+                    case(-4,scene_features_branch,1:3)
                         title='Geometry folder'
+                        if(branch==scene_features_branch)title='Features'
                         if(branch>0)title=entity_name(branch)//' folder'
-                        call append('Show this folder',project_show_branch,31)
-                        call append('Hide this folder',project_hide_branch,32)
+                        call append(project_show_branch,'Show this folder',31)
+                        call append(project_hide_branch,'Hide this folder',32)
                     case default
-                        call append('Show all',project_show_all_command,31)
+                        call append(project_show_all_command)
                     end select
-                    if(size(items)>0)call menu%addSeparator()
-                    call append('Expand all',project_expand_command,30)
-                    call append('Collapse all',project_collapse_command,36)
+                    if(has_actions)call menu%addSeparator()
+                    call append(project_expand_command)
+                    call append(project_collapse_command)
                 else
                     title='Viewport'
-                    call append('Create geometry…',primitive_command,30)
+                    call append(primitive_command)
                     call menu%addSeparator()
-                    call append('Fit scene',fit_scene_command,19)
-                    call append('Fit around panels',fit_around_panels_command,icon_fit_panels)
-                    call append('Isometric view',isometric_view_command,25)
+                    call append(fit_scene_command)
+                    call append(fit_around_panels_command)
+                    call append(isometric_view_command)
                 end if
             end select
         end if
         if(s%isolation%count()>0)then
-            if(size(items)>0)call menu%addSeparator()
-            call append('Exit isolation',scene_exit_isolation_command,icon_restore)
+            if(has_actions)call menu%addSeparator()
+            call append(scene_exit_isolation_command)
         end if
-        if(size(items)==0)then
+        if(.not.has_actions)then
             call menu%delete()
             return
         end if
         call menu%setAccessibleName(title)
-        metrics=QFontMetrics(menu%font())
-        call heading%setText(menu_title(metrics%elidedText(title,Qt_ElideRight,260)))
-        call metrics%delete()
+        call set_menu_heading(heading,menu,title)
         choice=menu%exec(at)
         command=0
-        do i=1,size(items)
-            if(.not.c_associated(choice%ptr,items(i)%ptr))cycle
-            command=commands(i)
-            exit
-        end do
+        if(.not.choice%isNull())command=choice%intProperty('studioContextCommand')
         call menu%delete()
         if(command==0)return
         if(document_revision/=s%document%document_revision.or.tree_stamp/=s%widgets%project_browser%stamp.or. &
@@ -1254,7 +1434,7 @@ contains
             s%selected_shared_controls=[target%item]
             call on_control_selection(s)
             call s%surface%update()
-            if(command==edit_controls_command)call invoke_command(s,command)
+            if(command==edit_point)call on_control_open(s)
             return
         end if
         select case(command)
@@ -1267,8 +1447,9 @@ contains
             call sync_scene_visibility(s)
         case(scene_reveal_command)
             call reveal_scene_selection(s,target)
-        case(select_target)
+        case(select_target,edit_point)
             call apply_workspace_selection(s,target,selection_replace)
+            if(command==edit_point)call on_control_open(s)
         case(select_owner)
             if(target%category==selection_mesh)then
                 call apply_workspace_selection(s,selection_target_t(selection_mesh,id),selection_replace)
@@ -1292,14 +1473,15 @@ contains
             group_menu=menu%addMenu(label)
             call register_status_menu(group_menu)
             group_action=group_menu%menuAction()
-            call group_action%setIcon(line_icon(icon_number))
+            call set_action_icon(group_action,icon_number)
+            call set_status_hint(group_action,label)
         end function context_submenu
 
-        subroutine append(label,id,icon_number,host,scoped)
-            character(*),intent(in)::label
-            integer,intent(in)::id,icon_number
+        subroutine append(id,label,icon_number,host)
+            integer,intent(in)::id
+            character(*),intent(in),optional::label
+            integer,intent(in),optional::icon_number
             type(QMenu),intent(in),optional::host
-            logical,intent(in),optional::scoped
             type(QMenu)::parent
             type(QAction)::action
             character(:),allocatable::caption
@@ -1307,20 +1489,19 @@ contains
 
             parent=menu
             if(present(host))parent=host
-            associate(visual=>command_visual(id,label,icon_number))
+            associate(visual=>command_visual(id,'',0))
                 caption=visual%caption
                 glyph=visual%glyph
+                ! Only override the registry for the picked target or its visibility state.
+                if(present(label))caption=label
+                if(present(icon_number))glyph=icon_number
+                caption=popup_label(id,caption)
+                action=workspace_action(parent,caption,glyph,studio_command_tooltip(id,caption,visual%shortcut), &
+                    action_prefix//integer_text(id),visual%shortcut)
             end associate
-            if(present(scoped))then
-                if(scoped)caption=label
-            end if
-            action=QAction(caption,parent)
-            call action%setObjectName(action_prefix//integer_text(id))
-            call action%setIcon(line_icon(glyph))
-            if(id>0)call set_status_hint(action,studio_command_tooltip(id,caption))
+            call action%setProperty('studioContextCommand',id)
             call parent%addAction(action)
-            items=[items,action]
-            commands=[commands,id]
+            has_actions=.true.
         end subroutine append
 
         subroutine append_visibility(noun)
@@ -1328,9 +1509,9 @@ contains
 
             show=.not.all([(scene_target_visible(s,targets%items(i)),i=1,targets%count())])
             if(show)then
-                call append('Show '//noun,toggle_patch_visibility_command,31,scoped=.true.)
+                call append(toggle_patch_visibility_command,'Show '//noun,31)
             else
-                call append('Hide '//noun,toggle_patch_visibility_command,32,scoped=.true.)
+                call append(toggle_patch_visibility_command,'Hide '//noun,32)
             end if
         end subroutine append_visibility
 
@@ -1343,18 +1524,6 @@ contains
 
         counted=count([(document_patch(s,kind,id),id=1,single_patch_count(kind,catalog=s%document%patches))])
     end function context_patch_count
-
-    function menu_title(title) result(label)
-        character(*), intent(in) :: title
-        character(:), allocatable :: label
-        integer :: i
-
-        label=''
-        do i=1,len(title)
-            if(title(i:i)=='&')label=label//'&'
-            label=label//title(i:i)
-        end do
-    end function menu_title
 
     subroutine sync_project_delete_controls(s)
         type(studio_t),intent(in)::s
@@ -1418,19 +1587,12 @@ contains
     subroutine sync_delete_glyph(action,dissolving)
         type(QAction),intent(in) :: action
         logical,intent(in) :: dissolving
-        type(QIcon) :: glyph
 
         if(action%boolProperty('dissolveMultipatch').eqv.dissolving)return
         call action%setProperty('dissolveMultipatch',dissolving)
-        if(dissolving)then
-            associate(visual=>command_visual(remove_multipatch_command,'Dissolve multipatch',36))
-                glyph=line_icon(visual%glyph)
-            end associate
-        else
-            glyph=line_icon(icon_delete)
-        end if
-        call action%setIcon(glyph)
-        call glyph%delete()
+        associate(visual=>command_visual(merge(remove_multipatch_command,project_remove_command,dissolving),'',icon_delete))
+            call set_action_icon(action,visual%glyph)
+        end associate
     end subroutine sync_delete_glyph
 
     module procedure run_project_delete
@@ -1469,7 +1631,7 @@ contains
 
     module procedure delete_project_selection
 
-        call delete_document_selection(s%document,targets,s%mesh_only,removed,error)
+        call delete_document_selection(s%document,targets,removed,error)
         if(len(error)>0)return
         call refresh_project_merge_view(s)
         call s%status%showMessage('Deleted '//integer_text(removed)//' objects · Ctrl+Z to restore',5000)
@@ -1487,7 +1649,6 @@ contains
 
         call delete_document_patch(s%document,kind,variant,name,error)
         if(len(error)>0)return
-        if(.not.has_visible_meshes(s))s%mesh_only=.false.
         call clamp_mesh_layer(s)
         if(s%entity_kind==kind.and.s%live_scene%variant==variant)then
             do i=single_patch_count(kind,catalog=s%document%patches),1,-1
@@ -1514,7 +1675,6 @@ contains
         if(len(error)>0)return
         if(s%selected_multipatch==id)s%selected_multipatch=0
         if(s%selected_multipatch>id)s%selected_multipatch=s%selected_multipatch-1
-        if(.not.has_visible_meshes(s))s%mesh_only=.false.
         call clamp_mesh_layer(s)
         call rebuild_project_tree(s)
         if(s%selected_mesh>0)then
@@ -1532,10 +1692,9 @@ contains
         logical :: was_selected
 
         was_selected=s%selected_mesh==id
-        call delete_document_mesh(s%document,id,s%selected_mesh,s%mesh_only,removed,error)
+        call delete_document_mesh(s%document,id,s%selected_mesh,removed,error)
         if(len(error)>0)return
         call adjust_mesh_selection_after_removal(s,id)
-        if(.not.has_visible_meshes(s))s%mesh_only=.false.
         call clamp_mesh_layer(s)
         call rebuild_project_tree(s)
         if(s%selected_mesh>0)then
@@ -1559,7 +1718,6 @@ contains
         integer,intent(in) :: selection
         character(*),intent(in) :: message
 
-        if(.not.has_visible_meshes(s))s%mesh_only=.false.
         call clamp_mesh_layer(s)
         call rebuild_project_tree(s)
         if(selection>0)then
@@ -1591,7 +1749,6 @@ contains
         call close_deformation_controls(s)
         select case(undone%source)
         case(undo_mesh)
-            s%mesh_only=undone%mesh_only
             call clear_mesh_selection(s)
             call refresh_restored_mesh(s,undone%mesh_id,undone%message)
         case(undo_material)
@@ -1600,9 +1757,6 @@ contains
             call s%status%showMessage('Appearance restored',3500)
         case(undo_assembly)
             if(undone%removed_mesh_id>0)call adjust_mesh_selection_after_removal(s,undone%removed_mesh_id)
-            if(undone%undid_construction.and.s%mesh_only)then
-                if(.not.has_visible_meshes(s))s%mesh_only=.false.
-            end if
             s%selected_multipatch=undone%assembly_id
             call rebuild_project_tree(s)
             if(undone%assembly_id>0)then
@@ -1614,7 +1768,6 @@ contains
         case(undo_patch)
             call refresh_restored_patch(s,undone)
         case(undo_deletion)
-            s%mesh_only=undone%mesh_only
             call refresh_project_merge_view(s)
             call s%status%showMessage(undone%message,4500)
         case(undo_project_merge)
@@ -1636,16 +1789,27 @@ contains
     module procedure redo_project_edit
         type(QScrollBar) :: scrollbar
         integer :: assembly,mesh,kind,scroll,previous_units(2)
+        logical :: properties_only
         character(:), allocatable :: error
 
         scrollbar=s%widgets%project_browser%tree%verticalScrollBar()
         scroll=scrollbar%value()
         previous_units=[s%document%model_unit,s%document%display_unit]
-        if(.not.redo_document_edit(s%document,error))then
+        if(.not.redo_document_edit(s%document,error,properties_only))then
             if(len(error)>0)call s%status%showMessage(error,5000,warning=.true.)
             return
         end if
         call close_deformation_controls(s)
+        ! A material or scalar-only edit keeps the selection and native samples intact.
+        if(properties_only)then
+            call refresh_inspector(s)
+            call sync_controls(s)
+            call refresh_edit_actions(s)
+            call sync_project_title(s)
+            call s%surface%update()
+            call s%status%showMessage('Project edit redone',3500)
+            return
+        end if
         assembly=s%selected_multipatch
         mesh=s%selected_mesh
         kind=s%entity_kind
@@ -1653,7 +1817,6 @@ contains
         call forget_workspace_selection(s)
         s%live_scene%valid=.false.
         call refresh_studio_scene(s%document%scene,catalog=s%document%patches)
-        if(s%mesh_only.and..not.has_visible_meshes(s))s%mesh_only=.false.
         call rebuild_project_tree(s)
         if(assembly>0.and.assembly<=count_multipatches(s%document%multipatches))then
             call select_multipatch_group(s,assembly,reveal=.false.)
@@ -1678,7 +1841,12 @@ contains
         type(document_undo_result_t),intent(in) :: undone
         integer :: kind,assembly_id
 
-        if(undone%patch_kind<1)return
+        if(undone%patch_kind<1)then
+            call refresh_inspector(s)
+            call sync_controls(s)
+            call s%surface%update()
+            return
+        end if
         s%live_scene%valid=.false.
         kind=undone%patch_kind
         assembly_id=undone%assembly_id
@@ -1724,12 +1892,14 @@ contains
     end subroutine refresh_restored_patch
 
     module procedure run_project_edit
-        integer::kind,variant,created,suffix,rgb(3),opacity
-        integer(int64)::revision
+        integer::kind,variant
         type(selection_target_t)::target
-        character(:),allocatable::name,edited,error
-        logical::accepted
+        character(:),allocatable::name
 
+        if(command==add_patch_command)then
+            call begin_offset_copy(s,active_length_unit(s))
+            return
+        end if
         target=primary_workspace_target(s)
         if(target%category/=selection_patch)return
         kind=target%rank
@@ -1738,38 +1908,65 @@ contains
         name=single_patch_name(kind,variant,catalog=s%document%patches)
         select case(command)
         case(project_duplicate_command)
-            edited=name//' copy'
-            suffix=2
-            do while(project_name_exists(s,edited))
-                edited=name//' copy '//integer_text(suffix)
-                suffix=suffix+1
-            end do
-            call add_single_patch(kind,variant,edited,created,error,catalog=s%document%patches)
-            if(len(error)==0)then
-                call get_studio_material(s%document%scene,kind,variant,rgb,opacity)
-                call refresh_studio_scene(s%document%scene,catalog=s%document%patches)
-                call set_studio_material(s%document%scene,kind,created,rgb,opacity)
-            end if
+            call copy_project_patch(s,kind,variant,copy_patch_name(name,s%document%patches))
         case(project_rename_command)
-            revision=single_patch_revision(kind,variant,catalog=s%document%patches)
-            edited=QInputDialog_getText('Rename patch','New patch name',text=name,ok=accepted,parent=s%window)
-            if(.not.accepted.or.trim(adjustl(edited))==name)return
-            if(single_patch_revision(kind,variant,catalog=s%document%patches)/=revision)return
-            call rename_project_patch(s,kind,variant,edited,error)
-            if(len(error)>0)call s%status%showMessage(error,5000,warning=.true.)
-            return
+            if(.not.s%panels(1)%isVisible())call invoke_command(s,toggle_panel_command_base+1)
+            associate(view=>s%widgets%project_browser)
+                view%rename_rank=kind
+                view%rename_id=variant
+                view%rename_stamp=view%stamp
+                view%rename_revision=single_patch_revision(kind,variant,catalog=s%document%patches)
+                call view%rename%setText(name)
+                call view%search%hide()
+                call view%filter_button%hide()
+                call view%rename_bar%show()
+                call view%rename%setFocus()
+            end associate
         case default
             return
         end select
+    end procedure run_project_edit
+
+    module procedure finish_offset_copy
+        type(studio_t),pointer :: s
+        integer :: kind,variant
+        real(dp) :: offset(3)
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        if(.not.read_copy_fields(s,active_length_unit(s),kind,variant,offset))return
+        call copy_project_patch(s,kind,variant,s%copy_tool%name%text(),offset)
+    end procedure finish_offset_copy
+
+    subroutine copy_project_patch(s,kind,variant,name,offset)
+        type(studio_t),intent(inout),target :: s
+        integer,intent(in) :: kind,variant
+        character(*),intent(in) :: name
+        real(dp),intent(in),optional :: offset(3)
+        integer :: created
+        character(:),allocatable :: error
+
+        call add_single_patch(kind,variant,name,created,error,offset,s%document%patches)
         if(len(error)>0)then
             call s%status%showMessage(error,5000,warning=.true.)
+            if(present(offset))call s%copy_tool%name%setFocus()
             return
         end if
+        if(present(offset))call cancel_offset_copy(s)
+        ! The new scene entry is allocated by rebuild_project_tree. Inherit
+        ! appearance as part of creation, without a second material edit.
         s%live_scene%valid=.false.
         call rebuild_project_tree(s)
-        call select_patch(s,kind,reveal=.false.)
-        call s%status%showMessage('Duplicated '//name,3500)
-    end procedure run_project_edit
+        call copy_studio_material(s%document%scene,kind,variant,created)
+        call select_patch(s,kind,created,reveal=.false.)
+        if(present(offset))then
+            s%zoom=1.0_dp; s%pan_x=0.0_dp; s%pan_y=0.0_dp
+            call frame_workspace_scene(s)
+            call s%surface%update()
+        end if
+        call s%status%showMessage('Created '//single_patch_name(kind,created,catalog=s%document%patches),3500)
+        if(present(offset))call s%surface%setFocus()
+    end subroutine copy_project_patch
 
     module procedure rename_project_patch
         logical::renamed
@@ -1785,20 +1982,6 @@ contains
         call repaint_all(s)
         call s%status%showMessage('Renamed patch to '//trim(adjustl(name)),3500)
     end procedure rename_project_patch
-
-    logical function project_name_exists(s,name) result(exists)
-        type(studio_t),intent(in)::s
-        character(*),intent(in)::name
-        integer::kind,variant
-
-        exists=.true.
-        do kind=1,3
-            do variant=1,single_patch_count(kind,catalog=s%document%patches)
-                if(single_patch_name(kind,variant,catalog=s%document%patches)==name)return
-            end do
-        end do
-        exists=.false.
-    end function project_name_exists
 
     module procedure set_patch_visibility
         integer :: targets(2,size(variants))
@@ -1832,9 +2015,21 @@ contains
         logical, intent(in), optional :: include_meshes
         type(selection_set_t) :: targets
         type(selection_target_t), allocatable :: branches(:)
+        integer,allocatable :: features(:)
         integer :: i,kind,n,patches(3),groups,mesh_count
         logical :: meshes
 
+        if(branch==scene_features_branch)then
+            call s%document%patches%live_outputs(features)
+            allocate(branches(size(features)))
+            do i=1,size(features)
+                associate(link=>s%document%patches%design%links(features(i)))
+                    branches(i)=selection_target_t(selection_patch,link%variant,link%kind)
+                end associate
+            end do
+            targets=expand_visibility_targets(s,branches,unique=.true.)
+            return
+        end if
         patches=0
         do kind=1,3
             if(branch==-4.or.branch==kind)patches(kind)=single_patch_count(kind,catalog=s%document%patches)
@@ -1876,7 +2071,6 @@ contains
         if(.not.accepted)return
         call s%isolation%clear()
         if(allocated(s%isolation_mesh_names))deallocate(s%isolation_mesh_names)
-        s%mesh_only=.false.
         call sync_scene_visibility(s)
     end procedure update_project_visibility
 
@@ -2038,7 +2232,6 @@ contains
         type(studio_t), intent(inout) :: s
 
         if(.not.has_visible_meshes(s))then
-            s%mesh_only=.false.
             s%mesh_pick=.false.
         end if
         if(.not.scene_mesh_drawn(s,s%selected_mesh))s%mesh_cell=0
@@ -2178,6 +2371,7 @@ contains
             call invoke_command(s,edit_multipatch_command)
         else if(kind>0.and.variant>0)then
             call invoke_command(s,show_inspector_command)
+            if(branch_kind==scene_feature_row)call show_parameters(s,.true.,s%document%patches%linked_feature(kind,variant))
         end if
     end procedure on_tree_open
 
@@ -2200,28 +2394,24 @@ contains
     end procedure show_scene_multipatch
 
     module procedure run_geometry_import
-        character(:),allocatable::path,error,choice
-        character(len(unit_labels)),parameter :: choices(0:ubound(unit_labels,1))= &
-            [character(len(unit_labels)) :: 'Keep numeric values',unit_labels(1:)]
+        type(debug) :: issue
+        character(:),allocatable::path,error
         integer::kind,variant,count,skipped,source
-        logical::needs_source_unit,accepted
+        integer(int64) :: document
+        logical::needs_source_unit
 
         path=QFileDialog_getOpenFileName('Import IGES',filter='IGES geometry (*.igs *.iges)',parent=s%window)
         if(len(path)==0)return
-        call import_document_geometry(s,path,kind,variant,count,skipped,error,needs_source_unit=needs_source_unit)
+        call import_document_geometry(s,path,kind,variant,count,skipped,error,needs_source_unit=needs_source_unit,diagnostic=issue)
         if(needs_source_unit)then
-            choice=QInputDialog_getItem('IGES source units','Choose how to interpret the coordinates in this file.',choices, &
-                current=s%document%model_unit,editable=.false.,ok=accepted,parent=s%window)
-            if(.not.accepted)return
-            source=findloc(choices,choice,dim=1)-1
-            if(source<0)return
-            call import_document_geometry(s,path,kind,variant,count,skipped,error,source_unit=source)
+            source=s%document%model_unit
+            document=s%document%document_revision
+            if(.not.choose_iges_unit(s%window,source))return
+            if(document/=s%document%document_revision)return
+            call import_document_geometry(s,path,kind,variant,count,skipped,error,source_unit=source,diagnostic=issue)
         end if
-        if(len(error)>0)then
-            call record_studio_diagnostic(s,error)
-            call refresh_studio_diagnostics(s)
-            call s%status%showMessage('Could not import IGES',6500,warning=.true.,detail=error)
-        end if
+        call show_studio_diagnostic(s,issue,6500,'import_iges')
+        call refresh_studio_diagnostics(s)
     end procedure run_geometry_import
 
     module procedure import_document_geometry
@@ -2231,7 +2421,7 @@ contains
             call reset_document(s,.false.)
             call mark_project_saved(s)
         end if
-        call import_document_iges(s%document,path,kind,variant,count,skipped,error,source_unit,needs_source_unit)
+        call import_document_iges(s%document,path,kind,variant,count,skipped,error,source_unit,needs_source_unit,diagnostic)
         if(len(error)>0)return
 
         if(s%home_active)call enter_workspace(s,.true.)
@@ -2247,7 +2437,6 @@ contains
 
     module procedure choose_export_path
         character(:),allocatable :: chosen_suffix
-        integer::confirm
         logical::exists
 
         path=QFileDialog_getSaveFileName(title,base//suffix,filter,parent=s%window)
@@ -2260,12 +2449,11 @@ contains
         path=path//suffix
         inquire(file=path,exist=exists)
         if(.not.exists)return
-        confirm=QMessageBox_question('Replace export file?','Replace '//path//'?', &
-            buttons=ior(QMessageBox_Yes,QMessageBox_No),defaultButton=QMessageBox_No,parent=s%window)
-        if(confirm/=QMessageBox_Yes)path=''
+        if(.not.confirm_dialog(s%window,'Replace file','Replace the existing export file?',path,'Replace'))path=''
     end procedure choose_export_path
 
     module procedure run_geometry_export
+        type(debug) :: issue
         character(:),allocatable::path,error,name
         integer,allocatable::variants(:)
         integer::kind,id
@@ -2280,12 +2468,10 @@ contains
             path=choose_export_path(s,'Export IGES','geometry','IGES geometry (*.igs *.iges)','.igs','.iges')
         end if
         if(len(path)==0)return
-        call export_document_geometry(s%document,kind,variants(1),id,path,error)
-        if(len(error)>0)then
-            call s%status%showMessage(error,7000,warning=.true.)
-        else
-            call s%status%showMessage('Exported '//path,6000)
-        end if
+        call export_document_geometry(s%document,kind,variants(1),id,path,error,issue)
+        call show_studio_diagnostic(s,issue,7000,'export_geometry')
+        call refresh_studio_diagnostics(s)
+        if(len(error)==0)call s%status%showMessage('Exported geometry',6000)
     end procedure run_geometry_export
 
     module procedure run_fortran_export
@@ -2311,8 +2497,10 @@ contains
         integer::kind
 
         call selected_geometry(s,kind,variants,name)
-        error='Select a curve, surface, volume or assembly to export.'
-        if(size(variants)==0)return
-        call export_document_geometry(s%document,kind,variants(1),s%selected_multipatch,path,error)
+        if(size(variants)==0)then
+            call missing_export_selection(error,diagnostic)
+            return
+        end if
+        call export_document_geometry(s%document,kind,variants(1),s%selected_multipatch,path,error,diagnostic)
     end procedure export_geometry_selection
 end submodule studio_ui_project

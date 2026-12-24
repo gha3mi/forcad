@@ -1,18 +1,68 @@
 module studio_project_mesh
     use, intrinsic :: iso_fortran_env, only: int64
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
-    use studio_mesh, only: studio_mesh_t
+    use studio_units, only: valid_unit_id
+    use studio_mesh, only: studio_mesh_t,mesh_rule_t,resolve_mesh_rule
     use studio_forcad, only: rk
     use studio_single_patch, only: studio_patch_catalog,studio_patch_is_staged,single_patch_mesh_revision,next_patch_revision
     use studio_project_stream, only: write_text,read_text,remaining_file_units,integer_units,real_units
     implicit none(type, external)
     private
     public :: write_project_meshes,read_project_meshes,rebind_project_meshes
+    public :: mesh_design_roots
     public :: write_session_mesh,read_session_mesh
 
     integer(int64), parameter :: stale_revision=-2_int64, current_part=1_int64
 
 contains
+
+    ! Resolve against a copy, preserving the sampled values of stale meshes.
+    subroutine mesh_design_roots(meshes,catalog,model_unit,roots,error,linked)
+        use, intrinsic :: iso_c_binding,only: c_double
+        type(studio_mesh_t),allocatable,optional,intent(in) :: meshes(:)
+        type(studio_patch_catalog),optional,intent(in) :: catalog
+        integer,intent(in) :: model_unit
+        integer,allocatable,intent(inout) :: roots(:)
+        character(:),allocatable,intent(out) :: error
+        logical,optional,intent(out) :: linked
+        type(mesh_rule_t) :: rule
+        integer :: i,j,counts(3),n
+        integer,allocatable :: handles(:)
+        real(c_double) :: target
+
+        error=''
+        if(present(linked))linked=.false.
+        if(.not.present(meshes))return
+        if(.not.allocated(meshes))return
+        n=0
+        do i=1,size(meshes)
+            if(.not.allocated(meshes(i)%rule))cycle
+            error='Invalid mesh parameter links.'
+            if(.not.allocated(meshes(i)%rule%inputs))return
+            if(size(meshes(i)%rule%inputs)>huge(n)-n)return
+            n=n+size(meshes(i)%rule%inputs)
+        end do
+        error=''
+        if(n==0)return
+        allocate(handles(n))
+        n=0
+        do i=1,size(meshes)
+            associate(mesh=>meshes(i))
+                if(.not.allocated(mesh%rule))cycle
+                if(present(linked))linked=.true.
+                error='A linked mesh needs a design and uniform or target sizing.'
+                if(.not.present(catalog).or.mesh%per_patch_sizing.or.mesh%kind<1.or.mesh%kind>3)return
+                rule=mesh%rule
+                call resolve_mesh_rule(rule,catalog%design,model_unit,mesh%target_size>0,counts(:mesh%kind),target,error)
+                if(len(error)>0)return
+                do j=1,size(rule%inputs)
+                    n=n+1
+                    handles(n)=catalog%design%local_handle(rule%inputs(j)%id)
+                end do
+            end associate
+        end do
+        roots=[roots,handles]
+    end subroutine
 
     subroutine write_project_meshes(unit,meshes,catalog,status)
         integer, intent(in) :: unit
@@ -67,8 +117,21 @@ contains
         connected=allocated(mesh%connected_cells)
         if(connected.neqv.allocated(mesh%connected_points))return
         flags=merge(1,0,[mesh%visible,mesh%per_patch_sizing,mesh%synchronize,connected])
+        if(allocated(mesh%rule))flags(2)=ibset(flags(2),1)
         write(unit,iostat=status)mesh%kind,mesh%variant,mesh%group,mesh%samples,flags,part_count,mesh%target_size
         if(status/=0)return
+        if(allocated(mesh%rule))then
+            write(unit,iostat=status)mesh%rule%text,mesh%rule%target_unit,size(mesh%rule%inputs)
+            if(status/=0)return
+            do i=1,size(mesh%rule%inputs)
+                associate(v=>mesh%rule%inputs(i))
+                    write(unit,iostat=status)v%id,v%original
+                    if(status/=0)return
+                    call write_text(unit,v%name,status)
+                    if(status/=0)return
+                end associate
+            end do
+        end if
         if(names(1)==1)then
             status=1
             if(.not.allocated(mesh%name))return
@@ -161,14 +224,43 @@ contains
         type(studio_mesh_t), intent(out) :: mesh
         integer, intent(out) :: status
         integer, intent(in), optional :: labels(2)
-        integer :: flags(4),part_count,i,width,current,names(2)
+        integer :: flags(4),part_count,i,width,current,names(2),n,fields
         integer(int64) :: nodes,elements
 
         read(unit,iostat=status)mesh%kind,mesh%variant,mesh%group,mesh%samples,flags,part_count,mesh%target_size
         if(status/=0)return
         status=1
+        if(.not.ieee_is_finite(mesh%target_size))return
+        if(mesh%target_size<0)return
+        if(btest(flags(2),1))then
+            flags(2)=ibclr(flags(2),1)
+            if(flags(2)/=0.or.part_count<1)return
+            allocate(mesh%rule)
+            read(unit,iostat=status)mesh%rule%text,mesh%rule%target_unit,n
+            if(status/=0)return
+            status=1
+            if(mesh%kind<1.or.mesh%kind>3)return
+            if(mesh%target_size>0)then
+                if(.not.valid_unit_id(mesh%rule%target_unit))return
+            else if(mesh%rule%target_unit/=-1)then
+                return
+            end if
+            fields=merge(1,mesh%kind,mesh%target_size>0)
+            if(any(len_trim(mesh%rule%text(:fields))==0).or.any(len_trim(mesh%rule%text(fields+1:))/=0))return
+            if(n<1.or.n>sum(len_trim(mesh%rule%text)))return
+            allocate(mesh%rule%inputs(n))
+            do i=1,n
+                associate(v=>mesh%rule%inputs(i))
+                    read(unit,iostat=status)v%id,v%original
+                    if(status/=0)return
+                    call read_text(unit,v%name,status,limit=len(mesh%rule%text))
+                    if(status/=0)return
+                    status=1
+                    if(v%id<1.or.len_trim(v%name)==0.or..not.ieee_is_finite(v%original%value))return
+                end associate
+            end do
+        end if
         if(any(flags<0).or.any(flags>1))return
-        if(.not.ieee_is_finite(mesh%target_size).or.mesh%target_size<0.0_rk)return
         if(present(labels))then
             names=labels
             if(part_count< -1)return

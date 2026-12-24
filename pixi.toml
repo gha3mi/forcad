@@ -72,7 +72,7 @@ activation.env.FPM_LDFLAGS = "-L'$CONDA_PREFIX/lib' -Wl,-rpath,'$CONDA_PREFIX/li
 
 # LFortran - Linux
 [feature.lfortran.target.linux-64]
-dependencies.lfortran = "0.70.*"
+dependencies.lfortran = "*"
 dependencies.llvm-openmp = "*"
 dependencies.gxx = ">=16.2,<17"
 dependencies.qt6-main = ">=6.9,<7"
@@ -108,7 +108,7 @@ activation.env.FPM_LDFLAGS = "-lc++ -L'$CONDA_PREFIX/lib'"
 
 # LFortran - macOS
 [feature.lfortran.target.osx]
-dependencies.lfortran = "0.70.*"
+dependencies.lfortran = "*"
 dependencies.llvm-openmp = "*"
 dependencies.cxx-compiler = "*"
 dependencies.qt6-main = ">=6.9,<7"
@@ -118,6 +118,10 @@ activation.env.FPM_CC = "clang"
 activation.env.FPM_CXX = "clang++"
 activation.env.FPM_CXXFLAGS = "-std=c++17 -fPIC $(pkg-config --cflags Qt6OpenGLWidgets Qt6Svg Qt6Network)"
 activation.env.FPM_LDFLAGS = "-lc++ -L'$CONDA_PREFIX/lib' -Wl,-rpath,'$CONDA_PREFIX/lib'"
+
+# The offscreen Qt plugin needs the Windows font directory for text metrics.
+[target.win-64.activation.env]
+QT_QPA_FONTDIR = "%SystemRoot%/Fonts"
 
 # Intel - Windows
 [feature.intel.target.win-64]
@@ -153,7 +157,7 @@ activation.env.PATH = "%CONDA_PREFIX%/build/qtf;%PATH%"
 
 # LFortran - Windows
 [feature.lfortran.target.win-64]
-dependencies.lfortran = "0.70.*"
+dependencies.lfortran = "*"
 dependencies.llvm-openmp = "*"
 dependencies.clangxx = "23.*"
 dependencies.vs_win-64 = "*"

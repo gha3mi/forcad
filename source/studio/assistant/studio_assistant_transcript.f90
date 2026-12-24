@@ -8,6 +8,7 @@ module studio_assistant_transcript
         QScrollArea, QScrollBar, QSizePolicy_Expanding, QSizePolicy_Ignored, QSizePolicy_Preferred, QTextEdit, QTimer, QVBoxLayout, QWidget, &
         QWheelEvent, Qt_PlainText, Qt_ScrollBarAlwaysOff, QtfEventFilter
     use studio_icons, only: line_icon, icon_copy
+    use studio_assistant_panel, only: set_details_disclosure
     use studio_presentation_text, only: without_nul, studio_product_name
     use studio_theme, only: studio_divider, studio_secondary_text, studio_panel_fill, &
         studio_active_edge
@@ -849,7 +850,7 @@ contains
         if(expandable)then
             entry%disclosure=QPushButton('')
             call entry%disclosure%setObjectName('assistantActivityDisclosure')
-            call update_disclosure(entry)
+            call set_details_disclosure(entry%disclosure,.not.entry%collapsed,'activity')
             call entry%disclosure%setFixedHeight(21)
             call entry%disclosure%setStyleSheet(action_style)
             call entry%disclosure%clicked%connect(toggle_detail,entry)
@@ -933,17 +934,6 @@ contains
         entry%needs_measure=.true.
     end subroutine resize_card
 
-    subroutine update_disclosure(entry)
-        type(timeline_entry), intent(inout) :: entry
-        if(entry%collapsed)then
-            call entry%disclosure%setText('Details')
-            call entry%disclosure%setAccessibleName('Show activity details')
-        else
-            call entry%disclosure%setText('Hide')
-            call entry%disclosure%setAccessibleName('Hide activity details')
-        end if
-    end subroutine update_disclosure
-
     subroutine toggle_detail(data)
         class(*), intent(inout), optional :: data
 
@@ -951,7 +941,7 @@ contains
         type is(timeline_entry)
             entry%collapsed=.not.entry%collapsed
             call entry%editor%setVisible(.not.entry%collapsed)
-            call update_disclosure(entry)
+            call set_details_disclosure(entry%disclosure,.not.entry%collapsed,'activity')
             if(.not.entry%collapsed)call render_entry(entry,refresh=.true.)
             entry%needs_measure=.true.
             call entry%measurement_timer%start(0)

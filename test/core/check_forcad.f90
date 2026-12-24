@@ -570,6 +570,586 @@ contains
             error stop "Invalid test rank"
         end select
     end subroutine evaluate
+
+    subroutine check_transforms(ut,ti)
+        use, intrinsic :: ieee_arithmetic, only: ieee_value,ieee_quiet_nan,ieee_overflow,ieee_set_flag
+        use forcad, only: nurbs_multipatch_volume, parametric_model
+        type(unit_tests), intent(inout) :: ut
+        integer, intent(inout) :: ti
+        type(nurbs_curve) :: edge
+        type(nurbs_surface) :: face
+        type(nurbs_volume) :: solid,member
+        type(nurbs_multipatch_volume) :: connected
+        type(parametric_model) :: design
+        real(rk),parameter :: eye(3,3)=reshape([1,0,0,0,1,0,0,0,1],[3,3]),z(3)=[0,0,5]
+        real(rk),allocatable :: before(:,:),samples(:,:),after(:,:),nodes(:,:),original(:,:)
+        integer,allocatable :: cells(:,:),connectivity(:,:)
+        character(:),allocatable :: message
+        real(rk) :: matrix(3,3),nan
+        integer :: i,id
+        logical :: ok
+
+        nan=ieee_value(0.0_rk,ieee_quiet_nan)
+        call edge%set(Xc=reshape([0.0_rk,1.0_rk,2.0_rk,3.0_rk],[2,2]))
+        call edge%create(res=4)
+        before=edge%get_Xc()
+        samples=edge%get_Xg()
+        call edge%translate_Xc([1.0_rk])
+        ok=edge%err%get_code()==1014.and.edge%err%get_location()=='translate_xc'
+        call edge%err%reset()
+        call edge%rotate_Xg(0.0_rk,nan,0.0_rk)
+        ok=ok.and.edge%err%get_code()==1019.and.edge%err%get_location()=='rotate_xg'
+        call edge%err%reset()
+        call ut%test(ti)%check(name='Short moves and nonfinite rotations preserve controls and samples',group='forcad', &
+            res=ok.and.all(before==edge%get_Xc()).and.all(samples==edge%get_Xg()),expected=.true.)
+        ti=ti+1
+        call edge%transform(eye,[1.0_rk,0.0_rk,0.0_rk],spatial=.true.)
+        ok=edge%err%ok.and.size(edge%get_Xc(),2)==2
+        call edge%transform(eye,z,spatial=.true.)
+        after=edge%get_Xg()
+        call ut%test(ti)%check(name='Planar moves keep XY until a spatial move needs Z',group='forcad', &
+            res=ok.and.size(after,2)==3.and.all(after(:,3)==5).and.all(after(:,1)==samples(:,1)+1),expected=.true.)
+        ti=ti+1
+        call face%set_tetragon([1.0_rk,1.0_rk],[2,2])
+        call solid%set_hexahedron([1.0_rk,1.0_rk,1.0_rk],[2,2,2])
+        call edge%transform(eye,center=z(:2))
+        call face%transform(eye,center=z(:2),spatial=.true.)
+        call solid%transform(eye,center=z(:2))
+        call ut%test(ti)%check(name='All ranks share the pivot dimension diagnostic',group='forcad', &
+            res=edge%err%get_code()==1015.and.face%err%get_code()==1015.and.solid%err%get_code()==1015,expected=.true.)
+        ti=ti+1
+        call solid%err%reset()
+        matrix=eye
+        matrix(1,1)=nan
+        call solid%transform(matrix)
+        ok=solid%err%get_code()==1016
+        call solid%err%reset()
+        call solid%transform(eye,translation=[nan,0.0_rk,0.0_rk])
+        ok=ok.and.solid%err%get_code()==1017
+        call solid%err%reset()
+        call solid%transform(eye,center=[0.0_rk,nan,0.0_rk])
+        call ut%test(ti)%check(name='Matrix, displacement and pivot have distinct finite value diagnostics',group='forcad', &
+            res=ok.and.solid%err%get_code()==1018,expected=.true.)
+        ti=ti+1
+        call solid%err%reset()
+        do i=1,2
+            call connected%add_patch(solid,id)
+            call solid%translate_Xc([1.0_rk,0.0_rk,0.0_rk])
+        end do
+        call connected%connect(1,'u_max',2,'u_min',0)
+        call connected%create(res=[4,3,2])
+        call connected%get_conforming_mesh(original,connectivity,message)
+        if (len(message)>0) error stop message
+        member=connected%get_patch(1)
+        before=member%get_Xc()
+        samples=member%get_Xg()
+        matrix=eye
+        matrix(1,1)=huge(1.0_rk)*0.75_rk
+        call connected%transform(matrix)
+        call ieee_set_flag(ieee_overflow,.false.)
+        ok=connected%err%get_code()==1021.and.connected%err%get_category()=='geometry'
+        call connected%err%reset()
+        member=connected%get_patch(1)
+        call connected%get_conforming_mesh(nodes,cells,message)
+        ok=ok.and.len(message)==0
+        if(ok)ok=all(shape(cells)==shape(connectivity)).and.all(shape(nodes)==shape(original))
+        if(ok)ok=all(cells==connectivity).and.all(nodes==original)
+        call ut%test(ti)%check(name='Overflow in the second member preserves both patches and their conforming mesh',group='forcad', &
+            res=ok.and.connected%is_valid().and.all(before==member%get_Xc()).and.all(samples==member%get_Xg()),expected=.true.)
+        ti=ti+1
+        matrix=eye
+        matrix(2,2)=0
+        call connected%transform(matrix,invertible=.true.)
+        ok=connected%err%get_code()==1024
+        call connected%err%reset()
+        matrix(2,2)=-1
+        call connected%transform(matrix,z,center=[0.0_rk,1.0_rk,0.0_rk],invertible=.true.)
+        member=connected%get_patch(1)
+        after=member%get_Xg()
+        call ut%test(ti)%check(name='A reflection with a pivot and translation succeeds after rejecting a collapsed direction', &
+            group='forcad',res=ok.and.connected%is_valid().and.all(after(:,2)==2-samples(:,2)).and. &
+            all(after(:,3)==samples(:,3)+5),expected=.true.)
+        ti=ti+1
+        call connected%get_conforming_mesh(nodes,cells,message)
+        ok=len(message)==0
+        if(ok)ok=all(shape(cells)==shape(connectivity)).and.all(shape(nodes)==shape(original))
+        if(ok)then
+            original(:,2)=2-original(:,2)
+            original(:,3)=original(:,3)+5
+            ok=all(cells==connectivity).and.all(nodes==original)
+        end if
+        call ut%test(ti)%check(name='Transformed hexes retain the same shared node IDs and exact mapped points', &
+            group='forcad',res=ok,expected=.true.)
+        ti=ti+1
+        matrix(2,2)=0
+        call solid%transform(matrix)
+        after=solid%get_Xc()
+        call ut%test(ti)%check(name='The general affine API still supports projection',group='forcad', &
+            res=solid%err%ok.and.all(after(:,2)==0),expected=.true.)
+        ti=ti+1
+        call design%box('Block',2,3,4)
+        call design%rotate('Spin','Block',[0,0,0],'45 deg')
+        ok=design%err%get_code()==1025
+        call design%err%reset()
+        call design%affine('Map','Block',matrix)
+        ok=ok.and.design%err%get_code()==1024
+        call design%err%reset()
+        call design%scale('Map','Block',[1,2,1])
+        call ut%test(ti)%check(name='Parametric transforms preserve the original axis and rank failures and permit retry', &
+            group='forcad',res=ok.and.design%err%ok,expected=.true.)
+        ti=ti+1
+    end subroutine check_transforms
+
+    subroutine check_constructor_shapes(ut,ti)
+        use forcad_utils, only: infer_knot_shape, compute_knot_vector
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(nurbs_curve) :: edge
+        type(nurbs_surface) :: face
+        type(nurbs_volume) :: solid
+        type(debug) :: issue
+        real(rk),parameter :: k(4)=[0,0,1,1],open(4)=[0,1,2,3],nodes(2)=[0,1]
+        real(rk) :: xyz(8,3),weights(8),sample(3)
+        integer :: i,p(3),nc(3)
+        logical :: ok
+
+        do i=0,7
+            xyz(i+1,:)=real([ibits(i,0,1),ibits(i,1,1),ibits(i,2,1)],rk)
+            weights(i+1)=1.0_rk+real(i,rk)/8
+        end do
+        call edge%set(k,xyz(:2,:),weights(:2))
+        call face%set(k,k,xyz(:4,:),weights(:4))
+        call solid%set(k,k,k,xyz,weights)
+        call ut%test(ti)%check(name='Knot lengths and control rows infer rational patches in all ranks',group='forcad', &
+            res=edge%get_degree()==1.and.all(face%get_nc()==2).and.all(solid%get_degree()==1).and. &
+            edge%is_valid().and.face%is_valid().and.solid%is_valid(),expected=.true.)
+        ti=ti+1
+        sample=solid%cmp_Xg([mid,mid,mid])
+        call solid%set(k,k,k,xyz,weights,degree=[1,1,1,0],wrap_parameters=[.false.,.false.,.false.,.true.])
+        call ut%test(ti)%check(name='Explicit axes and inferred axes evaluate identically with padded input arrays',group='forcad', &
+            res=solid%err%ok.and.all(solid%cmp_Xg([mid,mid,mid])==sample),expected=.true.)
+        ti=ti+1
+        call face%set(open,open,xyz(:6,:))
+        call infer_knot_shape(open,open,nodes,6,p,nc,ok,issue)
+        call ut%test(ti)%check(name='Ambiguity is distinct from impossible dimensions',group='forcad', &
+            res=face%err%get_code()==1138.and..not.ok.and.issue%get_code()==1138.and.issue%get_category()=='parameterization'.and. &
+            issue%get_location()=='set'.and.issue%has_error().and.len_trim(issue%get_suggestion())>0,expected=.true.)
+        ti=ti+1
+        call face%err%reset()
+        ok=all(face%get_nc()==2).and.all(face%get_Xc()==xyz(:4,:))
+        call face%set(open,open,xyz(:6,:),degree=[0,1])
+        call ut%test(ti)%check(name='Ambiguous input leaves the old patch available for a retry with degrees',group='forcad', &
+            res=ok.and.face%err%ok.and.all(face%get_nc()==[3,2]),expected=.true.)
+        ti=ti+1
+        call solid%set(open,k,k,xyz)
+        call ut%test(ti)%check(name='A unique fallback infers a non-clamped direction',group='forcad', &
+            res=solid%err%ok.and.all(solid%get_degree()==1),expected=.true.)
+        ti=ti+1
+        call face%set(k,k,xyz(:3,:))
+        call solid%set(k,k,k,xyz(:7,:),degree=[1,1,1])
+        call ut%test(ti)%check(name='Infeasible inference and explicit control count mismatch have different remedies',group='forcad', &
+            res=face%err%get_code()==1139.and.solid%err%get_code()==1012,expected=.true.)
+        ti=ti+1
+        call face%err%reset()
+        call solid%err%reset()
+        call face%set([0.0_rk,1.0_rk,mid,1.0_rk],k,xyz(:4,:))
+        call solid%set(k,k,k,xyz,wrap_parameters=[.true.])
+        call ut%test(ti)%check(name='Inference keeps the decreasing knot cause and checks wrapping before slicing',group='forcad', &
+            res=face%err%get_code()==1104.and.solid%err%get_code()==1141,expected=.true.)
+        ti=ti+1
+        call face%err%reset()
+        call solid%err%reset()
+        call face%set(k,k,xyz(:4,:),degree=[1])
+        call solid%set(nc=[2,2],Xc=xyz)
+        call ut%test(ti)%check(name='Short degree and count arrays are rejected before indexing',group='forcad', &
+            res=face%err%get_code()==1140.and.solid%err%get_code()==1009,expected=.true.)
+        ti=ti+1
+        call face%err%reset()
+        call solid%err%reset()
+        call edge%set(degree=-huge(1),nc=2,Xc=xyz(:2,:))
+        call face%set(nc=[65537,65537],Xc=xyz)
+        call solid%set(degree=[1,1,1],nc=[65536,65536,2],Xc=xyz)
+        call ut%test(ti)%check(name='Invalid degrees and overflowing tensor products fail before generation',group='forcad', &
+            res=edge%err%get_code()==1101.and.face%err%get_code()==1011.and.solid%err%get_code()==1011,expected=.true.)
+        ti=ti+1
+        call edge%err%reset()
+        call face%err%reset()
+        call solid%err%reset()
+        call edge%set(nodes,huge(1),[-1,-1])
+        call face%set(nodes,nodes,[1,1],[-1],[-1,-1])
+        call solid%set(nodes,nodes,nodes,[1,1,1],[-1,-1],[-1,-1],[-huge(1),-1])
+        call ut%test(ti)%check(name='Breakpoint lengths, repetition overflow and invalid continuity fail safely',group='forcad', &
+            res=edge%err%get_code()==1142.and.face%err%get_code()==1143.and.solid%err%get_code()==1144.and. &
+            size(compute_knot_vector(nodes,huge(1),[-1,-1]))==0,expected=.true.)
+        ti=ti+1
+        call edge%err%reset()
+        call face%err%reset()
+        call solid%err%reset()
+        call edge%set(nodes,100000000,[-1,-1],xyz(:2,:))
+        call face%set(nodes,nodes,[65535,65535],[-1,-1],[-1,-1])
+        call solid%set(nodes,nodes,[0.0_rk,0.0_rk,1.0_rk],[1,1,1],[-1,-1],[-1,-1],[-1,1,-1])
+        call ut%test(ti)%check(name='Check row counts, products and omitted nodes before expanding any breakpoints',group='forcad', &
+            res=edge%err%get_code()==1012.and.face%err%get_code()==1011.and.solid%err%get_code()==1145,expected=.true.)
+        ti=ti+1
+        call edge%err%reset()
+        call face%err%reset()
+        call solid%err%reset()
+        call edge%set([0.0_rk,mid,1.0_rk],2,[0,-1,1])
+        call ut%test(ti)%check(name='Interior repetitions can collapse the active interval',group='forcad', &
+            res=edge%err%get_code()==1106,expected=.true.)
+        ti=ti+1
+        call edge%err%reset()
+        call edge%set(nodes,1,[-1,-1],xyz(:2,:),weights(:2))
+        call face%set(nc=[2,2],Xc=xyz(:4,:),Wc=weights(:4))
+        call solid%set(degree=[1,1,1],nc=[2,2,2],Xc=xyz,Wc=weights)
+        call ut%test(ti)%check(name='All generated spaces recover after rejection and retain rational weights',group='forcad', &
+            res=edge%err%ok.and.face%err%ok.and.solid%err%ok.and.all(edge%get_Wc()==weights(:2)).and. &
+            all(face%get_Wc()==weights(:4)).and.all(solid%cmp_Xg([mid,mid,mid])==sample),expected=.true.)
+        ti=ti+1
+    end subroutine check_constructor_shapes
+
+    subroutine check_degree_edits(ut,ti)
+        type(unit_tests), intent(inout) :: ut
+        integer, intent(inout) :: ti
+        type(nurbs_curve) :: edge
+        type(nurbs_surface) :: face
+        type(nurbs_volume) :: solid
+        type(debug) :: issue
+        real(rk), allocatable :: map(:,:),point(:)
+        real(rk) :: xyz(8,3),weights(8),bound,nearby
+        real(rk), parameter :: xi(3)=[0.17_rk,0.42_rk,0.89_rk], tol=1.0e-11_rk
+        integer :: i,accepted
+        logical :: ok
+
+        do i=0,7
+            xyz(i+1,:)=real([ibits(i,0,1),ibits(i,1,1),ibits(i,2,1)],rk)
+            weights(i+1)=1.0_rk+real(i,rk)/8
+        end do
+        call edge%set(Xc=xyz(:2,:))
+        call face%set(nc=[2,2],Xc=xyz(:4,:),Wc=weights(:4))
+        call solid%set(nc=[2,2,2],Xc=xyz,Wc=weights)
+        call edge%elevate_degree(-1)
+        call face%elevate_degree(1,-1)
+        call solid%elevate_degree(2,-1)
+        call ut%test(ti)%check(name='All ranks report the same negative degree increment', &
+            res=edge%err%get_code()==1126.and.face%err%get_code()==1126.and.solid%err%get_code()==1126, &
+            expected=.true.,group='forcad')
+        ti=ti+1
+        call edge%err%reset()
+        call face%err%reset()
+        call solid%err%reset()
+        call face%refine(3,2)
+        call solid%reduce_degree(0,1,tol,diagnostic=issue)
+        call ut%test(ti)%check(name='Invalid axes fail before knot access', &
+            res=face%err%get_code()==1121.and.issue%get_code()==1121.and.issue%get_location()=='reduce_degree', &
+            expected=.true.,group='forcad')
+        ti=ti+1
+        call face%err%reset()
+        call solid%err%reset()
+        call edge%elevate_degree(huge(1))
+        call face%refine(1,huge(1))
+        call solid%refine(3,shiftr(huge(1),1)+1)
+        call ut%test(ti)%check(name='Refinement checks knot and tensor sizes before allocation', &
+            res=edge%err%get_code()==1123.and.face%err%get_code()==1123.and.solid%err%get_code()==1123, &
+            expected=.true.,group='forcad')
+        ti=ti+1
+        call edge%err%reset()
+        call face%err%reset()
+        call solid%err%reset()
+        point=solid%cmp_Xg(xi)
+        call solid%refine(3,3,1,Bs=map)
+        ok=solid%err%ok.and.all(solid%get_nc()==[2,2,5]).and.all(solid%get_degree()==[1,1,2])
+        if (ok) ok=maxval(abs(solid%cmp_Xg(xi)-point))<tol.and.maxval(abs(solid%get_Xc()-matmul(map,xyz)))<tol
+        call ut%test(ti)%check(name='Rational volume refinement composes elevation and span maps', &
+            res=ok,expected=.true.,group='forcad')
+        ti=ti+1
+        point=face%cmp_Xg(xi(:2))
+        call face%refine(2,2)
+        call face%refine(2,1,1)
+        call ut%test(ti)%check(name='Subdivide and then elevate a rational surface without changing its shape', &
+            res=face%err%ok.and.face%get_nc(2)==5.and.maxval(abs(face%cmp_Xg(xi(:2))-point))<tol,expected=.true.,group='forcad')
+        ti=ti+1
+        call edge%elevate_degree(1)
+        call edge%reduce_degree(2,tol,accepted,bound,issue)
+        call ut%test(ti)%check(name='Reduction reports the accepted prefix and a separate tolerance warning', &
+            res=edge%err%ok.and.accepted==1.and.bound<=tol.and.issue%has_warning().and.issue%get_code()==1136.and. &
+            edge%get_degree()==1,expected=.true.,group='forcad')
+        ti=ti+1
+        call edge%reduce_degree(1,0.0_rk,accepted,bound,issue)
+        ok=accepted==0.and.bound==0.0_rk.and.edge%err%ok.and.issue%get_code()==1136
+        call edge%reduce_degree(0,tol,accepted,bound,issue)
+        call ut%test(ti)%check(name='Rejected reduction keeps the control net and clears the notice on retry', &
+            res=ok.and.issue%ok.and.maxval(abs(edge%get_Xc()-xyz(:2,:)))<tol,expected=.true.,group='forcad')
+        ti=ti+1
+        call edge%reduce_degree(2,tol,diagnostic=issue)
+        ok=issue%get_code()==1132.and.issue%has_error()
+        call face%reduce_degree(1,1,-1.0_rk,diagnostic=issue)
+        call ut%test(ti)%check(name='Excessive decrements and negative budgets have distinct causes', &
+            res=ok.and.issue%get_code()==1133.and.issue%has_error(),expected=.true.,group='forcad')
+        ti=ti+1
+        call edge%err%reset()
+        nearby=nearest(mid,1.0_rk)
+        call edge%set(knot=[0.0_rk,0.0_rk,mid,nearby,1.0_rk,1.0_rk],Xc=xyz(:4,:),degree=1)
+        call edge%refine(2,1)
+        ok=edge%err%get_code()==1125
+        call edge%err%reset()
+        call ut%test(ti)%check(name='An unrepresentable midpoint leaves the initial degree and knots intact', &
+            res=ok.and.edge%get_degree()==1.and.edge%get_nc()==4,expected=.true.,group='forcad')
+        ti=ti+1
+    end subroutine check_degree_edits
+
+    subroutine check_knot_edits(ut,ti)
+        use forcad_utils, only: valid_knot_vector,check_knot_vector
+        use, intrinsic :: ieee_arithmetic, only: ieee_value, ieee_quiet_nan
+        use forcad, only: extrude
+        type(unit_tests), intent(inout) :: ut
+        integer, intent(inout) :: ti
+        type(nurbs_curve) :: edge,part
+        type(nurbs_surface) :: face,first,last
+        type(nurbs_volume) :: solid,a,b
+        real(rk) :: xyz(2,3),values(6)
+        type(debug) :: issue
+        real(rk), allocatable :: controls(:,:),weights(:)
+        logical :: changed,ok
+
+        xyz=0.0_rk
+        xyz(2,1)=1.0_rk
+        values=knots
+        values(3)=0.75_rk
+        call check_knot_vector(values,4,1,ok,issue)
+        call ut%test(ti)%check(name='The Boolean and diagnostic checks reject the same decreasing vector', &
+            res=.not.ok.and..not.valid_knot_vector(values,4,1).and.issue%get_code()==1104.and. &
+            issue%get_location()=='set',expected=.true.,group='forcad')
+        ti=ti+1
+        call issue%reset()
+        values=[-1.0_rk,0.0_rk,0.0_rk,1.0_rk,2.0_rk,3.0_rk]
+        call check_knot_vector(values(:4),2,1,ok,issue)
+        call ut%test(ti)%check(name='A nonclamped vector needs a nonempty active interval', &
+            res=.not.ok.and.issue%get_code()==1106,expected=.true.,group='forcad')
+        ti=ti+1
+        call edge%set(knot=[0.0_rk,0.0_rk,0.0_rk,1.0_rk],Xc=xyz,degree=1)
+        call ut%test(ti)%check(name='The constructor reports excessive knot multiplicity', &
+            res=edge%err%get_code()==1105.and.edge%err%get_category()=='parameterization',expected=.true.,group='forcad')
+        ti=ti+1
+        call edge%err%reset()
+        call edge%set(Xc=xyz,Wc=[1.0_rk,2.0_rk])
+        face=extrude(edge,[0.0_rk,1.0_rk,0.0_rk])
+        solid=extrude(face,[0.0_rk,0.0_rk,1.0_rk])
+        call edge%insert_knots([mid],[huge(1)])
+        call ut%test(ti)%check(name='Insertion rejects a count that would overflow the final multiplicity', &
+            res=edge%err%get_code()==1118.and.edge%err%get_location()=='insert_knots',expected=.true.,group='forcad')
+        ti=ti+1
+        call edge%err%reset()
+        call edge%insert_knots([mid],[2])
+        call face%insert_knots(2,[mid],[2])
+        call solid%insert_knots(3,[mid],[2])
+        call solid%create(res1=3,res2=3,res3=3)
+        controls=solid%get_Xc()
+        weights=solid%get_Wc()
+        call solid%modify_knots(3,knots,changed)
+        part=edge%reparameterize(1.0_rk,nearest(1.0_rk,1.0_rk))
+        call ut%test(ti)%check(name='A collapsed mapped knot span has a distinct range diagnostic', &
+            res=part%err%get_code()==1116.and.part%err%get_location()=='reparameterize'.and. &
+            all(edge%get_knot()==knots),expected=.true.,group='forcad')
+        ti=ti+1
+        call ut%test(ti)%check(name='Unchanged knots preserve the sampled volume', &
+            res=solid%err%ok.and..not.changed.and.size(solid%get_Xg(),1)==27,expected=.true.,group='forcad')
+        ti=ti+1
+        values=knots
+        values(3)=0.25_rk
+        call edge%modify_knots(values)
+        call face%modify_knots(2,values)
+        call solid%modify_knots(3,values,changed)
+        ok=edge%err%get_code()==1110.and.face%err%get_code()==1110.and.solid%err%get_code()==1110
+        call edge%err%reset()
+        call face%err%reset()
+        call solid%err%reset()
+        call ut%test(ti)%check(name='Splitting a repeated group leaves all three ranks unchanged', &
+            res=ok.and..not.changed.and.all(edge%get_knot()==knots).and.all(face%get_knot(2)==knots).and. &
+            all(solid%get_knot(3)==knots).and.size(solid%get_Xg(),1)==27,expected=.true.,group='forcad')
+        ti=ti+1
+        values(4)=0.25_rk
+        call edge%modify_knots(values)
+        call face%modify_knots(2,values)
+        call solid%modify_knots(3,values,changed)
+        call ut%test(ti)%check(name='Retry moves the entire group and preserves rational controls', &
+            res=changed.and.all(edge%get_knot()==values).and.all(face%get_knot(2)==values).and.all(solid%get_knot(3)==values).and. &
+            all(solid%get_Xc()==controls).and.all(solid%get_Wc()==weights).and.size(solid%get_Xg())==0, &
+            expected=.true.,group='forcad')
+        ti=ti+1
+        a=solid%reverse(3)
+        values(3:4)=0.75_rk
+        call ut%test(ti)%check(name='Reversal maps the moved knot group in the selected direction', &
+            res=a%err%ok.and.all(a%get_knot(3)==values),expected=.true.,group='forcad')
+        ti=ti+1
+        values(1)=-1.0_rk
+        call edge%modify_knots(values)
+        values(1)=ieee_value(0.0_rk,ieee_quiet_nan)
+        call face%modify_knots(2,values)
+        call solid%modify_knots(4,values)
+        call ut%test(ti)%check(name='Knot edits distinguish a moved endpoint, a nonfinite knot and an invalid direction', &
+            res=edge%err%get_code()==1109.and.face%err%get_code()==1103.and.solid%err%get_code()==1121, &
+            expected=.true.,group='forcad')
+        ti=ti+1
+        call edge%err%reset()
+        call face%err%reset()
+        call solid%err%reset()
+        call face%split(1,0.0_rk,first,last)
+        call solid%split(3,1.0_rk,a,b)
+        call ut%test(ti)%check(name='Endpoint splits return the same cause on both outputs', &
+            res=first%err%get_code()==1113.and.last%err%get_code()==1113.and.a%err%get_code()==1113.and. &
+            b%err%get_code()==1113.and.b%err%get_location()=='split',expected=.true.,group='forcad')
+        ti=ti+1
+        part=edge%restrict(-mid,mid)
+        first=face%reparameterize(1,1.0_rk,0.0_rk)
+        b=solid%restrict(3,values(1),mid)
+        call ut%test(ti)%check(name='Invalid intervals retain the public operation and an actionable cause', &
+            res=part%err%get_code()==1115.and.first%err%get_code()==1114.and.first%err%get_location()=='reparameterize'.and. &
+            b%err%get_code()==1114.and.b%err%get_category()=='parameterization'.and.len_trim(b%err%get_suggestion())>0, &
+            expected=.true.,group='forcad')
+        ti=ti+1
+    end subroutine check_knot_edits
+
+    subroutine check_control_edits(ut,ti)
+        use, intrinsic :: ieee_arithmetic, only: ieee_value, ieee_quiet_nan, ieee_positive_inf
+        use forcad, only: extrude
+        type(unit_tests), intent(inout) :: ut
+        integer, intent(inout) :: ti
+        type(nurbs_curve) :: edge
+        type(nurbs_surface) :: face
+        type(nurbs_volume) :: solid
+        real(rk) :: xyz(2,3),weights(8),nan,inf
+        real(rk), allocatable :: samples(:,:),bad(:,:)
+        logical :: ok,changed
+
+        xyz=0.0_rk
+        xyz(2,1)=1.0_rk
+        nan=ieee_value(0.0_rk,ieee_quiet_nan)
+        inf=ieee_value(0.0_rk,ieee_positive_inf)
+        call edge%set(Xc=xyz)
+        face=extrude(edge,[0.0_rk,1.0_rk,0.0_rk])
+        solid=extrude(face,[0.0_rk,0.0_rk,1.0_rk])
+        call edge%create(res=3)
+        call face%create(res1=3,res2=3)
+        call solid%create(res1=3,res2=3,res3=3)
+        samples=solid%get_Xg()
+        weights=1.0_rk
+        call edge%modify_Wc(1.0_rk,1)
+        call face%modify_Wc(weights(:4))
+        call solid%modify_Xc(solid%get_Xc())
+        call solid%modify_Xc(solid%get_Xc(2,1),2,1)
+        call solid%modify_Wc(weights,changed=changed)
+        call ut%test(ti)%check(name='Identical edits retain implicit weights and physical samples', &
+            res=.not.changed.and.size(edge%get_Wc())==0.and.size(edge%get_Xg(),1)==3.and.size(face%get_Xg(),1)==9.and. &
+            size(solid%get_Xg(),1)==27,expected=.true.,group='forcad')
+        ti=ti+1
+
+        call edge%modify_Wc(nan,0)
+        call face%modify_Wc(1.0_rk,5)
+        call solid%modify_Wc(1.0_rk,-1)
+        call check_issue('Invalid indices take precedence over values',1001,'modify_wc')
+        call edge%modify_Wc(weights(:0))
+        call face%modify_Wc(weights)
+        call solid%modify_Wc(weights(:7))
+        call check_issue('A mismatched vector has a distinct weight count diagnostic',1002,'modify_wc')
+        call edge%modify_Xc(1.0_rk,0,1)
+        call face%modify_Xc(1.0_rk,5,1)
+        call solid%modify_Xc(1.0_rk,9,1)
+        call check_issue('A missing control point has its own diagnostic',1004,'modify_xc')
+        call edge%modify_Xc(1.0_rk,1,0)
+        call face%modify_Xc(1.0_rk,1,4)
+        call solid%modify_Xc(1.0_rk,1,4)
+        call check_issue('A missing coordinate direction has its own diagnostic',1005,'modify_xc')
+        call edge%modify_Xc(xyz(:1,:))
+        call face%modify_Xc(xyz)
+        call solid%modify_Xc(xyz)
+        call check_issue('Coordinate replacements must match the control net',1008,'modify_xc')
+        weights(8)=nan
+        call edge%modify_Wc(inf,1)
+        call face%modify_Wc(-1.0_rk,1)
+        call solid%modify_Wc(weights)
+        call check_issue('Scalar and bulk edits reject invalid weights across ranks',1003,'modify_wc')
+        call edge%modify_Xc(nan,1,1)
+        call face%modify_Xc(inf,1,1)
+        bad=solid%get_Xc()
+        bad(8,3)=nan
+        call solid%modify_Xc(bad)
+        call check_issue('Scalar and bulk edits reject invalid coordinates across ranks',1007,'modify_xc')
+        ok=size(solid%get_Xg(),1)==27.and.size(edge%get_Xg(),1)==3.and.size(face%get_Xg(),1)==9
+        if(ok)ok=all(solid%get_Xg()==samples).and.size(edge%get_Wc())==0
+        call ut%test(ti)%check(name='Rejected edits retain the sampled geometry through reset', &
+            res=ok,expected=.true.,group='forcad')
+        ti=ti+1
+
+        weights=2.0_rk
+        call solid%modify_Wc(weights,changed=changed)
+        ok=changed.and.solid%err%ok.and..not.solid%is_rational().and.size(solid%get_Xg())==0
+        call solid%create()
+        call solid%modify_Wc(weights)
+        call solid%modify_Wc(2.0_rk,8)
+        ok=ok.and.size(solid%get_Xg(),1)==27.and.all(solid%get_Wc()==weights)
+        call solid%modify_Wc(nearest(2.0_rk,1.0_rk),8)
+        ok=ok.and.solid%is_rational().and.size(solid%get_Xg())==0
+        call solid%modify_Wc(2.0_rk,8)
+        ok=ok.and..not.solid%is_rational()
+        weights(1)=nearest(2.0_rk,1.0_rk)
+        call solid%modify_Wc(weights)
+        ok=ok.and.solid%is_rational()
+        call solid%modify_Wc(2.0_rk,1)
+        call ut%test(ti)%check(name='Exact weight classification survives edits at both ends of a stored vector', &
+            res=ok.and..not.solid%is_rational().and.solid%is_valid(),expected=.true.,group='forcad')
+        ti=ti+1
+        call solid%create()
+        weights=2.0_rk
+        weights(2)=3.0_rk
+        weights(7)=nan
+        call solid%modify_Wc(weights,changed=changed)
+        ok=.not.changed.and.solid%err%get_code()==1003
+        call solid%err%reset()
+        call ut%test(ti)%check(name='Invalid entries inside a changed range leave all weights and samples intact', &
+            res=ok.and.all(solid%get_Wc()==2.0_rk).and.size(solid%get_Xg(),1)==27,expected=.true.,group='forcad')
+        ti=ti+1
+        call edge%set(Xc=xyz(:0,:))
+        call ut%test(ti)%check(name='Empty coordinates are rejected before replacing the curve', &
+            res=edge%err%get_code()==1006.and.edge%err%get_location()=='set',expected=.true.,group='forcad')
+        ti=ti+1
+        call edge%err%reset()
+        xyz(2,1)=inf
+        call edge%set(Xc=xyz)
+        call ut%test(ti)%check(name='A nonfinite coordinate has the same cause during construction and editing', &
+            res=edge%err%get_code()==1007.and.edge%err%get_location()=='set',expected=.true.,group='forcad')
+        ti=ti+1
+        call edge%err%reset()
+        xyz(2,1)=1.0_rk
+        call edge%set(Xc=xyz,Wc=[1.0_rk,0.0_rk])
+        call ut%test(ti)%check(name='Construction and edits report the same weight cause at their own location', &
+            res=edge%err%get_code()==1003.and.edge%err%get_location()=='set',expected=.true.,group='forcad')
+        ti=ti+1
+
+    contains
+        subroutine check_issue(label,code,location)
+            character(*), intent(in) :: label,location
+            integer, intent(in) :: code
+            type(debug) :: issues(3)
+            integer :: i
+
+            issues=[edge%err,face%err,solid%err]
+            ok=.true.
+            do i=1,3
+                associate(issue=>issues(i))
+                    ok=ok.and.issue%has_error().and.issue%get_code()==code.and.issue%get_category()=='geometry'.and. &
+                        issue%get_location()==location.and.len_trim(issue%get_suggestion())>0.and. &
+                        issue%get_message()==issues(1)%get_message().and.issue%get_suggestion()==issues(1)%get_suggestion()
+                end associate
+            end do
+            call ut%test(ti)%check(name=label,res=ok,expected=.true.,group='forcad')
+            ti=ti+1
+            call edge%err%reset()
+            call face%err%reset()
+            call solid%err%reset()
+        end subroutine check_issue
+    end subroutine check_control_edits
+
     subroutine run_facade_tests(ut,ti)
         use forcad, only: extrude, nurbs_multipatch_volume
         type(unit_tests), intent(inout) :: ut
@@ -601,6 +1181,11 @@ contains
         ti = ti + 1
         call run_sensitivity_tests(ut,ti)
         call run_trace_tests(ut,ti)
+        call check_control_edits(ut,ti)
+        call check_knot_edits(ut,ti)
+        call check_constructor_shapes(ut,ti)
+        call check_transforms(ut,ti)
+        call check_degree_edits(ut,ti)
     end subroutine run_facade_tests
 
     pure logical function agrees(actual, reference)

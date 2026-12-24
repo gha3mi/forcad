@@ -10,12 +10,13 @@ module studio_mcp_exchange
     use studio_platform_files, only: file_metadata,open_regular,close_file, &
         is_regular_file,inspect_entry,inspect_file,copy_open_file,publish_file,temporary_private_directory
     use studio_exchange, only: studio_exchange_suffix,export_studio_mesh
-    use studio_project_file, only: save_project_document
     use studio_fortran_export, only: export_project_fortran
     use studio_document, only: studio_document_t,document_has_changes,document_display_name
     use studio_live_viewport, only: save_viewport_image
-    use studio_mesh_operations, only: mesh_source_t
-    use studio_ui, only: mesh_source_selection,import_document_geometry,export_geometry_selection, &
+    use studio_mesh_operations, only: mesh_source_t,missing_mesh_source,stale_mesh_source
+    use studio_mcp_inspection, only: describe_diagnostic
+    use fordebug, only: debug
+    use studio_ui, only: save_workspace_project,mesh_source_selection,import_document_geometry,export_geometry_selection, &
         load_project_workspace,mark_project_saved,new_studio_project,import_studio_project,activate_project_tab,close_project_tab,open_project_tab,start_project_tab
     use studio_units, only: unitless, unit_mm, unit_ft, unit_symbol
     use studio_mcp_arguments, only: only_fields,bounded_integer,optional_boolean
@@ -291,6 +292,7 @@ contains
         character(:),allocatable,intent(out) :: error
         character(:),allocatable :: path,leaf,suffix,staging
         integer :: kind,variant,count,skipped,source_unit,i
+        type(debug) :: issue
         logical :: needs_source_unit,removed
 
         path=file_argument(args,error,'source_unit')
@@ -333,11 +335,12 @@ contains
 
         needs_source_unit=.false.
         if(source_unit>=0)then
-            call import_document_geometry(s,staging//'/source.igs',kind,variant,count,skipped,error,source_unit=source_unit)
+            call import_document_geometry(s,staging//'/source.igs',kind,variant,count,skipped,error,source_unit=source_unit,diagnostic=issue)
         else
-            call import_document_geometry(s,staging//'/source.igs',kind,variant,count,skipped,error,needs_source_unit=needs_source_unit)
+            call import_document_geometry(s,staging//'/source.igs',kind,variant,count,skipped,error,needs_source_unit=needs_source_unit,diagnostic=issue)
         end if
         removed=QDir_removeRecursively(staging)
+        if(.not.issue%ok)call describe_diagnostic(result,issue)
         if(needs_source_unit)call result%insert('needs_source_unit',.true.)
         if(len(error)>0)return
 
@@ -350,7 +353,7 @@ contains
     end subroutine import_mcp_file
 
     subroutine export_mcp_file(s,args,result,error)
-        type(studio_t),intent(inout) :: s
+        type(studio_t),intent(inout),target :: s
         type(QJsonObject),intent(in) :: args
         type(QJsonObject),intent(inout) :: result
         character(:),allocatable,intent(out) :: error
@@ -360,6 +363,7 @@ contains
         type(file_metadata) :: metadata
         integer(c_int) :: status
         type(mesh_source_t) :: selection
+        type(debug) :: issue
         integer :: mesh_id
 
         path=file_argument(args,error,'mesh')
@@ -372,8 +376,11 @@ contains
             if(args%boolValue('mesh'))then
                 selection=mesh_source_selection(s)
                 mesh_id=selection%mesh_id
-                error='Select a generated mesh or its source geometry.'
-                if(mesh_id<=0)return
+                if(mesh_id<=0)then
+                    call missing_mesh_source(issue)
+                    call describe_diagnostic(result,issue,error)
+                    return
+                end if
             else
                 error='Select the source geometry to export sampled geometry.'
                 if(mesh_id>0)return
@@ -405,7 +412,8 @@ contains
             return
         end if
 
-        call publish_staged_export(s,parent,leaf,suffix,source,error,mesh_id=mesh_id)
+        call publish_staged_export(s,parent,leaf,suffix,source,error,mesh_id=mesh_id,diagnostic=issue)
+        if(.not.issue%ok)call describe_diagnostic(result,issue)
         ignored=close_file(parent)
         if(len(error)>0)return
 
@@ -461,8 +469,10 @@ contains
         staging=''
     end function stage_open_file
 
-    subroutine publish_staged_export(s,parent,leaf,suffix,source,error,replace,mesh_id)
-        type(studio_t),intent(inout) :: s
+    subroutine publish_staged_export(s,parent,leaf,suffix,source,error,replace,mesh_id,diagnostic)
+        type(debug),optional,intent(out) :: diagnostic
+        type(debug) :: issue
+        type(studio_t),intent(inout),target :: s
         integer(c_int),intent(in) :: parent
         character(*),intent(in) :: leaf,suffix
         character(:),allocatable,intent(out) :: source,error
@@ -479,7 +489,8 @@ contains
         output=staging//'/export'//suffix
         selected_mesh=0
         if(present(mesh_id))selected_mesh=mesh_id
-        call write_staged_export(s,suffix,output,source,error,selected_mesh)
+        call write_staged_export(s,suffix,output,source,error,selected_mesh,issue)
+        if(present(diagnostic))diagnostic=issue
         if(len(error)==0)then
             replacement=0_c_int
             if(present(replace))replacement=merge(1_c_int,0_c_int,replace)
@@ -490,15 +501,16 @@ contains
         removed=QDir_removeRecursively(staging)
     end subroutine publish_staged_export
 
-    subroutine write_staged_export(s,suffix,output,source,error,mesh_id)
-        type(studio_t),intent(inout) :: s
+    subroutine write_staged_export(s,suffix,output,source,error,mesh_id,issue)
+        type(debug),intent(out) :: issue
+        type(studio_t),intent(inout),target :: s
         character(*),intent(in) :: suffix,output
         character(:),allocatable,intent(out) :: source,error
         integer,intent(in) :: mesh_id
 
         if(suffix=='.fcad')then
             source='project'
-            call save_project_document(s%document,output,error)
+            call save_workspace_project(s,output,error)
             return
         end if
         if(suffix=='.f90')then
@@ -514,17 +526,16 @@ contains
         end if
         if(mesh_id>0)then
             source='mesh'
-            if(suffix/='.vtk')then
-                error='Use .vtk to export a generated mesh.'
-            else if(.not.studio_mesh_valid(s,mesh_id))then
-                error='The selected mesh is out of date. Generate a new mesh before exporting.'
+            if(.not.studio_mesh_valid(s,mesh_id))then
+                call stale_mesh_source(issue)
+                error=trim(issue%get_message())
             else
-                call export_studio_mesh(s%document%meshes(mesh_id),output,error)
+                call export_studio_mesh(s%document%meshes(mesh_id),output,error,issue)
             end if
             return
         end if
         source='selection'
-        call export_geometry_selection(s,output,error)
+        call export_geometry_selection(s,output,error,issue)
     end subroutine write_staged_export
 
     function file_argument(args,error,extra) result(path)

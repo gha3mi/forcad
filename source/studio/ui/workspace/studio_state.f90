@@ -1,17 +1,25 @@
 module studio_state
+    use studio_view_options, only: view_options_t
     use forcad, only: coordinate_frame,world_frame,plane_xy,nurbs_volume
     use studio_mesh_section,only: mesh_section_settings
     use studio_commands, only: vertex_snap,mesh_ribbon_tab,view_ribbon_tab
-    use studio_forcad, only: studio_native_patch
+    use studio_forcad, only: studio_native_patch,multipatch_join
+    use fordebug, only: debug
+    use forcad_camera, only: viewport_camera,default_camera,camera_lens
+    use forcad_progressive, only: render_settings
+    use forcad_raster, only: raster_light,radiance_pixel
     use studio_window_frame, only: window_frame
+    use studio_tool_style, only: tool_strip_controls,exit_copy,exit_fill,exit_construction,exit_transform,exit_deformation,exit_control, &
+        exit_mesh,exit_join,exit_quality,exit_lens,exit_options
     use studio_deformation_edit, only: deformation_edit
+    use studio_coordinate_frames, only: frame_collection
     use qt_core, only: qt_slot
-    use qt, only: QSpinBox,QComboBox,QCheckBox,QLineEdit,QRegularExpressionValidator
-    use studio_document_tabs, only: studio_document_tabs_t
+    use qt, only: QCompleter,QSpinBox,QComboBox,QCheckBox,QLineEdit,QRegularExpressionValidator
+    use studio_document_tabs, only: studio_document_tabs_t,viewport_display_t
     use studio_display_sampling_policy, only: quality_settings_t
     use studio_display_cache, only: viewport_display_cache
     use studio_commands, only: viewport_layer_count, default_viewport_layers, &
-        viewport_shaded,viewport_wireframe,quality_balanced
+        viewport_shaded,viewport_wireframe
     use qt, only: QAction, QDoubleSpinBox, QImage, QLabel, QMainWindow, QPushButton, QSplitter, &
         QStackedWidget, QTableWidget, QTimer, QToolButton, QWidget, Qt_NoButton, QtfWidget, qt_string
     use, intrinsic :: iso_c_binding, only: c_double
@@ -22,7 +30,9 @@ module studio_state
     use studio_interface_preview, only: interface_review
     use studio_interface_display, only: interface_display,interface_path
     use qt, only: QThread
+    use studio_textures, only: texture_import
     use studio_mesh_operations,only: mesh_source_t,document_mesh_job
+    use studio_mesh_updates,only: mesh_update_batch
     use studio_mesh, only: studio_mesh_t
     use studio_multipatch_controls, only: multipatch_controls_t, multipatch_control_preview_t
     use studio_measurements, only: measurement_annotation
@@ -35,7 +45,7 @@ module studio_state
     private
 
     public :: studio_t, studio_action_binding_t, workspace_diagnostic_t, canvas_gesture_t, viewport_transform_t
-    public :: callback_workspace,sync_tool_row
+    public :: callback_workspace,sync_tool_row,refinement_current,clear_refinement_marks
     public :: dp, knot_select_tool, knot_insert_tool, knot_remove_tool, knot_split_tool, mesh_exterior, mesh_lattice, mesh_layer
     public :: axis_rgb, viewport_world_axes
     public :: studio_mesh_count, append_studio_mesh, adjust_mesh_selection_after_removal
@@ -57,7 +67,24 @@ module studio_state
 
     type,public :: viewport_workload_t
         integer(int64) :: projected_points=0_int64,display_quads=0_int64
+        integer :: samples=1,pixel_step=1
     end type viewport_workload_t
+
+    ! Optional benchmark counters in system clock ticks. Concurrent bands
+    ! contribute worker time, separate from the elapsed raster time.
+    type,public :: viewport_stages_t
+        integer(int64) :: mesh=0,patches=0,geometry=0,raster=0,overlay=0,bands(6)=0
+    end type viewport_stages_t
+
+    ! Resolved samples for one shaded viewport. Never stored in the document or its history.
+    type,public :: viewport_radiance_t
+        type(radiance_pixel),allocatable :: pixels(:,:)
+        type(raster_light) :: light
+        real(dp) :: projection(17)
+        integer(int64) :: revisions(2),display_quads
+        integer :: origin(2),step,samples
+        logical :: valid=.false.,reused=.false.
+    end type viewport_radiance_t
 
     type :: canvas_gesture_t
         integer :: pointer_button=Qt_NoButton
@@ -90,9 +117,10 @@ module studio_state
     end type control_dependency_source_t
 
     type :: control_drag_t
+        type(viewport_camera) :: camera=default_camera
         character(:),allocatable :: frame_name
         type(coordinate_frame) :: frame
-        real(dp) :: origin(3)=0.0_dp,axes(2,3)=0.0_dp,scale=1.0_dp,grid_spacing=1.0_dp,last_pointer(2)=0.0_dp
+        real(dp) :: origin(3)=0.0_dp,grid_spacing=1.0_dp,last_pointer(2)=0.0_dp
         integer :: grid_plane=plane_xy
         integer :: constraint=0,snap_target=vertex_snap,point=0,kind=0,patch=0,assembly=0
         integer(int64) :: stamps(3)=0_int64
@@ -101,6 +129,7 @@ module studio_state
     end type
 
     type :: viewport_transform_t
+        type(viewport_camera) :: camera=default_camera
         real(dp) :: typed_values(3)=0
         type(coordinate_frame) :: frame=world_frame
         real(dp) :: grid_spacing=1.0_dp
@@ -108,14 +137,107 @@ module studio_state
         integer,allocatable :: variants(:)
         integer(int64),allocatable :: revisions(:)
         real(dp) :: pivot(3)=0.0_dp,screen(2)=0.0_dp,start(2)=0.0_dp
-        real(dp) :: linear(3,3)=viewport_world_axes,offset(3)=0.0_dp,view(14)=0.0_dp,basis(3,2)=0.0_dp
+        real(dp) :: linear(3,3)=viewport_world_axes,offset(3)=0.0_dp
         real(dp) :: plane(2,2)=0.0_dp,spin_last=0.0_dp,spin_total=0.0_dp,amount=0.0_dp
         logical :: snapped=.false.,numeric=.false.
     end type viewport_transform_t
 
+    type,public :: texture_import_job
+        character(:),allocatable :: path,error,name
+        integer(int64) :: document,stamp
+        integer :: slot,face,target(3)
+        type(texture_import) :: image
+        logical :: verifying=.false.,compressing=.false.
+    end type
+
+    type :: material_controls
+        type(QWidget) :: bar,pages(11)
+        type(QComboBox) :: detail_property,detail_channel
+        type(QCheckBox) :: albedo
+        type(QLineEdit) :: detail_value
+        type(QLabel) :: detail_label
+        integer :: detail_index=0
+        character(40) :: detail_text=''
+        type(QComboBox) :: sky_group,sky_map
+        type(QPushButton) :: sky_import,sky_remove
+        type(QCheckBox) :: sky_flags(6)
+        type(QLabel) :: sky_label(3)
+        type(QLineEdit) :: sky_field(3)
+        integer :: sky_slots(3)=0
+        character(257) :: sky_text(3)=''
+        logical :: lighting=.false.
+        type(QComboBox) :: source,source_kind,source_group,source_frame,source_mask
+        type(QCheckBox) :: source_shadows
+        type(QLineEdit) :: source_samples
+        type(QLabel) :: source_samples_label
+        type(QPushButton) :: source_add,source_remove,source_visible
+        type(QLineEdit) :: source_name,source_field(3)
+        type(QLabel) :: source_label(3)
+        integer :: source_id=0,source_slots(3)=0
+        character(257) :: source_text(3)=''
+        character(64) :: source_title=''
+        type(QLineEdit) :: formula,field_pixels
+        character(256) :: formula_text=''
+        type(QPushButton) :: import_image
+        type(QComboBox) :: texture,projection,texture_frame,wrap,field_space
+        type(QLabel) :: mapping_label(5)
+        type(QLineEdit) :: mapping(5)
+        character(40) :: mapping_text(5)=''
+        type(QTimer) :: collect
+        type(QThread) :: worker
+        type(texture_import_job),pointer :: job=>null()
+        logical :: cancelled=.false.
+        type(QPushButton) :: reset_light
+        type(QComboBox) :: light_type,display_output
+        type(QLabel) :: light_label(12)
+        type(QLineEdit) :: light(12)
+        character(40) :: light_text(12)=''
+        type(QPushButton) :: swatch,reset,create,rename,attach,detach,remove,link
+        type(QComboBox) :: mode,face,choice,channel,parameter
+        type(QLineEdit) :: field(4),name
+        integer :: linked=0
+        integer,allocatable :: parameter_ids(:)
+        character(7) :: displayed(4)=''
+        integer :: target(3)=0
+        integer(int64) :: document=-1
+        logical :: active=.false.,syncing=.false.
+    end type
+
+    type :: unit_controls
+        type(QWidget) :: bar
+        type(QComboBox) :: model,display
+        type(QPushButton) :: set
+        integer(int64) :: document=-1
+        integer :: initial(2)=0
+        logical :: active=.false.
+    end type
+
+    type :: coordinate_fields
+        type(QWidget) :: bar,rows(5)
+        type(QComboBox) :: selector,pivot
+        type(QLineEdit) :: title,field(3,5)
+        type(QPushButton) :: apply
+        type(QRegularExpressionValidator) :: decimal
+        type(coordinate_frame) :: initial
+        integer(int64) :: document=-1,stamp=-1
+        integer :: frame_id=0,model_unit=0,unit=0,kind=0,group=0,first=0
+        logical :: active=.false.,affine=.false.,editing=.false.
+    end type
+
+    type :: frame_alignment
+        type(QWidget) :: bar
+        type(QLabel) :: caption
+        type(QComboBox) :: source,destination
+        type(QPushButton) :: align
+        type(frame_collection) :: frames
+        type(selection_target_t) :: target
+        integer(int64) :: document=-1,stamp=-1
+        logical :: active=.false.
+    end type
+
     type :: interface_bar
         type(QWidget) :: row
-        type(QLabel) :: sides,jet_label
+        type(QLabel) :: sides,jet_label,order_label
         type(QComboBox) :: mode
         type(QLineEdit) :: order,jet
         type(QCheckBox) :: reverse,swap,flip(2)
@@ -132,13 +254,17 @@ module studio_state
     end type studio_action_binding_t
 
     type :: workspace_diagnostic_t
-        character(:), allocatable :: message, selection_key
+        type(debug) :: cause
+        character(128) :: operation=""
+        character(:), allocatable :: selection_key, detail
         integer(int64) :: document_revision=0_int64
     end type workspace_diagnostic_t
 
+    integer,parameter,public :: paint_scene=1,paint_display=2
     type, extends(QtfWidget) :: studio_canvas_t
     contains
         procedure :: update => invalidate_canvas
+        procedure :: update_display
     end type studio_canvas_t
 
     type, public :: viewport_deformation_editor
@@ -155,6 +281,7 @@ module studio_state
         type(QSpinBox) :: index
         type(QLineEdit) :: field(4),knot,tolerance,bounds(2)
         type(QCheckBox) :: pin
+        type(QPushButton) :: linked_copy
         real(dp), allocatable :: handles(:,:),weights(:),knot_values(:)
         real(dp) :: last(2),displayed(4)
         integer(int64) :: revision=0_int64
@@ -162,7 +289,37 @@ module studio_state
         logical :: sync=.false.,drag=.false.,evaluated=.false.,drag_changed=.false.
     end type
 
+    type :: boundary_fill_tool
+        type(QWidget) :: bar
+        type(QComboBox) :: side,source
+        integer :: picks(6)=0
+        type(QCheckBox) :: automatic
+        type(QLineEdit) :: name
+        type(QPushButton) :: create
+        type(selection_target_t),allocatable :: available(:)
+        integer(int64) :: document=-1,stamp=-1
+        integer :: mode=0,n=0
+        logical :: active=.false.
+    end type
+
+    type :: offset_copy_tool
+        type(QWidget) :: bar
+        type(QLabel) :: axes
+        type(QComboBox) :: geometry,source
+        type(QLineEdit) :: name
+        type(QDoubleSpinBox) :: offset(3)
+        type(QPushButton) :: copy
+        type(coordinate_frame) :: frame
+        integer,allocatable :: sources(:,:),variants(:)
+        character(:),allocatable :: suggestion
+        integer(int64) :: document=-1,stamp=-1
+        integer :: ranks(3)=0,kind=0,unit=0
+        logical :: active=.false.
+    end type
+
     type :: viewport_control_fields
+        integer :: dismissed=0
+        character(:),allocatable :: frame_name
         logical :: ready=.false.
         type(QWidget) :: bar
         type(QLabel) :: label
@@ -175,12 +332,21 @@ module studio_state
         logical :: sync=.false.,editing=.false.
     end type
 
+    type :: mesh_update_queue
+        type(QTimer) :: idle,collect
+        type(QThread) :: worker
+        type(mesh_update_batch),pointer :: job=>null()
+        integer(int64) :: observed(3)=-1
+        logical :: requested=.false.,cancelled=.false.
+    end type
+
     type :: canvas_mesh_sizing
         procedure(qt_slot),pointer,nopass :: leave=>null()
         type(QWidget) :: bar
         type(QLabel) :: axes(3),caption,counts_label
         type(QSpinBox) :: counts(3)
-        type(QLineEdit) :: size
+        type(QLineEdit) :: size,formulas(3)
+        type(QPushButton) :: linked
         type(QRegularExpressionValidator) :: validator
         type(QCheckBox) :: conforming,match_joins
         type(QWidget) :: assembly_row
@@ -212,6 +378,20 @@ module studio_state
         logical :: sync=.false.
     end type
 
+    type :: patch_refinement_tool
+        type(QWidget) :: bar
+        type(QPushButton) :: direction(0:3),action
+        type(QLabel) :: divisions_label,value_label,steps_label,summary
+        type(QSpinBox) :: divisions,steps
+        type(QLineEdit) :: value
+        type(QComboBox) :: member,affected
+        type(QTimer) :: update_timer
+        logical :: active=.false.,loading=.false.
+        integer :: command=0,kind=0,patch=0,axis=0,assembly=0
+        integer :: max_divisions(0:3)=1,max_steps(0:3)=-1
+        integer(int64) :: revision=-1_int64,document=-1_int64
+    end type
+
     type :: canvas_construction
         type(construction_draft),allocatable :: feature_draft
         type(QSpinBox) :: copies
@@ -226,7 +406,7 @@ module studio_state
         logical :: picking_reference=.false.
         real(dp) :: reference_origin(3)=0
         type(QWidget) :: bar,dimensions,identity
-        type(QComboBox) :: shape,plane,line_mode
+        type(QComboBox) :: shape,plane,line_mode,coordinate_mode
         type(QLineEdit) :: object_name,coordinates(3)
         type(QLabel) :: origin_label,frame_label
         type(coordinate_frame) :: picked_plane
@@ -253,6 +433,8 @@ module studio_state
         type(coordinate_frame) :: frame
         type(selection_target_t),allocatable :: sources(:)
         type(studio_native_patch) :: candidate
+        type(multipatch_join) :: extension_join
+        integer :: extension_group=0
         type(live_patch_grid) :: grid
         character(:),allocatable :: name
         integer(int64) :: stamp=0,document=0
@@ -261,32 +443,58 @@ module studio_state
         real(dp) :: anchor(3)=0,point(3)=0,direction(3)=0,press(2)=0,amount=0,start_amount=0,radius=0,outer=0,start_angle=0
     end type
 
+    type :: parameter_panel
+        type(QWidget) :: inspector,page
+        type(QPushButton) :: inspect,parameters,add,copy,remove,highlight,save,show_all
+        type(QTableWidget) :: table
+        type(QLineEdit) :: search
+        type(QLabel) :: detail,caption
+        type(QComboBox) :: scope,quantity,fx
+        type(QCompleter) :: completion
+        integer,allocatable :: ids(:)
+        character(:),allocatable :: prefix,words(:)
+        integer(int64) :: revision=-1,document=-1,state=-1
+        integer :: selected=0,unit=-1,feature=0
+        logical,allocatable :: inputs(:)
+        logical :: active=.false.,binding=.false.,creating=.false.
+    end type
+
     type :: studio_t
+        type(parameter_panel), allocatable :: parameters
         type(studio_callback_t) :: callback
         type(construction_draft),allocatable :: construction
         type(QWidget) :: tool_strip,frame_row
+        type(tool_strip_controls), allocatable :: strip
+        type(frame_alignment), allocatable :: alignment
+        type(coordinate_fields), allocatable :: coordinates
+        type(unit_controls), allocatable :: unit_tool
+        type(material_controls), allocatable :: material
         logical :: transform_visible=.false.
         type(interface_review),allocatable :: interfaces
         integer(int64) :: interface_serial=0
         integer(int64) :: construction_serial=0
-        type(viewport_deformation_editor) :: deformation
-        type(canvas_mesh_sizing) :: mesh_tool
+        type(viewport_deformation_editor), allocatable :: deformation
+        type(canvas_mesh_sizing), allocatable :: mesh_tool
+        type(mesh_update_queue) :: mesh_updates
         type(measurement_annotation) :: annotation
-        type(ruler_extraction) :: extraction
-        type(canvas_construction) :: tool
-        type(viewport_control_fields) :: control_fields
+        type(ruler_extraction), allocatable :: extraction
+        type(canvas_construction), allocatable :: tool
+        type(patch_refinement_tool), allocatable :: refinement
+        type(offset_copy_tool), allocatable :: copy_tool
+        type(boundary_fill_tool), allocatable :: fill_tool
+        type(viewport_control_fields), allocatable :: control_fields
         type(selection_set_t) :: selection
         type(selection_set_t) :: isolation
         type(selection_set_t) :: assistant_focus
         type(qt_string), allocatable :: isolation_mesh_names(:)
         logical :: applying_selection=.false.
-        type(workspace_widgets_t) :: widgets
+        type(workspace_widgets_t), allocatable :: widgets
         type(studio_action_binding_t) :: action_bindings(384)
         integer :: action_count=0
         type(studio_document_t) :: document
         type(studio_document_tabs_t) :: project_tabs
         type(workspace_diagnostic_t) :: diagnostic
-        type(studio_inspector_t) :: inspector
+        type(studio_inspector_t), allocatable :: inspector
         type(QMainWindow) :: window
         type(window_frame) :: frame
         type(QStackedWidget) :: pages
@@ -295,6 +503,7 @@ module studio_state
         type(QtfWidget) :: domain, basis, workspace
         logical :: viewport_frame_is_preview=.false.
         type(QImage) :: viewport_frame
+        type(viewport_radiance_t),allocatable :: radiance
         real(dp) :: viewport_frame_scale=0.0_dp, viewport_frame_camera(3)=0.0_dp
         type(studio_status_t) :: status
         type(QDoubleSpinBox) :: probe_u, probe_v, probe_w
@@ -307,7 +516,7 @@ module studio_state
         type(QToolButton) :: viewport_display,domain_display,basis_display
         type(QAction) :: viewport_presets(2),viewport_layers(viewport_layer_count),domain_overlays(5),basis_options(2)
         type(QAction) :: viewport_grid
-        type(QAction) :: toolbar_actions(17), panel_actions(8)
+        type(QAction) :: panel_actions(8)
         type(QWidget) :: panels(8), left_column, lower_row, command_ribbon, viewport_controls
         type(QWidget) :: assistant_overlay, assistant_space, panel_resize_guide
         type(QtfWidget) :: viewport_aperture
@@ -319,6 +528,9 @@ module studio_state
         logical :: domain_edit_knots=.false., domain_knot_details=.false.
         integer :: domain_knot_tool=knot_select_tool
         type(coordinate_frame) :: camera_frame
+        type(camera_lens) :: lens=camera_lens()
+        type(render_settings) :: output_settings
+        type(QTimer) :: output_timer
         integer :: grid_plane=plane_xy
         logical :: working_views=.false.
         real(dp) :: yaw = 0.0_dp, pitch = 0.0_dp, zoom = 1.0_dp
@@ -336,7 +548,7 @@ module studio_state
         integer :: snap_target=vertex_snap,control_constraint=0
         real(dp) :: grid_spacing=1.0_dp
         type(control_drag_t) :: control_drag
-        logical :: canvas_only=.false., before_canvas_focus=.true., before_canvas_project=.true., before_canvas_ai=.true.
+        logical :: canvas_only=.false., before_canvas_basis=.false., before_canvas_floating_chat=.false.
         real(dp) :: last_x = 0.0_dp, last_y = 0.0_dp
         logical :: dragging = .false., updating = .false., focused_surface = .false.
         integer :: selected_control = 0
@@ -349,18 +561,21 @@ module studio_state
         integer :: normal_columns(3) = [264,1041,342], normal_center(2) = [488,293]
         logical :: remember_workspace = .false.
         logical :: home_active=.false., resume_assistant=.false.
-        logical :: opening_project=.false.
+        logical :: project_io_busy=.false.
         logical :: geometry_edges=.true.
-        integer :: viewport_style=viewport_shaded,viewport_quality=quality_balanced
+        integer :: viewport_style=viewport_shaded
         logical :: layers(viewport_layer_count) = default_viewport_layers,temporary_points=.false.
         logical :: domain_layers(5) = [.true., .true., .true., .false., .false.]
         logical :: basis_legend=.true.,basis_probe_guide=.true.,basis_derivative=.false.
-        type(quality_settings_t) :: custom_quality
+        type(view_options_t) :: options
+        type(quality_settings_t) :: viewport_quality
+        real(dp) :: navigation_scale=1.0_dp
         type(QTimer) :: performance_timer
         type(viewport_workload_t) :: frame_workload
+        type(viewport_stages_t),allocatable :: frame_stages
         integer(int64) :: first_frame=0_int64,last_frame=0_int64
         integer :: frames_drawn=0
-        logical :: world_grid=.true., interactive_quality=.true.
+        logical :: world_grid=.true.
         type(QTimer) :: zoom_quality_timer,viewport_hover_timer,viewport_resize_timer
         ! Parameter Space, its knot editor and the basis plot share this direction.
         integer :: entity_kind = 2, knot_axis = 1, surface_tool = 2
@@ -375,8 +590,9 @@ module studio_state
         integer :: selected_mesh=0, mesh_cell(3)=0
         type(interface_display) :: join_view
         type(interface_path),allocatable :: interface_paths(:)
-        type(interface_bar) :: join_bar
-        logical :: mesh_pick=.false., mesh_only=.false.
+        type(interface_bar), allocatable :: join_bar
+        type(viewport_display_t) :: display
+        logical :: mesh_pick=.false.
         logical :: mesh_shaded=.true.
         integer :: mesh_view=mesh_exterior, mesh_layer_axis=3, mesh_layer_index=1
         type(mesh_section_settings) :: section
@@ -413,6 +629,9 @@ contains
         select type(data)
         type is(studio_callback_t)
             workspace=>data%workspace
+        type is(studio_t)
+            ! Qt passes the workspace itself to controls that share shortcut handlers.
+            workspace=>data%callback%workspace
         end select
     end function callback_workspace
     logical function scene_patch_drawn(s,kind,variant) result(drawn)
@@ -420,19 +639,25 @@ contains
         integer, intent(in) :: kind,variant
 
         drawn=.false.
-        if(s%mesh_only)return
+        if(.not.s%display%geometry)return
         if(.not.scene_has_entry(s%document%scene,kind,variant))return
         if(.not.studio_scene_is_visible(s%document%scene,kind,variant,s%document%patches))return
         if(.not.s%document%scene%catalog(kind)%entries(variant)%patch%valid)return
         drawn=s%isolation%count()==0.or.s%isolation%contains(selection_target_t(selection_patch,variant,kind))
     end function scene_patch_drawn
 
-    logical function scene_mesh_drawn(s,id) result(drawn)
+    logical function scene_mesh_drawn(s,id,meshes) result(drawn)
         type(studio_t), intent(in) :: s
         integer, intent(in) :: id
+        logical, optional, intent(in) :: meshes
         integer :: i
 
         drawn=.false.
+        if(present(meshes))then
+            if(.not.meshes)return
+        else if(.not.s%display%meshes)then
+            return
+        end if
         if(id<1.or.id>studio_mesh_count(s))return
         if(.not.s%document%meshes(id)%visible)return
         if(.not.studio_mesh_valid(s,id))return
@@ -459,7 +684,7 @@ contains
         integer :: i
 
         n=0
-        if(s%mesh_only)return
+        if(.not.s%display%geometry)return
         if(s%isolation%count()==0)then
             n=studio_scene_count(s%document%scene)
             return
@@ -549,6 +774,14 @@ contains
 
     subroutine initialize_state(s)
         type(studio_t), intent(inout) :: s
+        ! Keep the Qt control trees out of the inline workspace layout. They belong
+        ! to the window and must retain their handles when a project is reset.
+        if(.not.allocated(s%widgets))then
+            allocate(s%widgets,s%inspector,s%parameters,s%strip,s%material)
+            allocate(s%alignment,s%coordinates,s%unit_tool,s%control_fields)
+            allocate(s%tool,s%copy_tool,s%fill_tool,s%extraction)
+            allocate(s%deformation,s%mesh_tool,s%refinement,s%join_bar)
+        end if
         call initialize_studio_patch_catalog(s%document%patches)
         ! Reset presentation controls while retaining native patches and Qt handles.
         s%u=0.35_dp; s%v=0.70_dp; s%w=0.45_dp
@@ -559,6 +792,7 @@ contains
         s%knot_drag_grid=live_patch_grid()
         s%knot_drag_plot=single_patch_plot()
         s%camera_frame=world_frame
+        s%lens=camera_lens()
         s%grid_plane=plane_xy
         s%working_views=.false.
         s%yaw=0.0_dp; s%pitch=0.0_dp; s%zoom=1.0_dp
@@ -580,7 +814,7 @@ contains
         s%canvas_gesture=canvas_gesture_t()
         s%area_selection_tool=area_click
         call clear_mesh_selection(s)
-        s%mesh_only=.false.
+        s%display=viewport_display_t()
         s%join_view=interface_display()
         if(allocated(s%interface_paths))deallocate(s%interface_paths)
         s%mesh_shaded=.true.
@@ -588,8 +822,10 @@ contains
         s%section=mesh_section_settings()
         s%viewport_style=viewport_shaded
         s%geometry_edges=.true.
-        s%viewport_quality=quality_balanced
-        s%custom_quality=quality_settings_t()
+        s%options=view_options_t()
+        s%widgets%ribbon%options_tab=-1
+        s%viewport_quality=quality_settings_t()
+        s%navigation_scale=1.0_dp
         s%physical_knots=.false.
         s%layers=default_viewport_layers
         s%temporary_points=.false.
@@ -597,41 +833,163 @@ contains
         s%domain_layers=[.true.,.true.,.true.,.false.,.false.]
         s%basis_legend=.true.; s%basis_probe_guide=.true.; s%basis_derivative=.false.
         s%world_grid=.true.
-        s%interactive_quality=.true.
         if(.not.s%zoom_quality_timer%isNull())call s%zoom_quality_timer%stop()
         s%entity_kind=2; s%knot_axis=1; s%surface_tool=2
         s%live_scene%valid=.false.; s%live_probe%valid=.false.; s%live_plot%valid=.false.
     end subroutine initialize_state
 
-    subroutine sync_tool_row(s)
+    subroutine clear_refinement_marks(s)
         type(studio_t),intent(inout) :: s
-        logical :: creating,sizing,transforming,editing,deforming,idle,joining,quality
+        call s%refinement%update_timer%stop()
+        call s%refinement%affected%clear()
+        if(.not.s%refinement%active)call s%refinement%member%clear()
+        if(.not.allocated(s%refinement_preview_patches))return
+        deallocate(s%refinement_preview_patches)
+        s%refinement_preview_kind=0
+        call s%surface%update()
+    end subroutine
+
+    logical function refinement_current(s) result(current)
+        use studio_edit_history,only: document_undo_stamp
+        type(studio_t), intent(in) :: s
+
+        current=.false.
+        associate(r=>s%refinement)
+            if(.not.r%active.or.s%home_active.or.s%selected_mesh>0.or.s%selection%count()>1)return
+            if(s%document%document_revision/=r%document.or.r%assembly/=s%selected_multipatch)return
+            if(r%assembly>0)then
+                current=document_undo_stamp(s%document)==r%revision
+                return
+            end if
+            if(.not.s%live_scene%valid.or.r%kind/=s%entity_kind.or.r%patch/=s%live_scene%variant)return
+            current=s%document%patches%patch_revision(r%kind,r%patch)==r%revision
+        end associate
+    end function
+
+    subroutine sync_tool_row(s)
+        use studio_tool_style, only: exit_coordinates,exit_material
+        use studio_commands, only: color_command,lighting_command
+        use studio_commands, only: frame_create_command,affine_geometry_command
+        use studio_tool_style, only: exit_refinement
+        use studio_commands, only: frame_align_command,units_command
+        use studio_tool_style, only: exit_align,exit_units
+        use studio_commands, only: fill_surface_command
+        use studio_icons, only: icon_frame,icon_lens,icon_quality,icon_offset_copy,icon_interfaces,icon_generate_mesh,icon_free_form_deformation
+        use studio_commands, only: translate_geometry_command,rotate_geometry_command,scale_geometry_command,edit_controls_command
+        use studio_command_registry, only: command_visual
+        type(studio_t),intent(inout) :: s
+        integer,parameter :: transforms(*)=[translate_geometry_command,rotate_geometry_command,scale_geometry_command]
+        integer :: active,command,glyph,tab
 
         if(s%tool_strip%isNull())return
-        deforming=allocated(s%deformation%draft)
-        creating=.not.deforming.and.s%tool%command/=0
-        sizing=.not.(deforming.or.creating).and.s%mesh_tool%active
-        transforming=.not.(deforming.or.creating.or.sizing).and.s%transform_visible
-        editing=.not.(deforming.or.creating.or.sizing.or.transforming).and.s%control_fields%point>0
-        call s%deformation%panel%setVisible(deforming)
-        call s%tool%bar%setVisible(creating)
-        call s%mesh_tool%bar%setVisible(sizing)
-        call s%widgets%transform_strip%setVisible(transforming)
-        call s%control_fields%bar%setVisible(editing)
-        idle=.not.(deforming.or.creating.or.sizing.or.transforming.or.editing)
-        quality=.false.
+        active=0
+        command=0
+        glyph=icon_frame
+        tab=s%widgets%ribbon_tabs%currentIndex()
+        ! A scene replacement clears the mode before the inspector refreshes.
+        if(s%transform_mode==0)s%transform_visible=.false.
+        if(s%material%active)s%material%active=.not.s%home_active.and.s%material%document==s%document%document_revision
+        if(s%unit_tool%active)then
+            associate(d=>s%document,u=>s%unit_tool)
+                u%active=.not.s%home_active.and.u%document==d%document_revision.and.all(u%initial==[d%model_unit,d%display_unit])
+            end associate
+        end if
+        if(s%refinement%active)then
+            s%refinement%active=refinement_current(s)
+            if(.not.s%refinement%active)call clear_refinement_marks(s)
+        end if
+        if(allocated(s%deformation%draft))then
+            active=exit_deformation
+            glyph=icon_free_form_deformation
+        else if(s%tool%command/=0)then
+            active=exit_construction
+            command=s%tool%command
+        else if(s%mesh_tool%active)then
+            active=exit_mesh
+            glyph=icon_generate_mesh
+        else if(s%transform_visible)then
+            active=exit_transform
+            command=transforms(s%transform_mode)
+        else if(s%coordinates%active)then
+            active=exit_coordinates
+            command=merge(affine_geometry_command,frame_create_command,s%coordinates%affine)
+        else if(s%alignment%active)then
+            active=exit_align
+            command=frame_align_command
+        else if(s%material%active)then
+            active=exit_material
+            command=merge(lighting_command,color_command,s%material%lighting)
+        else if(s%unit_tool%active)then
+            active=exit_units
+            command=units_command
+        else if(s%fill_tool%active)then
+            active=exit_fill
+            command=fill_surface_command+s%fill_tool%mode-1
+        else if(s%copy_tool%active)then
+            active=exit_copy
+            glyph=icon_offset_copy
+        else if(s%refinement%active)then
+            active=exit_refinement
+            command=s%refinement%command
+        else if(s%control_fields%point>0)then
+            active=exit_control
+            command=edit_controls_command
+        end if
         associate(ribbon=>s%widgets%ribbon)
             if(.not.ribbon%quality_bar%isNull())then
-                call ribbon%quality_button%setEnabled(idle)
-                if(.not.idle.or.s%widgets%ribbon_tabs%currentIndex()/=view_ribbon_tab)call ribbon%quality_button%setChecked(.false.)
-                quality=ribbon%quality_button%isChecked()
-                call ribbon%quality_bar%setVisible(quality)
+                call ribbon%quality_button%setEnabled(active==0)
+                if(active/=0.or.tab/=view_ribbon_tab)call ribbon%quality_button%setChecked(.false.)
+                if(ribbon%quality_button%isChecked())then
+                    active=exit_quality
+                    glyph=icon_quality
+                end if
+                call ribbon%quality_bar%setVisible(active==exit_quality)
+            end if
+            if(.not.ribbon%lens_bar%isNull())then
+                call ribbon%lens_action%setEnabled(active==0.or.active==exit_quality)
+                if(active/=0.or.tab/=view_ribbon_tab)ribbon%lens_open=.false.
+                if(ribbon%lens_open)then
+                    active=exit_lens
+                    glyph=icon_lens
+                end if
+                call ribbon%lens_action%setChecked(ribbon%lens_open)
+                call ribbon%lens_bar%setVisible(ribbon%lens_open)
+            end if
+            if(.not.ribbon%options_bar%isNull())then
+                if(active/=0.or.tab/=ribbon%options_tab.or.s%home_active)ribbon%options_tab=-1
+                if(ribbon%options_tab>=0)then
+                    active=exit_options
+                    glyph=icon_quality
+                end if
+                call ribbon%options_bar%setVisible(active==exit_options)
             end if
         end associate
-        joining=idle.and..not.quality.and.s%join_view%selected>0.and.s%join_view%group==s%selected_multipatch.and..not.s%mesh_only
-        if(.not.s%join_bar%row%isNull())call s%join_bar%row%setVisible(joining)
-        call s%frame_row%setVisible(idle.and..not.joining.and..not.quality)
-        call s%widgets%canvas_mesh%panel%setVisible(s%widgets%ribbon_tabs%currentIndex()==mesh_ribbon_tab)
+        if(active==0.and.s%join_view%selected>0.and.s%join_view%group==s%selected_multipatch.and.s%display%geometry)then
+            active=exit_join
+            glyph=icon_interfaces
+        end if
+        if(command/=0)then
+            associate(visual=>command_visual(command,'',glyph))
+                glyph=visual%glyph
+            end associate
+        end if
+        call s%strip%show_tool(active,glyph)
+        call s%deformation%panel%setVisible(active==exit_deformation)
+        call s%tool%bar%setVisible(active==exit_construction)
+        call s%mesh_tool%bar%setVisible(active==exit_mesh)
+        call s%widgets%transform_strip%setVisible(active==exit_transform)
+        call s%coordinates%bar%setVisible(active==exit_coordinates)
+        call s%alignment%bar%setVisible(active==exit_align)
+        call s%unit_tool%bar%setVisible(active==exit_units)
+        call s%material%bar%setVisible(active==exit_material)
+        call s%fill_tool%bar%setVisible(active==exit_fill)
+        call s%copy_tool%bar%setVisible(active==exit_copy)
+        if(.not.s%refinement%bar%isNull())call s%refinement%bar%setVisible(active==exit_refinement)
+        call s%control_fields%bar%setVisible(active==exit_control)
+        if(.not.s%inspector%selected_control_detail%isNull())call s%inspector%selected_control_detail%setVisible(active/=exit_control)
+        call s%join_bar%row%setVisible(active==exit_join)
+        call s%frame_row%setVisible(active==0)
+        call s%widgets%canvas_mesh%panel%setVisible(tab==mesh_ribbon_tab)
     end subroutine sync_tool_row
 
     subroutine clear_control_dependency_preview(s)
@@ -647,9 +1005,17 @@ contains
     subroutine invalidate_canvas(self)
         class(studio_canvas_t),intent(in) :: self
 
-        call self%setProperty('studioSceneNeedsPaint',.true.)
+        call self%setProperty('studioSceneNeedsPaint',paint_scene)
         call self%QWidget%update()
     end subroutine invalidate_canvas
+
+    subroutine update_display(self)
+        class(studio_canvas_t),intent(in) :: self
+
+        ! Qt coalesces updates. A full redraw always takes priority, in either order.
+        if(.not.self%boolProperty('studioSceneNeedsPaint'))call self%setProperty('studioSceneNeedsPaint',paint_display)
+        call self%QWidget%update()
+    end subroutine update_display
 
     subroutine repaint_all(s)
         type(studio_t), intent(inout) :: s

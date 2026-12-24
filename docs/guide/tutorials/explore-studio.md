@@ -22,7 +22,7 @@ cube to its position on a chess piece. This exercise leaves the model intact.
 1. In **Scene**, find **Geometry → Volumes**. If the branch is collapsed,
    click its arrow. Select one named patch inside it and press **Shift+F**
    to frame that patch.
-2. Select **Patch → Parameter panels**. You should now see **Parameter Space
+2. Select **Patch → Domain plots**. You should now see **Parameter Space
    (U–V–W)** and **Basis Functions**.
 3. In **Parameter Space**, select **Probe** and drag inside the cube. Open
    **Inspector** to see the normalized U, V, W inputs and the evaluated

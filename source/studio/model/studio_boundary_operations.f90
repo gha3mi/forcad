@@ -1,5 +1,6 @@
 module studio_boundary_operations
     use forcad, only: rk,nurbs_curve,nurbs_surface,nurbs_volume,fillet_corners_checked,chamfer_corners_checked,fill_matched_checked,corner_candidates
+    use fordebug, only: debug
     use studio_forcad_transforms, only: studio_native_patch
     use studio_single_patch, only: studio_patch_catalog,publish_native_patches
     use studio_selection, only: selection_target_t
@@ -14,7 +15,7 @@ module studio_boundary_operations
     character(16),parameter :: boundary_label(4)=[character(16)::'Fill surface','Fill volume','Fillet corner','Chamfer corner']
     integer,parameter :: boundary_input_count(4)=[4,6,1,1],boundary_input_rank(4)=[1,2,1,1]
 contains
-    subroutine stage_boundary_feature(mode,objects,refs,corner,length,output,error,corners,second_distance,auto_arrange,anchor,side_sources,side_axes,trim_points)
+    subroutine stage_boundary_feature(mode,objects,refs,corner,length,output,error,corners,second_distance,auto_arrange,anchor,side_sources,side_axes,trim_points,diagnostic)
         integer,intent(in) :: mode,refs(:),corner
         real(rk),intent(in) :: length
         type(studio_native_patch),intent(in) :: objects(:)
@@ -25,10 +26,12 @@ contains
         logical,optional,intent(in) :: auto_arrange
         integer,optional,intent(out) :: side_sources(:),side_axes(:,:)
         real(rk),allocatable,optional,intent(out) :: trim_points(:,:,:)
+        type(debug),optional,intent(out) :: diagnostic
         integer,allocatable :: vertices(:)
-        type(nurbs_curve) :: edges(4),curve
-        type(nurbs_surface) :: faces(6),surface
-        type(nurbs_volume) :: volume
+        type(nurbs_curve) :: edges(4)
+        type(nurbs_surface) :: faces(6)
+        class(*),allocatable :: geometry
+        type(debug) :: issue
         integer :: i
         if(present(side_sources))side_sources=0
         if(present(side_axes))side_axes=0
@@ -36,12 +39,14 @@ contains
         if(mode<1.or.mode>4)return
         error='Choose the required number of source patches.'
         if(size(refs)/=boundary_input_count(mode).or.any(refs<1).or.any(refs>size(objects)))return
+        error='Choose a curve or edge for this construction.'
+        if(mode==2)error='Choose six surfaces or faces for the volume.'
         do i=1,size(refs)
             if(.not.allocated(objects(refs(i))%geometry))return
             select type(g=>objects(refs(i))%geometry)
             type is(nurbs_curve)
                 if(mode==2)return
-                edges(i)=g
+                if(mode==1)edges(i)=g
             type is(nurbs_surface)
                 if(mode/=2)return
                 faces(i)=g
@@ -51,31 +56,47 @@ contains
         end do
         select case(mode)
         case(1)
-            call fill_matched_checked(edges,surface,error,auto_arrange,anchor,side_sources,side_axes)
-            if(.not.surface%err%ok)return
-            allocate(output%geometry,source=surface)
+            allocate(nurbs_surface::geometry)
+            select type(geometry)
+            type is(nurbs_surface)
+                call fill_matched_checked(edges,geometry,error,auto_arrange,anchor,side_sources,side_axes)
+                issue=geometry%err
+            end select
         case(2)
-            call fill_matched_checked(faces,volume,error,auto_arrange,anchor,side_sources,side_axes)
-            if(.not.volume%err%ok)return
-            allocate(output%geometry,source=volume)
-        case(3,4)
-            vertices=[corner]
-            if(present(corners))vertices=corners
-            if(mode==3)then
-                call fillet_corners_checked(edges(1),vertices,length,curve,error,trim_points)
+            allocate(nurbs_volume::geometry)
+            select type(geometry)
+            type is(nurbs_volume)
+                call fill_matched_checked(faces,geometry,error,auto_arrange,anchor,side_sources,side_axes)
+                issue=geometry%err
+            end select
+        case default  ! Fillet or chamfer
+            if(present(corners))then
+                vertices=corners
             else
-                call chamfer_corners_checked(edges(1),vertices,length,curve,error,second_distance,trim_points)
+                vertices=[corner]
             end if
-            if(.not.curve%err%ok)return
-            allocate(output%geometry,source=curve)
-        case default
-            return
+            allocate(nurbs_curve::geometry)
+            select type(geometry)
+            type is(nurbs_curve)
+                select type(profile=>objects(refs(1))%geometry)
+                type is(nurbs_curve)
+                    if(mode==3)then
+                        call fillet_corners_checked(profile,vertices,length,geometry,error,trim_points)
+                    else
+                        call chamfer_corners_checked(profile,vertices,length,geometry,error,second_distance,trim_points)
+                    end if
+                    issue=geometry%err
+                end select
+            end select
         end select
+        if(present(diagnostic))diagnostic=issue
+        if(.not.issue%ok)return
+        call move_alloc(geometry,output%geometry)
         error=''
     end subroutine
 
     subroutine publish_boundary_feature(catalog,mode,targets,corner,length,name,kind,created,error, &
-        corners,second_distance,auto_arrange,anchor,side_sources,side_axes,trim_points,candidate)
+        corners,second_distance,auto_arrange,anchor,side_sources,side_axes,trim_points,candidate,diagnostic)
         type(studio_patch_catalog),intent(inout) :: catalog
         integer,intent(in) :: mode,corner
         type(selection_target_t),intent(in) :: targets(:)
@@ -88,6 +109,7 @@ contains
         logical,optional,intent(in) :: auto_arrange
         integer,optional,intent(out) :: side_sources(:),side_axes(:,:)
         real(rk),allocatable,optional,intent(out) :: trim_points(:,:,:)
+        type(debug),optional,intent(out) :: diagnostic
         type(studio_native_patch),optional,intent(out) :: candidate
         type(studio_native_patch) :: sources(size(targets)),output(1)
         integer :: i
@@ -105,7 +127,7 @@ contains
             if(len(error)>0)return
         end do
         call stage_boundary_feature(mode,sources,[(i,i=1,size(targets))],corner,length,output(1),error, &
-            corners,second_distance,auto_arrange,anchor,side_sources,side_axes,trim_points)
+            corners,second_distance,auto_arrange,anchor,side_sources,side_axes,trim_points,diagnostic)
         if(len(error)>0)return
         if(present(candidate))then
             call move_alloc(output(1)%geometry,candidate%geometry)
@@ -128,21 +150,23 @@ contains
         end select
     end function
 
-    subroutine annotate_boundary_draft(draft,mode,side_sources,side_axes,trim_points,output_index)
+    subroutine annotate_boundary_draft(draft,mode,side_sources,side_axes,trim_points,output_index,corner_ids)
         type(construction_draft),intent(inout) :: draft
         integer,intent(in) :: mode,side_sources(:),side_axes(:,:)
-        real(rk),allocatable,intent(in) :: trim_points(:,:,:)
-        integer,optional,intent(in) :: output_index
+        real(rk),optional,intent(in) :: trim_points(:,:,:)
+        integer,optional,intent(in) :: output_index,corner_ids(:)
         integer :: i,n,rank
         i=1
         if(present(output_index))i=output_index
         associate(o=>draft%outlines(i))
+            o%mode=mode
             if(mode<=2)then
                 n=boundary_input_count(mode)
                 rank=boundary_input_rank(mode)
                 o%side_sources(:n)=side_sources(:n)
                 o%side_axes(:rank,:n)=side_axes(:rank,:n)
-            else if(allocated(trim_points))then
+            else if(present(trim_points))then
+                if(present(corner_ids))o%corner_ids=corner_ids
                 allocate(o%trim_points(3,2,size(trim_points,3)),source=0.0_rk)
                 o%trim_points(:size(trim_points,1),:,:)=trim_points
                 select type(g=>draft%patches(i)%geometry)

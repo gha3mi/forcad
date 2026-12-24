@@ -2,8 +2,9 @@ module studio_interface_preview
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use forcad_utils, only: boundary_index
     use studio_forcad, only: rk,studio_native_patch,evaluate_patch,multipatch_join,describe_patch,native_knot_axis
-    use studio_forcad_assembly, only: native_boundary_match
-    use studio_single_patch, only: studio_patch_catalog,copy_single_patch_geometry,patch_inspection,read_patch_inspection
+    use fordebug, only: debug
+    use studio_forcad_assembly, only: native_boundary_match, initialize_assembly, append_assembly_patch
+    use studio_single_patch, only: studio_patch_catalog,copy_single_patch_geometry
     implicit none(type,external)
     private
     public :: preview_patch_interfaces,interface_report,interface_row,interface_join,interface_review,plan_interface_joins
@@ -16,6 +17,7 @@ module studio_interface_preview
     type :: interface_row
         integer :: a=0,b=0,orientation=-1,status=unjoined,intent_index=0,alternative=0,next_match=0
         logical :: proposed=.false.
+        type(debug),allocatable :: diagnostic
     end type
     type :: interface_report
         type(interface_row),allocatable :: rows(:)
@@ -39,11 +41,9 @@ contains
         logical,intent(in) :: check_orientation(:)
         type(interface_report),intent(out) :: report
         character(:),allocatable,intent(out) :: error
-        type(studio_native_patch),allocatable :: owned(:)
-        type(native_knot_axis) :: knot_axes(3)
-        integer :: degree(3),counts(3),m
-        type(patch_inspection) :: metadata
-        real(rk),allocatable :: bounds(:,:,:)
+        class(*),allocatable :: group,geometry
+        real(rk),allocatable :: corners(:,:,:)
+        integer :: m
 
         error='Choose distinct, available members of one patch kind.'
         if(kind<1.or.kind>3.or.size(members)<1.or.size(check_orientation)/=size(intended))return
@@ -51,49 +51,77 @@ contains
         do m=1,size(members)
             if(any(members(:m-1)==members(m)))return
         end do
-        allocate(bounds(2,3,size(members)),source=0.0_rk)
         if(present(native))then
             if(size(native)/=size(members))return
-            do m=1,size(members)
-                if(.not.allocated(native(m)%geometry))return
-                if(.not.describe_patch(native(m)%geometry,kind,degree,counts,knot_axes,bounds(:,:,m)))return
-            end do
-            call compare_boundaries(native,bounds,kind,members,intended,check_orientation,report,error)
-        else
-            if(.not.present(catalog))return
-            allocate(owned(size(members)))
-            do m=1,size(members)
-                call read_patch_inspection(kind,members(m),catalog,metadata,0,0,0,0)
-                if(.not.metadata%valid)return
-                call copy_single_patch_geometry(kind,members(m),owned(m)%geometry,catalog)
-                if(.not.allocated(owned(m)%geometry))return
-                bounds(:,:,m)=metadata%bounds
-            end do
-            call compare_boundaries(owned,bounds,kind,members,intended,check_orientation,report,error)
+        else if(.not.present(catalog))then
+            return
         end if
+
+        call initialize_assembly(kind,group)
+        allocate(corners(3,2**kind,size(members)))
+        do m=1,size(members)
+            if(present(native))then
+                if(.not.allocated(native(m)%geometry))return
+                if(.not.add_member(group,native(m)%geometry,kind,m,corners(:,:,m)))return
+            else
+                call copy_single_patch_geometry(kind,members(m),geometry,catalog)
+                if(.not.allocated(geometry))return
+                if(.not.add_member(group,geometry,kind,m,corners(:,:,m)))return
+                deallocate(geometry)
+            end if
+        end do
+        call compare_boundaries(group,corners,kind,members,intended,check_orientation,report,error)
     end subroutine preview_patch_interfaces
 
-    subroutine compare_boundaries(patches,bounds,kind,members,intended,check_orientation,report,error)
-        type(studio_native_patch),intent(in) :: patches(:)
-        real(rk),intent(in) :: bounds(:,:,:)
+    logical function add_member(group,geometry,kind,index,corners) result(added)
+        class(*),intent(inout) :: group
+        class(*),intent(in) :: geometry
+        integer,intent(in) :: kind,index
+        real(rk),intent(out) :: corners(:,:)
+        type(native_knot_axis) :: knot_axes(3)
+        integer :: degree(3),counts(3),member,c,d
+        real(rk) :: bounds(2,3),parameter(3)
+        real(rk),allocatable :: point(:)
+
+        added=.false.
+        if(.not.describe_patch(geometry,kind,degree,counts,knot_axes,bounds))return
+        call append_assembly_patch(group,geometry,member)
+        if(member/=index)return
+        do c=0,2**kind-1
+            parameter=0
+            do d=1,kind
+                parameter(d)=bounds(merge(2,1,btest(c,d-1)),d)
+            end do
+            point=evaluate_patch(geometry,parameter,[0,0,0])
+            if(size(point)/=3)return
+            if(.not.all(ieee_is_finite(point)))return
+            corners(:,c+1)=point
+        end do
+        added=.true.
+    end function add_member
+
+    subroutine compare_boundaries(group,corners,kind,members,intended,check_orientation,report,error)
+        class(*),intent(in) :: group
+        real(rk),intent(in) :: corners(:,:,:)
         integer,intent(in) :: kind,members(:)
         type(multipatch_join),intent(in) :: intended(:)
         logical,intent(in) :: check_orientation(:)
         type(interface_report),intent(out) :: report
         character(:),allocatable,intent(inout) :: error
         type(multipatch_join) :: spec
-        real(rk),allocatable :: corners(:,:,:),keys(:,:),point(:)
-        real(rk) :: parameter(3),tolerance
+        type(debug) :: issue
+        real(rk),allocatable :: keys(:,:)
+        real(rk) :: tolerance
         integer,allocatable :: indices(:,:,:),boundary(:),order(:),hits(:),head(:)
         logical,allocatable :: expected_side(:)
-        integer :: sides,n,vertices,m,s,c,d,i,j,a,b,pa,pb,sa,sb,axis,orientation,variants,found,confirmed,pair_count,mappings
+        integer :: sides,n,vertices,m,s,i,j,a,b,pa,pb,sa,sb,axis,orientation,variants,found,confirmed,pair_count,mappings
 
         report%intended=intended
         sides=2*kind
         n=sides*size(members)
         vertices=2**(kind-1)
         variants=orientation_count(kind)
-        allocate(indices(vertices,sides,0:variants-1),corners(3,2**kind,size(members)),keys(3,n))
+        allocate(indices(vertices,sides,0:variants-1),keys(3,n))
         allocate(hits(n),head(n),source=0)
         allocate(expected_side(n),source=.false.)
         do s=1,sides
@@ -111,16 +139,6 @@ contains
             end do
         end do
         do m=1,size(members)
-            do c=0,2**kind-1
-                parameter=0
-                do d=1,kind
-                    parameter(d)=bounds(merge(2,1,btest(c,d-1)),d,m)
-                end do
-                point=evaluate_patch(patches(m)%geometry,parameter,[0,0,0])
-                if(size(point)/=3)return
-                if(.not.all(ieee_is_finite(point)))return
-                corners(:,c+1,m)=point
-            end do
             do s=1,sides
                 keys(:,sides*(m-1)+s)=minval(corners(:,indices(:,s,0),m),dim=2)
             end do
@@ -145,7 +163,7 @@ contains
                 do orientation=0,variants-1
                     if(any(abs(corners(:,indices(:,sa,0),pa)-corners(:,indices(:,sb,orientation),pb))>tolerance))cycle
                     call orientation_flags(kind,orientation,spec)
-                    if(.not.native_boundary_match(kind,patches(pa)%geometry,patches(pb)%geometry,spec))cycle
+                    if(.not.native_boundary_match(group,pa,pb,spec,issue))cycle
                     call append_row(report,interface_row(a,b,orientation,next_match=head(a)))
                     head(a)=report%count
                     hits(a)=hits(a)+1
@@ -204,6 +222,9 @@ contains
             end do
             if(found==0)then
                 call append_row(report,interface_row(a,b,-1,missing,i))
+                if(check_orientation(i))then
+                    if(.not.native_boundary_match(group,pa,pb,intended(i),issue))report%rows(report%count)%diagnostic=issue
+                end if
             else if(mappings==0)then
                 call append_row(report,interface_row(a,b,-1,wrong_orientation,i,alternative=merge(found,0,pair_count==1)))
             else if(mappings>1)then
@@ -219,7 +240,10 @@ contains
                     row%status=matched
                     if(intended(i)%continuity>0)then
                         spec=interface_join(kind,members,row,intended)
-                        if(.not.native_boundary_match(kind,patches(pa)%geometry,patches(pb)%geometry,spec))row%status=continuity_mismatch
+                        if(.not.native_boundary_match(group,pa,pb,spec,issue))then
+                            row%status=continuity_mismatch
+                            row%diagnostic=issue
+                        end if
                     end if
                 end associate
             end if

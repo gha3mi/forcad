@@ -11,6 +11,7 @@ module studio_construction_draft
     use studio_presentation_text, only: integer_text
     implicit none(type,external)
     private
+    integer,parameter,public :: outline_resolution=9
     public :: construction_draft,draft_outline,prepare_draft,prepare_single_draft
 
     public :: section_preview_spec,section_preview
@@ -20,16 +21,23 @@ module studio_construction_draft
         logical :: sweep=.false.
     end type
 
-    type :: draft_outline
-        real(rk),allocatable :: points(:,:)
-        real(rk),allocatable :: sections(:,:,:)
-        logical :: sweep=.false.
-        integer :: counts(3)=1,status(6)=0,side_sources(6)=0,side_axes(2,6)=0
+    type, public :: boundary_result
+        integer :: mode=0,side_sources(6)=0,side_axes(2,6)=0
+        integer,allocatable :: corner_ids(:)
         real(rk),allocatable :: trim_points(:,:,:)
     end type
 
+    type, extends(boundary_result) :: draft_outline
+        real(rk),allocatable :: points(:,:)
+        real(rk),allocatable :: sections(:,:,:)
+        logical :: sweep=.false.
+        integer :: counts(3)=1,status(6)=0
+    end type
+
     type :: pattern_publication
+        character(:),allocatable :: parameter
         type(geometry_pattern) :: request
+        integer(int64) :: document_revision=0
         type(multipatch_collection) :: groups
         type(selection_target_t),allocatable :: added(:)
         integer,allocatable :: patch_ids(:,:),resolutions(:,:)
@@ -171,7 +179,7 @@ contains
             error='An assembly needs at least two outputs of the same dimension.'
             if(len(d%assembly)>0.and.(rank/=d%kind.or.n<2))return
             associate(outline=>d%outlines(i))
-                outline%counts(:rank)=9
+                outline%counts(:rank)=outline_resolution
                 error='ForCAD could not sample '//trim(d%names(i))//' for the construction preview.'
                 if(.not.sample_patch_geometry(d%patches(i)%geometry,outline%counts,xyz,controls))return
                 ndim=size(xyz,2)

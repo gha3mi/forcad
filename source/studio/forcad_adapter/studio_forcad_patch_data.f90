@@ -3,7 +3,7 @@ module studio_forcad_patch_data
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use, intrinsic :: iso_fortran_env, only: int64
     use forcad, only: rk, nurbs_curve, nurbs_surface, nurbs_volume
-    use forcad_utils, only: linspace, ndgrid
+    use forcad_utils, only: linspace, ndgrid, valid_weights
     implicit none(type, external)
     private
 
@@ -34,12 +34,19 @@ contains
         class default
             return
         end select
-        if (size(points,1)==0.or.size(points,2)/=3.or..not.all(ieee_is_finite(points))) return
+        if (size(points,1)==0.or.size(points,2)/=3) return
         if (present(count)) then
             if (size(points,1)/=count) return
         end if
-        if (size(weights)==0) weights=spread(1.0_rk,1,size(points,1))
-        valid=size(weights)==size(points,1).and.all(ieee_is_finite(weights)).and.all(weights>0.0_rk)
+        if (.not.all(ieee_is_finite(points))) return
+        if (size(weights)==0) then
+            deallocate(weights)
+            allocate(weights(size(points,1)),source=1.0_rk)
+        else
+            if (size(weights)/=size(points,1)) return
+            if (.not.valid_weights(weights)) return
+        end if
+        valid=.true.
     end function get_native_controls
 
     logical function read_native_control_page(geometry,offset,points,weights) result(valid)
@@ -50,22 +57,23 @@ contains
 
         valid=.false.
         if(size(points,1)/=3.or.size(points,2)/=size(weights))return
+        if(offset<0.or.offset>huge(offset)-size(weights))return
         indices=[(offset+i,i=1,size(weights))]
         select type(geometry)
         type is(nurbs_curve)
-            if(.not.geometry%err%ok)return
+            if(.not.geometry%err%ok.or.offset+size(weights)>geometry%get_nc())return
             do d=1,3
                 points(d,:)=geometry%get_Xc(indices,d)
             end do
             weights=geometry%get_Wc(indices)
         type is(nurbs_surface)
-            if(.not.geometry%err%ok)return
+            if(.not.geometry%err%ok.or.offset+size(weights)>product(geometry%get_nc()))return
             do d=1,3
                 points(d,:)=geometry%get_Xc(indices,d)
             end do
             weights=geometry%get_Wc(indices)
         type is(nurbs_volume)
-            if(.not.geometry%err%ok)return
+            if(.not.geometry%err%ok.or.offset+size(weights)>product(geometry%get_nc()))return
             do d=1,3
                 points(d,:)=geometry%get_Xc(indices,d)
             end do
@@ -73,8 +81,12 @@ contains
         class default
             return
         end select
+        if(size(weights)==0)then
+            valid=.true.
+            return
+        end if
         if(all(weights==0.0_rk))weights=1.0_rk
-        valid=all(ieee_is_finite(points)).and.all(ieee_is_finite(weights)).and.all(weights>0.0_rk)
+        valid=all(ieee_is_finite(points)).and.valid_weights(weights)
     end function read_native_control_page
 
     logical function describe_patch(geometry,dimension,degrees,control_counts,axes,bounds) result(valid)
@@ -83,25 +95,27 @@ contains
         type(native_knot_axis), intent(inout) :: axes(3)
         integer, intent(inout) :: degrees(3),control_counts(3)
         real(rk), intent(inout) :: bounds(2,3)
-        real(rk), allocatable :: knots(:)
-        integer :: direction,degree,controls
+        integer :: direction
 
         valid=.false.
         select type (geometry)
         type is(nurbs_curve)
-            if (.not.geometry%err%ok.or..not.geometry%is_valid()) return
+            if (dimension/=1) return
+            if (.not.geometry%is_valid()) return
             degrees(1)=geometry%get_degree()
             control_counts(1)=geometry%get_nc()
             axes(1)%knots=geometry%get_knot()
         type is(nurbs_surface)
-            if (.not.geometry%err%ok.or..not.geometry%is_valid()) return
+            if (dimension/=2) return
+            if (.not.geometry%is_valid()) return
             degrees(:2)=geometry%get_degree()
             control_counts(:2)=geometry%get_nc()
             do direction=1,2
                 axes(direction)%knots=geometry%get_knot(direction)
             end do
         type is(nurbs_volume)
-            if (.not.geometry%err%ok.or..not.geometry%is_valid()) return
+            if (dimension/=3) return
+            if (.not.geometry%is_valid()) return
             degrees=geometry%get_degree()
             control_counts=geometry%get_nc()
             do direction=1,3
@@ -111,41 +125,61 @@ contains
             return
         end select
 
+        ! Core checked the stored vectors. Their outer knots may lie outside the active interval.
         do direction=1,dimension
-            knots=axes(direction)%knots
-            degree=degrees(direction)
-            controls=control_counts(direction)
-            if (degree<0.or.controls<=degree) return
-            if (size(knots)/=controls+degree+1.or..not.all(ieee_is_finite(knots))) return
-            ! Full stored knot vectors can extend beyond the active interval.
-            bounds(:,direction)=[knots(degree+1),knots(controls+1)]
-            if (bounds(2,direction)<=bounds(1,direction)) return
+            associate(knots=>axes(direction)%knots)
+                bounds(:,direction)=[knots(degrees(direction)+1),knots(control_counts(direction)+1)]
+            end associate
         end do
         valid=.true.
     end function describe_patch
 
-    logical function sample_patch_geometry(geometry,counts,points,controls) result(valid)
+    logical function sample_patch_geometry(geometry,counts,points,controls,expected_controls,diagnostic) result(valid)
+        use fordebug, only: debug
+        type(debug), optional, intent(out) :: diagnostic
         class(*), intent(inout) :: geometry
         integer, intent(in) :: counts(3)
-        real(rk), allocatable, intent(out) :: points(:,:),controls(:,:)
+        real(rk), allocatable, optional, intent(out) :: points(:,:),controls(:,:)
+        integer, optional, intent(in) :: expected_controls(3)
 
         valid=.false.
         select type (geometry)
         type is(nurbs_curve)
             call geometry%create(res=counts(1))
-            if (.not.geometry%err%ok) return
-            points=geometry%get_Xg()
-            controls=geometry%get_Xc()
+            if (.not.geometry%err%ok) then
+                if (present(diagnostic)) diagnostic=geometry%err
+                return
+            end if
+            if (present(expected_controls)) then
+                if (geometry%get_ng()/=product(counts).or.geometry%get_nc()/=product(expected_controls)) return
+                if (size(geometry%get_Xc(1))/=3) return
+            end if
+            if (present(points)) points=geometry%get_Xg()
+            if (present(controls)) controls=geometry%get_Xc()
         type is(nurbs_surface)
             call geometry%create(res1=counts(1),res2=counts(2))
-            if (.not.geometry%err%ok) return
-            points=geometry%get_Xg()
-            controls=geometry%get_Xc()
+            if (.not.geometry%err%ok) then
+                if (present(diagnostic)) diagnostic=geometry%err
+                return
+            end if
+            if (present(expected_controls)) then
+                if (product(geometry%get_ng())/=product(counts).or.product(geometry%get_nc())/=product(expected_controls)) return
+                if (size(geometry%get_Xc(1))/=3) return
+            end if
+            if (present(points)) points=geometry%get_Xg()
+            if (present(controls)) controls=geometry%get_Xc()
         type is(nurbs_volume)
             call geometry%create(res1=counts(1),res2=counts(2),res3=counts(3))
-            if (.not.geometry%err%ok) return
-            points=geometry%get_Xg()
-            controls=geometry%get_Xc()
+            if (.not.geometry%err%ok) then
+                if (present(diagnostic)) diagnostic=geometry%err
+                return
+            end if
+            if (present(expected_controls)) then
+                if (product(geometry%get_ng())/=product(counts).or.product(geometry%get_nc())/=product(expected_controls)) return
+                if (size(geometry%get_Xc(1))/=3) return
+            end if
+            if (present(points)) points=geometry%get_Xg()
+            if (present(controls)) controls=geometry%get_Xc()
         class default
             return
         end select

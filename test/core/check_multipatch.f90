@@ -514,12 +514,183 @@ contains
         call forcad_multipatch_0022(ut, ti)
 
         call check_control_correction(ut,ti)
+        call check_mesh_sizing(ut,ti)
+        call check_connections(ut,ti)
         call run_multipatch_support_tests(ut, ti)
     end subroutine run_multipatch_tests
+
+    subroutine check_connections(ut,ti)
+        type(unit_tests), intent(inout) :: ut
+        integer, intent(inout) :: ti
+        type(nurbs_curve) :: edge
+        type(nurbs_surface) :: face
+        type(nurbs_volume) :: solid
+        type(nurbs_multipatch_curve) :: chain,loop
+        type(nurbs_multipatch_surface) :: sheet
+        type(nurbs_multipatch_volume) :: body
+        type(multipatch_connection) :: join
+        type(debug) :: issue
+        real(rk) :: xyz(8,3),ring(6,2)
+        integer :: i
+        logical :: ok
+
+        do i=0,7
+            xyz(i+1,:)=real([ibits(i,0,1),ibits(i,1,1),ibits(i,2,1)],rk)
+        end do
+        call edge%set(Xc=xyz(:2,:))
+        call chain%add_patch(edge)
+        call edge%set(Xc=xyz(:2,:)+spread([1.0_rk,0.0_rk,0.0_rk],1,2))
+        call chain%add_patch(edge)
+        call chain%connect(1,'left',2,'right')
+        call chain%connect(1,'right',2,'left',1)
+        call chain%check_connection(1,issue)
+        call ut%test(ti)%check(name='An isolated gap reports its original continuity error', &
+            res=issue%get_code()==1429.and.issue%get_category()=='multipatch'.and.issue%get_location()=='check_connection' &
+            .and.issue%has_error().and.len_trim(issue%get_suggestion())>0.and..not.chain%is_valid(), &
+            expected=.true.,group='forcad_multipatch')
+        ti=ti+1
+        call chain%check_connection(2,issue)
+        ok=issue%ok
+        call chain%check_interfaces(issue,selected=[2])
+        call ut%test(ti)%check(name='A bad neighbor leaves a valid join independently checkable', &
+            res=ok.and.issue%ok.and.chain%err%ok,expected=.true.,group='forcad_multipatch')
+        ti=ti+1
+        call chain%check_interfaces(issue)
+        ok=issue%get_code()==1429
+        call chain%check_connection(1,issue,atol=2.0_rk)
+        call ut%test(ti)%check(name='Full and isolated checks respect the requested tolerance', &
+            res=ok.and.issue%ok.and.chain%is_valid(atol=2.0_rk),expected=.true.,group='forcad_multipatch')
+        ti=ti+1
+        call chain%check_connection(0,issue)
+        ok=issue%get_code()==1425
+        call chain%check_interfaces(issue,selected=[3])
+        ok=ok.and.issue%get_code()==1425
+        call chain%check_connection(2,issue,rtol=-1.0_rk)
+        call ut%test(ti)%check(name='Invalid indices and tolerances leave the assembly usable', &
+            res=ok.and.issue%get_code()==1426.and.chain%err%ok,expected=.true.,group='forcad_multipatch')
+        ti=ti+1
+        ring=reshape([1,0,-1,0,1,0,0,1,0,-1,0,1],[6,2])
+        call edge%set(knot=real([(i,i=0,8)],rk),Xc=ring,degree=2)
+        call loop%add_patch(edge)
+        call loop%connect(1,'right',1,'left',1)
+        call loop%check_connection(1,issue)
+        call ut%test(ti)%check(name='Periodic self-join uses the same controls on both sides', &
+            res=issue%ok.and.loop%is_valid(),expected=.true.,group='forcad_multipatch')
+        ti=ti+1
+        call face%set(nc=[2,2],Xc=xyz(:4,:))
+        call sheet%add_patch(face)
+        call face%set(nc=[2,2],Xc=xyz([3,4,1,2],:)+spread([1.0_rk,0.0_rk,0.0_rk],1,4))
+        call sheet%add_patch(face)
+        call join%set(1,2,2,1,1,reverse=.true.)
+        call sheet%check_connection(join,issue)
+        ok=issue%ok.and.sheet%get_nconnection()==0
+        call sheet%connect(1,'u+',2,'u-',1,reverse=.true.)
+        call sheet%check_connection(1,issue)
+        call ut%test(ti)%check(name='Reversed edge proposals and stored connections agree', &
+            res=ok.and.issue%ok.and.sheet%is_valid(),expected=.true.,group='forcad_multipatch')
+        ti=ti+1
+        call solid%set(nc=[2,2,2],Xc=xyz)
+        call body%add_patch(solid)
+        xyz(:,1)=xyz(:,1)+1
+        xyz(:,2:3)=xyz(:,[3,2])
+        call solid%set(nc=[2,2,2],Xc=xyz)
+        call body%add_patch(solid)
+        call join%set(1,2,2,1,1)
+        call body%check_connection(join,issue)
+        ok=issue%get_code()==1429
+        call join%set(1,2,2,1,1,swap=.true.)
+        call body%check_connection(join,issue)
+        ok=ok.and.issue%ok.and.body%get_nconnection()==0
+        call body%connect(1,'u+',2,'u-',1,swap=.true.)
+        call body%check_connection(1,issue)
+        call ut%test(ti)%check(name='A swapped face succeeds after rejection of the wrong orientation', &
+            res=ok.and.issue%ok.and.body%is_valid(),expected=.true.,group='forcad_multipatch')
+        ti=ti+1
+        call join%set(1,2,2,1,2)
+        call body%check_connection(join,issue)
+        ok=issue%get_code()==1419
+        call join%set(1,2,3,1)
+        call body%check_connection(join,issue)
+        call ut%test(ti)%check(name='Bad normal order and unknown member do not change stored joins', &
+            res=ok.and.issue%get_code()==1417.and.body%get_nconnection()==1.and.body%is_valid(), &
+            expected=.true.,group='forcad_multipatch')
+        ti=ti+1
+    end subroutine
+
+    subroutine check_mesh_sizing(ut,ti)
+        use forcad, only: mesh_axis_conflict, resolve_mesh_cells
+        type(unit_tests), intent(inout) :: ut
+        integer, intent(inout) :: ti
+        type(multipatch_connection) :: joins(2)
+        type(mesh_axis_conflict), allocatable :: conflicts(:)
+        type(debug) :: issue
+        integer, allocatable :: counts(:,:),matched(:,:)
+        integer :: request(3,2),total,initial
+        logical :: ok
+
+        request=reshape([2,3,4,5,4,7],[3,2])
+        call joins(1)%set(1,2,2,1,swap=.true.,flip=[.true.,.false.])
+        call resolve_mesh_cells(3,2,joins,1,request,counts,issue,.false.,conflicts,total,initial,matched)
+        ok=issue%ok.and.total==164.and.initial==164
+        if(ok)ok=all(counts==request).and.all(matched(:,1)==[2,7,4]).and.size(conflicts)==1
+        if(ok)ok=conflicts(1)%interface_id==1.and.conflicts(1)%axis_a==2.and.conflicts(1)%axis_b==3
+        call ut%test(ti)%check(name='A swapped and flipped face reports the original conflict without changing the selection', &
+            res=ok,expected=.true.,group='forcad_multipatch')
+        ti=ti+1
+        call resolve_mesh_cells(3,2,joins,1,request,counts,issue,conforming=.true.,synchronize=.false.)
+        call ut%test(ti)%check(name='Stitching rejects unequal counts before generating nodes', &
+            res=issue%get_code()==1502.and..not.allocated(counts),expected=.true.,group='forcad_multipatch')
+        ti=ti+1
+        call resolve_mesh_cells(3,2,joins,1,request,counts,issue,total=total,requested_total=initial)
+        ok=issue%ok.and.total==196.and.initial==164
+        if(ok)ok=all(counts==matched)
+        call ut%test(ti)%check(name='Synchronization uses the maximum on mapped axes and counts cells exactly once', &
+            res=ok,expected=.true.,group='forcad_multipatch')
+        ti=ti+1
+        call joins(1)%set(1,2,2,1,reverse=.true.)
+        call joins(2)%set(2,2,3,1)
+        call resolve_mesh_cells(2,3,joins,2,reshape([1,2,1,2,1,9],[2,3]),counts,issue,conflicts=conflicts)
+        ok=issue%ok
+        if(ok)ok=all(counts(2,:)==9).and.size(conflicts)==1
+        if(ok)ok=conflicts(1)%interface_id==2
+        call ut%test(ti)%check(name='Counts propagate through an initially matching reversed edge', &
+            res=ok,expected=.true.,group='forcad_multipatch')
+        ti=ti+1
+        call resolve_mesh_cells(3,2,joins,2,request,counts,issue,conflicts=conflicts)
+        call ut%test(ti)%check(name='Invalid patch references discard even earlier conflict rows', &
+            res=issue%get_code()==1416.and..not.allocated(conflicts).and..not.allocated(counts), &
+            expected=.true.,group='forcad_multipatch')
+        ti=ti+1
+        call joins(1)%set(1,7,2,1)
+        call resolve_mesh_cells(3,2,joins,1,request,counts,issue,synchronize=.false.)
+        call ut%test(ti)%check(name='Side IDs are checked even without synchronization', &
+            res=issue%get_code()==1416.and..not.allocated(counts),expected=.true.,group='forcad_multipatch')
+        ti=ti+1
+        call resolve_mesh_cells(3,2,nconnection=1,requested=request,resolved=counts,err=issue)
+        ok=issue%get_code()==1415
+        call resolve_mesh_cells(3,2,joins,3,request,counts,issue)
+        call ut%test(ti)%check(name='Missing or undersized connection storage fails without indexing it', &
+            res=ok.and.issue%get_code()==1415,expected=.true.,group='forcad_multipatch')
+        ti=ti+1
+        request(1,1)=huge(1)
+        call resolve_mesh_cells(3,2,joins,0,request,counts,issue,total=total)
+        call ut%test(ti)%check(name='Maximum integer cell count cannot overflow the sample count', &
+            res=issue%get_code()==1501.and.total==0.and..not.allocated(counts),expected=.true.,group='forcad_multipatch')
+        ti=ti+1
+        request=reshape([1,50000,1,1,1,50000],[3,2])
+        call joins(1)%set(1,2,2,1)
+        call resolve_mesh_cells(3,2,joins,1,request,counts,issue,synchronize=.false.,synchronized=matched,total=total)
+        ok=issue%ok.and.total==100000
+        call resolve_mesh_cells(3,2,joins,1,request,counts,issue)
+        call ut%test(ti)%check(name='Only the selected sizing must fit when synchronization would exceed the index range', &
+            res=ok.and.issue%get_code()==1501.and..not.allocated(counts),expected=.true.,group='forcad_multipatch')
+        ti=ti+1
+    end subroutine check_mesh_sizing
 
     subroutine check_control_correction(ut,ti)
         type(unit_tests), intent(inout) :: ut
         integer, intent(inout) :: ti
+        type(debug) :: diagnostic
         real(rk) :: points(2,2),target(2,2),origin(2),weight
         real(rk), allocatable :: delta(:,:)
         character(:), allocatable :: message
@@ -542,16 +713,22 @@ contains
             res=ok,expected=.true.,group='forcad_multipatch')
         ti=ti+1
         call continuity_control_correction(rows,cols,vals,map,points,weights,target,weights, &
-            [.true.,.true.],delta,origin,message)
-        ok=len(message)>0.and..not.allocated(delta)
+            [.true.,.true.],delta,origin,message,diagnostic=diagnostic)
+        ok=diagnostic%get_code()==1412.and.message==diagnostic%get_message().and..not.allocated(delta)
         call ut%test(ti)%check(name='Incompatible pinned controls return no correction', &
             res=ok,expected=.true.,group='forcad_multipatch')
         ti=ti+1
         call continuity_control_correction(rows,cols,vals,map,points,weights,target,weights, &
-            [.true.,.false.],delta,origin,message,max_work_bytes=0_int64)
-        ok=index(message,'memory')>0.and..not.allocated(delta)
+            [.true.,.false.],delta,origin,message,max_work_bytes=0_int64,diagnostic=diagnostic)
+        ok=diagnostic%get_code()==1411.and.message==diagnostic%get_message().and..not.allocated(delta)
         call ut%test(ti)%check(name='Control correction respects the caller workspace budget', &
             res=ok,expected=.true.,group='forcad_multipatch')
+        ti=ti+1
+        call continuity_control_correction(rows,cols,vals,map,points,weights,target,[0.0_rk,2.0_rk], &
+            [.true.,.false.],delta,origin,message,diagnostic=diagnostic)
+        call ut%test(ti)%check(name='A bad shared weight uses the same diagnostic as an individual control', &
+            res=diagnostic%get_code()==1003.and.message==diagnostic%get_message().and..not.allocated(delta), &
+            expected=.true.,group='forcad_multipatch')
         ti=ti+1
     end subroutine check_control_correction
 

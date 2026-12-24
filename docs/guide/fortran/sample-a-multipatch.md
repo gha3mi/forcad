@@ -43,6 +43,36 @@ end program
 
 The join is perpendicular to U. Synchronization takes the larger count in each corresponding face direction, so both sides have 5 × 4 face points while keeping their own U counts. The two member grids contain 60 and 120 points. Their shared face contributes 20 common node IDs, giving **160 nodes and 84 hexes**. Each row of `hexes` contains eight one-based indices into `nodes`. Cells retain their order within each patch. [Generate the same mesh in ForCAD Studio](../how-to/mesh-a-multipatch.html).
 
+## Check cell counts before sampling
+
+`resolve_mesh_cells` uses **cells** per direction. It reports mismatches on the original interfaces and propagates the largest count along connected directions. Add these imports before `implicit none`.
+
+```fortran
+use forcad, only: mesh_axis_conflict
+use fordebug, only: debug
+```
+
+After `implicit none`, declare the outputs.
+
+```fortran
+type(debug) :: issue
+type(mesh_axis_conflict), allocatable :: conflicts(:)
+integer, allocatable :: cells(:,:)
+integer :: requested_total, total
+```
+
+Replace the `call pair%create(...)` line with the following code.
+
+```fortran
+call pair%resolve_mesh_cells(counts-1, cells, issue, conflicts=conflicts, &
+    requested_total=requested_total, total=total)
+if (.not. issue%ok) error stop trim(issue%get_message())
+print *, size(conflicts), requested_total, total
+call pair%create(res=cells+1, synchronize=.false.)
+```
+
+The two conflicting directions are V and W. The requested 46 cells become 84 after synchronization. To inspect the alternative while keeping the original counts, pass `synchronize=.false.` and `synchronized=` with a second allocatable integer array. Only the selected counts are checked against the mesh allocation limits. Pass `conforming=.true.` to reject unmatched counts before stitching.
+
 ## Use a target edge size
 
 To size the same blocks in physical units, replace the `call pair%create(...)` line with:

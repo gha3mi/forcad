@@ -1,4 +1,6 @@
 module studio_ruler_extract
+    use fordebug,only: debug
+    use studio_diagnostics,only: show_studio_diagnostic
     use qt,only: QWidget,QLabel,QLineEdit,QPushButton,QHBoxLayout,QVBoxLayout,QShortcut,Qt_WidgetWithChildrenShortcut
     use studio_state,only: studio_t,dp,live_patch_grid,callback_workspace
     use studio_edit_history,only: document_undo_stamp
@@ -13,9 +15,10 @@ module studio_ruler_extract
     private
     public :: build_ruler_extract,start_ruler_extract,cancel_ruler_extract,finish_ruler_extract,move_ruler_handle,ruler_current,sync_ruler_extract
     abstract interface
-        subroutine extract_callback(s,axis,lower,upper,section,error)
-            import studio_t,dp
+        subroutine extract_callback(s,axis,lower,upper,section,error,diagnostic)
+            import studio_t,dp,debug
             implicit none(type,external)
+            type(debug),intent(out) :: diagnostic
             type(studio_t),intent(inout),target :: s
             integer,intent(in) :: axis
             real(dp),intent(in) :: lower,upper
@@ -70,7 +73,7 @@ contains
     logical function ruler_current(s)
         type(studio_t),intent(in) :: s
         associate(e=>s%extraction)
-            ruler_current=e%handles>0.and.e%id==s%live_scene%variant.and.e%kind==s%entity_kind.and.s%live_scene%valid.and. &
+            ruler_current=e%handles>0.and.s%selection%count()<=1.and.e%id==s%live_scene%variant.and.e%kind==s%entity_kind.and.s%live_scene%valid.and. &
                 e%stamp==document_undo_stamp(s%document).and.e%document==s%document%document_revision.and.s%selected_multipatch==0.and.s%selected_mesh==0
         end associate
     end function
@@ -232,6 +235,7 @@ contains
     end subroutine
 
     subroutine finish_ruler_extract(s)
+        type(debug) :: issue
         type(studio_t),intent(inout),target :: s
         character(:),allocatable :: error
         real(dp) :: values(2)
@@ -247,9 +251,10 @@ contains
         values=s%extraction%values
         axis=s%extraction%axis
         count=s%extraction%handles
-        call extract(s,axis,values(1),values(2),count==1,error)
+        call extract(s,axis,values(1),values(2),count==1,error,issue)
+        call show_studio_diagnostic(s,issue,5000,'edit_patch')
         if(len(error)>0)then
-            call s%status%showMessage(error,5000,warning=.true.)
+            if(issue%ok)call s%status%showMessage(error,5000,warning=.true.)
         else
             call cancel_ruler_extract(s)
         end if

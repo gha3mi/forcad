@@ -1,27 +1,29 @@
 module studio_display_refinement
     use, intrinsic :: iso_fortran_env, only: int64
     use qt, only: QTimer,QAbstractScrollArea,QScrollArea,QScrollBar,QWidget,QtfEventFilter,QThread_create,QThread_isInterruptionRequested
-    use studio_state, only: callback_workspace,studio_t,dp,scene_patch_drawn,viewport_wireframe
+    use studio_state, only: callback_workspace,studio_t,dp,scene_patch_drawn
     use studio_signals, only: connect_notification
-    use studio_commands, only: quality_fast,quality_balanced,quality_fine,quality_presentation,quality_custom
-    use studio_display_cache, only: display_cache_entry,display_sample_job,display_sample_batch,display_view
+    use studio_display_cache, only: visibility_job,display_cache_entry,display_sample_job,display_sample_batch,display_view
+    use forcad_visibility, only: visibility_storage
     use studio_edit_history, only: document_undo_stamp
     use studio_scene, only: studio_scene_count
     use studio_selection, only: selection_target_t
-    use studio_display_sampling_policy, only: display_sampling_error,display_sample_counts,display_point_count
-    use studio_single_patch, only: copy_single_patch_geometry,single_patch_revision
+    use studio_display_sampling_policy, only: display_sampling_error,display_sample_counts,display_point_count,refinement_point_limit
+    use studio_system_memory, only: operation_memory_budget
+    use studio_single_patch, only: copy_single_patch_geometry,single_patch_revision,studio_patch_resolution
     use studio_forcad, only: rk,sample_display_grid
-    use studio_viewport_camera, only: viewport_camera,prepare_camera,viewport_zoom_active,viewport_box_visible
-    use studio_viewport_mesh, only: mesh_covered_patches
+    use studio_viewport_camera, only: viewport_thread_count,viewport_camera,prepare_camera,viewport_zoom_active,project_viewport_box,viewport_clip_intersects
+    use forcad_camera, only: projection_weight
+    use studio_viewport_mesh, only: mesh_covered_patches,mesh_exposes_interior
     implicit none(type,external)
     private
 
+    public :: schedule_visibility,prepare_viewport_capture,reuse_samples,reusable_face_pair
     public :: connect_display_refinement,request_display_refinement,finish_display_refinement
     public :: display_refinement_pending,display_grid_current,watch_panel_scroll,refined_frame_ready
 
     integer,parameter :: settle_ms=90,worker_poll_ms=24,assessment_yield_ms=4,panel_scroll_idle_ms=160
-    integer,parameter :: batch_point_budget=32768
-    real(dp),parameter :: minimum_adaptive_zoom=1.05_dp
+    integer,parameter :: batch_point_budget=131072,assessment_count=64
 
 contains
 
@@ -71,7 +73,7 @@ contains
 
         select type(s=>data)
         type is(studio_t)
-            if(s%viewport_quality<quality_presentation.or.s%display_cache%panel_scroll_timer%isNull())return
+            if(s%display_cache%panel_scroll_timer%isNull())return
             call s%display_cache%panel_scroll_timer%start(panel_scroll_idle_ms)
         end select
     end subroutine on_panel_scroll
@@ -89,7 +91,7 @@ contains
         type(studio_t),intent(in) :: s
 
         active=.false.
-        if(s%viewport_quality<quality_presentation.or.s%display_cache%panel_scroll_timer%isNull())return
+        if(s%display_cache%panel_scroll_timer%isNull())return
         active=s%display_cache%panel_scroll_timer%isActive()
     end function panel_scrolling
 
@@ -126,9 +128,7 @@ contains
     logical function refinement_available(s) result(available)
         type(studio_t),intent(in) :: s
 
-        available=.not.(s%home_active.or.s%mesh_only.or.s%viewport_quality==quality_fast)
-        if(s%viewport_quality==quality_custom)available=available.and.s%custom_quality%adaptive
-        if(s%viewport_quality==quality_balanced)available=available.and.s%zoom>minimum_adaptive_zoom.and.s%viewport_style/=viewport_wireframe
+        available=s%display%geometry.and..not.s%home_active.and.s%viewport_quality%adaptive
     end function refinement_available
 
     logical function prepare_refinement_view(s,camera) result(ready)
@@ -154,17 +154,17 @@ contains
 
         incoming%revisions=[s%document%document_revision,document_undo_stamp(s%document),s%document%mesh_generation]
         incoming%projection=[camera%center,camera%screen,camera%scale, &
-            reshape(camera%basis,[9])]
+            reshape(camera%basis,[9]),camera%distance,camera%near]
         incoming%clip=[0.0_dp,0.0_dp,real(s%surface%width(),dp),real(s%surface%height(),dp)]
-        incoming%mesh_options=[s%mesh_view,s%section%mode,merge(1,0,s%mesh_shaded)]
-        incoming%quality=s%viewport_quality
-        if(s%viewport_quality==quality_custom)incoming%tolerance=s%custom_quality%tolerance
+        ! Exterior grid overlays reuse the settled CAD sampling.
+        incoming%mesh_interior=mesh_exposes_interior(s,3)
+        incoming%tolerance=s%viewport_quality%tolerance
         incoming%visible_count=studio_scene_count(s%document%scene)
 
         associate(cache=>s%display_cache,view=>s%display_cache%view)
-            changed=view%quality/=incoming%quality.or.view%tolerance/=incoming%tolerance.or. &
+            changed=view%tolerance/=incoming%tolerance.or. &
                 any(view%revisions/=incoming%revisions).or.any(view%projection/=incoming%projection).or. &
-                any(view%clip/=incoming%clip).or.any(view%mesh_options/=incoming%mesh_options).or. &
+                any(view%clip/=incoming%clip).or.(view%mesh_interior.neqv.incoming%mesh_interior).or. &
                 view%visible_count/=incoming%visible_count.or.view%isolation%count()/=s%isolation%count()
             if(.not.changed)then
                 do index=1,s%isolation%count()
@@ -191,7 +191,8 @@ contains
     logical function display_refinement_pending(s) result(pending)
         type(studio_t),intent(in) :: s
 
-        pending=associated(s%display_cache%batch).or.s%display_cache%redraw_requested
+        pending=allocated(s%display_cache%pass).or.associated(s%display_cache%rays).or. &
+            associated(s%display_cache%batch).or.s%display_cache%redraw_requested
         if(.not.s%display_cache%timer%isNull())pending=pending.or.s%display_cache%timer%isActive()
     end function display_refinement_pending
 
@@ -212,6 +213,82 @@ contains
         end associate
     end function display_grid_current
 
+    subroutine schedule_visibility(s)
+        type(studio_t),intent(inout),target :: s
+
+        associate(cache=>s%display_cache)
+            if(associated(cache%rays).or..not.allocated(cache%lights))return
+            if(.not.allocated(cache%lights%shadows))return
+            if(.not.allocated(cache%lights%shadows%pending))return
+            allocate(cache%rays)
+            cache%ray_bytes=visibility_storage(size(cache%lights%shadows%pending,kind=int64))
+            call move_alloc(cache%lights%shadows,cache%rays%shadows)
+            cache%ray_worker=QThread_create(build_visibility,cache%rays)
+            if(cache%ray_worker%isNull())then
+                call cache%rays%shadows%resolve()
+                call collect_visibility(s)
+            else
+                call cache%ray_worker%finished%connect(on_samples_finished,s)
+                call cache%ray_worker%start()
+            end if
+        end associate
+    end subroutine
+
+    subroutine build_visibility(data)
+        class(*),intent(inout),optional :: data
+
+        ! No Qt objects, document references or display grids cross threads.
+        select type(job=>data)
+        type is(visibility_job)
+            call job%shadows%resolve()
+        end select
+    end subroutine
+
+    subroutine collect_visibility(s,discard,coalesce)
+        type(studio_t),intent(inout) :: s
+        logical,optional,intent(in) :: discard,coalesce
+        logical :: publish
+
+        associate(cache=>s%display_cache)
+            if(.not.associated(cache%rays))return
+            if(.not.cache%ray_worker%isNull())then
+                call cache%ray_worker%wait()
+                call cache%ray_worker%delete()
+            end if
+            publish=allocated(cache%lights)
+            if(present(discard))publish=publish.and..not.discard
+            if(publish)call move_alloc(cache%rays%shadows,cache%lights%shadows)
+            deallocate(cache%rays)
+            cache%ray_bytes=0
+            ! Repainting partially refined grids would immediately rebuild the
+            ! ray index for geometry that the next batch is about to replace.
+            ! A synchronous capture or a paused view still needs its frame now.
+            if(.not.publish)return
+            if(present(coalesce))then
+                if(coalesce.and.cache%dirty)return
+            end if
+            call queue_refined_frame(s)
+        end associate
+    end subroutine
+
+    subroutine prepare_viewport_capture(s)
+        type(studio_t),intent(inout) :: s
+
+        ! Flush only this widget, never dispatch another Assistant request or
+        ! edit from a nested event loop. The first paint may start a new build.
+        s%display_cache%capturing=.true.
+        call collect_visibility(s)
+        if(s%display_cache%redraw_requested.and.panel_scrolling(s))call s%surface%update()
+        if(s%surface%boolProperty('studioSceneNeedsPaint').or.s%display_cache%redraw_requested.or. &
+           allocated(s%display_cache%pass))call s%surface%repaint()
+        if(associated(s%display_cache%rays))then
+            call collect_visibility(s)
+            if(panel_scrolling(s))call s%surface%update()
+            call s%surface%repaint()
+        end if
+        s%display_cache%capturing=.false.
+    end subroutine
+
     subroutine refine_display(data)
         class(*),intent(inout),optional :: data
         type(studio_t), pointer :: s
@@ -221,6 +298,14 @@ contains
 
         s=>callback_workspace(data)
         if(.not.associated(s))return
+        if(associated(s%display_cache%rays))then
+            ! A finished signal can arrive before the thread fully exits.
+            if(s%display_cache%ray_worker%isRunning())then
+                call s%display_cache%timer%start(worker_poll_ms)
+            else
+                call collect_visibility(s,coalesce=refinement_available(s).and..not.refinement_paused(s))
+            end if
+        end if
         if(panel_scrolling(s))then
             call s%display_cache%timer%start(panel_scroll_idle_ms)
             return
@@ -236,8 +321,10 @@ contains
             end if
             call collect_samples(s,changed)
             if(changed)then
+                ! A batch may replace grids between two raster packets.
+                call s%display_cache%discard_pass()
                 s%display_cache%dirty=.true.
-                if(s%viewport_quality==quality_fine)then
+                if(s%canvas_gesture%frame_time_ms<settle_ms)then
                     call system_clock(now,rate)
                     if(now-s%display_cache%last_preview_redraw>=max(0.25_dp,0.004_dp*s%canvas_gesture%frame_time_ms)*rate)then
                         call queue_refined_frame(s)
@@ -271,18 +358,149 @@ contains
         end do
     end function grid_bytes
 
+    pure real(dp) function sampling_scale(camera,controls) result(scale)
+        type(viewport_camera),intent(in) :: camera
+        real(dp),intent(in) :: controls(:,:)
+        integer :: i
+        real(dp) :: front
+        scale=camera%scale
+        if(camera%distance==0.or.size(controls,2)==0)return
+        front=-huge(1.0_dp)
+        do i=1,size(controls,2)
+            front=max(front,dot_product(camera%basis(3,:),controls(:,i)-camera%center))
+        end do
+        scale=scale/projection_weight(camera,front)
+    end function
+
+    subroutine assess_range(s,camera,rank,covered,first,count,through,eligible)
+        ! Group independent error measurements into a bounded slice. The UI
+        ! owns the cache and job order. Workers only read immutable grids.
+        type(studio_t),intent(inout) :: s
+        type(viewport_camera),intent(in) :: camera
+        integer,intent(in) :: rank,first,count
+        logical,intent(in) :: covered(:)
+        integer,intent(out) :: through
+        logical,intent(out) :: eligible(:)
+        integer :: pending(assessment_count),n,id,i,threads
+        integer(int64) :: revision,points
+
+        n=0
+        points=0
+        through=first-1
+        eligible=.false.
+        associate(cache=>s%display_cache)
+            do id=first,first+min(count-first,size(eligible)-1)
+                through=id
+                if(covered(id).or..not.scene_patch_drawn(s,rank,id))cycle
+                associate(patch=>s%document%scene%catalog(rank)%entries(id)%patch,entry=>cache%ranks(rank)%entries(id))
+                    if(rank==1.and.patch%degree(1)<2.and.patch%control_counts(1)<=2)cycle
+                    if(any(patch%sample_counts(:rank)<2))cycle
+                    if(.not.viewport_clip_intersects(project_viewport_box(camera,patch%world_bounds(:,1), &
+                        patch%world_bounds(:,2)),cache%view%clip))cycle
+                    eligible(id-first+1)=.true.
+                    revision=single_patch_revision(rank,id,catalog=s%document%patches)
+                    if(entry%revision==revision.and.all(entry%base==patch%sample_counts))cycle
+                    cache%grid_bytes=cache%grid_bytes-grid_bytes(entry)
+                    entry=display_cache_entry()
+                    entry%revision=revision
+                    entry%base=patch%sample_counts
+                    entry%counts=entry%base
+                    ! Automatic two-point axes are already proven affine. Only
+                    ! explicitly sparse grids need a pilot to reveal hidden curvature.
+                    if(any(entry%base(:rank)==2))entry%needs_pilot=any(studio_patch_resolution(rank,id,s%document%patches)==2)
+                    n=n+1
+                    pending(n)=id
+                    points=points+size(patch%points,2,kind=int64)
+                    if(points>=batch_point_budget)exit
+                end associate
+            end do
+        end associate
+        if(n==0)return
+        threads=viewport_thread_count(n,2)
+        !$omp parallel do default(none) if(threads>1.and.points>=4096) num_threads(threads) schedule(dynamic,1) &
+        !$omp shared(s,rank,pending,n) private(id)
+        do i=1,n
+            id=pending(i)
+            associate(patch=>s%document%scene%catalog(rank)%entries(id)%patch,entry=>s%display_cache%ranks(rank)%entries(id))
+                entry%error=display_sampling_error(patch%points,entry%base,rank)
+            end associate
+        end do
+        !$omp end parallel do
+    end subroutine assess_range
+
+    ! Screen-space tolerance and hysteresis choose the counts. Nested parameter
+    ! grids already contain exactly the required samples, including both ends.
+    ! When only U changes, both constant-U faces keep exactly the same V/W
+    ! grid. The same holds for V and W. Leave those grids in the GUI cache.
+    pure integer function reusable_face_pair(entry,counts) result(axis)
+        type(display_cache_entry),intent(in) :: entry
+        integer,intent(in) :: counts(3)
+        integer :: side
+
+        axis=0
+        if(count(counts/=entry%counts)/=1)return
+        axis=findloc(counts/=entry%counts,.true.,dim=1)
+        do side=2*axis-1,2*axis
+            if(.not.allocated(entry%grids(side)%points))axis=0
+        end do
+    end function reusable_face_pair
+
+    logical function reuse_samples(entry,rank,counts) result(reused)
+        type(display_cache_entry),intent(inout) :: entry
+        integer,intent(in) :: rank,counts(3)
+        integer :: side,normal,u,v,i,j,width,du,dv,offset,status
+        type(display_cache_entry) :: reduced
+
+        reused=.false.
+        if(rank<1.or.rank>3)return
+        if(any(counts(rank+1:)/=1))return
+        if(.not.allocated(entry%grids(1)%points))return
+        if(any(counts(:rank)<2).or.any(counts>entry%counts))return
+        if(any(mod(entry%counts-1,max(1,counts-1))/=0))return
+        ! Large requests must still yield to the background sampler.
+        if(display_point_count(counts,rank)>batch_point_budget)return
+        do side=1,merge(6,1,rank==3)
+            normal=3
+            if(rank==3)normal=(side+1)/2
+            u=mod(normal,3)+1
+            v=mod(normal+1,3)+1
+            width=entry%counts(u)
+            du=(width-1)/(counts(u)-1)
+            dv=(entry%counts(v)-1)/max(1,counts(v)-1)
+            if(.not.allocated(entry%grids(side)%points))return
+            if(size(entry%grids(side)%points,2,kind=int64)/=int(width,int64)*entry%counts(v))return
+            allocate(reduced%grids(side)%points(3,counts(u)*counts(v)),stat=status)
+            if(status/=0)return
+            associate(dst=>reduced%grids(side)%points,src=>entry%grids(side)%points)
+                do j=0,counts(v)-1
+                    offset=1+j*dv*width
+                    do i=0,counts(u)-1
+                        dst(:,1+j*counts(u)+i)=src(:,offset+i*du)
+                    end do
+                end do
+            end associate
+        end do
+        do side=1,merge(6,1,rank==3)
+            call move_alloc(reduced%grids(side)%points,entry%grids(side)%points)
+        end do
+        entry%counts=counts
+        entry%attempted=counts
+        reused=.true.
+    end function
+
     subroutine schedule_samples(s,camera,deferred)
         type(studio_t),intent(inout),target :: s
         type(viewport_camera),intent(in) :: camera
         logical,intent(out) :: deferred
-        integer :: rank,id,count,grid,first,counts(3),scanned
+        integer :: rank,id,count,grid,first,counts(3),range_start,through
+        logical :: eligible(assessment_count)
         real(dp) :: points,patch_points
-        integer(int64) :: revision,started,now,rate
+        integer(int64) :: started,now,rate,previous_bytes
         type(display_cache_entry),allocatable :: resized(:)
         logical,allocatable :: covered(:,:)
 
         points=0.0_dp
-        scanned=0
+        range_start=0
         deferred=.false.
         call mesh_covered_patches(s,covered)
         call system_clock(started,rate)
@@ -294,6 +512,10 @@ contains
                 cache%grid_bytes=0
                 cache%document=s%document%document_revision
             end if
+            ! Snapshot only when a settled view actually requests work. Share
+            ! the same budget with the asynchronous completion check.
+            if(cache%view%point_limit==0)cache%view%point_limit=refinement_point_limit( &
+                int(cache%view%clip(3:4)),cache%view%visible_count,operation_memory_budget())
             scan: do rank=cache%next_rank,3
                 if(.not.allocated(s%document%scene%catalog(rank)%entries))cycle scan
                 count=size(s%document%scene%catalog(rank)%entries)
@@ -316,39 +538,32 @@ contains
                         end do
                         call move_alloc(resized,list%entries)
                     end if
+                    through=first-1
                     do id=first,count
                         cache%next_rank=rank
                         cache%next_variant=id
-                        if(scanned>0)then
-                            call system_clock(now)
-                            if(now-started>=assessment_yield_ms*real(rate,dp)/1000.0_dp)then
-                                deferred=.true.
-                                exit scan
+                        if(id>through)then
+                            if(range_start>0)then
+                                call system_clock(now)
+                                if(now-started>=assessment_yield_ms*real(rate,dp)/1000.0_dp)then
+                                    deferred=.true.
+                                    exit scan
+                                end if
                             end if
+                            range_start=id
+                            call assess_range(s,camera,rank,covered(:,rank),range_start,count,through,eligible)
                         end if
-                        scanned=scanned+1
-                        if(.not.scene_patch_drawn(s,rank,id))cycle
-                        if(covered(id,rank))cycle
+                        if(.not.eligible(id-range_start+1))cycle
                         associate(patch=>s%document%scene%catalog(rank)%entries(id)%patch,entry=>list%entries(id))
-                            if(rank==1.and.patch%degree(1)<2.and.patch%control_counts(1)<=2)cycle
-                            if(any(patch%sample_counts(:rank)<2))cycle
-                            if(.not.viewport_box_visible(camera,patch%controls,cache%view%clip))cycle
-                            revision=single_patch_revision(rank,id,catalog=s%document%patches)
-                            if(entry%revision/=revision.or.any(entry%base/=patch%sample_counts))then
-                                cache%grid_bytes=cache%grid_bytes-grid_bytes(entry)
-                                entry=display_cache_entry()
-                                entry%revision=revision
-                                entry%base=patch%sample_counts
-                                entry%counts=entry%base
-                                entry%error=display_sampling_error(patch%points,entry%base,rank)
-                                entry%needs_pilot=any(entry%base(:rank)==2)
-                            end if
                             if(entry%needs_pilot)then
                                 counts=1
-                                counts(:rank)=max(5,min(9,entry%base(:rank)))
+                                ! Probe sparse axes at a density informed by their
+                                ! control net without allocating a dense volume.
+                                counts(:rank)=1+2*max(2,min(8,patch%control_counts(:rank)))
                             else
-                                counts=display_sample_counts(entry%base,rank,entry%error,camera%scale,entry%counts, &
-                                    quality=s%viewport_quality,custom=s%custom_quality)
+                                counts=display_sample_counts(entry%base,rank,entry%error, &
+                                    sampling_scale(camera,patch%controls),entry%counts, &
+                                    max_points=cache%view%point_limit,quality=s%viewport_quality)
                                 if(all(counts==entry%base))then
                                     if(allocated(entry%grids(1)%points))then
                                         cache%grid_bytes=cache%grid_bytes-grid_bytes(entry)
@@ -362,6 +577,14 @@ contains
                                     cycle
                                 end if
                                 if(all(counts==entry%counts).or.all(counts==entry%attempted))cycle
+                                if(all(counts<=entry%counts))then
+                                    previous_bytes=grid_bytes(entry)
+                                    if(reuse_samples(entry,rank,counts))then
+                                        cache%grid_bytes=cache%grid_bytes-previous_bytes+grid_bytes(entry)
+                                        cache%dirty=.true.
+                                        cycle
+                                    end if
+                                end if
                             end if
                             patch_points=max(display_point_count(counts,rank),real(size(patch%points,2),dp))+size(patch%controls,2)
                             if(associated(cache%batch))then
@@ -379,6 +602,7 @@ contains
                                 job%revision=entry%revision
                                 job%bounds=patch%bounds
                                 job%pilot=entry%needs_pilot
+                                if(rank==3.and..not.job%pilot)job%reuse_axis=reusable_face_pair(entry,counts)
                                 call copy_single_patch_geometry(rank,id,job%geometry,catalog=s%document%patches)
                             end associate
                             points=points+patch_points
@@ -407,7 +631,12 @@ contains
         select type(s=>data)
         type is(studio_t)
             if(s%display_cache%timer%isNull())return
-            if(.not.s%display_cache%timer%isActive())call s%display_cache%timer%start(0)
+            ! A completed sample should not wait for the ray worker's fallback
+            ! poll. Preserve the input and scrolling debounce timers.
+            if(s%display_cache%timer%isActive())then
+                if(s%display_cache%timer%interval()/=worker_poll_ms)return
+            end if
+            call s%display_cache%timer%start(0)
         end select
     end subroutine on_samples_finished
 
@@ -432,6 +661,7 @@ contains
         if(.not.allocated(job%geometry))return
         do side=1,merge(6,1,job%kind==3)
             if(QThread_isInterruptionRequested())return
+            if((side+1)/2==job%reuse_axis)cycle
             if(.not.sample_display_grid(job%geometry,job%counts,real(job%bounds,rk),side,points))return
             job%grids(side)%points=real(points,dp)
             deallocate(points)
@@ -495,13 +725,21 @@ contains
                             entry%needs_pilot=.false.
                             if(job%valid)entry%error=max(entry%error,job%error)
                         else if(ready)then
-                            wanted=display_sample_counts(entry%base,job%kind,entry%error,camera%scale,entry%counts, &
-                                quality=s%viewport_quality,custom=s%custom_quality)
+                            wanted=display_sample_counts(entry%base,job%kind,entry%error, &
+                                sampling_scale(camera,s%document%scene%catalog(job%kind)%entries(job%variant)%patch%controls),entry%counts, &
+                                max_points=cache%view%point_limit,quality=s%viewport_quality)
+                            if(job%reuse_axis>0)then
+                                if(reusable_face_pair(entry,job%counts)/=job%reuse_axis)then
+                                    entry%attempted=0
+                                    cycle
+                                end if
+                            end if
                             if(all(wanted==job%counts))then
                                 entry%attempted=job%counts
                                 if(job%valid)then
                                     cache%grid_bytes=cache%grid_bytes-grid_bytes(entry)
                                     do side=1,merge(6,1,job%kind==3)
+                                        if((side+1)/2==job%reuse_axis)cycle
                                         call move_alloc(job%grids(side)%points,entry%grids(side)%points)
                                     end do
                                     cache%grid_bytes=cache%grid_bytes+grid_bytes(entry)
@@ -522,15 +760,20 @@ contains
     end subroutine collect_samples
 
     subroutine finish_display_refinement(s)
+        use studio_progressive, only: stop_output
         type(studio_t),intent(inout) :: s
 
         associate(cache=>s%display_cache)
+            call stop_output(s,redraw=.false.)
+            if(.not.s%output_timer%isNull())call s%output_timer%delete()
             if(.not.cache%timer%isNull())then
                 call cache%timer%stop()
                 call cache%timer%delete()
             end if
             if(.not.cache%panel_scroll_timer%isNull())call cache%panel_scroll_timer%delete()
+            call cache%discard_pass()
             cache%redraw_requested=.false.
+            call collect_visibility(s,discard=.true.)
             if(.not.associated(cache%batch))return
             if(.not.cache%worker%isNull())then
                 call cache%worker%requestInterruption()

@@ -2,21 +2,32 @@
 module studio_scene
     use, intrinsic :: iso_c_binding, only: c_double
     use, intrinsic :: iso_fortran_env, only: int64
+    use forcad, only: coordinate_frame
+    use forcad_texture, only: surface_detail
+    use forcad_raster, only: raster_light,raster_mapping,raster_texture,projection_uvw,patch_texture_frame
+    use studio_textures, only: texture_import,texture_store,texture_count,texture_exists,intern_texture,truncate_textures, &
+        prepare_textures,release_textures,move_textures
     use studio_single_patch, only: single_patch_scene, single_patch_count, single_patch_revision, read_single_patch_scene, &
         single_patch_available, next_patch_revision, usable_undo_stamp, studio_patch_catalog,patch_history_project
     use studio_single_patch, only: read_single_patch_controls,single_patch_controls
+    use studio_lights, only: light_set,environment_definition,environment_image,move_lights,move_panorama
+    use studio_materials, only: studio_material,material_library,material_definition,material_id,material_slots, &
+        append_material,resolve_definition,valid_material_name,linked_channels,first_mapping,material_quantity,same_library,same_light,same_mapping, &
+        field_resolution,generate_field,remap_field,clear_field,material_detail_edit,apply_detail,refresh_data_maps, &
+        closed_transmission,valid_boundary
     use studio_history_storage, only: empty_history_blob,history_blob,release_history_blob
-    use studio_property_stream, only: studio_property_values,save_property_history,load_property_history
+    use studio_property_stream, only: studio_property_values,save_property_history,load_property_history,appearance_fields,patch_fields
     implicit none(type, external)
     private
     integer, parameter :: dp=c_double
     real(dp), parameter, public :: scene_yaw=0.65_dp, scene_pitch=0.56_dp
+    integer, parameter, public :: default_material_rgb(3,3)=reshape([242,195,129,76,128,154,108,130,155],[3,3])
 
-    type :: scene_entry
+    type,extends(studio_material) :: scene_entry
+        integer :: material_id=0,face_ids(6)=0
         logical :: visible=.false.
         integer(int64) :: revision=-1_int64
         type(single_patch_scene) :: patch
-        integer :: rgb(3)=-1,opacity=255
     end type scene_entry
 
     type :: scene_catalog
@@ -28,19 +39,35 @@ module studio_scene
         type(history_blob) :: payload=empty_history_blob
     end type studio_material_replay
 
+    type, public :: studio_material_restore
+        private
+        type(studio_property_values) :: target
+        type(studio_material_replay) :: inverse
+        logical :: forward=.false.
+    end type studio_material_restore
+
     type, public :: studio_scene_t
         type(scene_catalog) :: catalog(3)=scene_catalog()
+        type(material_library) :: library
+        type(texture_store) :: textures
+        type(raster_light) :: light
+        type(light_set) :: lights
+        type(environment_image) :: radiance
         type(studio_material_replay),allocatable,private :: materials(:)
         logical :: framed=.false.
         real(dp) :: center(3)=0.0_dp, span(2)=1.0_dp, radius=1.0_dp
     end type studio_scene_t
 
-    public :: geometry_center,view_basis
+    public :: effective_material,material_targets,effective_material_id,commit_studio_texture
+    public :: check_material_boundaries
+    public :: geometry_center,view_basis,texture_anchor_frame,prepare_texture_anchors
     public :: refresh_studio_scene, studio_scene_is_visible, studio_scene_set_visible, frame_studio_scene
     public :: studio_scene_count, studio_scene_control_position
     public :: studio_scene_set_visibility, project_patch_exists, project_geometry_targets
-    public :: set_studio_material,get_studio_material
+    public :: set_studio_material,get_studio_material,copy_studio_material,restore_patch_appearance
+    public :: commit_studio_light,release_unused_textures
     public :: commit_studio_material,studio_material_undo_stamp,undo_studio_material,redo_studio_material,clear_material_history
+    public :: push_material_edit,stage_material_history,finish_material_history,record_appearance
     public :: snapshot_scene_properties,restore_scene_properties,move_studio_scene,scene_patch_appearance,scene_has_entry
 
 contains
@@ -53,12 +80,18 @@ contains
         do kind=1,size(source%catalog)
             call move_alloc(source%catalog(kind)%entries,destination%catalog(kind)%entries)
         end do
+        call move_alloc(source%library%items,destination%library%items)
+        call move_lights(source%lights,destination%lights)
+        call move_panorama(source%radiance,destination%radiance)
+        call move_textures(source%textures,destination%textures)
         call move_alloc(source%materials,destination%materials)
+        destination%light=source%light
         destination%framed=source%framed
         destination%center=source%center
         destination%span=source%span
         destination%radius=source%radius
-        source=studio_scene_t()
+        source=studio_scene_t(library=material_library(),textures=texture_store(),light=raster_light(), &
+            lights=light_set(environment=environment_definition()),radiance=environment_image())
     end subroutine move_studio_scene
 
     logical function project_patch_exists(include_templates,kind,variant,patches) result(present_in_project)
@@ -87,19 +120,82 @@ contains
         targets=catalog(:,:n)
     end function project_geometry_targets
 
+    pure logical function valid_material_edit(kind,rgb,opacity,metallic,roughness) result(valid)
+        integer,intent(in) :: kind
+        integer,optional,intent(in) :: rgb(3),opacity,metallic,roughness
 
-    subroutine set_studio_material(scene,kind,variant,rgb,opacity)
+        valid=.false.
+        if(kind==1.and.(present(metallic).or.present(roughness)))return
+        if(present(rgb))then
+            if(any(rgb<0).or.any(rgb>255))return
+        end if
+        if(present(opacity))then
+            if(opacity<0.or.opacity>255)return
+        end if
+        if(present(metallic))then
+            if(metallic<0.or.metallic>100)return
+        end if
+        if(present(roughness))then
+            if(roughness<0.or.roughness>100)return
+        end if
+        valid=.true.
+    end function valid_material_edit
+
+    pure subroutine apply_material(material,rgb,opacity,metallic,roughness)
+        type(studio_material),intent(inout) :: material
+        integer,optional,intent(in) :: rgb(3),opacity,metallic,roughness
+
+        if(present(rgb))material%rgb=rgb
+        if(present(opacity))material%opacity=opacity
+        if(present(metallic))material%metallic=metallic
+        if(present(roughness))material%roughness=roughness
+    end subroutine apply_material
+
+    subroutine set_studio_material(scene,kind,variant,rgb,opacity,metallic,roughness)
         type(studio_scene_t), intent(inout) :: scene
         integer, intent(in) :: kind,variant
-        integer, intent(in), optional :: rgb(3),opacity
-        if(kind<1.or.kind>size(scene%catalog))return
-        if(.not.allocated(scene%catalog(kind)%entries))return
-        if(variant<1.or.variant>size(scene%catalog(kind)%entries))return
-        associate(entry=>scene%catalog(kind)%entries(variant))
-            if(present(rgb))entry%rgb=max(0,min(255,rgb))
-            if(present(opacity))entry%opacity=max(0,min(255,opacity))
-        end associate
+        integer, intent(in), optional :: rgb(3),opacity,metallic,roughness
+
+        if(.not.scene_has_entry(scene,kind,variant))return
+        if(.not.valid_material_edit(kind,rgb,opacity,metallic,roughness))return
+        call apply_material(scene%catalog(kind)%entries(variant)%studio_material,rgb,opacity,metallic,roughness)
     end subroutine set_studio_material
+
+    subroutine copy_studio_material(scene,kind,source_id,destination_id,section_face)
+        type(studio_scene_t),intent(inout) :: scene
+        integer,intent(in) :: kind,source_id,destination_id
+        integer,optional,intent(in) :: section_face
+        integer :: destination_kind
+
+        destination_kind=kind
+        if(present(section_face))then
+            if(kind/=3.or.section_face<0.or.section_face>6)return
+            destination_kind=2
+        end if
+        if(.not.scene_has_entry(scene,kind,source_id).or..not.scene_has_entry(scene,destination_kind,destination_id))return
+        associate(source=>scene%catalog(kind)%entries(source_id),destination=>scene%catalog(destination_kind)%entries(destination_id))
+            destination%studio_material=source%studio_material
+            destination%material_id=source%material_id
+            if(present(section_face))then
+                ! An interior section (face zero) inherits the body material.
+                if(section_face>0)then
+                    if(source%face_ids(section_face)>0)destination%material_id=source%face_ids(section_face)
+                end if
+                ! An extracted surface has no exit face. Keep its evaluated
+                ! color and finish without linking it to a closed medium.
+                if(destination%material_id>0)then
+                    associate(item=>scene%library%items(destination%material_id))
+                        if(closed_transmission(item))then
+                            destination%studio_material=item%value
+                            destination%material_id=0
+                        end if
+                    end associate
+                end if
+            else
+                destination%face_ids=source%face_ids
+            end if
+        end associate
+    end subroutine copy_studio_material
 
     function geometry_center(scene,catalog,kinds,ids) result(center)
         type(studio_scene_t),intent(in) :: scene
@@ -140,62 +236,575 @@ contains
     pure function scene_patch_appearance(scene,kind,id) result(material)
         type(studio_scene_t), intent(in) :: scene
         integer,intent(in) :: kind,id
-        integer :: material(5)
-        material=[merge(1,0,id>=2),-1,-1,-1,255]
+        integer :: material(appearance_fields)
+        material=0
+        material(1:7)=[merge(1,0,id>=2),-1,-1,-1,255,-1,-1]
         if(.not.scene_has_entry(scene,kind,id))return
         associate(entry=>scene%catalog(kind)%entries(id))
-            material=[merge(1,0,entry%visible),entry%rgb,entry%opacity]
+            material=[merge(1,0,entry%visible),entry%rgb,entry%opacity,entry%metallic,entry%roughness, &
+                entry%material_id,entry%face_ids]
         end associate
     end function scene_patch_appearance
 
-    subroutine get_studio_material(scene,kind,variant,rgb,opacity)
-        type(studio_scene_t), intent(in) :: scene
-        integer, intent(in) :: kind,variant
-        integer, intent(out) :: rgb(3),opacity
-        integer, parameter :: defaults(3,3)=reshape([242,192,114,77,165,196,119,108,166],[3,3])
-        integer :: material(5)
-        material=scene_patch_appearance(scene,kind,variant)
-        rgb=material(2:4)
-        if(any(rgb<0))rgb=defaults(:,max(1,min(3,kind)))
-        opacity=material(5)
-    end subroutine get_studio_material
+    subroutine restore_patch_appearance(scene,kind,id,fields)
+        type(studio_scene_t),intent(inout) :: scene
+        integer,intent(in) :: kind,id,fields(appearance_fields)
 
-    logical function commit_studio_material(scene,kind,variants,rgb,opacity,catalog,saved) result(changed)
+        associate(entry=>scene%catalog(kind)%entries(id))
+            entry%visible=fields(1)==1
+            entry%studio_material=studio_material(fields(2:4),fields(5),fields(6),fields(7))
+            entry%material_id=fields(8)
+            entry%face_ids=fields(9:)
+        end associate
+    end subroutine restore_patch_appearance
+
+    pure integer function effective_material_id(scene,kind,variant,face) result(id)
+        type(studio_scene_t),intent(in) :: scene
+        integer,intent(in) :: kind,variant
+        integer,optional,intent(in) :: face
+        id=0
+        if(.not.scene_has_entry(scene,kind,variant))return
+        associate(entry=>scene%catalog(kind)%entries(variant))
+            id=entry%material_id
+            if(present(face))then
+                if(face>=1.and.face<=6)then
+                    if(entry%face_ids(face)>0)id=entry%face_ids(face)
+                end if
+            end if
+        end associate
+        if(id<0.or.id>material_slots(scene%library))id=0
+    end function effective_material_id
+
+    pure function effective_material(scene,kind,variant,face) result(value)
+        type(studio_scene_t),intent(in) :: scene
+        integer,intent(in) :: kind,variant
+        integer,optional,intent(in) :: face
+        type(studio_material) :: value
+        integer :: id
+        id=effective_material_id(scene,kind,variant,face)
+        if(id>0)then
+            value=scene%library%items(id)%value
+        else if(scene_has_entry(scene,kind,variant))then
+            value=scene%catalog(kind)%entries(variant)%studio_material
+        end if
+    end function
+
+    subroutine get_studio_material(scene,kind,variant,rgb,opacity,metallic,roughness,face)
+        type(studio_scene_t),intent(in) :: scene
+        integer,intent(in) :: kind,variant
+        integer,intent(out) :: rgb(3),opacity
+        integer,intent(out),optional :: metallic,roughness
+        integer,intent(in),optional :: face
+        type(studio_material) :: value
+        value=effective_material(scene,kind,variant,face)
+        rgb=value%rgb
+        if(any(rgb<0))rgb=default_material_rgb(:,max(1,min(3,kind)))
+        opacity=value%opacity
+        if(present(metallic))metallic=value%metallic
+        if(present(roughness))roughness=value%roughness
+    end subroutine
+
+    function material_targets(scene,id,catalog) result(targets)
+        type(studio_scene_t),intent(in) :: scene
+        integer,intent(in) :: id
+        type(studio_patch_catalog),intent(in),optional :: catalog
+        integer,allocatable :: targets(:,:),list(:,:)
+        integer :: kind,i,n
+        allocate(list(2,single_patch_count(2,catalog)+single_patch_count(3,catalog)))
+        n=0
+        do kind=2,3
+            if(.not.allocated(scene%catalog(kind)%entries))cycle
+            do i=1,size(scene%catalog(kind)%entries)
+                associate(entry=>scene%catalog(kind)%entries(i))
+                    if(entry%material_id/=id.and..not.any(entry%face_ids==id))cycle
+                    if(.not.single_patch_available(kind,i,catalog))cycle
+                    n=n+1
+                    list(:,n)=[kind,i]
+                end associate
+            end do
+        end do
+        targets=list(:,:n)
+    end function
+
+    ! Only a transition to active closed transmission can invalidate existing
+    ! assignments. Check new assignments separately against the staged fields.
+    subroutine check_material_boundaries(scene,library,catalog,error)
+        type(studio_scene_t),intent(in) :: scene
+        type(material_library),intent(in) :: library
+        type(studio_patch_catalog),intent(in),optional :: catalog
+        character(:),allocatable,intent(out) :: error
+        integer :: i,kind,id
+
+        error=''
+        do i=1,material_slots(scene%library)
+            if(.not.closed_transmission(library%items(i)))cycle
+            if(.not.closed_transmission(scene%library%items(i)))exit
+        end do
+        if(i>material_slots(scene%library))return
+        do kind=2,3
+            if(.not.allocated(scene%catalog(kind)%entries))cycle
+            do id=1,size(scene%catalog(kind)%entries)
+                if(.not.single_patch_available(kind,id,catalog))cycle
+                if(valid_boundary(library,kind,scene_patch_appearance(scene,kind,id)))cycle
+                error='Closed transmission requires a whole volume without partial face overrides. Use a thin sheet instead.'
+                return
+            end do
+        end do
+    end subroutine
+
+    logical function commit_studio_material(scene,kind,variants,rgb,opacity,catalog,saved,metallic,roughness,reset, &
+            action,name,face,channel,parameter,error,new_name,detail,model_unit) result(changed)
         type(studio_scene_t),intent(inout) :: scene
         integer,intent(in) :: kind,variants(:)
-        integer,intent(in),optional :: rgb(3),opacity
-        type(studio_patch_catalog), intent(inout), optional :: catalog
-        logical, intent(out), optional :: saved
-        type(studio_material_replay) :: edit
-        type(studio_property_values) :: values
-        integer :: i,current_rgb(3),current_opacity,targets(2,size(variants))
+        integer,intent(in),optional :: rgb(3),opacity,metallic,roughness,face,parameter,model_unit
+        type(studio_patch_catalog),intent(inout),optional :: catalog
+        logical,intent(out),optional :: saved
+        logical,intent(in),optional :: reset
+        character(*),intent(in),optional :: action,name,channel,new_name
+        type(material_detail_edit),intent(in),optional :: detail
+        character(:),allocatable,intent(out),optional :: error
+        type(studio_property_values) :: before
+        type(material_library) :: next
+        type(material_definition) :: item
+        type(studio_material) :: value
+        integer,allocatable :: targets(:,:),patches(:,:)
+        integer :: i,id,side,k
+        logical :: has_values,update_targets,define
+        character(:),allocatable :: op,problem
 
         changed=.false.
-        if(present(saved))saved=.true.
-        if(.not.present(rgb).and..not.present(opacity))return
+        if(present(saved))saved=.false.
+        if(present(error))error='Select a patch or multipatch.'
         if(kind<1.or.kind>size(scene%catalog).or.size(variants)==0)return
         if(.not.allocated(scene%catalog(kind)%entries))return
         if(any(variants<1).or.any(variants>size(scene%catalog(kind)%entries)))return
         do i=1,size(variants)
             if(.not.single_patch_available(kind,variants(i),catalog))return
-            call get_studio_material(scene,kind,variants(i),current_rgb,current_opacity)
-            if(present(rgb))changed=changed.or.any(current_rgb/=rgb)
-            if(present(opacity))changed=changed.or.current_opacity/=opacity
         end do
-        if(.not.changed)return
 
-        targets(1,:)=kind
-        targets(2,:)=variants
-        values%patches=snapshot_scene_properties(scene,targets)
-        changed=save_property_history(values,edit%payload,patch_history_project(catalog))
+        op='local'
+        if(present(action))op=action
+        if(present(reset))then
+            if(reset)op='reset'
+        end if
+        side=0
+        if(present(face))side=face
+        has_values=present(rgb).or.present(opacity).or.present(metallic).or.present(roughness)
+        if(present(error))error='Choose a valid material operation and channel values.'
+        if(.not.valid_material_edit(kind,rgb,opacity,metallic,roughness))return
+        if(has_values.and.op/='local'.and.op/='edit'.and.op/='create')return
+        if(present(detail).and.op/='edit'.and.op/='create')return
+        if(op=='edit'.and..not.has_values.and..not.present(detail))return
+        if(op/='rename'.and.present(new_name))return
+        if(op/='bind'.and.(present(channel).or.present(parameter)))return
+        if(present(face))then
+            if(present(error))error='Choose one volume and a face from 1 to 6 for Create, Assign or Reset.'
+            if(kind/=3.or.size(variants)/=1.or.side<1.or.side>6)return
+            if(op/='create'.and.op/='assign'.and.op/='reset')return
+        end if
+
+        update_targets=.true.
+        define=.false.
+        id=0
+        select case(op)
+        case('local','reset','detach')
+            if(present(name))return
+        case('create','assign','edit','bind','rename','remove')
+            if(present(error))error='Select a surface or volume to use named materials.'
+            if(kind==1)return
+            if(present(error))error='Enter a material name of up to 64 bytes.'
+            if(.not.present(name))return
+            if(.not.valid_material_name(name))return
+            id=material_id(scene%library,name)
+            if(op=='create')then
+                if(present(error))error='This material name is already in use.'
+                if(id>0)return
+                k=effective_material_id(scene,kind,variants(1),side)
+                if(k>0)then
+                    item=scene%library%items(k)
+                    item%bindings=0
+                end if
+                item%name=name
+                item%value=effective_material(scene,kind,variants(1),side)
+                if(any(item%value%rgb<0))item%value%rgb=default_material_rgb(:,kind)
+                id=material_slots(scene%library)+1
+            else
+                if(present(error))error='Choose an existing project material.'
+                if(id==0)return
+                item=scene%library%items(id)
+            end if
+            update_targets=op=='assign'.or.op=='create'
+            define=op/='assign'
+            select case(op)
+            case('edit','create')
+                call apply_material(item%value,rgb,opacity,metallic,roughness)
+                if(present(opacity))item%bindings(1)=0
+                if(present(metallic))item%bindings(2)=0
+                if(present(roughness))item%bindings(3)=0
+                if(present(detail))then
+                    call apply_detail(item,detail,problem)
+                    if(len(problem)>0)then
+                        if(present(error))error=problem
+                        return
+                    end if
+                end if
+            case('bind')
+                if(present(error))error='Choose a channel and a project parameter, or zero to unlink.'
+                if(.not.present(channel).or..not.present(parameter).or..not.present(catalog))return
+                k=findloc(linked_channels,channel,dim=1)
+                if(k==0.or.parameter<0)return
+                item%bindings(k)=parameter
+                call resolve_definition(item,catalog%design,problem,model_unit)
+                if(len(problem)>0)then
+                    if(present(error))error=problem
+                    return
+                end if
+            case('rename')
+                if(present(error))error='Enter a new material name of up to 64 bytes.'
+                if(.not.present(new_name))return
+                if(.not.valid_material_name(new_name))return
+                if(item%name==new_name)then
+                    if(present(saved))saved=.true.
+                    if(present(error))error=''
+                    return
+                end if
+                if(present(error))error='This material name is already in use.'
+                if(material_id(scene%library,new_name)>0)return
+                item%name=new_name
+            case('remove')
+                targets=material_targets(scene,id,catalog)
+                if(present(error))error='Detach this material from all patches and faces before removing it.'
+                if(size(targets,2)>0)return
+                deallocate(targets)
+                item=material_definition(value=studio_material(),mapping=raster_mapping(),detail=surface_detail())
+            case default
+                ! Assignment leaves the definition unchanged.
+            end select
+            if(define)then
+                next=scene%library
+                if(op=='create')then
+                    call append_material(next,item)
+                else
+                    next%items(id)=item
+                    if(closed_transmission(item))then
+                        call check_material_boundaries(scene,next,catalog,problem)
+                        if(len(problem)>0)then
+                            if(present(error))error=problem
+                            return
+                        end if
+                    end if
+                end if
+            end if
+        case default
+            return
+        end select
+
+        ! Stage the complete edit. A shared definition changes once, irrespective of subscriber count.
+        allocate(targets(2,merge(size(variants),0,update_targets)))
+        if(update_targets)then
+            targets(1,:)=kind
+            targets(2,:)=variants
+        end if
+        before%patches=snapshot_scene_properties(scene,targets)
+        patches=before%patches
+        do i=1,size(targets,2)
+            associate(fields=>patches(3:,i))
+                if(side>0)then
+                    fields(8+side)=id
+                    cycle
+                end if
+                select case(op)
+                case('assign','create')
+                    fields(8)=id
+                case('reset')
+                    fields(2:)=[-1,-1,-1,255,-1,-1,0,0,0,0,0,0,0]
+                case('detach','local')
+                    if(op=='detach'.and.fields(8)==0)cycle
+                    if(op=='local'.and.fields(8)>0)then
+                        if(present(error))error='Edit the shared material by name or detach it first.'
+                        return
+                    end if
+                    value=effective_material(scene,kind,variants(i))
+                    call apply_material(value,rgb,opacity,metallic,roughness)
+                    fields(2:8)=[value%rgb,value%opacity,value%metallic,value%roughness,0]
+                case default
+                    return
+                end select
+            end associate
+        end do
+        if(present(error))error='Closed transmission requires a whole volume without partial face overrides. Try a thin sheet.'
+        do i=1,size(targets,2)
+            if(define)then
+                if(.not.valid_boundary(next,kind,patches(3:,i)))return
+            else
+                if(.not.valid_boundary(scene%library,kind,patches(3:,i)))return
+            end if
+        end do
+        if(present(error))error=''
+        if(define)then
+            define=.not.same_library(scene%library,next)
+            if(define)before%library=scene%library
+        end if
+        if(.not.define.and.all(patches==before%patches))then
+            if(present(saved))saved=.true.
+            return
+        end if
+        changed=record_appearance(scene,catalog,before)
         if(present(saved))saved=changed
-        if(.not.changed)return
-        edit%stamp=next_patch_revision()
-        call push_material_edit(scene,edit)
-        do i=1,size(variants)
-            call set_studio_material(scene,kind,variants(i),rgb,opacity)
+        if(.not.changed)then
+            if(present(error))error='Could not record the appearance edit in the history.'
+            return
+        end if
+        if(define)then
+            call move_alloc(next%items,scene%library%items)
+            if(op=='remove')call release_unused_textures(scene)
+            if(present(detail))call refresh_data_maps(scene%library,scene%textures)
+        end if
+        do i=1,size(targets,2)
+            call restore_patch_appearance(scene,kind,variants(i),patches(3:,i))
         end do
     end function commit_studio_material
+
+    logical function record_appearance(scene,catalog,before,image_changed) result(saved)
+        type(studio_scene_t),intent(inout) :: scene
+        type(studio_patch_catalog),intent(in),optional :: catalog
+        type(studio_property_values),intent(in) :: before
+        logical,optional,intent(in) :: image_changed
+        type(studio_material_replay) :: edit
+        logical :: include_image
+
+        include_image=.false.
+        if(present(image_changed))include_image=image_changed
+        if(include_image)then
+            saved=save_property_history(before,edit%payload,patch_history_project(catalog),scene%radiance)
+        else
+            saved=save_property_history(before,edit%payload,patch_history_project(catalog))
+        end if
+        if(.not.saved)return
+        edit%stamp=next_patch_revision()
+        call push_material_edit(scene,edit)
+    end function record_appearance
+
+    ! On load or revision change, cache only the controls of hidden anchors.
+    ! The display grid remains invalid until the user actually shows the patch.
+    subroutine prepare_texture_anchors(scene,catalog)
+        type(studio_scene_t),intent(inout) :: scene
+        type(studio_patch_catalog),optional,intent(in) :: catalog
+        type(single_patch_controls) :: controls
+        integer(int64) :: revision
+        integer :: i,kind,id
+
+        do i=1,material_slots(scene%library)
+            kind=scene%library%items(i)%anchor(1)
+            if(kind==0)cycle
+            id=scene%library%items(i)%anchor(2)
+            if(.not.scene_has_entry(scene,kind,id))cycle
+            associate(entry=>scene%catalog(kind)%entries(id))
+                if(entry%visible.or..not.single_patch_available(kind,id,catalog))cycle
+                revision=single_patch_revision(kind,id,catalog)
+                if(entry%revision==revision.and.allocated(entry%patch%controls))cycle
+                call read_single_patch_controls(kind,controls,id,catalog)
+                if(.not.controls%valid)cycle
+                entry%patch=single_patch_scene(control_counts=controls%counts)
+                call move_alloc(controls%points,entry%patch%controls)
+                entry%revision=revision
+            end associate
+        end do
+    end subroutine
+
+    ! Use current native controls even if a hidden anchor is absent from the display cache.
+    subroutine texture_anchor_frame(scene,catalog,anchor,placement,valid,linear)
+        type(studio_scene_t),intent(in) :: scene
+        type(studio_patch_catalog),intent(in) :: catalog
+        integer,intent(in) :: anchor(2)
+        type(coordinate_frame),intent(out) :: placement
+        logical,intent(out) :: valid
+        real(dp),optional,intent(in) :: linear(3,3)
+        type(single_patch_controls) :: controls
+        integer :: kind,id
+
+        valid=.false.
+        kind=anchor(1)
+        id=anchor(2)
+        if(kind<2.or.kind>3)return
+        if(.not.catalog%patch_available(kind,id))return
+        if(scene_has_entry(scene,kind,id))then
+            associate(entry=>scene%catalog(kind)%entries(id))
+                if(entry%revision==catalog%patch_revision(kind,id).and.allocated(entry%patch%controls))then
+                    call patch_texture_frame(entry%patch%controls,entry%patch%control_counts,placement,valid,linear)
+                    return
+                end if
+            end associate
+        end if
+        call read_single_patch_controls(kind,controls,id,catalog)
+        if(controls%valid)call patch_texture_frame(controls%points,controls%counts,placement,valid,linear)
+    end subroutine
+
+    logical function commit_studio_texture(scene,catalog,name,error,texture,mapping,image,field,anchor,pixels) result(changed)
+        integer,optional,intent(in) :: pixels
+        type(studio_scene_t),intent(inout) :: scene
+        type(studio_patch_catalog),intent(in) :: catalog
+        character(*),intent(in) :: name
+        character(:),allocatable,intent(out) :: error
+        integer,optional,intent(in) :: texture
+        type(raster_mapping),optional,intent(in) :: mapping
+        class(raster_texture),optional,intent(inout) :: image
+        character(*),optional,intent(in) :: field
+        integer,optional,intent(in) :: anchor(2)
+        type(coordinate_frame) :: placement
+        logical :: valid
+        type(studio_property_values) :: before
+        type(material_definition) :: item
+        integer :: slot,n,previous,k
+        logical :: was_volume,volume,new_expression,resize
+
+        changed=.false.
+        error='Choose an existing project material.'
+        slot=material_id(scene%library,name)
+        if(slot==0)return
+        item=scene%library%items(slot)
+        previous=item%texture
+        was_volume=item%mapping%projection==projection_uvw
+        error='Choose a project image, an import or a field.'
+        if(present(field).and.(present(texture).or.present(image)))return
+        if(present(texture))then
+            if(present(image))return
+            if(texture/=0.and..not.texture_exists(scene%textures,texture))return
+            if(texture/=previous)then
+                call clear_field(item)
+                if(was_volume)item%mapping=raster_mapping()
+            end if
+            item%texture=texture
+            if(texture==0)then
+                item%mapping=raster_mapping()
+                item%detail%channel=0
+                item%detail%albedo=.true.
+            end if
+        end if
+        if(present(image).and.was_volume)item%mapping=raster_mapping()
+        if(present(mapping))then
+            error='Assign a texture before changing its mapping.'
+            if(item%texture==0.and..not.present(image).and..not.present(field))return
+            error='Use a valid projection frame, positive tile sizes and finite mapping values.'
+            if(.not.mapping%valid())return
+            item%mapping=mapping
+        end if
+        if(.not.item%mapping%patch_local)item%anchor=0
+        if(present(anchor))then
+            if(any(anchor/=0))then
+                error='Select a spatial projection and a valid surface or volume anchor.'
+                if(.not.item%mapping%patch_local)return
+                call texture_anchor_frame(scene,catalog,anchor,placement,valid)
+                if(.not.valid)return
+            end if
+            item%anchor=anchor
+        end if
+        volume=item%mapping%projection==projection_uvw
+        ! A projection change may switch just one axis from a Length to a
+        ! Number. Preserve compatible links and detach only changed literals.
+        associate(old=>scene%library%items(slot)%mapping)
+            if(item%texture==0.or.volume)then
+                item%bindings(first_mapping:)=0
+            else if(present(mapping))then
+                if(mapping%projection/=old%projection)then
+                    do k=first_mapping,first_mapping+1
+                        if(material_quantity(k,mapping%projection)/=material_quantity(k,old%projection))item%bindings(k)=0
+                    end do
+                end if
+                where(mapping%scale/=old%scale)item%bindings(first_mapping:first_mapping+1)=0
+                where(mapping%offset/=old%offset)item%bindings(first_mapping+2:first_mapping+3)=0
+                if(mapping%rotation/=old%rotation)item%bindings(first_mapping+4)=0
+            end if
+        end associate
+        ! Only an explicit formula change can add or rebind Number inputs.
+        new_expression=.false.
+        if(present(field))then
+            error='Enter a field expression or clear the texture.'
+            if(len_trim(field)==0)return
+            new_expression=field/=item%field
+        end if
+        resize=.false.
+        if(present(pixels))then
+            error='Choose a procedural field to edit its resolution.'
+            if(present(texture).or.present(image).or.(.not.present(field).and.item%field==''))return
+            resize=pixels/=field_resolution(item,scene%textures)
+        end if
+        if(volume.and..not.new_expression)then
+            error='Volume UVW requires a field, not an imported image.'
+            if(present(image).or.item%texture/=previous.or.(.not.was_volume.and.item%field==''))return
+        end if
+        n=texture_count(scene%textures)
+        error=''
+        if(new_expression)then
+            call generate_field(item,field,catalog%design,scene%textures,error,pixels)
+        else if(present(image))then
+            call intern_texture(scene%textures,image,item%texture,error)
+            call clear_field(item)
+        else if((volume.neqv.was_volume).or.resize)then
+            if(item%field/='')call remap_field(item,scene%textures,error,pixels)
+        end if
+        if(len(error)>0)return
+        if(previous==item%texture)then
+            associate(old=>scene%library%items(slot))
+                if(item%field==old%field.and.(item%encoded_field.eqv.old%encoded_field).and. &
+                    all(item%anchor==old%anchor).and.same_mapping(old%mapping,item%mapping))return
+            end associate
+        else if(item%texture>0.and.present(texture))then
+            call prepare_textures(scene%textures,[item%texture],error)
+            if(len(error)>0)return
+        end if
+        before%library=scene%library
+        changed=record_appearance(scene,catalog,before)
+        if(.not.changed)then
+            call truncate_textures(scene%textures,n)
+            call release_unused_textures(scene)
+            error='Could not record the texture edit in the history.'
+            return
+        end if
+        scene%library%items(slot)=item
+        if(item%anchor(1)>0)call prepare_texture_anchors(scene,catalog)
+        if(previous/=0.and.previous/=item%texture)then
+            call release_unused_textures(scene)
+        else
+            call refresh_data_maps(scene%library,scene%textures)
+        end if
+    end function commit_studio_texture
+
+    ! Library links pin the rendered pixels. History keeps the same IDs even
+    ! after the last live link goes away and the pixels are compressed.
+    subroutine release_unused_textures(scene,completed)
+        type(texture_import),optional,intent(inout) :: completed
+        type(studio_scene_t),intent(inout) :: scene
+
+        if(texture_count(scene%textures)==0)return
+        if(allocated(scene%library%items))then
+            call release_textures(scene%textures,scene%library%items%texture,completed)
+        else
+            call release_textures(scene%textures,[integer::],completed)
+        end if
+        call refresh_data_maps(scene%library,scene%textures)
+    end subroutine release_unused_textures
+
+    logical function commit_studio_light(scene,catalog,light,error) result(changed)
+        type(studio_scene_t),intent(inout) :: scene
+        type(studio_patch_catalog),intent(in) :: catalog
+        type(raster_light),intent(in) :: light
+        character(:),allocatable,intent(out) :: error
+        type(studio_property_values) :: before
+
+        changed=.false.
+        error='Use ±8 stops, intensity and RGB gains from 0 to 8, compression from 0 to 1, a nonzero direction and positive range.'
+        if(.not.light%valid())return
+        error=''
+        if(same_light(scene%light,light))return
+        before%light=scene%light
+        changed=record_appearance(scene,catalog,before)
+        if(.not.changed)then
+            error='Could not record the lighting edit in the history.'
+            return
+        end if
+        scene%light=light
+    end function commit_studio_light
 
     integer(int64) function studio_material_undo_stamp(scene,catalog) result(stamp)
         type(studio_scene_t),intent(in) :: scene
@@ -216,44 +825,107 @@ contains
         scene%materials=[scene%materials,edit]
     end subroutine push_material_edit
 
+    ! Prepare both directions before a parameter edit touches geometry. An
+    ! Undo without a Redo destination does not need an inverse history file.
+    logical function stage_material_history(scene,catalog,replay,forward,staged) result(ready)
+        type(studio_scene_t), intent(inout) :: scene
+        type(studio_patch_catalog), intent(in), optional :: catalog
+        type(studio_material_replay), intent(in), optional :: replay
+        logical, intent(in) :: forward
+        type(studio_material_restore), intent(out) :: staged
+        type(studio_material_replay) :: edit
+        type(studio_property_values) :: current
+        character(:),allocatable :: error
+
+        ready=.false.
+        staged%forward=forward
+        if(forward)then
+            if(.not.present(replay))return
+            edit=replay
+        else
+            if(studio_material_undo_stamp(scene,catalog)==0)return
+            edit=scene%materials(size(scene%materials))
+        end if
+        associate(target=>staged%target,inverse=>staged%inverse)
+            if(.not.load_property_history(edit%payload,target))return
+            if(present(replay))then
+                if(allocated(target%light))current%light=scene%light
+                if(allocated(target%lights))current%lights=scene%lights
+                if(allocated(target%library))current%library=scene%library
+                if(size(target%patches,2)>0)current%patches=snapshot_scene_properties(scene,target%patches(:2,:))
+                if(allocated(target%radiance))then
+                    if(.not.save_property_history(current,inverse%payload,patch_history_project(catalog),scene%radiance))return
+                else
+                    if(.not.save_property_history(current,inverse%payload,patch_history_project(catalog)))return
+                end if
+                inverse%stamp=edit%stamp
+            end if
+            if(allocated(target%library))then
+                if(allocated(target%library%items))then
+                    call prepare_textures(scene%textures,target%library%items%texture,error)
+                    if(len(error)>0)then
+                        call release_history_blob(inverse%payload)
+                        return
+                    end if
+                end if
+            end if
+        end associate
+        ready=.true.
+    end function stage_material_history
+
+    subroutine finish_material_history(scene,catalog,replay,staged,changed)
+        type(studio_scene_t),intent(inout) :: scene
+        type(studio_patch_catalog),intent(in),optional :: catalog
+        type(studio_material_replay),intent(inout),optional :: replay
+        type(studio_material_restore),intent(inout) :: staged
+        logical,intent(in) :: changed
+        integer :: n
+
+        if(.not.changed)then
+            call release_history_blob(staged%inverse%payload)
+            if(allocated(staged%target%library))call release_unused_textures(scene)
+            return
+        end if
+        associate(target=>staged%target)
+            if(allocated(target%library))then
+                call move_alloc(target%library%items,scene%library%items)
+                call prepare_texture_anchors(scene,catalog)
+                call release_unused_textures(scene)
+            end if
+            if(allocated(target%light))scene%light=target%light
+            if(allocated(target%lights))call move_lights(target%lights,scene%lights)
+            if(allocated(target%radiance))call move_panorama(target%radiance,scene%radiance)
+            call restore_scene_properties(scene,target%patches,catalog)
+        end associate
+        if(staged%forward)then
+            call push_material_edit(scene,staged%inverse)
+            call release_history_blob(replay%payload)
+        else
+            n=size(scene%materials)
+            call release_history_blob(scene%materials(n)%payload)
+            scene%materials=scene%materials(:n-1)
+            if(present(replay))replay=staged%inverse
+        end if
+    end subroutine finish_material_history
+
     subroutine undo_studio_material(scene,catalog,replay)
         type(studio_scene_t), intent(inout) :: scene
         type(studio_patch_catalog), intent(in), optional :: catalog
         type(studio_material_replay), intent(out), optional :: replay
-        type(studio_material_replay) :: edit
-        type(studio_property_values) :: old,current
-        integer :: n
+        type(studio_material_restore) :: staged
 
-        if(studio_material_undo_stamp(scene,catalog)==0)return
-        n=size(scene%materials)
-        edit=scene%materials(n)
-        if(.not.load_property_history(edit%payload,old))return
-        if(present(replay))then
-            current%patches=snapshot_scene_properties(scene,old%patches(:2,:))
-            if(.not.save_property_history(current,replay%payload,patch_history_project(catalog)))return
-            replay%stamp=edit%stamp
-        end if
-        call restore_scene_properties(scene,old%patches,catalog)
-        call release_history_blob(edit%payload)
-        scene%materials=scene%materials(:n-1)
+        if(.not.stage_material_history(scene,catalog,replay,.false.,staged))return
+        call finish_material_history(scene,catalog,replay,staged,.true.)
     end subroutine undo_studio_material
 
     logical function redo_studio_material(scene,replay,catalog) result(changed)
         type(studio_scene_t), intent(inout) :: scene
         type(studio_material_replay), intent(inout) :: replay
         type(studio_patch_catalog), intent(in), optional :: catalog
-        type(studio_material_replay) :: edit
-        type(studio_property_values) :: future,current
+        type(studio_material_restore) :: staged
 
-        changed=.false.
-        if(.not.load_property_history(replay%payload,future))return
-        current%patches=snapshot_scene_properties(scene,future%patches(:2,:))
-        if(.not.save_property_history(current,edit%payload,patch_history_project(catalog)))return
-        edit%stamp=replay%stamp
-        call restore_scene_properties(scene,future%patches,catalog)
-        call push_material_edit(scene,edit)
-        call release_history_blob(replay%payload)
-        changed=.true.
+        changed=stage_material_history(scene,catalog,replay,.true.,staged)
+        if(changed)call finish_material_history(scene,catalog,replay,staged,.true.)
     end function redo_studio_material
 
     subroutine clear_material_history(scene)
@@ -270,7 +942,7 @@ contains
     function snapshot_scene_properties(scene,targets) result(values)
         type(studio_scene_t), intent(in) :: scene
         integer, intent(in) :: targets(:,:)
-        integer :: values(7,size(targets,2)),i,kind,id
+        integer :: values(patch_fields,size(targets,2)),i,kind,id
 
         do i=1,size(targets,2)
             kind=targets(1,i)
@@ -303,12 +975,8 @@ contains
             id=values(2,i)
             if(.not.single_patch_available(kind,id,catalog))cycle
             visible=values(3,i)==1
-            associate(entry=>scene%catalog(kind)%entries(id))
-                visibility_changed=visibility_changed.or.(entry%visible.neqv.visible)
-                entry%visible=visible
-                entry%rgb=values(4:6,i)
-                entry%opacity=values(7,i)
-            end associate
+            if(scene%catalog(kind)%entries(id)%visible.neqv.visible)visibility_changed=.true.
+            call restore_patch_appearance(scene,kind,id,values(3:,i))
         end do
         if(visibility_changed)call refresh_studio_scene(scene,catalog)
     end subroutine restore_scene_properties
@@ -344,12 +1012,13 @@ contains
                     end if
                     if(.not.group%entries(variant)%visible)cycle
                     revision=single_patch_revision(kind,variant,catalog)
-                    if(group%entries(variant)%revision==revision)cycle
+                    if(group%entries(variant)%revision==revision.and.group%entries(variant)%patch%valid)cycle
                     call read_single_patch_scene(kind,group%entries(variant)%patch,variant,catalog)
                     group%entries(variant)%revision=revision
                 end do
             end associate
         end do
+        call prepare_texture_anchors(scene,catalog)
         if(studio_scene_count(scene)==0)scene%framed=.false.
         if(.not.scene%framed)call frame_studio_scene(scene)
     end subroutine refresh_studio_scene
@@ -361,8 +1030,9 @@ contains
 
         destination%visible=source%visible
         destination%revision=source%revision
-        destination%rgb=source%rgb
-        destination%opacity=source%opacity
+        destination%studio_material=source%studio_material
+        destination%material_id=source%material_id
+        destination%face_ids=source%face_ids
         associate(from=>source%patch,to=>destination%patch)
             to%valid=from%valid
             to%dimension=from%dimension
@@ -386,12 +1056,10 @@ contains
         integer, intent(in) :: kind,variant
         type(studio_patch_catalog), intent(in), optional :: catalog
 
-        integer :: material(5)
-
         visible=.false.
         if(.not.single_patch_available(kind,variant,catalog))return
-        material=scene_patch_appearance(scene,kind,variant)
-        visible=material(1)==1
+        visible=variant>=2
+        if(scene_has_entry(scene,kind,variant))visible=scene%catalog(kind)%entries(variant)%visible
     end function studio_scene_is_visible
 
     subroutine studio_scene_set_visible(scene,kind,variant,visible,catalog)

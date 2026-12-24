@@ -39,16 +39,19 @@
 !! projective interface compatibility.
 module forcad_multipatch_curve
 
-    use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
+    use forcad_multipatch, only: check_sampling_bounds
 
     use forcad_kinds, only: rk
-    use forcad_multipatch, only: multipatch_connection, multipatch_growth_capacity, check_new_patch, check_patch_transform
+    use forcad_multipatch, only: mesh_axis_conflict, resolve_mesh_cells
+    use forcad_multipatch, only: multipatch_connection, multipatch_growth_capacity, check_new_patch
+    use forcad_multipatch, only: check_assembly, check_stored_connection, check_candidate_connection
     use forcad_multipatch, only: constraint_rows, valid_multipatch, sample_count
-    use forcad_multipatch, only: plan_member_split, rebuild_split_interfaces
+    use forcad_multipatch, only: plan_member_split, rebuild_split_interfaces, wrapped_split, invalid_counts
+    use forcad_multipatch, only: missing_data, unsupported_export, check_export_extent, export_size_error, check_line_extent
     use forcad_multipatch, only: resolve_patch_interface, record_connection, require_patches
     use forcad_multipatch, only: multipatch_dof_map, multipatch_dof_offsets, assemble_design_gradient
     use forcad_multipatch, only: multipatch_elements, element_layout, multipatch_element_ids, requested
-    use forcad_nurbs_curve, only: nurbs_curve
+    use forcad_nurbs_curve, only: nurbs_curve, transform_curve_set
     use forcad_utils, only: active_span_count, export_vtk_legacy
     use fordebug, only: debug
 
@@ -73,10 +76,8 @@ module forcad_multipatch_curve
     !! `create(target_size=h)` estimates every patch count from its physical
     !! control-polygon length.
     !!
-    !! Diagnostic codes are: 201 invalid patch identifier; 202 invalid side;
-    !! 203 invalid continuity metadata; 204 incompatible interface geometry or
-    !! trace space; 205 invalid patch state; 206 invalid sampling request; and
-    !! 207 invalid transformation data and 208 invalid or unrepresentable sensitivity data.
+    !! Invalid patch state uses 205. Connection, split and sensitivity diagnostics use
+    !! the multipatch category. Sampling and export preserve the originating failure.
     type nurbs_multipatch_curve
         type(nurbs_curve), allocatable, private :: patches(:) !! Owned patch copies with spare append capacity.
         type(multipatch_connection), allocatable, private :: connections(:) !! Validated interface metadata.
@@ -90,6 +91,8 @@ module forcad_multipatch_curve
         procedure :: connect => connect_curve !!> Validate connection metadata and record an oriented endpoint interface.
         procedure, private :: create_common => create_curve
         procedure, private :: create_patches => create_curve_patches
+        procedure :: resolve_mesh_cells => mesh_cells
+        procedure :: target_samples !!> Directional sample requests before interface synchronization.
         procedure, private :: create_automatic => create_curve_automatic
         generic :: create => create_common, create_patches, create_automatic
             !!> Sample patches with common, patch-specific, or physically scaled resolutions.
@@ -98,6 +101,9 @@ module forcad_multipatch_curve
         procedure :: get_nconnection => get_nconnection_curve !!> Return the active connection count.
         procedure :: get_patch => get_patch_curve !!> Return a copy of one patch.
         procedure :: get_connection => get_connection_curve !!> Return a copy of one connection.
+        procedure, private :: check_stored, check_candidate
+        generic :: check_connection => check_stored, check_candidate !!> Check a stored index or a proposed connection in isolation.
+        procedure :: check_interfaces !!> Check all or selected connections in assembly coordinates.
         procedure :: is_valid => is_valid_curve !!> Validate patch states, interfaces, orientations, and requested continuity.
         procedure :: is_rational => is_rational_curve !!> Report whether any patch has nonuniform rational weights.
         procedure :: cmp_dof_offsets => cmp_dof_offsets_curve !!> Return prefix offsets for unmerged patch control variables.
@@ -121,15 +127,36 @@ module forcad_multipatch_curve
 
 contains
 
+    !> Size a grid against the active connections without copying patch or trace data.
+    pure subroutine mesh_cells(this,requested,resolved,err,synchronize,conflicts,total,requested_total,synchronized,conforming)
+        class(nurbs_multipatch_curve), intent(in) :: this
+        integer, intent(in) :: requested(:,:)
+        integer, allocatable, intent(out) :: resolved(:,:)
+        type(debug), intent(out) :: err
+        logical, optional, intent(in) :: synchronize,conforming
+        type(mesh_axis_conflict), optional, allocatable, intent(out) :: conflicts(:)
+        integer, optional, intent(out) :: total,requested_total
+        integer, optional, allocatable, intent(out) :: synchronized(:,:)
+
+        if(.not.this%err%ok)then
+            err=this%err
+            return
+        end if
+        call resolve_mesh_cells(1,this%npatch,this%connections,this%nconnection,requested,resolved,err, &
+            synchronize,conflicts,total,requested_total,synchronized,conforming)
+    end subroutine
+
     !> Split one member and propagate its cut across tangentially connected interfaces.
-    !! Lower children retain their parent IDs; upper_ids is zero for unaffected members.
-    pure subroutine split_member(this,member,axis,parameter,upper_ids)
+    !! Lower children retain their parent IDs. For each original member, upper_ids
+    !! gives its new child and cut_axes gives its local split axis. Both are zero
+    !! for members outside the propagated cut.
+    pure subroutine split_member(this,member,axis,parameter,upper_ids,cut_axes)
         class(nurbs_multipatch_curve), intent(inout) :: this
         integer, intent(in) :: member,axis
         real(rk), intent(in) :: parameter
-        integer, allocatable, optional, intent(out) :: upper_ids(:)
+        integer, allocatable, optional, intent(out) :: upper_ids(:),cut_axes(:)
         type(nurbs_multipatch_curve) :: result
-        call this%split_member_copy(member,axis,parameter,result,upper_ids)
+        call this%split_member_copy(member,axis,parameter,result,upper_ids,cut_axes)
         this%err=result%err
         if (.not.this%err%ok) return
         this%npatch=result%npatch
@@ -139,12 +166,12 @@ contains
     end subroutine split_member
 
     !> Prepare the complete split as a separate assembly without copying the input before subdivision.
-    pure subroutine split_member_copy(this,member,axis,parameter,result,upper_ids)
+    pure subroutine split_member_copy(this,member,axis,parameter,result,upper_ids,cut_axes)
         class(nurbs_multipatch_curve), intent(in) :: this
         type(nurbs_multipatch_curve), intent(out) :: result
         integer, intent(in) :: member,axis
         real(rk), intent(in) :: parameter
-        integer, allocatable, optional, intent(out) :: upper_ids(:)
+        integer, allocatable, optional, intent(out) :: upper_ids(:),cut_axes(:)
         type(nurbs_curve), allocatable :: parts(:)
         type(multipatch_connection), allocatable :: joins(:)
         integer, allocatable :: dirs(:),upper(:)
@@ -159,8 +186,7 @@ contains
         do i=1,this%npatch
             if (dirs(i)==0) cycle
             if (this%patches(i)%get_parameter_wrapping()) then
-                call result%err%set(code=204,severity=1,category="forcad_multipatch_curve",location="split_member", &
-                    message="The cut would open a wrapped parameter seam.",suggestion="Use an open parameter direction.")
+                call wrapped_split(result%err)
                 return
             end if
             call this%patches(i)%split(values(i),parts(i),parts(upper(i)))
@@ -172,17 +198,14 @@ contains
         end do
         call rebuild_split_interfaces(parts,1,this%connections,this%nconnection,dirs,upper,joins,njoin,result%err)
         if (.not.result%err%ok) return
-        if (.not.valid_multipatch(parts,size(parts),joins,njoin,1)) then
-            call result%err%set(code=204,severity=1,category="forcad_multipatch_curve",location="split_member", &
-                message="The split would violate an existing interface or continuity condition.", &
-                suggestion="Inspect continuity and the cut location before splitting.")
-            return
-        end if
+        call check_assembly(parts,size(parts),joins,njoin,1,result%err)
+        if (.not.result%err%ok) return
         result%npatch=size(parts)
         result%nconnection=njoin
         call move_alloc(parts,result%patches)
         call move_alloc(joins,result%connections)
         if (present(upper_ids)) call move_alloc(upper,upper_ids)
+        if (present(cut_axes)) call move_alloc(dirs,cut_axes)
     end subroutine split_member_copy
 
     !===============================================================================
@@ -224,7 +247,7 @@ contains
     !! \mathbf b\). A common affine map preserves matching interface jets and
     !! homogeneous projective relations, so recorded \(C^n\) and \(G^n\)
     !! connections remain valid whenever the original multipatch was valid.
-    pure subroutine transform_curve(this, linear, translation, center)
+    pure subroutine transform_curve(this, linear, translation, center, spatial, invertible)
         class(nurbs_multipatch_curve), intent(inout) :: this
         real(rk), intent(in), contiguous :: linear(:,:)
             !! Square linear map shared by every patch.
@@ -232,13 +255,10 @@ contains
             !! Shared translation vector.
         real(rk), intent(in), contiguous, optional :: center(:)
             !! Shared transformation center.
-        integer :: i
+        logical, optional, intent(in) :: spatial,invertible
 
-        call check_patch_transform(this%patches,this%npatch,1,linear,translation,center,this%err)
-        if (.not.this%err%ok) return
-        do i=1,this%npatch
-            call this%patches(i)%transform(linear,translation,center)
-        end do
+        if (.not.this%err%ok.or.this%npatch<1) return
+        call transform_curve_set(this%patches(:this%npatch),this%err,linear,translation,center,spatial,invertible=invertible)
     end subroutine
     !===============================================================================
 
@@ -261,13 +281,22 @@ contains
         real(rk), allocatable :: patch_points(:,:), points(:,:), cell_data(:,:)
         real(rk), allocatable :: knot(:)
         integer, allocatable :: patch_elem(:,:), elemConn(:,:)
-        integer :: cell, cell_offset, i, line, node, point_offset
-        integer :: ncell, ncoord, nnode, npoint, patch_npoint, res_min, span_count, vtk_cell_type
+        integer :: cell,cell_offset,i,line,node,point_offset,vtk_cell_type
+        integer :: ncell,ncoord,nnode,npoint,patch_npoint,span_count
 
+        if (.not.this%err%ok) return
+        if (this%npatch==0) then
+            call missing_data(this%err)
+            return
+        end if
         npoint = 0
         ncell = 0
         nnode = 0
         do i = 1, this%get_npatch()
+            if (.not.this%patches(i)%err%ok) then
+                this%err=this%patches(i)%err
+                return
+            end if
             select case (source)
             case ("Xc")
                 patch_npoint = this%patches(i)%get_nc()
@@ -278,6 +307,10 @@ contains
                 end if
             case ("Xg")
                 patch_npoint = this%patches(i)%get_ng()
+                if (patch_npoint<1) then
+                    call missing_data(this%err)
+                    return
+                end if
                 ncoord = size(this%patches(i)%get_Xg(1))
                 patch_elem = this%patches(i)%get_elem_Xg_vis()
                 if (size(patch_elem) == 0) then
@@ -290,68 +323,19 @@ contains
                     this%patches(i)%get_nc(),&
                     this%patches(i)%get_degree())
                 ncoord = size(this%patches(i)%get_Xc(1))
-                if (.not. this%patches(i)%err%ok .or. span_count < 1 .or. ncoord < 2 .or. ncoord > 3) then
-                    call this%err%set(&
-                        code       = 205,&
-                        severity   = 1,&
-                        category   = "forcad_multipatch_curve",&
-                        message    = "A patch visualization dataset is unavailable.",&
-                        location   = "export_combined",&
-                        suggestion = "Initialize and sample every patch before combined export.")
-                    return
-                end if
-                res_min = 10
-                if (present(res)) res_min = max(2,res)
-                patch_npoint = span_count*(res_min-1) + 1
-                npoint = npoint+patch_npoint
-                ncell = ncell+patch_npoint-1
-                nnode = 2
+                call check_line_extent([span_count],res,ncoord,npoint,nnode,ncell,this%err)
+                if (.not.this%err%ok) return
                 cycle
             case default
-                call this%err%set(&
-                    code       = 205,&
-                    severity   = 1,&
-                    category   = "forcad_multipatch_curve",&
-                    message    = "Unknown visualization representation.",&
-                    location   = "export_combined",&
-                    suggestion = "Use a supported multipatch export procedure.")
+                call unsupported_export(this%err)
                 return
             end select
-            if (.not. allocated(patch_elem)) allocate(patch_elem(0,0))
-            if (.not. this%patches(i)%err%ok .or. patch_npoint == 0 .or. &
-                size(patch_elem,1) == 0) then
-                call this%err%set(&
-                    code       = 205,&
-                    severity   = 1,&
-                    category   = "forcad_multipatch_curve",&
-                    message    = "A patch visualization dataset is unavailable.",&
-                    location   = "export_combined",&
-                    suggestion = "Initialize and sample every patch before combined export.")
+            if (.not.allocated(patch_elem)) then
+                call missing_data(this%err)
                 return
             end if
-            if (ncoord < 1 .or. ncoord > 3) then
-                call this%err%set(&
-                    code       = 205,&
-                    severity   = 1,&
-                    category   = "forcad_multipatch_curve",&
-                    message    = "A patch has an unsupported visualization dimension.",&
-                    location   = "export_combined",&
-                    suggestion = "Use one-, two-, or three-coordinate patch geometry.")
-                return
-            end if
-            npoint = npoint+patch_npoint
-            if (nnode == 0) nnode = size(patch_elem,2)
-            if (size(patch_elem,2) /= nnode) then
-                call this%err%set(&
-                    code       = 205,&
-                    severity   = 1,&
-                    category   = "forcad_multipatch_curve",&
-                    message    = "Patch visualization cell orders differ.",&
-                    location   = "export_combined",&
-                    suggestion = "Use one visualization cell order for all patches.")
-                return
-            end if
-            ncell = ncell+size(patch_elem,1)
+            call check_export_extent(patch_npoint,size(patch_elem,2),size(patch_elem,1),ncoord,npoint,nnode,ncell,this%err)
+            if (.not.this%err%ok) return
         end do
 
         vtk_cell_type = 3
@@ -398,13 +382,7 @@ contains
             point_offset = point_offset+size(patch_points,1)
         end do
         if (point_offset /= npoint .or. cell_offset /= ncell) then
-            call this%err%set(&
-                code       = 205,&
-                severity   = 1,&
-                category   = "forcad_multipatch_curve",&
-                message    = "Combined visualization sizes are inconsistent.",&
-                location   = "export_combined",&
-                suggestion = "Report the patch data and requested representation.")
+            call export_size_error(this%err)
             return
         end if
 
@@ -415,7 +393,8 @@ contains
             vtkCellType      = vtk_cell_type,&
             encoding         = encoding,&
             cell_data        = cell_data,&
-            cell_field_names = cell_field_names)
+            cell_field_names = cell_field_names, &
+            err              = this%err)
     end subroutine export_combined_curve
     !===============================================================================
 
@@ -588,8 +567,10 @@ contains
         real(rk), optional, allocatable, intent(out) :: dXc(:,:),dlogWc(:)
         type(debug), optional, intent(out) :: err
         integer, optional, allocatable, intent(out) :: map(:)
+        type(debug) :: status
+        call this%check_interfaces(status)
         call assemble_design_gradient(this%patches,this%connections,this%nconnection,this%cmp_dof_offsets(), &
-            this%is_valid(),local_dXc,local_dlogWc,dXc,dlogWc,err,map)
+            status%ok,local_dXc,local_dlogWc,dXc,dlogWc,err,map,validation=status)
     end subroutine
     !===============================================================================
 
@@ -675,6 +656,37 @@ contains
     !===============================================================================
 
 
+    !> Check a single connection independently of other interfaces.
+    pure subroutine check_stored(this,index,err,rtol,atol)
+        class(nurbs_multipatch_curve), intent(in) :: this
+        integer, intent(in) :: index
+        type(debug), intent(out) :: err
+        real(rk), optional, intent(in) :: rtol,atol
+        call check_stored_connection(this%patches,this%npatch,this%connections,this%nconnection,1,index,err,rtol,atol)
+    end subroutine
+
+    !> Test a proposed mapping without adding it to the assembly.
+    pure subroutine check_candidate(this,candidate,err,rtol,atol)
+        class(nurbs_multipatch_curve), intent(in) :: this
+        type(multipatch_connection), intent(in) :: candidate
+        type(debug), intent(out) :: err
+        real(rk), optional, intent(in) :: rtol,atol
+        call check_candidate_connection(this%patches,this%npatch,1,candidate,err,rtol,atol)
+    end subroutine
+
+    !> Check the specified rows against the same physical origin and tolerances as is_valid.
+    pure subroutine check_interfaces(this,err,selected,rtol,atol)
+        class(nurbs_multipatch_curve), intent(in) :: this
+        type(debug), intent(out) :: err
+        integer, optional, intent(in) :: selected(:)
+        real(rk), optional, intent(in) :: rtol,atol
+        if (.not.this%err%ok) then
+            err=this%err
+            return
+        end if
+        call check_assembly(this%patches,this%npatch,this%connections,this%nconnection,1,err,rtol,atol,selected=selected)
+    end subroutine
+
     !===============================================================================
     !> author: Seyed Ali Ghasemi
     !> license: BSD 3-Clause
@@ -712,13 +724,7 @@ contains
         do i = 1, this%get_npatch()
             call this%patches(i)%create(res=res, Xt=Xt)
             if (.not. this%patches(i)%err%ok) then
-                call this%err%set(&
-                    code       = 205,&
-                    severity   = 1,&
-                    category   = "forcad_multipatch_curve",&
-                    message    = "Patch create failed.",&
-                    location   = "create",&
-                    suggestion = "Inspect the patch error state and fix the patch inputs.")
+                this%err=this%patches(i)%err
                 return
             end if
         end do
@@ -742,37 +748,14 @@ contains
 
         call require_patches(1,this%npatch,this%err)
         if (.not.this%err%ok) return
-        if (size(res) /= this%get_npatch()) then
-            call this%err%set(&
-                code       = 206,&
-                severity   = 1,&
-                category   = "forcad_multipatch_curve",&
-                message    = "Patch-resolution count does not match the patch count.",&
-                location   = "create",&
-                suggestion = "Pass res with one positive entry per active patch.")
+        if (size(res)/=this%get_npatch().or.any(res<1)) then
+            call invalid_counts(this%err)
             return
         end if
-        if (any(res < 1)) then
-            call this%err%set(&
-                code       = 206,&
-                severity   = 1,&
-                category   = "forcad_multipatch_curve",&
-                message    = "Patch resolutions must be positive.",&
-                location   = "create",&
-                suggestion = "Set every entry of res to at least one.")
-            return
-        end if
-
         do i = 1, this%get_npatch()
             call this%patches(i)%create(res=res(i))
             if (.not. this%patches(i)%err%ok) then
-                call this%err%set(&
-                    code       = 205,&
-                    severity   = 1,&
-                    category   = "forcad_multipatch_curve",&
-                    message    = "Patch create failed.",&
-                    location   = "create",&
-                    suggestion = "Inspect the patch error state and fix the patch inputs.")
+                this%err=this%patches(i)%err
                 return
             end if
         end do
@@ -806,37 +789,39 @@ contains
         integer, intent(in), optional :: max_res
             !! Maximum samples per patch; default is the integer range limit.
         integer, allocatable :: res(:)
+        type(debug) :: status
+
+        if (.not.this%err%ok) return
+        call this%target_samples(target_size,res,status,min_res,max_res)
+        if (.not.status%ok) then
+            this%err=status
+            return
+        end if
+        call create_curve_patches(this, res)
+    end subroutine
+
+    !> Estimate physical sizing without sampling or mutating the assembly.
+    pure subroutine target_samples(this,target_size,res,err,min_res,max_res)
+        class(nurbs_multipatch_curve), intent(in) :: this
+        real(rk), intent(in) :: target_size
+            !! Positive finite target physical segment size.
+        integer, intent(in), optional :: min_res
+            !! Minimum samples per patch; default is two.
+        integer, intent(in), optional :: max_res
+            !! Maximum samples per patch; default is the integer range limit.
+        type(debug), intent(inout) :: err
+        integer, allocatable, intent(out) :: res(:)
         real(rk) :: delta, length, segment
         integer :: c, i, j, maximum, minimum, nc, ncoord
 
-        call require_patches(1,this%npatch,this%err)
-        if (.not.this%err%ok) return
-        if (.not. ieee_is_finite(target_size) .or. target_size <= 0.0_rk) then
-            call this%err%set(&
-                code       = 206,&
-                severity   = 1,&
-                category   = "forcad_multipatch_curve",&
-                message    = "Automatic target size must be positive and finite.",&
-                location   = "create",&
-                suggestion = "Pass target_size in the physical coordinate units.")
-            return
-        end if
-
+        call require_patches(1,this%npatch,err)
+        if (.not.err%ok) return
         minimum = 2
         maximum = huge(0)
         if (present(min_res)) minimum = min_res
         if (present(max_res)) maximum = max_res
-        if (minimum < 1 .or. maximum < minimum) then
-            call this%err%set(&
-                code       = 206,&
-                severity   = 1,&
-                category   = "forcad_multipatch_curve",&
-                message    = "Automatic resolution bounds are inconsistent.",&
-                location   = "create",&
-                suggestion = "Require 1 <= min_res <= max_res.")
-            return
-        end if
-
+        call check_sampling_bounds(target_size,[minimum],[maximum],err)
+        if (.not.err%ok) return
         allocate(res(this%get_npatch()))
         do i = 1, this%get_npatch()
             nc = this%patches(i)%get_nc()
@@ -852,8 +837,6 @@ contains
             end do
             res(i) = sample_count(length,target_size,minimum,maximum)
         end do
-
-        call create_curve_patches(this, res)
     end subroutine
     !===============================================================================
 
@@ -909,6 +892,10 @@ contains
         do i = 1, this%get_npatch()
             write(vtkfile, "(a,a,i0,a)") trim(prefix), "_Xc_", i, ".vtk"
             call this%patches(i)%export_Xc(vtkfile, encoding=encoding)
+            if (.not.this%patches(i)%err%ok) then
+                this%err=this%patches(i)%err
+                return
+            end if
         end do
     end subroutine
     !===============================================================================
@@ -946,6 +933,10 @@ contains
         do i = 1, this%get_npatch()
             write(vtkfile, "(a,a,i0,a)") trim(prefix), "_Xg_", i, ".vtk"
             call this%patches(i)%export_Xg(vtkfile, encoding=encoding)
+            if (.not.this%patches(i)%err%ok) then
+                this%err=this%patches(i)%err
+                return
+            end if
         end do
     end subroutine
     !===============================================================================
@@ -985,6 +976,10 @@ contains
         do i = 1, this%get_npatch()
             write(vtkfile, "(a,a,i0,a)") trim(prefix), "_Xth_", i, ".vtk"
             call this%patches(i)%export_Xth_in_Xg(vtkfile, res=res, encoding=encoding)
+            if (.not.this%patches(i)%err%ok) then
+                this%err=this%patches(i)%err
+                return
+            end if
         end do
     end subroutine
     !===============================================================================
@@ -999,13 +994,9 @@ contains
     pure subroutine rotate_Xc_curve(this, alpha, beta, theta)
         class(nurbs_multipatch_curve), intent(inout) :: this
         real(rk), intent(in) :: alpha, beta, theta
-        integer :: i
 
-        if (.not. this%err%ok) return
-
-        do i = 1, this%get_npatch()
-            call this%patches(i)%rotate_Xc(alpha, beta, theta)
-        end do
+        if (.not.this%err%ok.or.this%npatch<1) return
+        call transform_curve_set(this%patches(:this%npatch),this%err,angles=[alpha,beta,theta],samples=.false.)
     end subroutine
     !===============================================================================
 
@@ -1019,13 +1010,9 @@ contains
     pure subroutine rotate_Xg_curve(this, alpha, beta, theta)
         class(nurbs_multipatch_curve), intent(inout) :: this
         real(rk), intent(in) :: alpha, beta, theta
-        integer :: i
 
-        if (.not. this%err%ok) return
-
-        do i = 1, this%get_npatch()
-            call this%patches(i)%rotate_Xg(alpha, beta, theta)
-        end do
+        if (.not.this%err%ok.or.this%npatch<1) return
+        call transform_curve_set(this%patches(:this%npatch),this%err,angles=[alpha,beta,theta],samples=.true.)
     end subroutine
     !===============================================================================
 
@@ -1039,13 +1026,9 @@ contains
     pure subroutine translate_Xc_curve(this, vec)
         class(nurbs_multipatch_curve), intent(inout) :: this
         real(rk), intent(in), contiguous :: vec(:)
-        integer :: i
 
-        if (.not. this%err%ok) return
-
-        do i = 1, this%get_npatch()
-            call this%patches(i)%translate_Xc(vec)
-        end do
+        if (.not.this%err%ok.or.this%npatch<1) return
+        call transform_curve_set(this%patches(:this%npatch),this%err,translation=vec,samples=.false.)
     end subroutine
     !===============================================================================
 
@@ -1059,13 +1042,9 @@ contains
     pure subroutine translate_Xg_curve(this, vec)
         class(nurbs_multipatch_curve), intent(inout) :: this
         real(rk), intent(in), contiguous :: vec(:)
-        integer :: i
 
-        if (.not. this%err%ok) return
-
-        do i = 1, this%get_npatch()
-            call this%patches(i)%translate_Xg(vec)
-        end do
+        if (.not.this%err%ok.or.this%npatch<1) return
+        call transform_curve_set(this%patches(:this%npatch),this%err,translation=vec,samples=.true.)
     end subroutine
     !===============================================================================
 end module forcad_multipatch_curve

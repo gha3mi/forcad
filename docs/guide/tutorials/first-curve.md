@@ -18,7 +18,7 @@ forcad = { path = "../forcad", features = ["core"] }
 If the project is elsewhere, replace the local path dependency with the tagged library.
 
 ```toml
-forcad = { git = "https://github.com/gha3mi/forcad.git", tag = "v1.1.0", features = ["core"] }
+forcad = { git = "https://github.com/gha3mi/forcad.git", tag = "v1.2.0", features = ["core"] }
 ```
 
 Both forms select the Fortran library without Studio or Qt.

@@ -1,12 +1,14 @@
 ! Validate and stage ordered native modeling operations without changing the open project.
 module studio_model_plan
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
+    use fordebug, only: debug
     use forcad, only: coordinate_frame
     use studio_forcad, only: rk, studio_native_patch, primitive_actions, primitive_names, stage_studio_primitive, &
         construction_actions, construction_names, stage_studio_construction,native_patch_data,restore_native_patch_data, &
-        native_patch_kind,studio_native_problem
+        native_patch_kind
     use studio_forcad_transforms,only: affine_transform_t,transform_patch
     use studio_forcad_parameter_parts, only: extract_native_side
+    use studio_construction_draft, only: boundary_result
     use studio_boundary_operations, only: boundary_action,stage_boundary_feature
     use studio_selection,only: selection_target_t
     use studio_single_patch,only: studio_patch_catalog
@@ -14,14 +16,9 @@ module studio_model_plan
     use studio_presentation_text, only: integer_text, number_text
     implicit none(type, external)
     private
-    public :: boundary_preview, model_step, build_model_plan, model_plan_text, model_plan_max_steps
+    public :: model_step, build_model_plan, model_plan_text, model_plan_max_steps
 
     integer, parameter :: model_plan_max_steps=huge(1)
-
-    type :: boundary_preview
-        integer :: mode=0,side_sources(6)=0,side_axes(2,6)=0
-        real(rk),allocatable :: trim_points(:,:,:)
-    end type
 
     type :: model_step
         character(12) :: op=''
@@ -47,9 +44,11 @@ module studio_model_plan
 
 contains
 
-    subroutine build_model_plan(steps,patches,names,error,catalog,boundaries)
-        type(boundary_preview),allocatable,optional,intent(out) :: boundaries(:)
-        type(boundary_preview) :: boundary
+    subroutine build_model_plan(steps,patches,names,error,catalog,boundaries,diagnostic)
+        type(debug), optional, intent(out) :: diagnostic
+        type(debug) :: issue
+        type(boundary_result),allocatable,optional,intent(out) :: boundaries(:)
+        type(boundary_result) :: boundary
         type(studio_patch_catalog),intent(in),optional :: catalog
         type(model_step), intent(in) :: steps(:)
         type(studio_native_patch), allocatable, intent(out) :: patches(:)
@@ -79,16 +78,18 @@ contains
                 else if(step%op=='nurbs')then
                     error='A NURBS definition is required.'
                     if(allocated(step%spline))then
-                        call restore_native_patch_data(step%rank,step%spline,objects(i)%geometry)
-                        error='ForCAD rejected the NURBS definition.'
-                        if(allocated(objects(i)%geometry))then
-                            if(.not.studio_native_problem(objects(i)%geometry))then
-                                error=''
-                                if(allocated(step%frame))then
-                                    if(.not.transform_patch(objects(i)%geometry, &
-                                            affine_transform_t(linear=step%frame%axes,offset=step%frame%origin)))then
-                                        error='Could not place the NURBS geometry in the specified frame.'
-                                    end if
+                        call restore_native_patch_data(step%rank,step%spline,objects(i)%geometry,issue)
+                        if(.not.issue%ok)then
+                            error=trim(issue%get_message())
+                            if(present(diagnostic))diagnostic=issue
+                        else if(allocated(objects(i)%geometry))then
+                            error=''
+                            if(allocated(step%frame))then
+                                if(.not.transform_patch(objects(i)%geometry, &
+                                        affine_transform_t(linear=step%frame%axes,offset=step%frame%origin),issue))then
+                                    error='Could not place the NURBS geometry in the specified frame.'
+                                    if(.not.issue%ok)error=trim(issue%get_message())
+                                    if(present(diagnostic))diagnostic=issue
                                 end if
                             end if
                         end if
@@ -102,12 +103,20 @@ contains
                         boundary%mode=findloc(boundary_action,step%op,dim=1)
                         call stage_boundary_feature(boundary%mode,objects(:i-1),step%sections,step%corner,step%corner_size,objects(i),error, &
                             corners=step%corners,second_distance=step%second_distance,auto_arrange=step%auto_arrange,anchor=step%anchor, &
-                            side_sources=boundary%side_sources,side_axes=boundary%side_axes,trim_points=boundary%trim_points)
+                            side_sources=boundary%side_sources,side_axes=boundary%side_axes,trim_points=boundary%trim_points, &
+                            diagnostic=diagnostic)
                         if(present(boundaries))then
                             boundaries(i)%mode=boundary%mode
                             boundaries(i)%side_sources=boundary%side_sources
                             boundaries(i)%side_axes=boundary%side_axes
-                            call move_alloc(boundary%trim_points,boundaries(i)%trim_points)
+                            if(allocated(boundary%trim_points))then
+                                if(allocated(step%corners))then
+                                    boundaries(i)%corner_ids=step%corners
+                                else
+                                    boundaries(i)%corner_ids=[step%corner]
+                                end if
+                                call move_alloc(boundary%trim_points,boundaries(i)%trim_points)
+                            end if
                         end if
                     end if
                 else if(primitive>0)then
@@ -117,7 +126,7 @@ contains
                     end if
                     call stage_studio_primitive(primitive,step%origin,step%values,objects(i),error,step%normal,step%frame)
                 else if(construction>0)then
-                    call stage_derived_step(step,construction,objects(:i-1),objects(i),error)
+                    call stage_derived_step(step,construction,objects(:i-1),objects(i),error,diagnostic)
                 else
                     error='This modeling operation is unavailable.'
                 end if
@@ -145,7 +154,8 @@ contains
         call extract_native_side(source%geometry,step%side,result%geometry,error)
     end subroutine
 
-    subroutine stage_derived_step(step,construction,earlier,result,error)
+    subroutine stage_derived_step(step,construction,earlier,result,error,diagnostic)
+        type(debug),optional,intent(out) :: diagnostic
         type(model_step), intent(in) :: step
         integer, intent(in) :: construction
         type(studio_native_patch), intent(in) :: earlier(:)
@@ -165,10 +175,10 @@ contains
             end do
             if(step%degree==0)then
                 call stage_studio_construction(construction,earlier(step%sections),result,error,match_sections=step%match_sections,orientations=step%orientations, &
-                    parameters=step%parameters,profile_frame=step%profile_frame)
+                    parameters=step%parameters,profile_frame=step%profile_frame,diagnostic=diagnostic)
             else
                 call stage_studio_construction(construction,earlier(step%sections),result,error,degree=step%degree,match_sections=step%match_sections,orientations=step%orientations, &
-                    parameters=step%parameters,profile_frame=step%profile_frame)
+                    parameters=step%parameters,profile_frame=step%profile_frame,diagnostic=diagnostic)
             end if
             return
         end if
@@ -185,7 +195,7 @@ contains
                 if(allocated(reference))reference=step%frame%vector_to_world(reference)
             end if
             call stage_studio_construction(construction,earlier(step%source:step%source),result,error, &
-                spine=earlier(step%spine),attachment=attachment,follow_tolerance=step%follow_tolerance,reference=reference,profile_frame=step%profile_frame)
+                spine=earlier(step%spine),attachment=attachment,follow_tolerance=step%follow_tolerance,reference=reference,profile_frame=step%profile_frame,diagnostic=diagnostic)
         else
             vector=step%values
             origin=step%origin
@@ -194,7 +204,7 @@ contains
                 origin=step%frame%point_to_world(origin)
             end if
             call stage_studio_construction(construction,earlier(step%source:step%source),result,error, &
-                vector=vector,axis_point=origin,angle_degrees=step%angle,profile_frame=step%profile_frame)
+                vector=vector,axis_point=origin,angle_degrees=step%angle,profile_frame=step%profile_frame,diagnostic=diagnostic)
         end if
     end subroutine stage_derived_step
 
@@ -216,6 +226,7 @@ contains
                 case('fillet','chamfer')
                     details='Corners '
                     if(allocated(step%corners))then
+                        if(size(step%corners)==1)details='Corner '
                         do j=1,size(step%corners)
                             if(j>1)details=details//', '
                             details=details//integer_text(step%corners(j))

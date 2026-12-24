@@ -2,13 +2,13 @@ module studio_join_controls
     use qt, only: Qt_PlainText,QWidget,QComboBox,QVBoxLayout,QHBoxLayout,QLabel,QLineEdit,QCheckBox,QPushButton,QShortcut,Qt_WidgetWithChildrenShortcut
     use qt_core, only: qt_slot
     use studio_state, only: studio_t,sync_tool_row
+    use studio_tool_style, only: tool_row,tool_field,exit_join
     use studio_viewport_interfaces, only: interface_description,interface_sides,interface_hit
-    use studio_multipatch_dialog, only: jet_text,read_jet
+    use studio_multipatch_dialog, only: jet_text,read_jet,continuity_choices,show_orientation,read_orientation
     use studio_multipatch, only: multipatch_join,multipatch_draft,same_join
     use studio_multipatch_collection, only: save_multipatch,count_multipatches
     use studio_edit_history, only: document_undo_stamp
     use studio_presentation_text, only: integer_text
-    use studio_icons, only: line_icon,icon_close
     use studio_signals, only: connect_notification
     use studio_status_hints, only: set_status_hint
     implicit none(type,external)
@@ -30,8 +30,7 @@ contains
             call bar%row%setObjectName('studioJoinRow')
             call bar%row%setProperty('liveTool',.true.)
             row=QHBoxLayout(bar%row)
-            call row%setContentsMargins(8,2,8,2)
-            call row%setSpacing(6)
+            call tool_row(row)
             bar%sides=QLabel('')
             call bar%sides%setObjectName('studioToolCaption')
             call bar%sides%setTextFormat(Qt_PlainText)
@@ -39,32 +38,32 @@ contains
             bar%mode=QComboBox(bar%row)
             call bar%mode%setObjectName('studioJoinMode')
             call bar%mode%setAccessibleName('Continuity family')
-            call bar%mode%addItem('Free')
-            call bar%mode%addItem('C · Parametric')
-            call bar%mode%addItem('G · Geometric')
-            call bar%mode%setFixedWidth(136)
-            call set_status_hint(bar%mode,'Free leaves the join unconstrained · C parametric · G geometric')
+            call continuity_choices(bar%mode)
             call connect_notification(bar%mode%currentIndexChanged,changed,s%callback)
             call row%addWidget(bar%mode)
+            bar%order_label=QLabel('Order')
+            call row%addWidget(bar%order_label)
             bar%order=QLineEdit(parent=bar%row)
+            call tool_field(bar%order)
             call bar%order%setObjectName('studioJoinOrder')
-            call bar%order%setFixedWidth(47)
+            call bar%order%setFixedWidth(44)
             call bar%order%setAccessibleName('Continuity order')
             call set_status_hint(bar%order,'Continuity order · 0 position, 1 first derivative, 2 second derivative or higher')
             call bar%order%editingFinished%connect(changed,s%callback)
             call row%addWidget(bar%order)
             bar%jet=QLineEdit(parent=bar%row)
-            call bar%jet%setFixedWidth(106)
+            call tool_field(bar%jet)
             call bar%jet%setObjectName('studioJoinJet')
             call bar%jet%setAccessibleName('Transition derivatives')
             call bar%jet%setMaxLength(huge(1))
             call set_status_hint(bar%jet,'Transition jet · Enter one normalized derivative per order, separated by spaces')
             call bar%jet%editingFinished%connect(changed,s%callback)
-            bar%jet_label=QLabel('Jet')
+            bar%jet_label=QLabel('Derivatives')
+            call set_status_hint(bar%jet_label,'Transition jet · Enter one normalized derivative per order')
             call row%addWidget(bar%jet_label)
-            call row%addWidget(bar%jet)
+            call row%addWidget(bar%jet,1)
             bar%reverse=QCheckBox('Reverse',bar%row)
-            call set_status_hint(bar%reverse,'Reverse the tangential direction of the second patch, or both axes on a face')
+            call set_status_hint(bar%reverse,'Reverse the direction of the second edge')
             call connect_notification(bar%reverse%toggled,changed,s%callback)
             call row%addWidget(bar%reverse)
             bar%swap=QCheckBox('Swap',bar%row)
@@ -73,18 +72,15 @@ contains
             call row%addWidget(bar%swap)
             do i=1,2
                 bar%flip(i)=QCheckBox('Flip '//integer_text(i),bar%row)
-                call set_status_hint(bar%flip(i),'Reverse tangential axis '//integer_text(i)//' on the second face before swapping axes')
                 call connect_notification(bar%flip(i)%toggled,changed,s%callback)
                 call row%addWidget(bar%flip(i))
             end do
             call row%addStretch()
             dismiss=QPushButton('',bar%row)
-            call dismiss%setIcon(line_icon(icon_close))
-            call dismiss%setFixedWidth(28)
             call dismiss%setAccessibleName('Close join controls')
             call set_status_hint(dismiss,'Close join controls · Esc')
             call dismiss%clicked%connect(dismiss_join,s)
-            call row%addWidget(dismiss)
+            call s%strip%add_exit(dismiss,exit_join)
             escape=QShortcut('Esc',bar%row)
             call escape%setContext(Qt_WidgetWithChildrenShortcut)
             call escape%activated%connect(dismiss_join,s)
@@ -139,21 +135,22 @@ contains
                 bar%updating=.true.
                 associate(join=>draft%joins(index))
                     call bar%sides%setText(interface_sides(s,kind,join,.true.))
+                    call set_status_hint(bar%sides,interface_sides(s,kind,join,.false.))
                     call bar%mode%setCurrentIndex(merge(0,merge(2,1,join%geometric),join%continuity<0))
                     call bar%order%setText(integer_text(max(0,join%continuity)))
+                    call bar%order_label%setVisible(join%continuity>=0)
                     call bar%order%setVisible(join%continuity>=0)
                     call bar%jet_label%setVisible(join%geometric.and.join%continuity>0)
                     call bar%jet%setVisible(join%geometric.and.join%continuity>0)
                     call bar%jet%setText('')
                     if(allocated(join%reparameterization))call bar%jet%setText(jet_text(join%reparameterization))
-                    call bar%reverse%setVisible(kind>=2)
-                    call bar%reverse%setChecked(join%reverse)
+                    call bar%jet%setProperty('cursorPosition',0)
+                    call bar%reverse%setVisible(kind==2)
                     call bar%swap%setVisible(kind==3)
-                    call bar%swap%setChecked(join%swap)
                     do i=1,2
                         call bar%flip(i)%setVisible(kind==3)
-                        call bar%flip(i)%setChecked(join%flip(i))
                     end do
+                    call show_orientation(kind,join,bar%reverse,bar%swap,bar%flip)
                 end associate
                 bar%updating=.false.
             end associate
@@ -168,13 +165,13 @@ contains
         character(:),allocatable,intent(out) :: error
         type(multipatch_join) :: request
         type(multipatch_draft) :: draft
-        integer :: id,index,mode,order,ios
+        integer :: id,index,mode,order,ios,kind
         character(:),allocatable :: value
 
         error=''
         changed=.false.
         awaiting_jet=.false.
-        if(s%join_bar%updating.or.s%mesh_only)return
+        if(s%join_bar%updating.or..not.s%display%geometry)return
         id=s%selected_multipatch
         index=s%join_view%selected
         if(id<=0.or.id/=s%join_view%group.or.index<=0.or.id>count_multipatches(s%document%multipatches))return
@@ -183,9 +180,11 @@ contains
             if(.not.allocated(saved%joins))return
             if(index>size(saved%joins))return
             request=saved%joins(index)
+            kind=saved%kind
         end associate
         associate(bar=>s%join_bar)
             mode=bar%mode%currentIndex()
+            call bar%order_label%setVisible(mode/=0)
             call bar%order%setVisible(mode/=0)
             order=-1
             if(mode/=0)then
@@ -213,9 +212,7 @@ contains
             end if
             request%continuity=order
             request%geometric=mode==2
-            request%reverse=bar%reverse%isChecked()
-            request%swap=bar%swap%isChecked()
-            request%flip=[bar%flip(1)%isChecked(),bar%flip(2)%isChecked()]
+            call read_orientation(kind,request,bar%reverse,bar%swap,bar%flip)
         end associate
         if(same_join(request,s%document%multipatches%groups(id)%definition%joins(index)))return
         draft=s%document%multipatches%groups(id)%definition

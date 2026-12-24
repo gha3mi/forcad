@@ -1,21 +1,28 @@
 module studio_mcp_view
+    use studio_view_controls, only: set_view_options
+    use studio_view_options, only: view_options_t,view_fields,option_valid,parse_view_color,view_hex,color_field
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use qt, only: QJsonArray, QJsonObject, QJsonValue_Array, QJsonValue_Bool, QJsonValue_Double, &
         QJsonValue_Object, QJsonValue_String, QTabWidget, qt_string
     use forcad, only: coordinate_frame,world_frame,frame_from_normal
+    use forcad_lights, only: max_area_samples
+    use forcad_raster, only: transfer_srgb,transfer_linear,raster_sample_counts
     use studio_mesh_section, only: section_fixed
     use studio_viewport_mesh, only: mesh_section_position
     use studio_units, only: model_length,display_length
     use studio_state, only: studio_t, dp, studio_mesh_count, studio_mesh_valid, mesh_exterior, mesh_layer, &
         area_click, area_box, area_lasso
+    use studio_progressive, only: output_active,output_state,start_output,stop_output
     use studio_quality_controls, only: set_viewport_quality
-    use studio_commands, only: quality_custom
-    use studio_display_sampling_policy, only: quality_settings_t,quality_settings
-    use studio_commands, only: fast_shaded_display_command,shaded_edges_display_command,geometry_edges_command
+    use studio_display_sampling_policy, only: quality_settings_t
+    use studio_commands, only: shaded_edges_display_command,geometry_edges_command
     use studio_assistant, only: studio_assistant_is_visible
     use studio_inspector, only: update_inspector_section
     use studio_canvas_input, only: min_domain_zoom,max_domain_zoom,domain_pitch_limit
     use studio_domain_projection, only: cube_yaw,cube_pitch
+    use studio_materials, only: material_id,material_channels,material_detail_edit,set_detail_value,has_detail_edit
+    use studio_lights,only: environment_definition,environment_fields,environment_values,set_environment_values
+    use studio_lights,only: light_definition,light_fields,shadow_masks,light_id,light_count,light_slots,light_values,set_light_values
     use studio_scene, only: project_patch_exists
     use studio_multipatch_collection, only: count_multipatches
     use studio_ui, only: active_length_unit,select_patch, select_project_mesh, select_multipatch_group, set_workspace_material, select_workspace_mesh_cell, &
@@ -25,23 +32,27 @@ module studio_mcp_view
         knots_u_command, viewport_layer_base, viewport_layer_count, viewport_style_names, viewport_style_commands, &
         physical_knots_command, world_grid_command, basis_functions_command, basis_derivative_command, &
         basis_legend_command, basis_probe_command, project_ribbon_tab, create_ribbon_tab, model_ribbon_tab, &
-        patch_ribbon_tab, multipatch_ribbon_tab, mesh_ribbon_tab, view_ribbon_tab, interactive_quality_command, &
-        mesh_pick_command, mesh_shaded_command, mesh_only_command, select_tool_command, orbit_tool_command, &
+        patch_ribbon_tab, multipatch_ribbon_tab, mesh_ribbon_tab, view_ribbon_tab, &
+        mesh_pick_command, mesh_shaded_command, geometry_display_command,meshes_display_command,render_display_command, select_tool_command, orbit_tool_command, &
         box_selection_command, lasso_selection_command, pick_mode_base, pick_controls_command, pick_multipatch_command, &
         snap_off_command, snap_vertex_command, snap_closest_command,snap_grid_command,control_drag_base, show_knots_command, domain_probe_command, domain_select_command
-    use studio_mcp_arguments, only: insert_numbers,only_fields, bounded_integer, integer_array_arg, optional_boolean, number_arg, axis_number,constraint_keys,unit_name
-    use studio_mcp_inspection, only: describe_selection, describe_probe, patch_identity, assembly_identity, mesh_identity, &
+    use studio_mcp_arguments, only: insert_numbers,only_fields,bounded_integer,optional_boolean,number_arg, &
+        axis_number,constraint_keys,unit_name
+    use studio_mcp_inspection, only: material_identity, describe_selection, describe_probe, patch_identity, assembly_identity, mesh_identity, &
         active_rank, patch_kind
     use studio_viewport_camera, only: viewport_camera, workspace_view_bounds, prepare_camera, &
         live_yaw_offset, live_pitch_offset, wrap_view_angle, viewport_zoom_range,world_camera_angles,camera_projection, &
         viewport_orientation,camera_keys,grid_plane_names,set_camera_reference,set_viewport_orientation,set_grid_plane, &
-        look_normal_to_frame,sync_viewport_orientation
+        look_normal_to_frame,sync_viewport_orientation,set_viewport_lens,get_viewport_lens
     use studio_project_tree, only: scene_filter_all,scene_filter_geometry,scene_filter_multipatches,scene_filter_meshes, &
         scene_filter_hidden,scene_filter_stale,scene_filter_curves,scene_filter_surfaces,scene_filter_volumes
     implicit none(type, external)
     private
 
     public :: select_object, set_material, set_visibility, set_probe, select_mesh_cell
+    character(*),parameter :: source_kinds(*)=[character(11)::'directional','point','spot','rectangle','disk']
+    character(*),parameter :: intensity_units(*)=[character(6)::'lx','cd','cd','cd/m²','cd/m²']
+    public :: set_light_source
     public :: inspect_view, set_camera, set_parameter_view, set_mesh_view, set_workspace
     real(dp), parameter :: radians_per_degree=acos(-1.0_dp)/180.0_dp
     character(8), parameter :: mesh_modes(mesh_exterior:mesh_layer)=[character(8)::'exterior','lattice','layer']
@@ -53,10 +64,9 @@ module studio_mcp_view
     integer, parameter :: panel_ids(*)=[1,8,5,6]
     character(15), parameter :: inspector_names(*)=[character(15)::'selection_probe','diagnostics']
     character(15), parameter :: display_names(*)=[character(15)::'shaded','wireframe','control_net','control_points', &
-        'parameter_lines','knot_boundaries','ground_grid','interactive','mesh_shading','mesh_only','mesh_picking','edges']
-    character(12), parameter :: display_styles(*)=[character(12)::'shaded','wireframe','shaded_edges','fast_shaded']
-    integer, parameter :: display_commands(*)=[viewport_style_commands,shaded_edges_display_command,fast_shaded_display_command]
-    character(12), parameter :: quality_keys(*)=[character(12)::'fast','balanced','fine','presentation','custom']
+        'parameter_lines','knot_boundaries','ground_grid','mesh_shading','geometry','mesh_picking','edges','meshes','render']
+    character(12), parameter :: display_styles(*)=[character(12)::'shaded','wireframe','shaded_edges']
+    integer, parameter :: display_commands(*)=[viewport_style_commands,shaded_edges_display_command]
     character(5), parameter :: section_axes(0:5)=[character(5)::'off','X','Y','Z','grid','fixed']
     character(6), parameter :: viewport_tools(*)=[character(6)::'select','orbit']
     character(5), parameter :: selection_tools(area_click:area_lasso)=[character(5)::'click','box','lasso']
@@ -68,7 +78,8 @@ module studio_mcp_view
     integer, parameter :: pick_commands(*)=[pick_mode_base,pick_mode_base+1,pick_mode_base+2,pick_mode_base+3, &
         pick_controls_command,pick_multipatch_command]
     integer, parameter :: snap_commands(*)=[snap_off_command,snap_vertex_command,snap_closest_command,snap_grid_command]
-    integer, parameter :: display_mesh_shading=9,display_mesh_only=10,display_mesh_picking=11,display_edges=12
+    integer, parameter :: display_mesh_shading=8,display_geometry=9,display_mesh_picking=10,display_edges=11, &
+        display_meshes=12,display_render=13
     character(16), parameter :: domain_names(*)=[character(16)::'grid','knots','elements','basis_support','selected_element']
     character(10), parameter :: basis_names(*)=[character(10)::'derivative','legend','probe']
     character(12), parameter :: scene_filters(*)=[character(12)::'all','geometry','multipatches','meshes','hidden', &
@@ -120,23 +131,504 @@ contains
         type(QJsonObject),intent(in) :: args
         type(QJsonObject),intent(inout) :: result
         character(:),allocatable,intent(out) :: error
-        integer,allocatable :: rgb(:),opacity
+        type(QJsonArray) :: channels
+        type(QJsonObject) :: material
+        type(material_detail_edit),allocatable :: detail
+        integer,allocatable :: rgb(:),opacity,metallic,roughness,face,parameter
+        character(:),allocatable :: action,label,channel,new_name
+        integer :: id
         logical :: changed
 
-        error='Supply RGB channels or opacity with integer values from 0 to 255.'
-        if(.not.only_fields(args,'|rgb|opacity|').or.args%isEmpty())return
-        if(args%contains('rgb'))then
-            if(.not.integer_array_arg(args,'rgb',rgb,3,3,255,minimum=0))return
+        ! Both direct and named operations validate the tool schema before dispatch.
+        if(args%stringValue('action')=='lighting')then
+            call set_lighting(s,args,result,error)
+            return
         end if
-        if(args%contains('opacity'))then
-            opacity=bounded_integer(args,'opacity',0,255)
-            if(opacity<0)return
+        if(args%contains('face'))face=args%intValue('face')
+        if(args%stringValue('action')=='texture')then
+            label=args%stringValue('name')
+            call set_texture_mapping(s,args,label,changed,error)
+        else if(args%boolValue('reset'))then
+            call set_workspace_material(s,changed,error,reset=.true.,face=face)
+        else
+            if(args%contains('rgb'))then
+                channels=args%arrayValue('rgb')
+                rgb=channels%toInts()
+                call channels%delete()
+            end if
+            if(args%contains('opacity'))opacity=args%intValue('opacity')
+            if(args%contains('metallic'))metallic=args%intValue('metallic')
+            if(args%contains('roughness'))roughness=args%intValue('roughness')
+            if(args%contains('action'))action=args%stringValue('action')
+            if(args%contains('name'))label=args%stringValue('name')
+            if(args%contains('new_name'))new_name=args%stringValue('new_name')
+            if(args%contains('channel'))channel=args%stringValue('channel')
+            if(args%contains('parameter'))parameter=args%intValue('parameter')
+            if(allocated(action))then
+                if(action=='edit'.or.action=='create')call read_material_detail(args,detail)
+            end if
+            call set_workspace_material(s,changed,error,rgb,opacity,metallic,roughness, &
+                action=action,name=label,face=face,channel=channel,parameter=parameter,new_name=new_name,detail=detail)
         end if
-        call set_workspace_material(s,changed,error,rgb,opacity)
         if(len(error)>0)return
         call result%insert('changed',changed)
+        if(allocated(new_name))label=new_name
+        if(allocated(label))then
+            id=material_id(s%document%scene%library,label)
+            if(id>0)then
+                material=material_identity(s,id)
+                call result%insert('material',material)
+                call material%delete()
+            end if
+        end if
         call describe_selection(s,result)
     end subroutine set_material
+
+    subroutine read_material_detail(args,detail)
+        use forcad_texture, only: detail_fields,channel_names
+        type(QJsonObject),intent(in) :: args
+        type(material_detail_edit),allocatable,intent(out) :: detail
+        type(material_detail_edit) :: edit
+        character(:),allocatable :: key,channel
+        integer :: i
+
+        if(args%contains('albedo'))edit%albedo=merge(1,0,args%boolValue('albedo'))
+        if(args%contains('boundary'))edit%boundary=merge(1,0,args%stringValue('boundary')=='closed')
+        if(args%contains('ray_depth'))edit%ray_depth=args%intValue('ray_depth')
+        do i=1,size(detail_fields)
+            key=trim(detail_fields(i))//'_channel'
+            if(.not.args%contains(key))cycle
+            channel=args%stringValue(key)
+            edit%channel(i)=findloc(channel_names,channel,dim=1)-1
+        end do
+        do i=4,size(material_channels)
+            key=trim(material_channels(i))
+            if(args%contains(key))call set_detail_value(edit,i-3,args%doubleValue(key))
+        end do
+        if(has_detail_edit(edit))detail=edit
+    end subroutine
+
+    subroutine set_texture_mapping(s,args,label,changed,error)
+        use studio_ui, only: set_workspace_texture
+        use forcad_raster, only: raster_mapping,projection_code,projection_uv,projection_uvw
+        use studio_mcp_arguments, only: mcp_coordinates,read_coordinates,real_array_arg
+        type(studio_t),intent(inout),target :: s
+        type(QJsonObject),intent(in) :: args
+        character(*),intent(in) :: label
+        logical,intent(out) :: changed
+        character(:),allocatable,intent(out) :: error
+        type(mcp_coordinates) :: coordinates
+        type(raster_mapping) :: mapping
+        real(dp),allocatable :: pair(:)
+        integer :: slot
+        integer,allocatable :: id,group_id,anchor,pixels
+
+        changed=.false.
+        error='Choose a named material from inspect scope materials.'
+        slot=material_id(s%document%scene%library,label)
+        if(slot==0)return
+        if(args%contains('field_resolution'))then
+            error='Give a field resolution of 1 to 1024 pixels per side, without an image ID.'
+            pixels=bounded_integer(args,'field_resolution',1,1024)
+            if(pixels<1.or.pixels>1024.or.args%contains('texture_id'))return
+        end if
+        if(args%contains('texture_id'))then
+            id=args%intValue('texture_id')
+            if(id==0)then
+                error='Supply texture_id 0 with just the material name and action to clear the image.'
+                if(args%size()/=3)return
+                call set_workspace_texture(s,changed,error,label,texture=0)
+                return
+            end if
+            ! Do not expose images retained only for history through guessed IDs.
+            error='Choose a texture.id from inspect scope materials. Import new images in the Material bar.'
+            if(.not.any(s%document%scene%library%items%texture==id))return
+        end if
+        ! Reusing an image without placement settings follows the editor's
+        ! own path. In particular, reapplying a UVW ID must not rebind W.
+        if(allocated(id).and.args%size()==3)then
+            call set_workspace_texture(s,changed,error,label,texture=id)
+            return
+        end if
+        mapping=s%document%scene%library%items(slot)%mapping
+        if(mapping%projection==projection_uvw)then
+            if(args%contains('projection'))mapping=raster_mapping()
+            if(allocated(id))then
+                if(id/=s%document%scene%library%items(slot)%texture)mapping=raster_mapping()
+            end if
+        end if
+        if(args%contains('projection'))then
+            mapping%projection=projection_code(args%stringValue('projection'))
+            error='Choose uv, uvw, planar, cylindrical, spherical, box or triplanar.'
+            if(mapping%projection<0)return
+        end if
+        if(mapping%projection==projection_uvw)then
+            ! A field edit can inherit UVW without naming it in the request.
+            error='Volume UVW takes only a field. Choose a tile projection to use an image, frame or tile settings.'
+            if(args%size()>2+merge(1,0,args%contains('field'))+merge(1,0,args%contains('projection'))+merge(1,0,allocated(pixels)))return
+            mapping=raster_mapping(projection=projection_uvw,repeat=.false.)
+        end if
+        ! Spatial projections share the current placement. Only an explicit change
+        ! or switching to or from parametric UV resets it.
+        if(args%contains('multipatch_id'))then
+            group_id=args%intValue('multipatch_id')
+            if(args%contains('anchor_patch'))anchor=args%intValue('anchor_patch')
+        else if(args%contains('patch_local'))then
+            group_id=0
+        end if
+        if(args%contains('frame').or.args%contains('working_frame').or.allocated(group_id).or. &
+            (args%contains('projection').and.(mapping%projection==projection_uv.or. &
+            s%document%scene%library%items(slot)%mapping%projection==projection_uv)))then
+            call read_coordinates(args,s%document%frames,s%document%model_unit,coordinates,error)
+            if(len(error)>0)return
+            mapping%patch_local=args%boolValue('patch_local',.false.).or.args%contains('multipatch_id')
+            mapping%origin=coordinates%frame%origin
+            mapping%x=coordinates%frame%axes(:,1)
+            mapping%y=coordinates%frame%axes(:,2)
+        end if
+        if(args%contains('scale'))then
+            error='Give two positive tile sizes for the selected projection.'
+            if(.not.real_array_arg(args,'scale',pair,2))return
+            mapping%scale=pair
+        end if
+        if(args%contains('offset'))then
+            error='Give two offsets in tiles.'
+            if(.not.real_array_arg(args,'offset',pair,2))return
+            mapping%offset=pair
+        end if
+        if(args%contains('rotation'))mapping%rotation=args%doubleValue('rotation')
+        if(args%contains('repeat'))mapping%repeat=args%boolValue('repeat')
+        if(args%contains('field'))then
+            call set_workspace_texture(s,changed,error,label,mapping=mapping,field=args%stringValue('field'), &
+                multipatch_id=group_id,anchor_patch=anchor,pixels=pixels)
+        else
+            call set_workspace_texture(s,changed,error,label,texture=id,mapping=mapping, &
+                multipatch_id=group_id,anchor_patch=anchor,pixels=pixels)
+        end if
+    end subroutine set_texture_mapping
+
+    subroutine set_lighting(s,args,result,error)
+        use studio_ui, only: set_workspace_lighting
+        use studio_mcp_arguments, only: vector_arg,mcp_coordinates,read_coordinates
+        type(studio_t),intent(inout),target :: s
+        type(QJsonObject),intent(in) :: args
+        type(QJsonObject),intent(inout) :: result
+        character(:),allocatable,intent(out) :: error
+        type(mcp_coordinates) :: coordinates
+        real(dp),allocatable :: exposure,intensity,direction(:),position(:),range,white_balance(:),compression
+        integer,allocatable :: transfer
+        logical,allocatable :: point,hdr
+        logical :: changed
+
+        if(args%contains('hdr'))hdr=args%boolValue('hdr')
+        if(args%contains('compression'))compression=args%doubleValue('compression')
+        if(args%contains('white_balance'))then
+            allocate(white_balance(3))
+            error='Give three RGB white balance gains from 0 to 8.'
+            if(.not.vector_arg(args,'white_balance',white_balance))return
+        end if
+        if(args%contains('transfer'))transfer=merge(transfer_linear,transfer_srgb,args%stringValue('transfer')=='linear')
+        if(args%contains('exposure'))exposure=args%doubleValue('exposure')
+        if(args%contains('intensity'))intensity=args%doubleValue('intensity')
+        if(args%contains('direction'))then
+            allocate(direction(3))
+            error='Give the light direction as three finite camera coordinates.'
+            if(.not.vector_arg(args,'direction',direction))return
+        end if
+        if(args%contains('light_type'))point=args%stringValue('light_type')=='point'
+        if(args%contains('position').or.args%contains('range'))then
+            call read_coordinates(args,s%document%frames,s%document%model_unit,coordinates,error)
+            if(len(error)>0)return
+            if(args%contains('position'))then
+                allocate(position(3))
+                error='Give the light position as three finite coordinates.'
+                if(.not.vector_arg(args,'position',position))return
+                position=coordinates%frame%point_to_world(model_length(position,s%document%model_unit,coordinates%unit))
+            end if
+            if(args%contains('range'))range=model_length(args%doubleValue('range'),s%document%model_unit,coordinates%unit)
+        end if
+        call set_workspace_lighting(s,changed,error,exposure=exposure,intensity=intensity,direction=direction, &
+            reset=args%boolValue('reset'),point=point,position=position,range=range, &
+            hdr=hdr,white_balance=white_balance,compression=compression,transfer=transfer)
+        if(len(error)>0)return
+        call result%insert('changed',changed)
+        call describe_lighting(s,result)
+    end subroutine set_lighting
+
+    subroutine describe_source(s,id,description)
+        type(studio_t),intent(in) :: s
+        integer,intent(in) :: id
+        type(QJsonObject),intent(out) :: description
+        type(QJsonObject) :: expressions
+        real(dp) :: values(size(light_fields))
+        integer :: i
+
+        description=QJsonObject()
+        expressions=QJsonObject()
+        associate(item=>s%document%scene%lights%items(id))
+            call description%insert('id',id)
+            call description%insert('name',trim(item%name))
+            call description%insert('kind',trim(source_kinds(item%value%kind)))
+            call description%insert('intensity_unit',trim(intensity_units(item%value%kind)))
+            call description%insert('visible',item%value%visible)
+            call description%insert('shadows',item%value%shadows)
+            call description%insert('samples',item%value%samples)
+            call description%insert('casters',trim(shadow_masks(1+item%value%casters)))
+            call description%insert('receivers',trim(shadow_masks(1+item%value%receivers)))
+            if(item%frame<0)then
+                call description%insert('camera_relative',.true.)
+            else
+                call description%insert('frame',s%document%frames%name_at(item%frame))
+            end if
+            values=light_values(item)
+            do i=1,size(values)
+                call description%insert(trim(light_fields(i)),values(i))
+                if(item%expression(i)/='')call expressions%insert(trim(light_fields(i)),trim(item%expression(i)))
+            end do
+        end associate
+        if(.not.expressions%isEmpty())call description%insert('expressions',expressions)
+        call expressions%delete()
+    end subroutine
+
+    subroutine describe_environment(s,result)
+        type(studio_t),intent(in) :: s
+        type(QJsonObject),intent(inout) :: result
+        type(QJsonObject) :: sky,expressions
+        real(dp) :: values(size(environment_fields))
+        integer :: i
+
+        sky=QJsonObject()
+        expressions=QJsonObject()
+        associate(item=>s%document%scene%lights%environment)
+            call sky%insert('enabled',item%value%enabled)
+            call sky%insert('background',item%value%background)
+            call sky%insert('diffuse',item%value%diffuse)
+            call sky%insert('specular',item%value%specular)
+            call sky%insert('sun',item%value%sun)
+            call sky%insert('external_sun',item%value%external_sun)
+            call sky%insert('image',item%image)
+            call sky%insert('available_image',s%document%scene%lights%asset)
+            values=environment_values(item)
+            do i=1,size(values)
+                call sky%insert(trim(environment_fields(i)),values(i))
+                if(item%expression(i)/='')call expressions%insert(trim(environment_fields(i)),trim(item%expression(i)))
+            end do
+        end associate
+        if(.not.expressions%isEmpty())call sky%insert('expressions',expressions)
+        call expressions%delete()
+        call result%insert('environment',sky)
+        call sky%delete()
+    end subroutine
+
+    subroutine read_lighting_fields(args,fields,values,expressions,error)
+        type(QJsonObject),intent(in) :: args
+        character(*),intent(in) :: fields(:)
+        real(dp),intent(inout) :: values(:)
+        character(256),intent(inout) :: expressions(:)
+        character(:),allocatable,intent(out) :: error
+        character(:),allocatable :: key,text
+        integer :: i
+
+        do i=1,size(fields)
+            key=trim(fields(i))
+            if(.not.args%contains(key))cycle
+            if(args%valueType(key)==QJsonValue_String)then
+                text=args%stringValue(key)
+                error='Supply a nonempty expression up to 256 characters for '//key//'.'
+                if(len_trim(text)==0.or.len(text)>len(expressions(i)))return
+                expressions(i)=text
+            else
+                expressions(i)=''
+                values(i)=args%doubleValue(key)
+            end if
+        end do
+        error=''
+    end subroutine
+
+    subroutine set_environment(s,args,error,result)
+        use studio_ui,only: set_workspace_environment
+        use studio_edit_history,only: document_undo_stamp
+        use, intrinsic :: iso_fortran_env,only: int64
+        type(studio_t),intent(inout) :: s
+        type(QJsonObject),intent(in) :: args
+        character(:),allocatable,intent(out) :: error
+        type(QJsonObject),optional,intent(inout) :: result
+        type(environment_definition) :: item
+        character(:),allocatable :: allowed
+        integer(int64) :: before
+        real(dp) :: values(size(environment_fields))
+        integer :: i
+
+        allowed='|action|enabled|background|diffuse|specular|sun|external_sun|image|'
+        do i=1,size(environment_fields)
+            allowed=allowed//trim(environment_fields(i))//'|'
+        end do
+        error='Specify one or more environment properties without individual light fields.'
+        if(only_fields(args,'|action|').or..not.only_fields(args,allowed))return
+        item=s%document%scene%lights%environment
+        if(args%contains('image'))then
+            item%image=bounded_integer(args,'image',0,huge(0))
+            error='Use image 0 for a procedural sky or the available_image ID from inspect_view.'
+            if(item%image<0.or.(item%image/=0.and.item%image/=s%document%scene%lights%asset))return
+        end if
+        if(args%contains('enabled'))item%value%enabled=args%boolValue('enabled')
+        if(args%contains('background'))item%value%background=args%boolValue('background')
+        if(args%contains('diffuse'))item%value%diffuse=args%boolValue('diffuse')
+        if(args%contains('specular'))item%value%specular=args%boolValue('specular')
+        if(args%contains('sun'))item%value%sun=args%boolValue('sun')
+        if(args%contains('external_sun'))item%value%external_sun=args%boolValue('external_sun')
+        values=environment_values(item)
+        call read_lighting_fields(args,environment_fields,values,item%expression,error)
+        if(len(error)>0)return
+        call set_environment_values(item,values)
+        before=document_undo_stamp(s%document)
+        call set_workspace_environment(s,item,error,validate_only=.not.present(result))
+        if(.not.present(result).or.len(error)>0)return
+        call result%insert('changed',before/=document_undo_stamp(s%document))
+        call describe_environment(s,result)
+    end subroutine
+
+    subroutine set_light_source(s,args,error,result)
+        use studio_ui,only: set_workspace_source
+        use studio_edit_history,only: document_undo_stamp
+        use, intrinsic :: iso_fortran_env,only: int64
+        type(studio_t),intent(inout) :: s
+        type(QJsonObject),intent(in) :: args
+        character(:),allocatable,intent(out) :: error
+        type(QJsonObject),optional,intent(inout) :: result
+        type(QJsonObject) :: source
+        type(light_definition) :: item
+        character(:),allocatable :: action,allowed,text
+        integer(int64) :: before
+        real(dp) :: values(size(light_fields))
+        integer :: id,i
+        logical :: remove
+
+        error='Open a project before editing a light.'
+        if(s%home_active)return
+        action=args%stringValue('action')
+        if(action=='environment')then
+            call set_environment(s,args,error,result)
+            return
+        end if
+        allowed='|action|id|name|kind|visible|shadows|samples|casters|receivers|camera_relative|frame|'
+        do i=1,size(light_fields)
+            allowed=allowed//trim(light_fields(i))//'|'
+        end do
+        error='Use action environment to change the sky separately from individual lights.'
+        if(.not.only_fields(args,allowed))return
+        remove=action=='remove'
+        id=0
+        if(action=='create')then
+            error='Create a light with a unique name and kind. Omit id.'
+            if(args%contains('id').or..not.args%contains('name').or..not.args%contains('kind'))return
+        else
+            error='Choose an existing light id from inspect_view.'
+            id=bounded_integer(args,'id',1,light_slots(s%document%scene%lights))
+            if(id<1)return
+            item=s%document%scene%lights%items(id)
+            if(item%name=='')return
+            error='Use only action and id to remove a light.'
+            if(remove.and..not.only_fields(args,'|action|id|'))return
+            error='Specify at least one light property to edit.'
+            if(.not.remove.and.only_fields(args,'|action|id|'))return
+        end if
+        if(args%contains('name'))then
+            text=args%stringValue('name')
+            error='Choose a light name with 1 to 64 characters.'
+            if(len_trim(text)==0.or.len(text)>len(item%name))return
+            item%name=text
+        end if
+        if(args%contains('kind'))then
+            item%value%kind=findloc(source_kinds,args%stringValue('kind'),dim=1)
+        end if
+        if(args%contains('visible'))item%value%visible=args%boolValue('visible')
+        if(args%contains('shadows'))item%value%shadows=args%boolValue('shadows')
+        if(args%contains('samples'))item%value%samples=bounded_integer(args,'samples',1,max_area_samples)
+        if(args%contains('casters'))item%value%casters=findloc(shadow_masks,args%stringValue('casters'),dim=1)-1
+        if(args%contains('receivers'))item%value%receivers=findloc(shadow_masks,args%stringValue('receivers'),dim=1)-1
+        if(args%contains('camera_relative'))item%frame=merge(-1,0,args%boolValue('camera_relative'))
+        if(args%contains('frame'))then
+            error='Use either frame or camera_relative.'
+            if(args%contains('camera_relative'))return
+            error='Use World or a named frame returned by inspect.'
+            item%frame=s%document%frames%index_of(args%stringValue('frame'))
+            if(item%frame<0)return
+        end if
+        values=light_values(item)
+        if(args%contains('r').or.args%contains('g').or.args%contains('b'))then
+            error='Use linear RGB or temperature in a single edit.'
+            if(args%contains('temperature'))return
+            values(13)=0
+            item%expression(13)=''
+        end if
+        call read_lighting_fields(args,light_fields,values,item%expression,error)
+        if(len(error)>0)return
+        call set_light_values(item,values)
+        before=document_undo_stamp(s%document)
+        call set_workspace_source(s,id,item,remove,error,validate_only=.not.present(result))
+        if(.not.present(result).or.len(error)>0)return
+        call result%insert('changed',before/=document_undo_stamp(s%document))
+        if(id==0)id=light_id(s%document%scene%lights,item%name)
+        call result%insert('id',id)
+        call result%insert('name',trim(item%name))
+        if(remove.or.id<=0)return
+        call describe_source(s,id,source)
+        call result%insert('source',source)
+        call source%delete()
+    end subroutine
+
+    subroutine describe_lighting(s,result,offset,limit)
+        type(studio_t),intent(in) :: s
+        type(QJsonObject),intent(inout) :: result
+        integer,optional,intent(in) :: offset,limit
+        type(QJsonObject) :: lighting,source
+        type(QJsonArray) :: page
+        integer :: i,skip,n,first,maximum
+
+        first=0
+        maximum=16
+        if(present(offset))first=offset
+        if(present(limit))maximum=limit
+        lighting=QJsonObject()
+        call describe_environment(s,lighting)
+        page=QJsonArray()
+        associate(lights=>s%document%scene%lights)
+            n=light_count(lights)
+            skip=first
+            do i=1,light_slots(lights)
+                if(page%size()>=maximum)exit
+                if(lights%items(i)%name=='')cycle
+                if(skip>0)then
+                    skip=skip-1
+                    cycle
+                end if
+                call describe_source(s,i,source)
+                call page%append(source)
+                call source%delete()
+            end do
+            call lighting%insert('source_count',n)
+            call lighting%insert('sources',page)
+            if(first<n-page%size())call lighting%insert('next_offset',first+page%size())
+        end associate
+        call page%delete()
+        associate(light=>s%document%scene%light)
+            call lighting%insert('hdr',light%hdr)
+            call insert_numbers(lighting,'white_balance',light%white_balance)
+            call lighting%insert('compression',light%compression)
+            call lighting%insert('transfer',trim(merge('linear','srgb  ',light%transfer==transfer_linear)))
+            call lighting%insert('exposure',light%exposure)
+            call lighting%insert('intensity',light%intensity)
+            call lighting%insert('light_type',trim(merge('point ','camera',light%point)))
+            call insert_numbers(lighting,'direction',light%direction)
+            call insert_numbers(lighting,'position',light%position)
+            call lighting%insert('range',light%range)
+            call lighting%insert('frame','World')
+            call lighting%insert('unit',unit_name(s%document%model_unit))
+        end associate
+        call result%insert('lighting',lighting)
+        call lighting%delete()
+    end subroutine describe_lighting
 
     subroutine set_visibility(s,args,result,error)
         type(studio_t),intent(inout) :: s
@@ -268,17 +760,34 @@ contains
         type(QJsonObject),intent(inout) :: result
         character(:),allocatable,intent(out) :: error
 
-        type(QJsonObject) :: pivot
+        type(QJsonObject) :: pivot,warnings
         character(16),parameter :: modes(0:2)=[character(16)::'selection_center','frame_origin','custom']
-        integer :: unit
+        integer :: unit,offset,limit
 
-        error='Inspect view takes an empty object.'
-        if(.not.args%isEmpty())return
+        error='Use a nonnegative light_offset and a light_limit from 1 to 128.'
+        offset=bounded_integer(args,'light_offset',0,huge(0),fallback=0)
+        limit=bounded_integer(args,'light_limit',1,128,fallback=16)
+        if(offset<0.or.limit<1.or..not.only_fields(args,'|light_offset|light_limit|'))return
         error='Open a ForCAD Studio project before inspecting its view.'
         if(s%home_active.or.s%surface%isNull())return
         call describe_parameter_view(s,result)
         call describe_view(s,result)
         call describe_workspace(s,result)
+        call describe_lighting(s,result,offset,limit)
+        ! Inspection must not trigger a render or attribute a previous frame to a pending edit.
+        if(allocated(s%display_cache%lights))then
+            associate(last=>s%display_cache%lights)
+                if(last%unsupported_boundary.or.allocated(last%visibility_warning).or.last%sky_failed)then
+                    warnings=QJsonObject()
+                    if(last%unsupported_boundary)call warnings%insert('boundary', &
+                        'No unique volume exit. Check overlapping volumes or use a thin sheet.')
+                    if(allocated(last%visibility_warning))call warnings%insert('visibility',last%visibility_warning)
+                    if(last%sky_failed)call warnings%insert('environment','Could not display the environment. Check the HDR image.')
+                    call result%insert('last_frame_warnings',warnings)
+                    call warnings%delete()
+                end if
+            end associate
+        end if
         unit=active_length_unit(s)
         pivot=QJsonObject()
         call pivot%insert('mode',trim(modes(s%transform_pivot_mode)))
@@ -290,18 +799,70 @@ contains
         error=''
     end subroutine inspect_view
 
+    subroutine trace_camera(s,args,error)
+        use forcad_progressive, only: render_settings
+        type(studio_t),intent(inout),target :: s
+        type(QJsonObject),intent(in) :: args
+        character(:),allocatable,intent(out) :: error
+        type(render_settings) :: settings
+
+        error='Use trace start with output settings, or trace stop alone. Set the camera pose separately.'
+        if(args%stringValue('trace')=='stop'.and.args%size()==1)then
+            call stop_output(s)
+            error=''
+            return
+        end if
+        if(args%stringValue('trace')/='start')return
+        if(.not.only_fields(args,'|trace|samples|bounces|output_scale|seed|seconds|tolerance|aperture|focus|occlusion_radius|'))return
+        settings=s%output_settings
+        settings%samples=bounded_integer(args,'samples',1,1000000,settings%samples)
+        settings%bounces=bounded_integer(args,'bounces',0,8,settings%bounces)
+        settings%scale=bounded_integer(args,'output_scale',1,8,settings%scale)
+        settings%seed=bounded_integer(args,'seed',0,huge(0),settings%seed)
+        error='Use finite values for time, error, aperture, focus and occlusion radius.'
+        if(args%contains('seconds'))then
+            if(.not.number_arg(args,'seconds',settings%seconds))return
+        end if
+        if(args%contains('tolerance'))then
+            if(.not.number_arg(args,'tolerance',settings%tolerance))return
+        end if
+        if(args%contains('aperture'))then
+            if(.not.number_arg(args,'aperture',settings%aperture))return
+        end if
+        if(args%contains('focus'))then
+            if(.not.number_arg(args,'focus',settings%focus))return
+        end if
+        if(args%contains('occlusion_radius'))then
+            if(.not.number_arg(args,'occlusion_radius',settings%occlusion))return
+        end if
+        call start_output(s,settings,error)
+    end subroutine
+
     subroutine set_camera(s,args,result,error)
-        type(studio_t),intent(inout) :: s
+        use studio_mcp_arguments, only: vector_arg
+        type(studio_t),intent(inout),target :: s
         type(QJsonObject),intent(in) :: args
         type(QJsonObject),intent(inout) :: result
         character(:),allocatable,intent(out) :: error
         real(dp) :: yaw,pitch,zoom,pan(2),degrees,limits(2)
-        logical :: angles
-        integer :: reference,preset
+        logical :: angles,pose
+        logical,allocatable :: perspective
+        real(dp),allocatable :: sensor,focal,fov,eye(:),target(:),up(:)
+        integer :: reference,preset,projection
         character(14),parameter :: presets(*)=[character(14)::camera_keys,'normal_to_grid']
 
-        error='Supply a preset, reference, yaw_degrees, pitch_degrees, zoom, pan_x or pan_y.'
-        if(.not.only_fields(args,'|preset|reference|yaw_degrees|pitch_degrees|zoom|pan_x|pan_y|').or.args%isEmpty())return
+        if(args%contains('trace'))then
+            call trace_camera(s,args,error)
+            if(len(error)==0)call describe_view(s,result)
+            return
+        end if
+        error='Supply a projection, lens, pose, orientation, zoom or pan. Use trace start for still image settings.'
+        if(.not.only_fields(args,'|preset|reference|yaw_degrees|pitch_degrees|zoom|pan_x|pan_y|'// &
+            'projection|sensor_width_mm|focal_length_mm|fov_degrees|eye|target|up|').or.args%isEmpty())return
+        projection=workspace_choice(args,'projection',[character(12)::'orthographic','perspective'])
+        error='Choose orthographic or perspective projection.'
+        if(projection<0)return
+        if(projection>0)perspective=projection==2
         reference=workspace_choice(args,'reference',[character(7)::'world','working'])
         preset=workspace_choice(args,'preset',presets)
         error='Choose a listed camera preset and a world or working reference.'
@@ -311,9 +872,29 @@ contains
         if(angles.and.(preset/=0.or.reference==2))return
         error='Normal to grid uses the working grid.'
         if(preset==size(presets).and.reference==1)return
+        pose=args%contains('eye').or.args%contains('target').or.args%contains('up')
+        if(pose)then
+            error='Give eye, target and up as three World vectors without a preset, reference or angles.'
+            if(angles.or.reference/=0.or.preset/=0)return
+            allocate(eye(3),target(3),up(3))
+            if(.not.vector_arg(args,'eye',eye))return
+            if(.not.vector_arg(args,'target',target))return
+            if(.not.vector_arg(args,'up',up))return
+        end if
+        error='Give finite numeric lens settings.'
+        if(args%contains('sensor_width_mm'))then
+            allocate(sensor)
+            if(.not.number_arg(args,'sensor_width_mm',sensor))return
+        end if
+        if(args%contains('focal_length_mm'))then
+            allocate(focal)
+            if(.not.number_arg(args,'focal_length_mm',focal))return
+        end if
+        if(args%contains('fov_degrees'))then
+            allocate(fov)
+            if(.not.number_arg(args,'fov_degrees',fov))return
+        end if
         call world_camera_angles(s,yaw,pitch)
-        zoom=s%zoom
-        pan=[s%pan_x,s%pan_y]
         if(args%contains('yaw_degrees'))then
             error='Camera yaw must be a finite angle in degrees.'
             if(.not.number_arg(args,'yaw_degrees',degrees))return
@@ -337,6 +918,10 @@ contains
         if(args%contains('pan_y'))then
             if(.not.number_arg(args,'pan_y',pan(2)))return
         end if
+        if(projection/=0.or.pose.or.allocated(sensor).or.allocated(focal).or.allocated(fov))then
+            call set_viewport_lens(s,error,perspective,sensor,focal,fov,eye,target,up)
+            if(len(error)>0)return
+        end if
         if(reference/=0)call set_camera_reference(s,reference==2)
         if(angles)then
             s%camera_frame=world_frame
@@ -348,9 +933,9 @@ contains
         else if(preset>0)then
             call set_viewport_orientation(s,preset)
         end if
-        s%zoom=zoom
-        s%pan_x=pan(1)
-        s%pan_y=pan(2)
+        if(args%contains('zoom'))s%zoom=zoom
+        if(args%contains('pan_x'))s%pan_x=pan(1)
+        if(args%contains('pan_y'))s%pan_y=pan(2)
         call s%surface%update()
         call describe_view(s,result)
         error=''
@@ -535,6 +1120,40 @@ contains
         if(.not.ok)error='Supply a finite section_plane point and nonzero normal.'
     end subroutine
 
+    subroutine read_view_options(args,options,error)
+        type(QJsonObject),intent(in) :: args
+        type(view_options_t),intent(inout) :: options
+        character(:),allocatable,intent(out) :: error
+        type(QJsonObject) :: values
+        type(qt_string),allocatable :: keys(:)
+        integer :: i,j
+
+        error='arguments.view_options: supply viewport settings by name.'
+        if(args%valueType('view_options')/=QJsonValue_Object)return
+        values=args%objectValue('view_options')
+        keys=values%keys()
+        do j=1,size(keys)
+            associate(key=>keys(j)%s)
+                i=findloc(view_fields%key,key,dim=1)
+                error='Unknown viewport setting '//key//'.'
+                if(i==0.or.len_trim(key)/=len(key))exit
+                error='arguments.view_options.'//key//': '
+                if(view_fields(i)%kind==color_field)then
+                    error=error//'use #RRGGBB.'
+                    if(view_fields(i)%lower<0)error=error//' Use auto for automatic contrast.'
+                    if(values%valueType(key)/=QJsonValue_String)exit
+                    if(.not.parse_view_color(values%stringValue(key),options%value(i)))exit
+                else
+                    error=error//'check the range for '//trim(view_fields(i)%label)//'.'
+                    if(.not.number_arg(values,key,options%value(i)))exit
+                end if
+                if(.not.option_valid(i,options%value(i)))exit
+                error=''
+            end associate
+        end do
+        call values%delete()
+    end subroutine read_view_options
+
     subroutine set_workspace(s,args,result,error)
         type(studio_t),intent(inout),target :: s
         type(QJsonObject),intent(in) :: args
@@ -543,9 +1162,10 @@ contains
         type(workspace_toggle) :: panels(size(panel_names)), display(size(display_names)), domain(size(domain_names)), &
             basis(size(basis_names)), inspector(size(inspector_names))
         type(QTabWidget) :: tabs
-        logical :: canvas, show_panels, mesh_only, customize
+        logical :: canvas, show_panels, geometry, meshes, customize
+        type(view_options_t) :: appearance
         type(quality_settings_t) :: options
-        integer :: i, tab, filter, axis, style, quality, viewport, selection, pick, snap, parameter_tool,constraint
+        integer :: i, tab, filter, axis, style, viewport, selection, pick, snap, parameter_tool,constraint
         integer :: plane
         real(dp) :: grid_step
         character(:),allocatable :: option
@@ -554,11 +1174,15 @@ contains
         if(s%home_active.or.s%surface%isNull())return
         error='Supply workspace options for the ribbon, panels, canvas, Scene, display, selection, snap, or parameter tools.'
         if(.not.only_fields(args, '|tab|panels|canvas_only|scene_search|scene_filter|display|domain|basis|parameter_axis|inspector|'// &
-            'spacing_px|tolerance_px|samples_per_pixel|adaptive|'// &
-            'display_style|viewport_quality|viewport_tool|selection_tool|pick_mode|snap|grid_step|grid_plane|constraint|domain_tool|').or.args%isEmpty())return
+            'view_options|spacing_px|tolerance_px|samples_per_pixel|adaptive|auto_fps|target_fps|render_samples_per_pixel|'// &
+            'display_style|viewport_tool|selection_tool|pick_mode|snap|grid_step|grid_plane|constraint|domain_tool|').or.args%isEmpty())return
 
+        if(args%contains('view_options'))then
+            appearance=s%options
+            call read_view_options(args,appearance,error)
+            if(len(error)>0)return
+        end if
         style=workspace_choice(args,'display_style',display_styles)
-        quality=workspace_choice(args,'viewport_quality',quality_keys)
         viewport=workspace_choice(args,'viewport_tool',viewport_tools)
         selection=workspace_choice(args,'selection_tool',selection_tools)
         pick=workspace_choice(args,'pick_mode',pick_modes)
@@ -575,12 +1199,19 @@ contains
         constraint=workspace_choice(args,'constraint',constraint_keys)
         parameter_tool=workspace_choice(args,'domain_tool',domain_tools)
         error='Choose display, viewport, selection, pick, snap and domain options from the values in the tool description.'
-        if(min(style,quality,viewport,selection,pick,snap,parameter_tool,constraint)<0)return
-        customize=args%contains('spacing_px').or.args%contains('tolerance_px').or.args%contains('samples_per_pixel').or.args%contains('adaptive')
+        if(min(style,viewport,selection,pick,snap,parameter_tool,constraint)<0)return
+        customize=args%contains('spacing_px').or.args%contains('tolerance_px').or.args%contains('samples_per_pixel').or.args%contains('adaptive').or. &
+            args%contains('render_samples_per_pixel').or.args%contains('auto_fps').or.args%contains('target_fps')
         if(customize)then
-            error='Use viewport_quality "custom" or omit it when supplying individual quality settings.'
-            if(quality>0.and.quality/=quality_custom)return
-            options=quality_settings(merge(quality,s%viewport_quality,quality>0),s%custom_quality)
+            options=s%viewport_quality
+            error='arguments.auto_fps: use true or false.'
+            if(.not.optional_boolean(args,'auto_fps'))return
+            if(args%contains('auto_fps'))options%auto_fps=args%boolValue('auto_fps')
+            error='arguments.target_fps: enter a positive frame rate.'
+            if(args%contains('target_fps'))then
+                if(.not.number_arg(args,'target_fps',options%target_fps))return
+                if(options%target_fps<=0)return
+            end if
             error='arguments.spacing_px: enter a positive display spacing in pixels.'
             if(args%contains('spacing_px'))then
                 if(.not.number_arg(args,'spacing_px',options%spacing))return
@@ -594,8 +1225,11 @@ contains
             error='arguments.adaptive: use true or false.'
             if(.not.optional_boolean(args,'adaptive'))return
             if(args%contains('adaptive'))options%adaptive=args%boolValue('adaptive')
-            error='arguments.samples_per_pixel: choose 1, 2, 4, 8 or 16.'
-            options%samples=bounded_integer(args,'samples_per_pixel',1,16,fallback=options%samples)
+            error='arguments.samples_per_pixel: choose 1, 2, 4, 8, 16, 32 or 64.'
+            options%samples=bounded_integer(args,'samples_per_pixel',1,maxval(raster_sample_counts),fallback=options%samples)
+            if(.not.options%valid())return
+            error='arguments.render_samples_per_pixel: choose 1, 2, 4, 8, 16, 32 or 64.'
+            options%render_samples=bounded_integer(args,'render_samples_per_pixel',1,maxval(raster_sample_counts),fallback=options%render_samples)
             if(.not.options%valid())return
         end if
         error='Use Select mode for box or lasso selection.'
@@ -660,19 +1294,21 @@ contains
                 if(.not.has_interior_knots(s,merge(axis,s%knot_axis,axis>0)))return
             end if
         end if
-        mesh_only=s%mesh_only
-        if(display(display_mesh_only)%specified)mesh_only=display(display_mesh_only)%value
-        error='Show geometry alongside meshes before changing knot boundaries.'
-        if(mesh_only.and.needs_toggle(display(6),s%physical_knots))return
-        error='Show a mesh before changing mesh display or picking.'
-        if(mesh_only.and..not.s%mesh_only.or.needs_toggle(display(display_mesh_picking),s%mesh_pick))then
-            if(.not.has_visible_meshes(s))return
-        end if
-        error='Show a current surface or volume mesh before changing its shading.'
-        if(needs_toggle(display(display_mesh_shading),s%mesh_shaded).and..not.has_visible_meshes(s,2))return
-        error='Mesh cell picking uses Select and Click mode.'
+        geometry=s%display%geometry
+        meshes=s%display%meshes
+        if(display(display_geometry)%specified)geometry=display(display_geometry)%value
+        if(display(display_meshes)%specified)meshes=display(display_meshes)%value
+        error='Show geometry before changing knot boundaries.'
+        if(.not.geometry.and.needs_toggle(display(6),s%physical_knots))return
         if(display(display_mesh_picking)%specified.and.display(display_mesh_picking)%value)then
+            error='Show a mesh before enabling cell picking.'
+            if(.not.has_visible_meshes(s,meshes=meshes))return
+            error='Mesh cell picking uses Select and Click mode.'
             if(viewport==2.or.selection>1)return
+        end if
+        if(needs_toggle(display(display_mesh_shading),s%mesh_shaded))then
+            error='Show a current surface or volume mesh before changing its shading.'
+            if(.not.has_visible_meshes(s,2,meshes))return
         end if
 
         if(canvas.neqv.s%canvas_only)call invoke_command(s,canvas_command)
@@ -691,12 +1327,11 @@ contains
         if(axis>0.and.axis/=s%knot_axis)call invoke_command(s,knots_u_command+axis-1)
         if(style>0.and.style/=s%viewport_style)call invoke_command(s,display_commands(style))
         if(needs_toggle(display(display_edges),s%geometry_edges))call invoke_command(s,geometry_edges_command)
-        if(customize)then
-            call set_viewport_quality(s,quality_custom,options)
-        else if(quality>0)then
-            call set_viewport_quality(s,quality)
-        end if
-        if(needs_toggle(display(display_mesh_only),s%mesh_only))call invoke_command(s,mesh_only_command)
+        if(args%contains('view_options'))call set_view_options(s,appearance)
+        if(customize)call set_viewport_quality(s,options)
+        if(geometry.neqv.s%display%geometry)call invoke_command(s,geometry_display_command)
+        if(meshes.neqv.s%display%meshes)call invoke_command(s,meshes_display_command)
+        if(needs_toggle(display(display_render),s%display%render))call invoke_command(s,render_display_command)
         if(pick>0)then
             if(pick-1/=s%feature_pick_mode.or.s%mesh_pick.or.s%surface_tool/=1)call invoke_command(s,pick_commands(pick))
         end if
@@ -708,7 +1343,6 @@ contains
         if(grid_step/=s%grid_spacing)call set_workspace_grid_spacing(s,grid_step)
         if(constraint>0.and.constraint-1/=s%control_constraint)call invoke_command(s,control_drag_base+constraint-1)
         if(snap>0.and.snap/=current_snap_mode(s))call invoke_command(s,snap_commands(snap))
-        if(needs_toggle(display(8),s%interactive_quality))call invoke_command(s,interactive_quality_command)
         if(needs_toggle(display(display_mesh_shading),s%mesh_shaded))call invoke_command(s,mesh_shaded_command)
         if(needs_toggle(display(display_mesh_picking),s%mesh_pick))call invoke_command(s,mesh_pick_command)
         if(parameter_tool>0.and.parameter_tool/=current_domain_tool(s))then
@@ -824,12 +1458,27 @@ contains
         type(QJsonObject),intent(inout) :: result
         type(quality_settings_t) :: options
 
-        options=quality_settings(s%viewport_quality,s%custom_quality)
-        call result%insert('viewport_quality',trim(quality_keys(s%viewport_quality)))
+        type(QJsonObject) :: settings
+        integer :: i
+
+        settings=QJsonObject()
+        do i=1,size(view_fields)
+            if(view_fields(i)%kind==color_field)then
+                call settings%insert(trim(view_fields(i)%key),view_hex(s%options%value(i)))
+            else
+                call settings%insert(trim(view_fields(i)%key),s%options%value(i))
+            end if
+        end do
+        call result%insert('view_options',settings)
+        call settings%delete()
+        options=s%viewport_quality
         call result%insert('spacing_px',options%spacing)
         call result%insert('tolerance_px',options%tolerance)
         call result%insert('samples_per_pixel',options%samples)
         call result%insert('adaptive',options%adaptive)
+        call result%insert('render_samples_per_pixel',options%render_samples)
+        call result%insert('auto_fps',options%auto_fps)
+        call result%insert('target_fps',options%target_fps)
     end subroutine describe_quality
 
     subroutine describe_workspace(s,result)
@@ -871,7 +1520,8 @@ contains
         call insert_workspace_toggles(workspace,'inspector',inspector_names, &
             [(s%inspector%headers(i)%isChecked(),i=1,size(inspector_names))])
         call insert_workspace_toggles(workspace,'display',display_names, &
-            [s%layers,s%physical_knots,s%world_grid,s%interactive_quality,s%mesh_shaded,s%mesh_only,s%mesh_pick,s%geometry_edges])
+            [s%layers,s%physical_knots,s%world_grid,s%mesh_shaded,s%display%geometry,s%mesh_pick, &
+             s%geometry_edges,s%display%meshes,s%display%render])
         call insert_workspace_toggles(workspace,'domain',domain_names,s%domain_layers)
         call insert_workspace_toggles(workspace,'basis',basis_names,[s%basis_derivative,s%basis_legend,s%basis_probe_guide])
         call result%insert('workspace',workspace)
@@ -903,8 +1553,34 @@ contains
         type(coordinate_frame) :: section_frame
         real(dp) :: yaw,pitch,basis(3,3),offset
         integer :: preset,section
+        logical :: perspective
+        real(dp) :: sensor,focal,fov,eye(3),target(3),up(3)
 
         view=QJsonObject()
+        call get_viewport_lens(s,perspective,sensor,focal,fov,eye,target,up)
+        call view%insert('projection',trim(merge('perspective ','orthographic',perspective)))
+        call view%insert('sensor_width_mm',sensor)
+        call view%insert('focal_length_mm',focal)
+        call view%insert('fov_degrees',fov)
+        call view%insert('trace_state',output_state(s))
+        if(output_active(s))then
+            associate(o=>s%output_settings,image=>s%display_cache%lights%output%image)
+                call view%insert('samples_done',image%passes)
+                call view%insert('samples',o%samples)
+                call view%insert('bounces',o%bounces)
+                call view%insert('output_scale',o%scale)
+                call view%insert('seed',o%seed)
+                call view%insert('seconds',o%seconds)
+                call view%insert('tolerance',o%tolerance)
+                call view%insert('aperture',o%aperture)
+                call view%insert('focus',o%focus)
+                call view%insert('occlusion_radius',o%occlusion)
+                call view%insert('unsupported_boundary',image%unsupported)
+            end associate
+        end if
+        call insert_numbers(view,'eye',eye)
+        call insert_numbers(view,'target',target)
+        call insert_numbers(view,'up',up)
         call world_camera_angles(s,yaw,pitch)
         call view%insert('yaw_degrees',modulo(yaw/radians_per_degree,360.0_dp))
         call view%insert('pitch_degrees',pitch/radians_per_degree)
@@ -924,7 +1600,6 @@ contains
         call insert_numbers(view,'toward_camera',basis(3,:))
         call view%insert('zoom',s%zoom)
         call describe_quality(s,view)
-        call view%insert('interactive_quality',s%interactive_quality)
         call view%insert('geometry_edges',s%geometry_edges)
         call view%insert('display_style',trim(viewport_style_names(s%viewport_style)))
         call view%insert('pan_x',s%pan_x)
@@ -932,7 +1607,9 @@ contains
         call view%insert('width',s%surface%width())
         call view%insert('height',s%surface%height())
         call view%insert('canvas_only',s%canvas_only)
-        call view%insert('mesh_only',s%mesh_only)
+        call view%insert('geometry',s%display%geometry)
+        call view%insert('meshes',s%display%meshes)
+        call view%insert('render',s%display%render)
         call view%insert('mesh_view',trim(mesh_modes(s%mesh_view)))
         call view%insert('mesh_layer_axis',axes(s%mesh_layer_axis:s%mesh_layer_axis))
         call view%insert('mesh_layer_index',s%mesh_layer_index)

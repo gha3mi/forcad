@@ -1,9 +1,10 @@
 module studio_mesh_section
+    use forcad_camera, only: viewport_camera,view_position,project_vertex
     use forcad_utils, only: mesh_hex_faces=>hex_face_perimeters
     use forcad, only: dp=>rk,coordinate_frame,world_frame,plane_xy,plane_yz,hex_plane_section,plane_edge_fraction
     implicit none(type, external)
     private
-    public :: mesh_section_face, build_mesh_section, mesh_boundary_cells, mesh_hex_faces
+    public :: projected_front,mesh_section_face, build_mesh_section, mesh_boundary_cells, mesh_hex_faces
 
     integer, parameter :: max_polygon_nodes=12
     integer,parameter,public :: section_grid=4,section_fixed=5
@@ -44,7 +45,8 @@ contains
         end select
     end function
 
-    subroutine build_mesh_section(world,screen,cells,counts,lower,upper,frame,coordinate,positive,cap_front,faces)
+    subroutine build_mesh_section(world,screen,cells,counts,lower,upper,frame,coordinate,positive,cap_front,faces,camera)
+        type(viewport_camera),intent(in),optional :: camera
         real(dp), intent(in) :: world(:,:),screen(:,:),coordinate
         integer, intent(in) :: cells(:,:),counts(3),lower(3),upper(3)
         type(coordinate_frame),intent(in) :: frame
@@ -56,6 +58,10 @@ contains
         real(dp) :: tolerance,spacing
         integer :: strides(3),side,cell,nodes(8),corners(4),inside,i,j,k,base,step(2),extent(2),used
 
+        logical :: perspective
+
+        perspective=.false.
+        if(present(camera))perspective=camera%distance>0
         allocate(heights(size(world,2)))
         do i=1,size(world,2)
             heights(i)=frame%plane_distance(world(:,i))-coordinate
@@ -82,11 +88,17 @@ contains
                     corners=nodes(mesh_hex_faces(:,side))
                     inside=nodes(8)
                     if(mod(side,2)==0)inside=nodes(1)
-                    call clip_mesh_face(screen(:,corners),heights(corners),face)
+                    if(perspective)then
+                        call clip_mesh_face(world(:,corners),heights(corners),face)
+                        call project_section(face,camera)
+                    else
+                        call clip_mesh_face(screen(:,corners),heights(corners),face)
+                    end if
                     if(face%count<3)cycle
                     face%cell=cell
                     face%side=side
-                    face%front=front_facing(screen(:,corners),screen(:,inside))
+                    face%front=projected_front(screen(:,corners(1)),screen(:,corners(2)), &
+                        screen(:,corners(4)),screen(:,inside),camera)
                     call append_face(buffer,used,face)
                 end do
             end do
@@ -102,7 +114,13 @@ contains
                     if(all(heights(nodes)<=0.0_dp))then
                         if(on_visible_boundary(nodes,counts,lower,upper,heights))cycle
                     end if
-                    call cut_mesh_cell(world(:,nodes),screen(:,nodes),heights(nodes),frame,face)
+                    if(perspective)then
+                        ! Section fractions belong to physical edges, before perspective division.
+                        call cut_mesh_cell(world(:,nodes),world(:,nodes),heights(nodes),frame,face)
+                        call project_section(face,camera)
+                    else
+                        call cut_mesh_cell(world(:,nodes),screen(:,nodes),heights(nodes),frame,face)
+                    end if
                     if(face%count<3)cycle
                     face%cell=cell
                     face%front=cap_front
@@ -168,16 +186,42 @@ contains
         end do
     end function on_visible_boundary
 
-    pure logical function front_facing(face,inside) result(front)
-        real(dp), intent(in) :: face(3,4),inside(3)
-        real(dp) :: a(3),b(3),inward(3),normal(3)
+    pure subroutine project_section(face,camera)
+        type(mesh_section_face),intent(inout) :: face
+        type(viewport_camera),intent(in) :: camera
+        integer :: i
 
-        a=face(:,2)-face(:,1)
-        b=face(:,4)-face(:,1)
-        inward=inside-face(:,1)
+        do i=1,face%count
+            face%points(:,i)=project_vertex(camera,face%points(:,i))
+        end do
+    end subroutine
+
+    pure logical function projected_front(origin,first,second,inside,camera) result(front)
+        real(dp),intent(in) :: origin(3),first(3),second(3),inside(3)
+        type(viewport_camera),intent(in),optional :: camera
+        real(dp) :: a(3),b(3),inward(3),normal(3),eye(3),point(3)
+        logical :: perspective
+
+        perspective=.false.
+        if(present(camera))perspective=camera%distance>0
+        if(perspective)then
+            point=view_position(camera,origin)
+            a=view_position(camera,first)-point
+            b=view_position(camera,second)-point
+            inward=view_position(camera,inside)-point
+            eye=[0.0_dp,0.0_dp,camera%distance]-point
+        else
+            a=first-origin
+            b=second-origin
+            inward=inside-origin
+        end if
         normal=[a(2)*b(3)-a(3)*b(2),a(3)*b(1)-a(1)*b(3),a(1)*b(2)-a(2)*b(1)]
-        front=normal(3)*dot_product(normal,inward)<0.0_dp
-    end function front_facing
+        if(perspective)then
+            front=dot_product(normal,eye)*dot_product(normal,inward)<0
+        else
+            front=normal(3)*dot_product(normal,inward)<0
+        end if
+    end function projected_front
 
     subroutine append_face(buffer,used,face)
         type(mesh_section_face), allocatable, intent(inout) :: buffer(:)

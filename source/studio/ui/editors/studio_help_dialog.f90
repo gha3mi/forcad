@@ -1,4 +1,5 @@
 module studio_help_dialog
+    use studio_theme, only: dialog_layout,size_dialog
     use qt, only: QWidget, QDialog, QVBoxLayout, QFormLayout, QLabel, QFontMetrics, QTabWidget, QDialogButtonBox, QDialogButtonBox_Close
     use qt, only: QHBoxLayout, QIcon, QTextBrowser, QFrame_NoFrame
     use studio_icons, only: line_icon
@@ -23,10 +24,9 @@ contains
         dialog=QDialog(parent)
         call dialog%setObjectName('studioAboutDialog')
         call dialog%setWindowTitle('About '//studio_product_name)
-        call dialog%resize(474,285)
+        call size_dialog(dialog,parent,474,272)
         layout=QVBoxLayout(dialog)
-        call layout%setContentsMargins(18,16,18,14)
-        call layout%setSpacing(10)
+        call dialog_layout(layout)
         header=QHBoxLayout()
         call header%setSpacing(10)
         mark=QLabel('',dialog)
@@ -77,10 +77,9 @@ contains
         call dialog%setObjectName('studioInteractionGuide')
         call dialog%setWindowTitle('Interaction guide')
         call dialog%setMinimumWidth(494)
-        call dialog%resize(556,372)
+        call size_dialog(dialog,parent,556,396)
         layout=QVBoxLayout(dialog)
-        call layout%setContentsMargins(16,14,16,14)
-        call layout%setSpacing(8)
+        call dialog_layout(layout)
         heading=QLabel('Interaction guide',dialog)
         call heading%setObjectName('studioDialogTitle')
         call layout%addWidget(heading)
@@ -88,12 +87,12 @@ contains
         call tabs%setObjectName('studioInteractionGuideTabs')
         call tabs%setAccessibleName('Interaction guide topics')
         call add_guide_topic(tabs,'Camera', &
-            [character(16)::'Orbit','Pan','Zoom','Fit scene','Fit selection','Isometric'], &
+            [character(16)::'Orbit','Pan','Zoom','Fit all','Fit selection','Isometric'], &
             [character(90)::'Shift+middle-drag or right-drag in the 3D viewer.','Middle-drag in the 3D viewer.', &
                 'Scroll to zoom the viewer under the pointer.','Press F to frame all visible objects.', &
                 'Press Shift+F to frame your selection.','Press R to restore the isometric view.'])
         call add_guide_topic(tabs,'Selection', &
-            [character(16)::'Pick','Box or Lasso','Combine','Delete','Visibility','Recall'], &
+            [character(16)::'Click','Box or Lasso','Combine','Delete','Visibility','Recall'], &
             [character(100)::'Click in the viewer or Scene. Double-click an object to inspect it.','Use Model → Box or Lasso, then drag in the viewer.', &
                 'Shift adds, Ctrl toggles, and Esc cancels an area selection.', &
                 'Press Del with the viewer or Scene focused to delete the selected objects.', &
@@ -122,12 +121,12 @@ contains
                 'Double the count on each patch in each direction, or halve the target cell size.', &
                 'Halve counts, rounding up to a whole cell, or double the target cell size.', &
                 'Adjusting a live mesh replaces it after a short pause. Ctrl+Z restores the previous mesh.', &
-                'Choose Pick mesh cells and click a cell to inspect it.'])
+                'Choose Selection → Mesh cells in the viewport toolbar, then click a cell to inspect it.'])
         call add_guide_topic(tabs,'Workspace', &
             [character(16)::'Find','Fullscreen','Panels','Assistant','Project tabs','Save As','Screenshot'], &
             [character(108)::'Ctrl+K opens Find command. Ctrl+F searches Scene.', &
                 'Press F11 to enter or exit fullscreen. Ctrl+Shift+F toggles Canvas Only.', &
-                'Press Shift+F11 to toggle the parameter panels. Drag a panel divider to resize it.', &
+                'Press Shift+F11 to toggle Domain plots. Drag a panel divider to resize it.', &
                 'Press Ctrl+Shift+A to show or hide the Assistant.', &
                 'Ctrl+Tab switches to the next project. Ctrl+Shift+Tab switches to the previous one.', &
                 'Ctrl+Shift+S saves the current project under a new name.', &

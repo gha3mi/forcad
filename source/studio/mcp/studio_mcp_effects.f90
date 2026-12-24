@@ -4,7 +4,8 @@ module studio_mcp_effects
     use studio_state, only: studio_t,studio_mesh_count
     use studio_document, only: document_display_name
     use studio_multipatch_collection, only: count_multipatches
-    use studio_scene, only: project_geometry_targets,project_patch_exists,get_studio_material
+    use studio_materials, only: material_id,material_channels,material_parameter,linked_channels,material_quantity
+    use studio_scene, only: project_geometry_targets,project_patch_exists,get_studio_material,material_targets
     use studio_single_patch, only: single_patch_name
     use studio_selection, only: selection_target_t,selection_patch,selection_assembly,selection_mesh
     use studio_workspace_selection, only: primary_workspace_target
@@ -63,7 +64,9 @@ contains
             return
         end if
         effect%undoable=committed.and.effect%stamp>0.and.operation_records_edit(name)
-        if(result%valueType('created')==QJsonValue_Array)then
+        if(result%valueType('updated')==QJsonValue_Array)then
+            call list_targets(s,result,'updated',effect)
+        else if(result%valueType('created')==QJsonValue_Array)then
             call list_targets(s,result,'created',effect)
         else if(result%contains('created_objects'))then
             call list_targets(s,result,'created_objects',effect)
@@ -119,6 +122,7 @@ contains
         case('execute')
             effect%summary=result%stringValue('description')
         case('edit_patch','transform_selection','transform_scene','set_visibility','deform_selection')
+            if(name=='edit_patch'.and.args%stringValue('op')=='dimension')return
             if(result%contains('updates'))then
                 effect%summary=control_result(result,target)
             else if(result%contains('created'))then
@@ -129,8 +133,17 @@ contains
             if(result%contains('changed').and..not.result%boolValue('changed').and.name/='deform_selection')then
                 effect%summary='Unchanged'//sep//target
             end if
+        case('set_light_source')
+            if(args%stringValue('action')=='environment')then
+                effect%summary='Updated project environment'
+                if(.not.result%boolValue('changed'))effect%summary='Unchanged project environment'
+                return
+            end if
+            effect%summary=words(args%stringValue('action'))//' light'//sep//result%stringValue('name')
+            if(.not.result%boolValue('changed'))effect%summary='Unchanged'//sep//result%stringValue('name')
         case('set_material')
-            effect%summary='Appearance'//sep//target//field(args,'rgb','RGB')//field(args,'opacity')
+            effect%summary=material_summary(s,args,effect,target,review=.false.)
+            if(.not.result%boolValue('changed',.true.))effect%summary='Unchanged'//sep//target
         case('inspect_patch','inspect_assembly')
             effect%summary=target//field(result,'control_count','Controls')//field(result,'join_count','Joins')
         case default
@@ -144,7 +157,21 @@ contains
         type(QJsonObject),intent(in) :: args
         type(studio_tool_effect),intent(inout) :: effect
         type(selection_target_t) :: target
+        integer :: id
 
+        if(name=='set_light_source')return
+        if(name=='set_material')then
+            select case(args%stringValue('action'))
+            case('edit','bind','texture')
+                id=material_id(s%document%scene%library,args%stringValue('name'))
+                if(id>0)effect%targets=material_targets(s%document%scene,id,s%document%patches)
+                return
+            case('remove','rename','lighting')
+                return
+            case default
+                ! Assignment and local edits use the selected geometry.
+            end select
+        end if
         if(args%contains('target'))then
             call object_target(s,args,'target',effect)
         else if(args%contains('targets'))then
@@ -175,6 +202,7 @@ contains
             select case(name)
             case('edit_patch','preview_controls','preview_refinement','preview_mesh','mesh','set_material','deform_selection', &
                  'inspect_lattice','transform_selection','pattern_selection','measure','delete','set_selection','select_region')
+                if(name=='edit_patch'.and.args%stringValue('op')=='dimension')return
                 if(s%selection%count()>1)then
                     call assign_targets(s,s%selection%items,effect)
                 else
@@ -408,13 +436,228 @@ contains
         if(item%contains('warning'))text=text//line//item%stringValue('warning')
     end function
 
+    function source_summary(s,args) result(text)
+        use studio_lights,only: light_fields,light_slots,environment_fields
+        type(studio_t),intent(in) :: s
+        type(QJsonObject),intent(in) :: args
+        character(:),allocatable :: text
+        integer :: i,id
+
+        if(args%stringValue('action')=='environment')then
+            text='Project environment'//field(args,'image')//field(args,'enabled')//field(args,'background')// &
+                field(args,'diffuse')//field(args,'specular')//field(args,'sun')//field(args,'external_sun')
+            do i=1,size(environment_fields)
+                if(args%contains(trim(environment_fields(i))))text=text//field(args,trim(environment_fields(i)))
+            end do
+            return
+        end if
+        text=words(args%stringValue('action'))//' light'
+        id=args%intValue('id')
+        if(id>0.and.id<=light_slots(s%document%scene%lights))then
+            text=text//sep//trim(s%document%scene%lights%items(id)%name)
+        end if
+        text=text//field(args,'name')//field(args,'kind')//field(args,'visible')// &
+            field(args,'frame')//field(args,'camera_relative')//field(args,'shadows')//field(args,'samples')// &
+            field(args,'casters')//field(args,'receivers')
+        do i=1,size(light_fields)
+            if(args%contains(trim(light_fields(i))))text=text//field(args,trim(light_fields(i)))
+        end do
+    end function
+
+    function material_summary(s,args,effect,target,review) result(text)
+        use forcad_texture, only: detail_fields,channel_names,surface_detail
+        use studio_materials, only: detail_values
+        use studio_state, only: dp
+        type(studio_t),intent(in) :: s
+        type(QJsonObject),intent(in) :: args
+        type(studio_tool_effect),intent(in) :: effect
+        character(*),intent(in) :: target
+        logical,intent(in) :: review
+        character(:),allocatable :: text,prior,action,label,scope,key
+        type(surface_detail) :: detail
+        real(dp) :: values(size(material_channels)-3)
+        integer :: rgb(3),opacity,metallic,roughness,id,i,channel,projection,slot
+        logical :: show_previous
+
+        action=args%stringValue('action')
+        label=args%stringValue('name')
+        if(action=='lighting')then
+            text='Project lighting'
+            if(args%boolValue('reset'))text='Reset project lighting'
+            text=text//field(args,'hdr','HDR')//field(args,'white_balance','RGB gains')// &
+                field(args,'compression','Highlight compression')//field(args,'transfer','Output transfer')
+            if(args%contains('exposure'))text=text//field(args,'exposure')//' stops'
+            text=text//field(args,'intensity','Key intensity')//field(args,'direction','Camera direction')// &
+                field(args,'light_type')//field(args,'position')//field(args,'range','Half intensity at')// &
+                field(args,'frame')//field(args,'working_frame')//field(args,'unit')
+            return
+        end if
+        scope=target//field(args,'face')
+        if(args%boolValue('reset'))then
+            text='Reset appearance'//sep//scope//sep//'Clear all material links and local overrides'
+            if(args%contains('face'))text='Remove face override'//sep//scope
+            return
+        end if
+        show_previous=.false.
+        select case(action)
+        case('create')
+            text='Create and assign '//label//sep//scope
+        case('assign')
+            text='Assign '//label//sep//scope
+            return
+        case('texture')
+            text='Texture on '//label//sep//target//field(args,'field','Field')
+            if(args%contains('texture_id'))then
+                if(args%intValue('texture_id')==0)then
+                    text='Clear '//text//line//'Disable material maps and restore texture color'
+                    return
+                end if
+                text=text//field(args,'texture_id','Project image')
+            end if
+            text=text//field(args,'field_resolution','Field pixels per side')
+            text=text//field(args,'projection')//field(args,'patch_local')//field(args,'frame')//field(args,'working_frame')// &
+                field(args,'multipatch_id','Multipatch')//field(args,'anchor_patch','Anchor patch')// &
+                field(args,'scale','Tile size')//field(args,'offset','Offset in tiles')//field(args,'rotation','Degrees')//field(args,'repeat')
+            return
+        case('detach')
+            text='Detach material'//sep//target//sep//'Keep local color and finish without texture, maps or optics'
+            return
+        case('rename')
+            text='Rename shared material'//sep//label//arrow//args%stringValue('new_name')//line//'Keep all assignments and bindings'
+            return
+        case('remove')
+            text='Remove unused material'//sep//label
+            return
+        case('bind')
+            id=args%intValue('parameter')
+            key=args%stringValue('channel')
+            if(id==0)then
+                text='Unbind '//key//' and keep its value'
+            else
+                text='Bind '//key//' to parameter #'//integer_text(id)
+                slot=material_id(s%document%scene%library,label)
+                projection=0
+                if(slot>0)projection=s%document%scene%library%items(slot)%mapping%projection
+                channel=findloc(linked_channels,key,dim=1)
+                if(allocated(s%document%patches%design))then
+                    associate(design=>s%document%patches%design)
+                        i=design%local_handle(id)
+                        if(material_parameter(design,i,channel,projection))text=text//' '//design%model%name(i)
+                    end associate
+                end if
+                if(material_quantity(channel,projection)=='Length')then
+                    text=text//' (Length in '//unit_name(s%document%model_unit)//')'
+                else if(key=='rotation')then
+                    text=text//' (angle)'
+                else if(channel>size(material_channels))then
+                    text=text//' (tiles)'
+                else if(key=='ior')then
+                    text=text//' (index of refraction)'
+                else if(index(key,'_scale')>0)then
+                    text=text//' (multiplier)'
+                else
+                    text=text//' (%)'
+                end if
+            end if
+            text=text//sep//'Shared material '//label//sep//target
+            return
+        case('edit')
+            text='Edit shared material '//label//sep//target
+            id=0
+            if(review)id=material_id(s%document%scene%library,label)
+            if(id>0)then
+                associate(definition=>s%document%scene%library%items(id))
+                    rgb=definition%value%rgb
+                    opacity=definition%value%opacity
+                    metallic=definition%value%metallic
+                    roughness=definition%value%roughness
+                    detail=definition%detail
+                    do i=1,size(material_channels)
+                        if(definition%bindings(i)==0)cycle
+                        if(args%contains(trim(material_channels(i))))text=text//line//'Unbind '//trim(material_channels(i))
+                    end do
+                end associate
+                show_previous=.true.
+            end if
+        case default
+            text='Appearance'//sep//target
+            if(review.and.effect%id>0)then
+                call get_studio_material(s%document%scene,effect%rank,effect%id,rgb,opacity,metallic,roughness)
+                show_previous=.true.
+            end if
+        end select
+        if(show_previous)then
+            if(args%contains('rgb'))then
+                prior=integer_text(rgb(1))//', '//integer_text(rgb(2))//', '//integer_text(rgb(3))
+                text=text//line//'RGB '//prior//arrow//value_text(args,'rgb')
+            end if
+            if(args%contains('opacity'))text=text//line//'Opacity '//integer_text(opacity)//arrow//value_text(args,'opacity')
+            text=text//percentage('metallic',metallic)//percentage('roughness',roughness)
+        else
+            text=text//field(args,'rgb','RGB')//field(args,'opacity')//percentage('metallic')//percentage('roughness')
+        end if
+
+        if(action=='create'.or.action=='edit')then
+            call detail_change('albedo',trim(merge('Yes','No ',detail%albedo)),'')
+            call detail_change('boundary',trim(merge('closed','thin  ',detail%boundary==1)),'')
+            call detail_change('ray_depth',integer_text(detail%ray_depth),'')
+            do i=1,size(detail_fields)
+                call detail_change(trim(detail_fields(i))//'_channel',trim(channel_names(detail%channel(i))),'')
+            end do
+            values=detail_values(detail)
+            do i=1,size(values)
+                key=trim(material_channels(i+3))
+                if(.not.args%contains(key))cycle
+                if(key=='absorption_distance')then
+                    call detail_change(key,number_text(values(i)),' '//unit_name(s%document%model_unit))
+                else if(key=='ior')then
+                    call detail_change(key,number_text(values(i)),'')
+                else if(index(key,'_scale')>0)then
+                    call detail_change(key,number_text(values(i)),'×')
+                else
+                    call detail_change(key,number_text(values(i)),'%')
+                end if
+            end do
+        end if
+
+    contains
+        subroutine detail_change(key,previous,unit)
+            character(*),intent(in) :: key,previous,unit
+
+            if(.not.args%contains(key))return
+            text=text//line//words(key)//' '
+            if(show_previous)text=text//previous//unit//arrow
+            text=text//value_text(args,key)//unit
+        end subroutine
+
+        function percentage(key,previous) result(change)
+            character(*),intent(in) :: key
+            integer,optional,intent(in) :: previous
+            character(:),allocatable :: change
+
+            change=''
+            if(.not.args%contains(key))return
+            if(present(previous))then
+                change=line//words(key)//' '
+                if(previous<0)then
+                    change=change//'Unassigned'
+                else
+                    change=change//integer_text(previous)//'%'
+                end if
+                change=change//arrow//integer_text(args%intValue(key))//'%'
+            else
+                change=field(args,key)//'%'
+            end if
+        end function percentage
+    end function material_summary
+
     function change_description(s,name,args,effect) result(text)
         type(studio_t),intent(in) :: s
         character(*),intent(in) :: name
         type(QJsonObject),intent(in) :: args
         type(studio_tool_effect),intent(in) :: effect
         character(:),allocatable :: text,target,op,frame,unit,requested,prior
-        integer :: rgb(3),opacity,command
+        integer :: command
 
         target=target_label(s,effect)
         op=words(args%stringValue('op'))
@@ -451,7 +694,12 @@ contains
             text=text//field(args,'vector')//field(args,'distance')//field(args,'angle_degrees','Angle (°)')// &
                 field(args,'size')//field(args,'second_distance')//field(args,'degree')
         case('deform_selection')
-            text=deformation_action_label(name,args%stringValue('mode'))//sep//target//sep//frame//sep//unit//step_values(args,'edits',unit)
+            if(args%contains('linked_copy'))then
+                text='Create linked deformation'//sep//target//sep//s%document%frames%name_at(s%document%frames%active)//sep//unit// &
+                    field(args,'linked_copy','Lattice')
+            else
+                text=deformation_action_label(name,args%stringValue('mode'))//sep//target//sep//frame//sep//unit//step_values(args,'edits',unit)
+            end if
         case('assemble')
             text='Create multipatch'
             if(args%contains('id'))text='Update multipatch #'//integer_text(args%intValue('id'))
@@ -473,19 +721,10 @@ contains
             text='Copy '//target//arrow//requested//field(args,'offset','Offset XYZ ('//unit//')')
         case('set_visibility')
             text=merge('Show ','Hide ',args%boolValue('visible'))//target
+        case('set_light_source')
+            text=source_summary(s,args)
         case('set_material')
-            text='Appearance'//sep//target
-            if(effect%id>0)then
-                call get_studio_material(s%document%scene,effect%rank,effect%id,rgb,opacity)
-                if(args%contains('rgb'))then
-                    prior=integer_text(rgb(1))//', '//integer_text(rgb(2))//', '//integer_text(rgb(3))
-                    if(any(rgb<0))prior='Default'
-                    text=text//line//'RGB '//prior//arrow//value_text(args,'rgb')
-                end if
-                if(args%contains('opacity'))text=text//line//'Opacity '//integer_text(opacity)//arrow//value_text(args,'opacity')
-            else
-                text=text//field(args,'rgb','RGB')//field(args,'opacity')
-            end if
+            text=material_summary(s,args,effect,target,review=.true.)
         case('edit_patch')
             text=op//sep//target//field(args,'axis')//field(args,'face')//field(args,'value')//field(args,'to')// &
                 field(args,'lower')//field(args,'upper')//field(args,'count')//field(args,'values','Knots')// &
@@ -551,7 +790,7 @@ contains
                 text=text//' '//value_text(item,'value')//suffix
             end if
             text=text//field(item,'handle','ID')//field(item,'offset')//field(item,'position')//field(item,'weight')// &
-                field(item,'to')//field(item,'row')//field(item,'frame')
+                field(item,'to')//field(item,'row')//field(item,'frame')//field(item,'dimensions')
             select case(op)
             case('Box','Rectangle')
                 text=text//field(item,'values','Size')//field(item,'origin')
@@ -574,6 +813,7 @@ contains
         integer :: i
 
         label=key
+        if(key=='ior')label='IOR'
         if(len(key)==0)return
         do i=1,len(label)
             if(index('_.-',label(i:i))/=0)label(i:i)=' '
@@ -595,14 +835,37 @@ contains
         text=sep//text//' '//value_text(args,key)
     end function
 
+    function dimension_text(input) result(text)
+        type(QJsonObject),intent(in) :: input
+        character(:),allocatable :: text
+        if(input%contains('value'))then
+            text=number_text(input%doubleValue('value'))
+        else if(input%contains('expression'))then
+            text=input%stringValue('expression')
+        else if(input%valueType('parameter')==QJsonValue_String)then
+            text=input%stringValue('parameter')
+        else
+            text='Parameter #'//integer_text(input%intValue('parameter'))
+        end if
+        if(input%contains('name'))text=input%stringValue('name')//' = '//text
+    end function
+
     function value_text(args,key) result(text)
         type(QJsonObject),intent(in) :: args
         character(*),intent(in) :: key
         character(:),allocatable :: text
         type(QJsonArray) :: values
+        type(QJsonObject) :: input
         integer :: i
 
         select case(args%valueType(key))
+        case(QJsonValue_Object)
+            text='Custom'
+            if(key=='distance'.or.key=='angle_degrees')then
+                input=args%objectValue(key)
+                text=dimension_text(input)
+                call input%delete()
+            end if
         case(QJsonValue_String)
             text=args%stringValue(key)
         case(QJsonValue_Double)
@@ -614,7 +877,15 @@ contains
             text=integer_text(values%size())
             if(key=='matrix')text='(custom)'
             if(key=='values'.and.values%size()>6)text=text//' entries'
-            if(values%size()>0.and.values%size()<=6)then
+            if(key=='dimensions')then
+                text=''
+                do i=0,values%size()-1
+                    if(i>0)text=text//', '
+                    input=values%objectAt(i)
+                    text=text//dimension_text(input)
+                    call input%delete()
+                end do
+            else if(values%size()>0.and.values%size()<=6)then
                 if(all([(values%typeAt(i)==QJsonValue_Double,i=0,values%size()-1)]))then
                     text=''
                     do i=0,values%size()-1

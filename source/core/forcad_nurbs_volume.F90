@@ -78,27 +78,39 @@
 !! [IEEE 754-2019](https://standards.ieee.org/ieee/754/6210/).
 module forcad_nurbs_volume
 
-    use, intrinsic :: ieee_arithmetic, only: ieee_is_finite, ieee_is_nan
-    use forcad_utils, only: coordinate_frame,place_frame_controls,valid_control_update
+    use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
+    use forcad_utils, only: missing_controls, check_fit_settings, invalid_spline, sample_overflow
+    use forcad_utils, only: mapping_dimension_error, mapping_extent_error, mapping_range_error, invalid_grid_embedding
+    use forcad_utils, only: missing_knots, invalid_trace, invalid_query_grid, nonfinite_query, query_dimension_error
+    use forcad_utils, only: negative_order, missing_samples, missing_filename, fit_rational_error, fit_count_error
+    use forcad_utils, only: fit_rank_error, fit_size_error, fit_control_failure, fit_cost_failure, fit_weight_failure
+    use forcad_utils, only: fit_nonconvergence
+    use forcad_utils, only: check_refinement_source
+    use forcad_utils, only: check_tensor_count, uniform_space, uniform_knots, breakpoint_count, breakpoint_knots, check_axis_arguments
+    use forcad_utils, only: check_knot_vector, update_knot_values, check_interior_parameter, invalid_knot_direction
+    use forcad_utils, only: coordinate_frame,place_frame_controls,edit_coordinate,edit_coordinates, &
+        initialize_weights,edit_weight,edit_weights,check_coordinates
+    use forcad_utils, only: wrapped_boundary,fill_count_error,invalid_boundary
     use forcad_utils, only: fill_side,fill_axis,transfinite_controls,hex_face_perimeters,quad_perimeter
     use forcad_kinds, only: rk
     use forcad_utils, only: basis_bspline_der_all_active, tensor_basis_derivative_local
     use forcad_utils, only: valid_trace_side, tensor_ansatz, tensor_ansatz_element, tensor_basis_jet, tensor_measure
-    use forcad_utils, only: elemConn_C0, ndgrid, compute_multiplicity, compute_knot_vector, basis_bspline_der, &
+    use forcad_utils, only: elemConn_C0, ndgrid, compute_multiplicity, basis_bspline_der, &
         geometry_derivative, tensor_basis_derivative_at, hexahedron_Xc, coarsen_control_lines, reduce_control_lines, &
         refine_control_net, get_array, spline_connectivity, spline_span_plan, spline_element, bezier_element_data, repelem, &
-        unique, rotate_points, transform_geometry, export_vtk_legacy, valid_knot_vector, &
+        unique, affine_map, transform_geometry, export_vtk_legacy, valid_knot_vector, &
         knot_start, knot_end, knot_tolerance, active_knots, active_span_count, active_span, infer_knot_shape, &
         map_parameter, periodic_topology, &
         query_parameter_axis, valid_weights, nonuniform_weights, normalize_rational_basis, &
         unpack_refinement_controls, slice_control_net, isoparametric_grid, restrict_control_net, reparameterize_knots, &
         reorient_patch, map_parameter_values, nearest_sample_index, nearest_spline_point
     use forcad_nurbs_surface, only: nurbs_surface
-    use fordebug, only: debug
+    use fordebug, only: debug, debug_error, debug_warning
 
     implicit none
 
     private
+    public :: transform_volume_set, place_volume
     public nurbs_volume, nurbs_control_lattice
     public compute_Tgc, compute_dTgc, volume_geometry_derivative
 
@@ -131,14 +143,15 @@ module forcad_nurbs_volume
     !! connectivity after a control-count or spline-space change.
     !! @endwarning
     !!
-    !! Diagnostic codes are: 100 invalid argument or index; 101 shape mismatch;
-    !! 102--105 missing geometry state; 106 underdetermined fitting problem; 107
-    !! invalid parameters; 108 singular system or Jacobian; 109 iterative
-    !! nonconvergence; and 110 unsupported trivariate IGES export.
+    !! Inspect `err%has_error()` before using a result. The diagnostic category
+    !! identifies the operation's domain and the code identifies the cause.
+    !! A warning may accompany a usable result. Read `err%get_suggestion()`
+    !! for recovery guidance, then call `err%reset()` before retrying.
     !!
     !! @note Getter generics return allocatable copies of object-owned arrays.
     !! @endnote
     type nurbs_volume
+        real(rk), private :: sample_bound=-1.0_rk !! Conservative magnitude bound, unknown after resampling.
         real(rk), allocatable, private :: Xc(:,:)  !! Flattened control lattice `[product(nc),ncoord]`.
         real(rk), allocatable, private :: Xg(:,:)  !! Cached sampled points `[product(ng),ncoord]`.
         real(rk), allocatable, private :: Wc(:)    !! Positive flattened control weights `[product(nc)]`.
@@ -206,6 +219,7 @@ module forcad_nurbs_volume
         procedure :: cmp_elem_Xg_vis       !!> Build hexahedral connectivity for cached samples.
         procedure :: cmp_elem_Xth          !!> Build hexahedral connectivity for the parameter grid.
         procedure :: cmp_elem              !!> Build nonzero-span tensor-product IGA connectivity.
+        procedure :: get_dof_shape         !!> Independent control counts after identifying periodic layers.
         procedure :: cmp_dof_map           !!> Map stored periodic controls to independent cyclic degrees of freedom.
         procedure :: get_elem_Xc_vis       !!> Return control-lattice visualization connectivity.
         procedure :: get_elem_Xg_vis       !!> Return sampled-volume visualization connectivity.
@@ -221,6 +235,7 @@ module forcad_nurbs_volume
         procedure :: export_iges           !!> Report that trivariate IGES export is unsupported.
         procedure, private :: modify_Xc_scalar, modify_Xc_all
         generic :: modify_Xc => modify_Xc_scalar, modify_Xc_all !!> Edit one coordinate or the complete control array.
+        procedure :: modify_knots          !!> Move interior knot groups without changing the controls or weights.
         procedure, private :: modify_Wc_scalar, modify_Wc_all
         generic :: modify_Wc => modify_Wc_scalar, modify_Wc_all !!> Edit one weight or the complete weight vector.
         procedure :: get_multiplicity      !!> Return multiplicities of all distinct stored knots in one direction.
@@ -244,6 +259,7 @@ module forcad_nurbs_volume
         generic :: derivative_order_active => &
             derivative_order_active_vector, derivative_order_active_scalar
         procedure :: insert_knots          !!> Insert knots while preserving active-domain geometry.
+        procedure :: refine                !!> Subdivide active knot spans with an optional degree increase.
         procedure :: elevate_degree        !!> Elevate degree while preserving active-domain geometry in one direction.
         procedure :: reduce_degree         !!> Reduce degree under one physical geometry-error budget.
         procedure :: is_valid              !!> Report whether complete, internally consistent volume geometry is stored.
@@ -350,25 +366,19 @@ contains
         integer :: i,degree(3),d
         if (present(detail)) detail=''
         if (size(faces)/=6) then
-            call this%err%set(code=108,severity=1,category="forcad_nurbs_volume",location="fill_boundary", &
-                message="Expected 6 oriented faces.",suggestion="Supply both boundaries for each parameter axis.")
-            if (present(detail)) detail="Expected 6 oriented faces."
+            call fill_count_error(this%err,'fill_boundary',detail)
             return
         end if
         do i=1,6
             if (.not.faces(i)%is_valid()) then
-                call this%err%set(code=108,severity=1,category="forcad_nurbs_volume",location="fill_boundary", &
-                    message="An input boundary is invalid.",suggestion="Check the boundary geometry and its error state.")
-                if (present(detail)) detail="An input boundary is invalid."
+                call invalid_boundary(this%err,faces(i)%err,i,'fill_boundary',detail)
                 return
             end if
             sides(i)%points=faces(i)%get_Xc()
             sides(i)%weights=faces(i)%get_Wc()
             do d=1,2
                 if (faces(i)%get_parameter_wrapping(d)) then
-                    call this%err%set(code=108,severity=1,category="forcad_nurbs_volume",location="fill_boundary", &
-                        message="A parameter of a supplied boundary is wrapped.",suggestion="Use an open boundary.")
-                    if (present(detail)) detail="A parameter of a supplied boundary is wrapped."
+                    call wrapped_boundary(this%err,detail)
                     return
                 end if
                 sides(i)%basis(d)%degree=faces(i)%get_degree(d)
@@ -410,7 +420,7 @@ contains
     !! the original NURBS volume. Knots, weights, parameters, and connectivity
     !! are unchanged. A singular matrix remains an exact map but generally
     !! invalidates the volume as a regular IGA parameterization.
-    pure subroutine transform(this, linear, translation, center, spatial)
+    pure subroutine transform(this, linear, translation, center, spatial, invertible)
         class(nurbs_volume), intent(inout) :: this
         real(rk), intent(in), contiguous :: linear(:,:)
             !! Square linear map `[ncoord,ncoord]`.
@@ -422,19 +432,71 @@ contains
         logical, intent(in), optional :: spatial
             !! Accept a 3D map on embedded points and add missing physical coordinates when needed.
 
-        call transform_geometry(this%Xc,this%Xg,linear,translation,center,this%err,"forcad_nurbs_volume",spatial)
+        logical, optional, intent(in) :: invertible
+            !! Require full spatial rank for a 3D edit. Omit to permit projections.
+
+        call transform_geometry(this%Xc,this%Xg,this%sample_bound,this%err,linear,translation,center,spatial,invertible=invertible)
+    end subroutine
+
+    !> Apply a prepared spatial transform to one checked patch.
+    pure subroutine place_volume(patch,map,err,mirror)
+        type(nurbs_volume), intent(inout) :: patch
+        type(affine_map), intent(inout) :: map
+        type(debug), intent(inout) :: err
+        logical, intent(in) :: mirror
+        type(nurbs_volume) :: reflected
+
+        if (mirror) then
+            ! Keep the original axes and control net intact if placement fails.
+            call orient(patch,[-1,-2,-3],reflected)
+            err=reflected%err
+            if (.not.err%ok) return
+            call map%place(reflected%Xc,reflected%Xg,reflected%sample_bound,err)
+            if (err%ok) patch=reflected
+        else
+            call map%place(patch%Xc,patch%Xg,patch%sample_bound,err)
+        end if
+    end subroutine
+
+    !> Validate all members before writing any controls or cached samples.
+    pure subroutine transform_volume_set(patches,err,linear,translation,center,spatial,angles,samples,invertible)
+        type(nurbs_volume), intent(inout) :: patches(:)
+        type(debug), intent(inout) :: err
+        real(rk), optional, intent(in) :: linear(:,:),translation(:),center(:),angles(3)
+        logical, optional, intent(in) :: spatial,samples,invertible
+        type(affine_map) :: map
+        integer :: i
+
+        do i=1,size(patches)
+            associate(p=>patches(i))
+                if (.not.p%err%ok) then
+                    err=p%err
+                    return
+                end if
+                call map%check(p%Xc,p%Xg,p%sample_bound,err,linear,translation,center,spatial,angles,samples,invertible)
+                if (.not.err%ok) return
+            end associate
+        end do
+        do i=1,size(patches)
+            associate(p=>patches(i))
+                call map%apply(p%Xc,p%Xg,p%sample_bound)
+            end associate
+        end do
     end subroutine
     !===============================================================================
 
 
-    pure subroutine outward_face_normal(this,side,normal,valid)
+    !> Optionally return the exact planar surface used to determine the
+    !! outward orientation. Leave it unallocated when the face is invalid.
+    pure subroutine outward_face_normal(this,side,normal,valid,surface)
         class(nurbs_volume),intent(in) :: this
         integer,intent(in) :: side
         real(rk),intent(out) :: normal(3)
         logical,intent(out) :: valid
+        type(nurbs_surface),allocatable,optional,intent(out) :: surface
         real(rk) :: t(3),lo,hi
         real(rk),allocatable :: derivative(:)
-        type(nurbs_surface) :: face
+        type(nurbs_surface),allocatable :: face
         integer :: i,axis,order(3)
 
         normal=0.0_rk
@@ -460,6 +522,7 @@ contains
         lo=dot_product(normal,derivative)
         valid=abs(lo)>64.0_rk*epsilon(lo)*norm2(derivative)
         if(valid)normal=sign(1.0_rk,lo)*merge(-1.0_rk,1.0_rk,mod(side,2)==1)*normal
+        if(valid.and.present(surface))call move_alloc(face,surface)
     end subroutine outward_face_normal
 
     !===============================================================================
@@ -593,94 +656,31 @@ contains
 
         if (.not. this%err%ok) return
 
-        if (size(Xc,1) < 1 .or. size(Xc,2) < 1) then
-            call this%err%set(&
-                code       = 101,&
-                severity   = 1,&
-                category   = "forcad_nurbs_volume",&
-                message    = "Control points need at least one row and one coordinate.",&
-                location   = "set1",&
-                suggestion = "Provide Xc with shape [product(nc),ncoord], with positive dimensions.")
-            return
-        end if
-        if (.not. all(ieee_is_finite(Xc))) then
-            call this%err%set(&
-                code       = 100,&
-                severity   = 1,&
-                category   = "forcad_nurbs_volume",&
-                message    = "Control-point coordinates must all be finite.",&
-                location   = "set1",&
-                suggestion = "Remove NaN and infinite values from Xc before calling set().")
-            return
-        end if
+        call check_coordinates(Xc,"set",this%err)
+        if (.not.this%err%ok) return
 
-        wrap_parameters_ = .false.
-        if (present(wrap_parameters)) then
-            if (size(wrap_parameters) < 3) then
-                call this%err%set(&
-                    code       = 100,&
-                    severity   = 1,&
-                    category   = "forcad_nurbs_volume",&
-                    message    = "Volume parameter wrapping needs one value per parametric direction.",&
-                    location   = "set1",&
-                    suggestion = "Pass one logical value per parametric direction.")
-                return
-            end if
-            wrap_parameters_ = wrap_parameters(1:3)
-        end if
-
+        call check_axis_arguments(3,this%err,degree,wrapping=wrap_parameters)
+        if (.not.this%err%ok) return
+        wrap_parameters_=.false.
+        if (present(wrap_parameters)) wrap_parameters_=wrap_parameters(:3)
+        ncp=size(Xc,1)
         if (present(degree)) then
-            if (size(degree) < 3) then
-                call this%err%set(&
-                    code       = 103,&
-                    severity   = 1,&
-                    category   = "forcad_nurbs_volume",&
-                    message    = "Explicit volume degree must provide one entry per parametric direction.",&
-                    location   = "set1",&
-                    suggestion = "Pass degree=[p1,p2,p3].")
-                return
-            end if
-            degree_ = degree(1:3)
-            nc_ = [size(knot1) - degree_(1) - 1, size(knot2) - degree_(2) - 1, size(knot3) - degree_(3) - 1]
-            ok = valid_knot_vector(knot1, nc_(1), degree_(1)) .and. &
-                valid_knot_vector(knot2, nc_(2), degree_(2)) .and. &
-                valid_knot_vector(knot3, nc_(3), degree_(3))
+            degree_=degree(:3)
+            nc_=[size(knot1),size(knot2),size(knot3)]-1-max(0,degree_)
+            call check_knot_vector(knot1,nc_(1),degree_(1),ok,this%err)
+            if (.not.ok) return
+            call check_knot_vector(knot2,nc_(2),degree_(2),ok,this%err)
+            if (.not.ok) return
+            call check_knot_vector(knot3,nc_(3),degree_(3),ok,this%err)
+            if (.not.ok) return
+            call check_tensor_count(nc_,ncp,this%err,Xc)
         else
-            call infer_knot_shape(knot1, knot2, knot3, size(Xc,1), degree_, nc_, ok)
+            call infer_knot_shape(knot1,knot2,knot3,ncp,degree_,nc_,ok,this%err)
         end if
-        if (.not. ok .or. product(nc_) /= size(Xc,1)) then
-            call this%err%set(&
-                code       = 103,&
-                severity   = 1,&
-                category   = "forcad_nurbs_volume",&
-                message    = "Invalid or ambiguous knot vectors for the supplied control points.",&
-                location   = "set1",&
-                suggestion = "Use valid knot vectors and pass degree=[p1,p2,p3] for non-open or ambiguous knot vectors.")
-            return
-        end if
-        ncp = product(nc_)
+        if (.not.this%err%ok) return
 
-        if (present(Wc)) then
-            if (size(Wc) /= ncp) then
-                call this%err%set(&
-                    code       = 101,&
-                    severity   = 1,&
-                    category   = "forcad_nurbs_volume",&
-                    message    = "Weights length mismatch: size(Wc) must equal number of control points.",&
-                    location   = "set1",&
-                    suggestion = "Provide Wc with size(Wc) == nc(1)*nc(2)*nc(3).")
-                return
-            else if (.not. valid_weights(Wc)) then
-                call this%err%set(&
-                    code       = 105,&
-                    severity   = 1,&
-                    category   = "forcad_nurbs_volume",&
-                    message    = "Invalid rational weights: all weights must be finite and positive.",&
-                    location   = "set1",&
-                    suggestion = "Use strictly positive finite Wc values for rational NURBS geometry.")
-                return
-            end if
-        end if
+        call initialize_weights(this%Wc,Wc,ncp,this%rational,this%err)
+        if (.not.this%err%ok) return
 
         call invalidate_samples(this,space_changed=.true.)
         this%knot1 = knot1
@@ -690,13 +690,6 @@ contains
         this%nc = nc_
         this%Xc = Xc
         this%wrap_parameters = wrap_parameters_
-        if (present(Wc)) then
-            this%Wc = Wc
-            this%rational = nonuniform_weights(this%Wc)
-        else
-            if (allocated(this%Wc)) deallocate(this%Wc)
-            this%rational = .false.
-        end if
     end subroutine
     !===============================================================================
 
@@ -735,83 +728,29 @@ contains
             !! Optional flattened control lattice `[product(computed_nc),ncoord]`.
         real(rk), intent(in), contiguous, optional :: Wc(:)
             !! Optional positive weights `[product(computed_nc)]`.
-        real(rk), allocatable :: knot1_(:), knot2_(:), knot3_(:)
-        integer :: degree_(3), nc_(3), ncp
+        real(rk), allocatable :: knot1_(:),knot2_(:),knot3_(:)
+        integer :: degrees(3),counts(3),ncp
 
-        if (.not. this%err%ok) return
-
-        if (size(degree) < 3) then
-            call this%err%set(&
-                code       = 103,&
-                severity   = 1,&
-                category   = "forcad_nurbs_volume",&
-                message    = "Volume degree must provide one entry per parametric direction.",&
-                location   = "set2",&
-                suggestion = "Pass degree=[p1,p2,p3].")
-            return
-        end if
-
-        degree_ = degree(1:3)
-        knot1_ = compute_knot_vector(Xth_dir1, degree_(1), continuity1)
-        knot2_ = compute_knot_vector(Xth_dir2, degree_(2), continuity2)
-        knot3_ = compute_knot_vector(Xth_dir3, degree_(3), continuity3)
-        nc_ = [size(knot1_) - degree_(1) - 1, size(knot2_) - degree_(2) - 1, size(knot3_) - degree_(3) - 1]
-        if (.not. valid_knot_vector(knot1_, nc_(1), degree_(1)) .or. &
-            .not. valid_knot_vector(knot2_, nc_(2), degree_(2)) .or. &
-            .not. valid_knot_vector(knot3_, nc_(3), degree_(3))) then
-            call this%err%set(&
-                code       = 103,&
-                severity   = 1,&
-                category   = "forcad_nurbs_volume",&
-                message    = "Invalid knot vector generated from parameter nodes, degree, and continuity.",&
-                location   = "set2",&
-                suggestion = "Use nondecreasing parameter nodes and knot multiplicity <= degree+1.")
-            return
-        end if
-        ncp = product(nc_)
-
+        if (.not.this%err%ok) return
+        call check_axis_arguments(3,this%err,degree)
+        if (.not.this%err%ok) return
+        degrees=degree(:3)
+        call breakpoint_count(Xth_dir1,degrees(1),continuity1,counts(1),this%err)
+        if (.not.this%err%ok) return
+        call breakpoint_count(Xth_dir2,degrees(2),continuity2,counts(2),this%err)
+        if (.not.this%err%ok) return
+        call breakpoint_count(Xth_dir3,degrees(3),continuity3,counts(3),this%err)
+        if (.not.this%err%ok) return
+        call check_tensor_count(counts,ncp,this%err,Xc)
+        if (.not.this%err%ok) return
         if (present(Xc)) then
-            call this%set1(knot1_, knot2_, knot3_, Xc, Wc, degree=degree_)
-            return
+            call check_coordinates(Xc,"set",this%err)
+            if (.not.this%err%ok) return
         end if
-
-        if (present(Wc)) then
-            if (size(Wc) /= ncp) then
-                call this%err%set(&
-                    code       = 101,&
-                    severity   = 1,&
-                    category   = "forcad_nurbs_volume", &
-                    message    = "Weights size mismatch in set2",&
-                    location   = "set2", &
-                    suggestion = "size(Wc) must equal nc(1)*nc(2)*nc(3).")
-                return
-            else if (.not. valid_weights(Wc)) then
-                call this%err%set(&
-                    code       = 105,&
-                    severity   = 1,&
-                    category   = "forcad_nurbs_volume",&
-                    message    = "Invalid rational weights: all weights must be finite and positive.",&
-                    location   = "set2",&
-                    suggestion = "Use strictly positive finite Wc values for rational NURBS geometry.")
-                return
-            end if
-        end if
-
-        call invalidate_samples(this,space_changed=.true.)
-        this%knot1 = knot1_
-        this%knot2 = knot2_
-        this%knot3 = knot3_
-        this%degree = degree_
-        this%nc = nc_
-        this%wrap_parameters = .false.
-        if (allocated(this%Xc)) deallocate(this%Xc)
-        if (present(Wc)) then
-            this%Wc = Wc
-            this%rational = nonuniform_weights(this%Wc)
-        else
-            if (allocated(this%Wc)) deallocate(this%Wc)
-            this%rational = .false.
-        end if
+        call breakpoint_knots(Xth_dir1,degrees(1),continuity1,counts(1)+degrees(1)+1,knot1_)
+        call breakpoint_knots(Xth_dir2,degrees(2),continuity2,counts(2)+degrees(2)+1,knot2_)
+        call breakpoint_knots(Xth_dir3,degrees(3),continuity3,counts(3)+degrees(3)+1,knot3_)
+        call install_space(this,knot1_,knot2_,knot3_,counts,degrees,ncp,Xc,Wc)
     end subroutine
     !===============================================================================
 
@@ -829,40 +768,8 @@ contains
             !! Direction-1-fastest control lattice `[product(nc),ncoord]`.
         real(rk), intent(in), contiguous, optional :: Wc(:)
             !! Optional positive weights `[product(nc)]`.
-        integer :: nc_(3), ncp, i
-        real(rk), allocatable :: knot1(:), knot2(:), knot3(:)
 
-        if (.not. this%err%ok) return
-
-        if (size(nc) < 3) then
-            call this%err%set(&
-                code       = 103,&
-                severity   = 1,&
-                category   = "forcad_nurbs_volume",&
-                message    = "Bezier volume control-point count must provide one entry per parametric direction.",&
-                location   = "set3",&
-                suggestion = "Pass nc=[nc1,nc2,nc3].")
-            return
-        end if
-
-        nc_ = nc(1:3)
-        ncp = product(nc_)
-        if (any(nc_ <= 0) .or. size(Xc,1) /= ncp .or. size(Xc,2) < 1) then
-            call this%err%set(&
-                code       = 103,&
-                severity   = 1,&
-                category   = "forcad_nurbs_volume",&
-                message    = "Invalid Bezier volume dimensions.",&
-                location   = "set3",&
-                suggestion = "Require nc > 0 per direction, size(Xc,1) == product(nc), and at least one coordinate dimension.")
-            return
-        end if
-
-        ! A Bezier direction has p+1 copies of each endpoint and no interior knots.
-        knot1=[(0.0_rk,i=1,nc_(1)),(1.0_rk,i=1,nc_(1))]
-        knot2=[(0.0_rk,i=1,nc_(2)),(1.0_rk,i=1,nc_(2))]
-        knot3=[(0.0_rk,i=1,nc_(3)),(1.0_rk,i=1,nc_(3))]
-        call this%set1(knot1,knot2,knot3,Xc,Wc,degree=nc_-1)
+        call set_uniform(this,nc,Xc,Wc)
     end subroutine
     !===============================================================================
 
@@ -882,45 +789,49 @@ contains
             !! Direction-1-fastest control lattice `[product(nc),ncoord]`.
         real(rk), intent(in), contiguous, optional :: Wc(:)
             !! Optional positive weights `[product(nc)]`.
-        integer :: i
-        real(rk), allocatable :: knot1(:), knot2(:), knot3(:)
 
-        if (.not. this%err%ok) return
+        call set_uniform(this,nc,Xc,Wc,degree)
+    end subroutine
 
-        if (size(degree) < 3 .or. size(nc) < 3) then
-            call this%err%set(&
-                code       = 103,&
-                severity   = 1,&
-                category   = "forcad_nurbs_volume",&
-                message    = "Invalid volume rank for generated knot-vector construction.",&
-                location   = "set4",&
-                suggestion = "Provide degree and nc arrays with at least three entries.")
-            return
+    pure subroutine set_uniform(this,nc,Xc,Wc,degree)
+        class(nurbs_volume), intent(inout) :: this
+        integer, intent(in) :: nc(:)
+        real(rk), intent(in) :: Xc(:,:)
+        real(rk), optional, intent(in) :: Wc(:)
+        integer, optional, intent(in) :: degree(:)
+        integer :: degrees(3)
+        real(rk), allocatable :: knot1_(:),knot2_(:),knot3_(:)
+
+        if (.not.this%err%ok) return
+        call uniform_space(nc,Xc,degrees,this%err,degree)
+        if (.not.this%err%ok) return
+        call uniform_knots(nc(1),degrees(1),knot1_)
+        call uniform_knots(nc(2),degrees(2),knot2_)
+        call uniform_knots(nc(3),degrees(3),knot3_)
+        call install_space(this,knot1_,knot2_,knot3_,nc(:3),degrees,size(Xc,1),Xc,Wc)
+    end subroutine
+
+    !> Adopt generated knots only after all inputs pass. An absent control net defines a spline space.
+    pure subroutine install_space(this,knot1_,knot2_,knot3_,counts,degrees,ncp,Xc,Wc)
+        class(nurbs_volume), intent(inout) :: this
+        real(rk), allocatable, intent(inout) :: knot1_(:),knot2_(:),knot3_(:)
+        integer, intent(in) :: counts(3),degrees(3),ncp
+        real(rk), optional, intent(in) :: Xc(:,:),Wc(:)
+
+        call initialize_weights(this%Wc,Wc,ncp,this%rational,this%err)
+        if (.not.this%err%ok) return
+        call invalidate_samples(this,space_changed=.true.)
+        call move_alloc(knot1_,this%knot1)
+        call move_alloc(knot2_,this%knot2)
+        call move_alloc(knot3_,this%knot3)
+        this%degree=degrees
+        this%nc=counts
+        this%wrap_parameters=.false.
+        if (present(Xc)) then
+            this%Xc=Xc
+        else if (allocated(this%Xc)) then
+            deallocate(this%Xc)
         end if
-
-        if (any(degree(1:3) < 0) .or. any(nc(1:3) <= 0) .or. any(degree(1:3) >= nc(1:3)) .or. &
-            size(Xc, 1) /= nc(1)*nc(2)*nc(3) .or. size(Xc, 2) < 1) then
-            call this%err%set(&
-                code       = 103,&
-                severity   = 1,&
-                category   = "forcad_nurbs_volume",&
-                message    = "Invalid volume dimensions for generated knot-vector construction.",&
-                location   = "set4",&
-                suggestion = "Require degree >= 0, nc > degree, size(Xc,1) == product(nc), and at least one coordinate.")
-            return
-        end if
-
-        ! Open-uniform knots have p+1 repeated endpoints and nc-p-1 simple interiors.
-        knot1=[(0.0_rk,i=0,degree(1)), &
-            (real(i,rk)/real(nc(1)-degree(1),rk),i=1,nc(1)-degree(1)-1), &
-            (1.0_rk,i=0,degree(1))]
-        knot2=[(0.0_rk,i=0,degree(2)), &
-            (real(i,rk)/real(nc(2)-degree(2),rk),i=1,nc(2)-degree(2)-1), &
-            (1.0_rk,i=0,degree(2))]
-        knot3=[(0.0_rk,i=0,degree(3)), &
-            (real(i,rk)/real(nc(3)-degree(3),rk),i=1,nc(3)-degree(3)-1), &
-            (1.0_rk,i=0,degree(3))]
-        call this%set1(knot1,knot2,knot3,Xc,Wc,degree=degree(1:3))
     end subroutine
     !===============================================================================
 
@@ -949,9 +860,7 @@ contains
 
         if (.not. this%err%ok) return
         if (.not. this%is_valid()) then
-            call this%err%set(code=103,severity=1,category="forcad_nurbs_volume", &
-                message="Sampling requires valid knots, controls, and positive weights.", &
-                location="create",suggestion="Initialize valid volume geometry before sampling.")
+            call invalid_spline(this%err,"create")
             return
         end if
         paired=present(Xt)
@@ -967,9 +876,7 @@ contains
                 axis1,axis2,axis3)
         end if
         if (.not. valid) then
-            call this%err%set(code=107,severity=1,category="forcad_nurbs_volume", &
-                message="Sampling parameters must be nonempty and finite in all three directions.", &
-                location="create",suggestion="Pass paired Xt rows or valid directional parameters and positive counts.")
+            if (this%err%ok) call invalid_query_grid(this%err,"create")
             return
         end if
         if (allocated(axis1) .and. all(counts>1)) then
@@ -986,9 +893,7 @@ contains
                 this%Xc,this%wrap_parameters)
         end if
         if (.not. all(ieee_is_finite(points))) then
-            call this%err%set(code=108,severity=1,category="forcad_nurbs_volume", &
-                message="Geometry sampling produced a nonfinite point.",location="create", &
-                suggestion="Rescale the geometry or choose numerically representable parameters.")
+            call sample_overflow(this%err)
             return
         end if
         connectivity=elemConn_C0(counts(1),counts(2),counts(3),1,1,1)
@@ -1003,6 +908,7 @@ contains
         end if
         call move_alloc(parameters,this%Xt)
         call move_alloc(points,this%Xg)
+        this%sample_bound=-1.0_rk
         call move_alloc(connectivity,this%elemConn_Xg_vis)
         this%ng=counts
     end subroutine
@@ -1083,21 +989,26 @@ contains
     !! Homogeneous control contraction supports interior and unclamped boundary
     !! traces without sampling. Polynomial sources produce polynomial surfaces.
     !! The source is unchanged; failures belong to the returned surface diagnostic.
-    pure function slice(this, dir, Xt) result(surface)
+    pure function slice(this, dir, Xt, wrap) result(surface)
         class(nurbs_volume), intent(in) :: this
         integer, intent(in) :: dir
             !! Fixed parameter direction, from one through three.
         real(rk), intent(in) :: Xt
             !! Finite parameter; the source direction's wrapping policy applies.
+        logical, optional, intent(in) :: wrap
+            !! Override wrapping in the fixed direction, e.g. false for a literal upper trace.
+        logical :: apply_wrap
         type(nurbs_surface) :: surface
         real(rk), allocatable :: Xc(:,:), Wc(:), knot(:)
         integer :: retained(2)
 
         call check_extraction(this,dir,surface%err,"slice")
         if (.not.surface%err%ok) return
+        apply_wrap=this%wrap_parameters(dir)
+        if (present(wrap)) apply_wrap=wrap
         knot=this%get_knot(dir)
         call slice_control_net(this%Xc,this%Wc,this%nc,dir,knot,this%degree(dir),Xt, &
-            this%wrap_parameters(dir),Xc,Wc,surface%err)
+            apply_wrap,Xc,Wc,surface%err)
         if (.not.surface%err%ok) return
         retained=pack([1,2,3],[1,2,3]/=dir)
         call surface%set(knot1=this%get_knot(retained(1)),knot2=this%get_knot(retained(2)), &
@@ -1113,13 +1024,9 @@ contains
         err=this%err
         if (.not.err%ok) return
         if (dir<1 .or. dir>3) then
-            call err%set(code=100,severity=1,category="forcad_nurbs_volume", &
-                message="The extraction direction must be one, two or three.",location=location, &
-                suggestion="Choose dir=1, dir=2 or dir=3.")
+            call invalid_knot_direction(err,location)
         else if (.not.this%is_valid()) then
-            call err%set(code=102,severity=1,category="forcad_nurbs_volume", &
-                message="Extraction requires complete valid volume geometry.",location=location, &
-                suggestion="Initialize knots, controls and any rational weights before extraction.")
+            call invalid_spline(err,location)
         end if
     end subroutine check_extraction
 
@@ -1310,9 +1217,7 @@ contains
         if (.not.allocated(this%Xc) .or. &
             .not.allocated(this%knot1) .or. &
             .not.allocated(this%knot2) .or. &
-            .not.allocated(this%knot3)) call err%set( &
-            code=103,severity=1,category="forcad_nurbs_volume",location="bezier", &
-            message="Spline geometry is not initialized.",suggestion="Set knots and controls before Bezier extraction.")
+            .not.allocated(this%knot3)) call invalid_spline(err,"bezier")
     end subroutine bezier_check
 
 
@@ -1355,6 +1260,9 @@ contains
         call check_extraction(this,dir,err,"split")
         if (err%ok) then
             knot=this%get_knot(dir)
+            call check_interior_parameter(Xt,knot(this%degree(dir)+1),knot(this%nc(dir)+1),"split",err)
+        end if
+        if (err%ok) then
             left=this%restrict(dir,knot_start(knot,this%nc(dir),this%degree(dir)),Xt)
             right=this%restrict(dir,Xt,knot_end(knot,this%nc(dir),this%degree(dir)))
             if (.not.left%err%ok) err=left%err
@@ -1615,8 +1523,7 @@ contains
         last=3
         if (present(dir)) then
             if (dir<1 .or. dir>3) then
-                call this%err%set(code=100,severity=1,category="forcad_nurbs_volume",location="cmp_degree", &
-                    message="Invalid direction for computing degree.",suggestion="Choose dir=1, dir=2 or dir=3.")
+                call invalid_knot_direction(this%err,"cmp_degree")
                 return
             end if
             first=dir
@@ -1626,8 +1533,7 @@ contains
         inferred=this%degree
         do d=first,last
             if (lengths(d)==0) then
-                call this%err%set(code=103,severity=1,category="forcad_nurbs_volume",location="cmp_degree", &
-                    message="Knot vector is not set.",suggestion="Call set(...) before computing degree.")
+                call missing_knots(this%err,"cmp_degree")
                 return
             end if
             if (this%nc(d)>0) then
@@ -1870,13 +1776,7 @@ contains
 
         ! check
         if (.not.allocated(this%Xc)) then
-            call this%err%set(&
-                code       = 102,&
-                severity   = 1,&
-                category   = "forcad_nurbs_volume",&
-                message    = "Control points are not set.",&
-                location   = "export_Xc",&
-                suggestion = "Call set(...) first before exporting.")
+            call missing_controls(this%err,"export_xc")
             return
         end if
 
@@ -1887,7 +1787,7 @@ contains
         end if
 
         call export_vtk_legacy(filename=filename, points=this%Xc, elemConn=elemConn, vtkCellType=12, &
-                               point_data=point_data, field_names=field_names, encoding=encoding)
+                               point_data=point_data, field_names=field_names, encoding=encoding,err=this%err)
     end subroutine
     !===============================================================================
 
@@ -1912,13 +1812,7 @@ contains
 
         ! check
         if (.not.allocated(this%Xg)) then
-            call this%err%set(&
-                code       = 104,&
-                severity   = 1,&
-                category   = "forcad_nurbs_volume",&
-                message    = "Geometry points are not set.",&
-                location   = "export_Xg",&
-                suggestion = "Generate Xg by calling create(...) before exporting.")
+            call missing_samples(this%err)
             return
         end if
 
@@ -1929,7 +1823,7 @@ contains
         end if
 
         call export_vtk_legacy(filename=filename, points=this%Xg, elemConn=elemConn, vtkCellType=12, &
-                               point_data=point_data, field_names=field_names, encoding=encoding)
+                               point_data=point_data, field_names=field_names, encoding=encoding,err=this%err)
     end subroutine
     !===============================================================================
 
@@ -1941,7 +1835,8 @@ contains
     !!
     !! Vertices are triples of distinct active knots and cells span adjacent
     !! values. The written coordinates are \((u,v,w)\), not physical points.
-    impure subroutine export_Xth(this, filename, point_data, field_names, encoding)
+    impure subroutine export_Xth(this, filename, point_data, field_names, encoding,err)
+        type(debug), optional, intent(out) :: err
         class(nurbs_volume), intent(in) :: this
         character(len=*), intent(in) :: filename
         real(rk), intent(in), contiguous, optional :: point_data(:,:)
@@ -1950,7 +1845,15 @@ contains
         integer, allocatable :: elemConn(:,:)
         real(rk), allocatable :: Xth(:,:), Xth1(:), Xth2(:), Xth3(:)
 
-        if (.not. this%err%ok) return
+        if (.not.this%err%ok) then
+            if (present(err)) err=this%err
+            return
+        end if
+        ! A parameter grid is defined by the knots, even before controls are fitted.
+        if (.not.allocated(this%knot1) .or. .not.allocated(this%knot2) .or. .not.allocated(this%knot3)) then
+            if (present(err)) call missing_knots(err,"export_xth")
+            return
+        end if
 
         elemConn = this%cmp_elem_Xth()
         Xth1 = active_knots(this%knot1, this%nc(1), this%degree(1))
@@ -1959,7 +1862,7 @@ contains
         call ndgrid(Xth1, Xth2, Xth3, Xth)
 
         call export_vtk_legacy(filename=filename, points=Xth, elemConn=elemConn, vtkCellType=12, &
-                               point_data=point_data, field_names=field_names, encoding=encoding)
+                               point_data=point_data, field_names=field_names, encoding=encoding,err=err)
     end subroutine
     !===============================================================================
 
@@ -1992,7 +1895,7 @@ contains
             points      = Xg_all,&
             elemConn    = elemConn,&
             vtkCellType = 4,&
-            encoding    = encoding)
+            encoding    = encoding,err=this%err)
     end subroutine
     !===============================================================================
 
@@ -2013,24 +1916,21 @@ contains
 
         if (.not.this%err%ok) return
         if (.not.allocated(this%Xc)) then
-            call this%err%set(code=102,severity=1,category="forcad_nurbs_volume", &
-                message="Control points are not set.",location="export_Xth_in_Xg", &
-                suggestion="Call set(...) before exporting.")
+            call missing_controls(this%err,"cmp_xth_in_xg")
             return
         end if
         if (.not.allocated(this%knot1) .or. .not.allocated(this%knot2) .or. .not.allocated(this%knot3)) then
-            call this%err%set(code=103,severity=1,category="forcad_nurbs_volume", &
-                message="Knot vectors are not set.",location="export_Xth_in_Xg", &
-                suggestion="Call set(...) before exporting.")
+            call missing_knots(this%err,"cmp_xth_in_xg")
             return
         end if
-        if (size(this%Xc,2)<2 .or. size(this%Xc,2)>3 .or. &
-            .not.valid_knot_vector(this%knot1,this%nc(1),this%degree(1)) .or. &
+        if (size(this%Xc,2)<2.or.size(this%Xc,2)>3) then
+            call invalid_grid_embedding(this%err,"cmp_xth_in_xg")
+            return
+        end if
+        if (.not.valid_knot_vector(this%knot1,this%nc(1),this%degree(1)) .or. &
             .not.valid_knot_vector(this%knot2,this%nc(2),this%degree(2)) .or. &
             .not.valid_knot_vector(this%knot3,this%nc(3),this%degree(3))) then
-            call this%err%set(code=100,severity=1,category="forcad_nurbs_volume", &
-                message="The grid requires valid knots and two or three physical coordinates.", &
-                location="export_Xth_in_Xg",suggestion="Check knot vectors and geometry dimension before exporting.")
+            call invalid_spline(this%err,"cmp_xth_in_xg")
             return
         end if
         call isoparametric_grid(this%knot1,this%knot2,this%nc,this%degree,Xt_all,elemConn,res,knot3=this%knot3)
@@ -2063,34 +1963,22 @@ contains
         if (.not. this%err%ok) return
 
         if (.not. allocated(this%Xc)) then
-            call this%err%set(&
-                code       = 102,&
-                severity   = 1,&
-                category   = "forcad_nurbs_volume",&
-                message    = "Control points are not set.",&
-                location   = "export_iges",&
-                suggestion = "Call set(...) first before exporting.")
+            call missing_controls(this%err,"export_iges")
             return
         end if
 
         if (len_trim(filename) == 0) then
-            call this%err%set(&
-                code       = 100,&
-                severity   = 1,&
-                category   = "forcad_nurbs_volume",&
-                message    = "Output filename is empty.",&
-                location   = "export_iges",&
-                suggestion = "Pass a non-empty filename.")
+            call missing_filename(this%err,"export_iges")
             return
         end if
 
-        call this%err%set(&
-            code       = 110,&
-            severity   = 1,&
-            category   = "forcad_nurbs_volume",&
-            message    = "IGES export for trivariate NURBS volumes is not implemented.",&
-            location   = "export_iges",&
-            suggestion = "Use VTK export for volumes, or export a documented boundary-surface representation once implemented.")
+        call this%err%set( &
+            code=110, &
+            category="exchange", &
+            location="export_iges", &
+            message="IGES cannot represent a trivariate NURBS volume.", &
+            suggestion="Export the boundary surfaces to IGES or the sampled volume to VTK.", &
+            severity=debug_error)
     end subroutine
     !===============================================================================
 
@@ -2099,89 +1987,83 @@ contains
     !> author: Seyed Ali Ghasemi
     !> license: BSD 3-Clause
     !> Edit one finite coordinate without scanning or copying the control lattice.
-    !! Successful edits discard physical samples while retaining their parameters
+    !! A changed coordinate clears physical samples and retains their parameters
     !! for a subsequent `create()` call.
-    pure subroutine modify_Xc_scalar(this,X,num,dir)
+    pure subroutine modify_Xc_scalar(this, X, num, dir, changed)
         class(nurbs_volume), intent(inout) :: this
         real(rk), intent(in) :: X
         integer, intent(in) :: num,dir
-        if (.not. this%err%ok) return
-        if (.not. allocated(this%Xc)) then
-            call this%err%set(code=102,severity=1,category="forcad_nurbs_volume", &
-                message="Control points are not set.",location="modify_Xc",suggestion="Initialize the control lattice first.")
-            return
-        end if
-        if (num<1 .or. num>size(this%Xc,1) .or. dir<1 .or. dir>size(this%Xc,2) .or. .not. ieee_is_finite(X)) then
-            call this%err%set(code=100,severity=1,category="forcad_nurbs_volume", &
-                message="Control indices and the replacement coordinate must be valid.",location="modify_Xc", &
-                suggestion="Use an existing control and coordinate index with a finite value.")
-            return
-        end if
-        this%Xc(num,dir)=X
-        call invalidate_samples(this)
+        logical, optional, intent(out) :: changed !! True only if the stored values changed.
+        logical :: edited
+
+        call edit_coordinate(this%Xc,X,num,dir,edited,this%err)
+        if (edited) call invalidate_samples(this)
+        if (present(changed)) changed=edited
     end subroutine modify_Xc_scalar
 
     !> Replace all finite control coordinates atomically at the current shape.
     !! Set spatial=.true. to replace one- or two-coordinate controls with XYZ.
-    pure subroutine modify_Xc_all(this, Xc, spatial)
+    pure subroutine modify_Xc_all(this, Xc, spatial, changed)
         class(nurbs_volume), intent(inout) :: this
         real(rk), intent(in) :: Xc(:,:)
         logical, optional, intent(in) :: spatial
-        if (.not. this%err%ok) return
-        if (.not. allocated(this%Xc)) then
-            call this%err%set(code=102,severity=1,category="forcad_nurbs_volume", &
-                message="Control points are not set.",location="modify_Xc",suggestion="Initialize the control lattice first.")
-            return
-        end if
-        if (.not. valid_control_update(Xc,shape(this%Xc),spatial)) then
-            call this%err%set(code=101,severity=1,category="forcad_nurbs_volume", &
-                message="Invalid control dimensions or nonfinite replacement coordinates.",location="modify_Xc", &
-                suggestion="Keep the current shape, or use spatial=.true. to promote controls to XYZ.")
-            return
-        end if
-        this%Xc=Xc
-        call invalidate_samples(this)
+        logical, optional, intent(out) :: changed !! True only if the stored values changed.
+        logical :: edited
+
+        call edit_coordinates(this%Xc,Xc,spatial,edited,this%err)
+        if (edited) call invalidate_samples(this)
+        if (present(changed)) changed=edited
     end subroutine modify_Xc_all
 
     !> Replace one positive weight; polynomial volumes begin with implicit unit weights.
-    pure subroutine modify_Wc_scalar(this,W,num)
+    pure subroutine modify_Wc_scalar(this, W, num, changed)
         class(nurbs_volume), intent(inout) :: this
         real(rk), intent(in) :: W
         integer, intent(in) :: num
-        if (.not. this%err%ok) return
-        if (any(this%nc<1) .or. num<1 .or. num>product(this%nc)) then
-            call this%err%set(code=100,severity=1,category="forcad_nurbs_volume", &
-                message="The weight index must belong to an initialized spline space.",location="modify_Wc", &
-                suggestion="Initialize the volume and use 1 <= num <= product(nc).")
-            return
-        end if
-        if (.not. ieee_is_finite(W) .or. W<=0.0_rk) then
-            call this%err%set(code=105,severity=1,category="forcad_nurbs_volume", &
-                message="Replacement weights must be finite and strictly positive.",location="modify_Wc", &
-                suggestion="Use a positive finite weight.")
-            return
-        end if
-        if (.not. allocated(this%Wc)) allocate(this%Wc(product(this%nc)),source=1.0_rk)
-        this%Wc(num)=W
-        this%rational=nonuniform_weights(this%Wc)
-        call invalidate_samples(this)
+        logical, optional, intent(out) :: changed !! True only if the stored values changed.
+        logical :: edited
+
+        call edit_weight(this%Wc,product(this%nc),W,num,this%rational,edited,this%err)
+        if (edited) call invalidate_samples(this)
+        if (present(changed)) changed=edited
     end subroutine modify_Wc_scalar
 
     !> Replace all weights atomically without changing the control lattice or knots.
-    pure subroutine modify_Wc_all(this,Wc)
+    pure subroutine modify_Wc_all(this, Wc, changed)
         class(nurbs_volume), intent(inout) :: this
         real(rk), intent(in) :: Wc(:)
-        if (.not. this%err%ok) return
-        if (any(this%nc<1) .or. size(Wc)/=product(this%nc) .or. .not. valid_weights(Wc)) then
-            call this%err%set(code=105,severity=1,category="forcad_nurbs_volume", &
-                message="Replacement weights must match the control count and be finite and positive.",location="modify_Wc", &
-                suggestion="Provide one strictly positive weight for every stored control.")
-            return
-        end if
-        this%Wc=Wc
-        this%rational=nonuniform_weights(this%Wc)
-        call invalidate_samples(this)
+        logical, optional, intent(out) :: changed !! True only if the stored values changed.
+        logical :: edited
+
+        call edit_weights(this%Wc,product(this%nc),Wc,this%rational,edited,this%err)
+        if (edited) call invalidate_samples(this)
+        if (present(changed)) changed=edited
     end subroutine modify_Wc_all
+
+    !> Replace the interior knot values, keeping repeated groups and the active domain intact.
+    pure subroutine modify_knots(this,dir,knot,changed)
+        class(nurbs_volume), intent(inout) :: this
+        integer, intent(in) :: dir
+        real(rk), intent(in) :: knot(:)
+        logical, optional, intent(out) :: changed
+        logical :: edited
+
+        if (present(changed)) changed=.false.
+        if (.not.this%err%ok) return
+        select case(dir)
+        case(1)
+            call update_knot_values(this%knot1,this%nc(dir),this%degree(dir),knot,edited,this%err)
+        case(2)
+            call update_knot_values(this%knot2,this%nc(dir),this%degree(dir),knot,edited,this%err)
+        case(3)
+            call update_knot_values(this%knot3,this%nc(dir),this%degree(dir),knot,edited,this%err)
+        case default
+            call invalid_knot_direction(this%err)
+            return
+        end select
+        if (edited) call invalidate_samples(this,space_changed=.true.)
+        if (present(changed)) changed=edited
+    end subroutine modify_knots
 
     !> Drop derived geometry, optionally including topology, while keeping parameters.
     pure subroutine invalidate_samples(this,space_changed)
@@ -2258,8 +2140,7 @@ contains
         last=3
         if (present(dir)) then
             if (dir<1 .or. dir>3) then
-                call this%err%set(code=103,severity=1,category="forcad_nurbs_volume",location="cmp_nc", &
-                    message="Invalid direction for computing nc.",suggestion="Choose dir=1, dir=2 or dir=3.")
+                call invalid_knot_direction(this%err,"cmp_nc")
                 return
             end if
             first=dir
@@ -2269,8 +2150,7 @@ contains
         inferred=this%nc
         do d=first,last
             if (lengths(d)==0) then
-                call this%err%set(code=103,severity=1,category="forcad_nurbs_volume",location="cmp_nc", &
-                    message="Knot vector is not set.",suggestion="Call set(...) before computing nc.")
+                call missing_knots(this%err,"cmp_nc")
                 return
             end if
             inferred(d)=lengths(d)-this%degree(d)-1
@@ -2342,18 +2222,11 @@ contains
         valid = .false.
         if (.not. this%err%ok) return
         if (.not. valid_trace_side(side,3)) then
-            call this%err%set(code=100,severity=1,category="forcad_nurbs_volume",location=location, &
-                message="Invalid knot trace selector.",suggestion="Use -1, 0, or 1 for each parameter direction.")
+            call invalid_trace(this%err,location)
             return
         end if
         if (.not. allocated(this%knot1) .or. .not. allocated(this%knot2) .or. .not. allocated(this%knot3)) then
-            call this%err%set(&
-                code       = 103,&
-                severity   = 1,&
-                category   = "forcad_nurbs_volume",&
-                message    = "Volume derivatives require three valid knot vectors and control counts.",&
-                location   = location,&
-                suggestion = "Set the volume before evaluating basis derivatives.")
+            call missing_knots(this%err,location)
             return
         end if
         valid = all(this%degree >= 0) .and. all(this%nc > this%degree) .and. &
@@ -2364,13 +2237,7 @@ contains
             valid = size(this%Wc) == product(this%nc)
         end if
         if (.not. valid) then
-            call this%err%set(&
-                code       = 103,&
-                severity   = 1,&
-                category   = "forcad_nurbs_volume",&
-                message    = "Volume derivative state is inconsistent.",&
-                location   = location,&
-                suggestion = "Use matching finite knots, degrees, control counts, and positive weights.")
+            call invalid_spline(this%err,location)
         end if
     end subroutine
     !===============================================================================
@@ -2389,14 +2256,10 @@ contains
         if (.not. valid) return
         if (size(Xt) < 3) then
             valid = .false.
-            call this%err%set(code=100,severity=1,category="forcad_nurbs_volume", &
-                message="A volume query requires at least three parameters.",location=location, &
-                suggestion="Provide Xt=[u,v,w]; later entries are ignored.")
+            call query_dimension_error(this%err,location)
         else if (.not. all(ieee_is_finite(Xt(1:3)))) then
             valid = .false.
-            call this%err%set(code=107,severity=1,category="forcad_nurbs_volume", &
-                message="Volume query parameters must be finite.",location=location, &
-                suggestion="Provide finite values in Xt(1:3).")
+            call nonfinite_query(this%err,location)
         end if
     end subroutine check_query_point
 
@@ -2427,9 +2290,7 @@ contains
         if (valid) call query_parameter_axis(this%knot2,this%nc(2),this%degree(2),this%Xt2,params2,valid,res2,Xt2)
         if (valid) call query_parameter_axis(this%knot3,this%nc(3),this%degree(3),this%Xt3,params3,valid,res3,Xt3)
         if (.not. valid) then
-            call this%err%set(code=107,severity=1,category="forcad_nurbs_volume", &
-                message="Each query direction requires finite nonempty parameters or a positive resolution.", &
-                location=location,suggestion="Provide directional values/counts or create a parameter grid first.")
+            call invalid_query_grid(this%err,location)
             return
         end if
         ng=[size(params1),size(params2),size(params3)]
@@ -2499,15 +2360,13 @@ contains
             allocate(Dgc(0,0))
             return
         end if
-        if (any(order < 0) .or. .not. all(ieee_is_finite(Xt1)) .or. .not. all(ieee_is_finite(Xt2)) .or. &
+        if (any(order < 0)) then
+            call negative_order(this%err,"derivative_order_active_vector")
+        else if (.not. all(ieee_is_finite(Xt1)) .or. .not. all(ieee_is_finite(Xt2)) .or. &
             .not. all(ieee_is_finite(Xt3))) then
-            call this%err%set(&
-                code       = 107,&
-                severity   = 1,&
-                category   = "forcad_nurbs_volume",&
-                message    = "Active volume derivative inputs must be finite with nonnegative orders.",&
-                location   = "derivative_order_active_vector",&
-                suggestion = "Use finite parameter grids and order=[du,dv,dw] with nonnegative entries.")
+            call nonfinite_query(this%err,"derivative_order_active_vector")
+        end if
+        if (.not.this%err%ok) then
             allocate(first_active(0,0))
             allocate(Dgc(0,0))
             return
@@ -2561,25 +2420,17 @@ contains
             allocate(Dgc(0))
             return
         end if
-        if (size(Xt) /= 3 .or. any(order < 0)) then
-            call this%err%set(&
-                code       = 107,&
-                severity   = 1,&
-                category   = "forcad_nurbs_volume",&
-                message    = "Active volume derivative input requires three finite parameters and nonnegative orders.",&
-                location   = "derivative_order_active_scalar",&
-                suggestion = "Use Xt=[u,v,w] and order=[du,dv,dw] with nonnegative entries.")
+        if (any(order < 0)) then
+            call negative_order(this%err,"derivative_order_active_scalar")
+        else if (size(Xt)/=3) then
+            call query_dimension_error(this%err,"derivative_order_active_scalar")
+        end if
+        if (.not.this%err%ok) then
             allocate(Dgc(0))
             return
         end if
         if (.not. all(ieee_is_finite(Xt))) then
-            call this%err%set(&
-                code       = 107,&
-                severity   = 1,&
-                category   = "forcad_nurbs_volume",&
-                message    = "Active volume derivative parameters must be finite.",&
-                location   = "derivative_order_active_scalar",&
-                suggestion = "Use finite values for Xt=[u,v,w].")
+            call nonfinite_query(this%err,"derivative_order_active_scalar")
             allocate(Dgc(0))
             return
         end if
@@ -2629,25 +2480,18 @@ contains
         real(rk), allocatable :: Xt(:,:)
         logical :: valid
 
-        call check_derivative_state(this, "derivative_order_vector", valid, side)
-        if (.not. valid) then
+        if (.not.this%err%ok) then
             allocate(Dgc(0,0))
             return
         end if
         if (any(order < 0)) then
-            call this%err%set(&
-                code       = 100,&
-                severity   = 1,&
-                category   = "forcad_nurbs_volume",&
-                message    = "Volume derivative orders must be nonnegative.",&
-                location   = "derivative_order_vector",&
-                suggestion = "Use order=[du,dv,dw] with nonnegative derivative orders.")
+            call negative_order(this%err,"derivative_order_vector")
             allocate(Dgc(0,0))
             return
         end if
 
         call prepare_query_grid(this, "derivative_order_vector", Xt, ng, valid, &
-            res1, res2, res3, Xt1, Xt2, Xt3)
+            res1, res2, res3, Xt1, Xt2, Xt3,side=side)
         if (.not. valid) then
             allocate(Dgc(0,0))
             return
@@ -2673,8 +2517,7 @@ contains
     !! Without `elem`, the result follows direction-1-fastest global control
     !! order. With `elem`, entries follow the supplied one-based flattened
     !! indices and an out-of-range index returns zero. A finite three-entry `Xt`
-    !! is a caller precondition; this overload diagnoses its length and the
-    !! derivative orders, but not nonfinite parameter values.
+    !! and nonnegative derivative orders are required.
     pure subroutine derivative_order_scalar(this, Xt, order, Dgc, elem, side)
         class(nurbs_volume), intent(inout) :: this
         integer, intent(in), optional :: side(:) !! Trace per direction: -1 left, 0 default, +1 right.
@@ -2693,14 +2536,14 @@ contains
             allocate(Dgc(0))
             return
         end if
-        if (size(Xt) /= 3 .or. any(order < 0)) then
-            call this%err%set(&
-                code       = 100,&
-                severity   = 1,&
-                category   = "forcad_nurbs_volume",&
-                message    = "Volume derivative input must contain three parameters and nonnegative orders.",&
-                location   = "derivative_order_scalar",&
-                suggestion = "Use Xt=[u,v,w] and order=[du,dv,dw] with nonnegative derivative orders.")
+        if (any(order < 0)) then
+            call negative_order(this%err,"derivative_order_scalar")
+        else if (size(Xt)/=3) then
+            call query_dimension_error(this%err,"derivative_order_scalar")
+        else if (.not.all(ieee_is_finite(Xt))) then
+            call nonfinite_query(this%err,"derivative_order_scalar")
+        end if
+        if (.not.this%err%ok) then
             allocate(Dgc(0))
             return
         end if
@@ -2971,12 +2814,8 @@ contains
         integer :: retained(2)
 
         if (.not.this%err%ok) return
-        if (.not.this%is_valid()) then
-            call this%err%set(code=103,severity=1,category="forcad_nurbs_volume",location="insert_knots", &
-                message="Refinement requires valid geometry and nonnegative counts.", &
-                suggestion="Set complete spline geometry and check the refinement request.")
-            return
-        end if
+        call check_refinement_source(this%is_valid(),dir,3,"insert_knots",this%err)
+        if (.not.this%err%ok) return
         call refine_control_net(this%get_knot(dir),this%get_degree(dir),this%Xc,this%Wc,this%nc,dir, &
             knots,Xc,Wc,this%err,B,Bs,Xth=Xth,r=r)
         if (.not.this%err%ok .or. .not.allocated(Xc)) return
@@ -3015,19 +2854,40 @@ contains
             !! Optional coordinate-expanded elevation operator.
         real(rk), allocatable, optional, intent(out)   :: Bs(:,:)
             !! Optional scalar elevation operator.
+
+        call refine_direction(this, dir, t, B, Bs)
+    end subroutine
+
+    !> Elevate once, then divide each nonempty active span into equal parameter intervals.
+    !! Publish both changes together. An identity request leaves sampled data intact.
+    pure subroutine refine(this, dir, divisions, degree_steps, B, Bs)
+        class(nurbs_volume), intent(inout) :: this
+        integer, intent(in) :: dir
+        integer, intent(in) :: divisions
+        integer, optional, intent(in) :: degree_steps
+        real(rk), allocatable, optional, intent(out) :: B(:,:), Bs(:,:)
+        integer :: steps
+
+        steps=0
+        if (present(degree_steps)) steps=degree_steps
+        call refine_direction(this, dir, steps, B, Bs, divisions)
+    end subroutine
+
+    pure subroutine refine_direction(this, dir, t, B, Bs, divisions)
+        class(nurbs_volume), intent(inout) :: this
+        integer, intent(in) :: dir
+        integer, intent(in) :: t
+        real(rk), allocatable, optional, intent(out) :: B(:,:), Bs(:,:)
+        integer, optional, intent(in) :: divisions
         real(rk), allocatable :: knots(:), Xc(:,:), Wc(:)
         integer :: degree(3)
         integer :: retained(2)
 
         if (.not.this%err%ok) return
-        if (.not.this%is_valid()) then
-            call this%err%set(code=103,severity=1,category="forcad_nurbs_volume",location="elevate_degree", &
-                message="Refinement requires valid geometry and nonnegative counts.", &
-                suggestion="Set complete spline geometry and check the refinement request.")
-            return
-        end if
+        call check_refinement_source(this%is_valid(),dir,3,trim(merge("refine        ","elevate_degree",present(divisions))),this%err)
+        if (.not.this%err%ok) return
         call refine_control_net(this%get_knot(dir),this%get_degree(dir),this%Xc,this%Wc,this%nc,dir, &
-            knots,Xc,Wc,this%err,B,Bs,t=t)
+            knots,Xc,Wc,this%err,B,Bs,t=t,divisions=divisions)
         if (.not.this%err%ok .or. .not.allocated(Xc)) return
         degree=this%degree
         degree(dir)=degree(dir)+t
@@ -3042,7 +2902,7 @@ contains
     !! Each candidate is compared with the call-entry geometry. Return the longest
     !! accepted prefix in reduced; over-budget proposals are normal rejections.
     !! Commit once, clearing derived caches only when at least one step succeeds.
-    pure subroutine reduce_degree(this, dir, t, tol, reduced, error_bound)
+    pure subroutine reduce_degree(this, dir, t, tol, reduced, error_bound, diagnostic)
         class(nurbs_volume), intent(inout) :: this
         integer, intent(in) :: dir
         integer, intent(in) :: t
@@ -3053,6 +2913,23 @@ contains
             !! Number of committed decrements; zero on failure or complete rejection.
         real(rk), optional, intent(out) :: error_bound
             !! Conservative whole-call bound for the committed geometry.
+        type(debug), optional, intent(out) :: diagnostic
+            !! The original failure or a nonfatal explanation when fewer than t steps were accepted.
+
+        call try_reduction(this, dir, t, tol, reduced, error_bound, diagnostic)
+        if (present(diagnostic)) then
+            if (.not.this%err%ok) diagnostic=this%err
+        end if
+    end subroutine reduce_degree
+
+    pure subroutine try_reduction(this, dir, t, tol, reduced, error_bound, notice)
+        class(nurbs_volume), intent(inout) :: this
+        integer, intent(in) :: dir
+        integer, intent(in) :: t
+        real(rk), intent(in) :: tol
+        integer, optional, intent(out) :: reduced
+        real(rk), optional, intent(out) :: error_bound
+        type(debug), optional, intent(out) :: notice
         real(rk), allocatable :: knots(:),controls(:,:)
         real(rk) :: bound
         integer :: accepted,weight_exponent
@@ -3063,19 +2940,11 @@ contains
         if (present(reduced)) reduced=0
         if (present(error_bound)) error_bound=0.0_rk
         if (.not.this%err%ok) return
-        if (.not.this%is_valid()) then
-            call this%err%set(code=103,severity=1,category="forcad_nurbs_volume",location="reduce_degree", &
-                message="Degree reduction requires valid geometry.",suggestion="Initialize valid knots, controls and weights.")
-            return
-        end if
-        if (dir<1 .or. dir>3) then
-            call this%err%set(code=100,severity=1,category="forcad_nurbs_volume",location="reduce_degree", &
-                message="Invalid reduction direction.",suggestion="Use a parameter direction from 1 to 3.")
-            return
-        end if
+        call check_refinement_source(this%is_valid(),dir,3,"reduce_degree",this%err)
+        if (.not.this%err%ok) return
         knots=this%get_knot(dir)
         call reduce_control_lines(knots,this%degree(dir),this%Xc,this%Wc,this%nc,dir,t,tol, &
-            this%err,controls,weight_exponent,accepted,bound)
+            this%err,controls,weight_exponent,accepted,bound,notice)
         if (.not.this%err%ok .or. accepted==0) return
         nc=this%nc
         degree=this%degree
@@ -3088,7 +2957,7 @@ contains
         if (.not.this%err%ok) return
         if (present(reduced)) reduced=accepted
         if (present(error_bound)) error_bound=bound
-    end subroutine reduce_degree
+    end subroutine try_reduction
 
     !===============================================================================
     !> author: Seyed Ali Ghasemi
@@ -3145,41 +3014,24 @@ contains
         if (.not. this%is_valid() .or. dir < 1 .or. dir > 3) return
 
         topology = "bounded"
-        if (allocated(this%Wc)) then
-            select case (dir)
-            case (1)
-                if (periodic_topology(this%knot1, this%degree(1), this%Xc, this%Wc, this%nc, 1)) then
-                    topology = "periodic"
-                end if
-            case (2)
-                if (periodic_topology(this%knot2, this%degree(2), this%Xc, this%Wc, this%nc, 2)) then
-                    topology = "periodic"
-                end if
-            case (3)
-                if (periodic_topology(this%knot3, this%degree(3), this%Xc, this%Wc, this%nc, 3)) then
-                    topology = "periodic"
-                end if
-            case default
-                return
-            end select
-        else
-            select case (dir)
-            case (1)
-                if (periodic_topology(this%knot1, this%degree(1), this%Xc, nc=this%nc, dir=1)) then
-                    topology = "periodic"
-                end if
-            case (2)
-                if (periodic_topology(this%knot2, this%degree(2), this%Xc, nc=this%nc, dir=2)) then
-                    topology = "periodic"
-                end if
-            case (3)
-                if (periodic_topology(this%knot3, this%degree(3), this%Xc, nc=this%nc, dir=3)) then
-                    topology = "periodic"
-                end if
-            case default
-                return
-            end select
-        end if
+        if (periodic_axis(this, dir)) topology = "periodic"
+    end function
+
+    !> The caller has already checked the complete patch and direction.
+    pure logical function periodic_axis(this, dir) result(periodic)
+        class(nurbs_volume), intent(in) :: this
+        integer, intent(in) :: dir
+
+        select case (dir)
+        case (1)
+            periodic = periodic_topology(this%knot1, this%degree(dir), this%Xc, this%Wc, this%nc, dir)
+        case (2)
+            periodic = periodic_topology(this%knot2, this%degree(dir), this%Xc, this%Wc, this%nc, dir)
+        case (3)
+            periodic = periodic_topology(this%knot3, this%degree(dir), this%Xc, this%Wc, this%nc, dir)
+        case default
+            periodic = .false.
+        end select
     end function
     !===============================================================================
 
@@ -3341,19 +3193,15 @@ contains
         if (.not. this%err%ok) return
 
         if (.not.allocated(this%Xc)) then
-            call this%err%set(code=102,severity=1,category="forcad_nurbs_volume",location="put_to_nurbs", &
-                message="Control points are not set.",suggestion="Call set(...) before mapping points.")
+            call missing_controls(this%err,"put_to_nurbs")
             return
         end if
         if (.not.allocated(this%knot1) .or. .not.allocated(this%knot2) .or. .not.allocated(this%knot3)) then
-            call this%err%set(code=103,severity=1,category="forcad_nurbs_volume",location="put_to_nurbs", &
-                message="Knot vectors are not set.",suggestion="Call set(...) before mapping points.")
+            call missing_knots(this%err,"put_to_nurbs")
             return
         end if
         if (size(X,1)<1 .or. size(X,2)<3) then
-            call this%err%set(code=101,severity=1,category="forcad_nurbs_volume",location="put_to_nurbs", &
-                message="Input points need at least one row and three coordinates.", &
-                suggestion="Provide X with size(X,1)>=1 and size(X,2)>=3.")
+            call mapping_dimension_error(this%err)
             return
         end if
 
@@ -3362,9 +3210,7 @@ contains
             lo=minval(X(:,d))
             hi=maxval(X(:,d))
             if (hi<=lo) then
-                call this%err%set(code=100,severity=1,category="forcad_nurbs_volume",location="put_to_nurbs", &
-                    message="Input points have zero extent in a parameter direction.", &
-                    suggestion="Provide distinct coordinates in every parameter direction.")
+                call mapping_extent_error(this%err)
                 return
             end if
             knot=this%get_knot(d)
@@ -3375,13 +3221,12 @@ contains
         end do
         Xg_new=this%cmp_Xg(Xt)
         if (size(Xg_new,1)/=size(X,1) .or. .not.all(ieee_is_finite(Xg_new))) then
-            call this%err%set(code=108,severity=1,category="forcad_nurbs_volume",location="put_to_nurbs", &
-                message="Mapped geometry is outside the floating-point range.", &
-                suggestion="Rescale the control coordinates or input values.")
+            call mapping_range_error(this%err)
             return
         end if
         call move_alloc(Xt, this%Xt)
         call move_alloc(Xg_new, this%Xg)
+        this%sample_bound=-1.0_rk
         this%ng = [size(X,1),1,1]
         if (allocated(this%Xt1)) deallocate(this%Xt1)
         if (allocated(this%Xt2)) deallocate(this%Xt2)
@@ -3393,12 +3238,34 @@ contains
             this%elemConn_Xg_vis = this%cmp_elem_Xg_vis()
         end if
     end subroutine
+    pure subroutine forward_lattice_issue(issue,error,diagnostic)
+        type(debug),intent(in) :: issue
+        character(:),allocatable,intent(out) :: error
+        type(debug),optional,intent(out) :: diagnostic
+        error=trim(issue%get_message())
+        if(present(diagnostic))diagnostic=issue
+    end subroutine
+
+    pure subroutine lattice_error(location,code,message,suggestion,error,diagnostic)
+        character(*),intent(in) :: location,message,suggestion
+        integer,intent(in) :: code
+        character(:),allocatable,intent(out) :: error
+        type(debug),optional,intent(out) :: diagnostic
+        type(debug) :: issue
+
+        call issue%set(code=code,category='geometry',location=location,message=message,suggestion=suggestion,severity=debug_error)
+        call forward_lattice_issue(issue,error,diagnostic)
+    end subroutine
+
     !> Bind physical control coordinates to an initially affine box. Rows with
     !! movable=.false. retain their coordinates exactly. A flat axis binds at
     !! its midpoint. Set spatial=.true. to fill missing world coordinates with
     !! zeros and return XYZ. Otherwise retain the original coordinate dimension.
     !! An optional frame orients the box enclosing the world XYZ controls.
-    pure subroutine fit_lattice(this,points,error,nc,movable,frame,spatial)
+    pure subroutine fit_lattice(this,points,error,nc,movable,frame,spatial,diagnostic)
+        use forcad_utils, only: invalid_frame, invalid_embedding
+        type(debug),optional,intent(out) :: diagnostic
+        character(*),parameter :: op='fit_lattice'
         class(nurbs_control_lattice), intent(inout) :: this
         real(rk), intent(in) :: points(:,:)
         character(:), allocatable, intent(out) :: error
@@ -3408,35 +3275,67 @@ contains
         logical,optional,intent(in) :: spatial
         type(nurbs_volume) :: box
         type(coordinate_frame) :: placement
-        integer :: counts(3),degree(3),d,i,j,stride,n,dimension
+        integer :: counts(3),degree(3),d,i,j,stride,n,dimension,ncp
         integer, allocatable :: ids(:)
         real(rk) :: lo(3),hi(3),width(3),pad,roundoff(3),separation(3),span(3)
         real(rk), allocatable :: source(:,:),local(:,:),xyz(:,:),parameters(:,:),axis(:),knots(:),rest(:,:),coord(:)
 
-        error='Select at least one control with one, two or three finite coordinates.'
         n=size(points,1)
         dimension=size(points,2)
-        if(dimension<1.or.dimension>3.or.n==0.or..not.all(ieee_is_finite(points)))return
-        ids=[(i,i=1,n)]
+        if(dimension>3)then
+            call lattice_error(op,1040,'The lattice accepts at most three physical coordinates.', &
+                'Provide one, two or three columns of control coordinates.',error,diagnostic)
+            return
+        end if
         if(present(movable))then
-            if(size(movable)/=n.or..not.any(movable))return
-            ids=pack(ids,movable)
+            if(size(movable)/=n)then
+                call lattice_error(op,1041,'The movable mask does not match the source controls.', &
+                    'Supply one movable flag per source control.',error,diagnostic)
+                return
+            end if
+            if(.not.any(movable))then
+                call lattice_error(op,1042,'No controls are movable.', &
+                    'Select at least one source control to deform.',error,diagnostic)
+                return
+            end if
         end if
         counts=3
         if(present(nc))counts=nc
-        error='Each lattice direction needs at least two controls and a representable lattice size.'
-        if(any(counts<2))return
-        if(counts(1)>huge(n)/counts(2))return
-        if(counts(1)*counts(2)>huge(n)/counts(3))return
+        if(any(counts<2))then
+            call lattice_error(op,1043,'A lattice direction has fewer than two controls.', &
+                'Supply at least two controls along each of U, V and W.',error,diagnostic)
+            return
+        end if
+        call check_tensor_count(counts,ncp,box%err)
+        if(box%err%ok)call check_coordinates(points,op,box%err)
+        if(.not.box%err%ok)then
+            call forward_lattice_issue(box%err,error,diagnostic)
+            return
+        end if
         if(present(spatial))then
             if(spatial)dimension=3
+        end if
+        if(present(frame))then
+            if(dimension/=3)then
+                call invalid_embedding(box%err,op)
+                call forward_lattice_issue(box%err,error,diagnostic)
+                return
+            end if
+            if(.not.frame%valid())then
+                call invalid_frame(box%err,op)
+                call forward_lattice_issue(box%err,error,diagnostic)
+                return
+            end if
+        end if
+        if(present(movable))then
+            ids=pack([(i,i=1,n)],movable)
+        else
+            ids=[(i,i=1,n)]
         end if
         allocate(source(n,dimension),source=0.0_rk)
         source(:,:size(points,2))=points
         roundoff=0.0_rk
         if(present(frame))then
-            error='An oriented lattice requires three-dimensional controls and a valid frame.'
-            if(dimension/=3.or..not.frame%valid())return
             placement=frame
             ! Use a nearby origin for bounds and binding, even when the working frame is remote.
             placement%origin=source(ids(1),:)
@@ -3458,8 +3357,10 @@ contains
             hi(d)=maxval(local(:,d))
         end do
         width=hi-lo
-        error='The lattice bounds exceed the representable coordinate range.'
-        if(.not.all(ieee_is_finite(width)))return
+        if(.not.all(ieee_is_finite(width)))then
+            call bounds_error(error,diagnostic)
+            return
+        end if
         pad=maxval(width)*0.125_rk
         if(pad==0.0_rk)pad=1.0_rk
         allocate(parameters(size(ids),3))
@@ -3472,15 +3373,25 @@ contains
                 parameters(:,d)=0.5_rk
             else
                 call map_parameter_values(local(:,d),lo(d),hi(d),0.0_rk,1.0_rk,axis,box%err)
-                if(.not.box%err%ok)return
+                if(.not.box%err%ok)then
+                    call forward_lattice_issue(box%err,error,diagnostic)
+                    return
+                end if
                 parameters(:,d)=axis
             end if
         end do
-        if(.not.all(ieee_is_finite(width)).or.any(width<=0.0_rk))return
+        if(.not.all(ieee_is_finite(width)).or.any(width<=0.0_rk))then
+            call bounds_error(error,diagnostic)
+            return
+        end if
         degree=min(2,counts-1)
-        xyz=hexahedron_Xc(width,counts)
+        ! The Greville coordinates below replace every element of this temporary net.
+        allocate(xyz(ncp,3),source=0.0_rk)
         call box%set(degree=degree,nc=counts,Xc=xyz)
-        if(.not.box%err%ok)return
+        if(.not.box%err%ok)then
+            call forward_lattice_issue(box%err,error,diagnostic)
+            return
+        end if
         stride=1
         do d=1,3
             knots=box%get_knot(d)
@@ -3493,9 +3404,15 @@ contains
         end do
         if(present(frame))call place_frame_controls(xyz,placement,box%err)
         call box%modify_Xc(xyz)
-        if(.not.box%err%ok)return
+        if(.not.box%err%ok)then
+            call forward_lattice_issue(box%err,error,diagnostic)
+            return
+        end if
         rest=box%cmp_Xg(parameters)
-        if(any(shape(rest)/=[size(ids),3]).or..not.all(ieee_is_finite(rest)))return
+        if(any(shape(rest)/=[size(ids),3]).or..not.all(ieee_is_finite(rest)))then
+            call bounds_error(error,diagnostic)
+            return
+        end if
         this%volume=box
         if(present(frame))placement%origin=frame%origin
         this%fit_frame=placement
@@ -3504,6 +3421,13 @@ contains
         call move_alloc(rest,this%rest)
         call move_alloc(ids,this%indices)
         error=''
+    contains
+        pure subroutine bounds_error(error,diagnostic)
+            character(:),allocatable,intent(out) :: error
+            type(debug),optional,intent(out) :: diagnostic
+            call lattice_error(op,1045,'The lattice bounds exceed the coordinate range.', &
+                'Reduce the coordinate span or move the source closer to the origin.',error,diagnostic)
+        end subroutine
     end subroutine
 
     !> Return the working frame captured at the last successful fit, or World.
@@ -3536,7 +3460,11 @@ contains
     !! is supplied. For a row, position targets the selected handle and the
     !! other row members receive the same displacement. Validate the entire
     !! edit before writing any coordinates or weights.
-    pure subroutine edit_handle(this,id,error,row,position,offset,weight,frame)
+    pure subroutine edit_handle(this,id,error,row,position,offset,weight,frame,diagnostic)
+        use forcad_utils, only: valid_weight,invalid_weight,invalid_frame
+        type(debug),optional,intent(out) :: diagnostic
+        type(debug) :: issue
+        character(*),parameter :: op='edit_handle'
         class(nurbs_control_lattice),intent(inout) :: this
         integer,intent(in) :: id
         character(:),allocatable,intent(out) :: error
@@ -3544,18 +3472,33 @@ contains
         real(rk),optional,intent(in) :: position(:),offset(:),weight
         type(coordinate_frame),optional,intent(in) :: frame
         type(coordinate_frame) :: coordinates
-        logical :: ok
+        logical :: ok,changed,weight_changed
         real(rk),parameter :: zero(3)=0.0_rk
-        real(rk),allocatable :: trial(:,:),current(:)
-        real(rk) :: delta(3),target(3)
+        real(rk),allocatable :: trial(:,:)
+        real(rk) :: delta(3),target(3),current(3)
         integer :: axis,first,last,stride,i,selected
 
-        error='Choose a current XYZ lattice handle and a U, V or W row, or a single handle.'
-        current=this%handle_position(id)
-        if(size(current)/=3)return
+        if(.not.this%volume%err%ok)then
+            call forward_lattice_issue(this%volume%err,error,diagnostic)
+            return
+        end if
+        if(.not.allocated(this%volume%Xc))then
+            call unbound_lattice(op,error,diagnostic)
+            return
+        end if
+        if(id<1.or.id>size(this%volume%Xc,1).or.size(this%volume%Xc,2)/=3)then
+            call lattice_error(op,1046,'The selected XYZ lattice handle is unavailable.', &
+                'Select a handle in the current XYZ lattice, starting at index 1.',error,diagnostic)
+            return
+        end if
+        current=this%volume%Xc(id,:)
         axis=0
         if(present(row))axis=row
-        if(axis<0.or.axis>3)return
+        if(axis<0.or.axis>3)then
+            call invalid_knot_direction(issue,op)
+            call forward_lattice_issue(issue,error,diagnostic)
+            return
+        end if
         first=id
         last=id
         stride=1
@@ -3564,30 +3507,40 @@ contains
             first=id-mod((id-1)/stride,this%volume%nc(axis))*stride
             last=first+(this%volume%nc(axis)-1)*stride
         end if
-        error='Supply a position, an offset, or a weight. Position and offset cannot be combined.'
-        if(present(position).and.present(offset))return
-        if(.not.(present(position).or.present(offset).or.present(weight)))return
+        if((present(position).and.present(offset)).or..not.(present(position).or.present(offset).or.present(weight)))then
+            call lattice_error(op,1047,'The handle edit is missing a value or combines a position and offset.', &
+                'Provide a position or an offset, a weight, or a weight with one coordinate edit.',error,diagnostic)
+            return
+        end if
         if(present(frame))then
-            error='Use a valid coordinate frame.'
-            if(.not.frame%valid())return
+            if(.not.frame%valid())then
+                call invalid_frame(issue,op)
+                call forward_lattice_issue(issue,error,diagnostic)
+                return
+            end if
             coordinates=frame
         end if
+        changed=.false.
         if(present(weight))then
-            error='Use a positive finite handle weight.'
-            if(.not.ieee_is_finite(weight))return
-            if(weight<=0.0_rk)return
+            if(.not.valid_weight(weight))then
+                call invalid_weight(issue,op)
+                call forward_lattice_issue(issue,error,diagnostic)
+                return
+            end if
         end if
         if(present(position).or.present(offset))then
-            error='Use three finite handle coordinates within the representable range.'
             selected=1+(id-first)/stride
             if(present(position))then
                 call coordinates%resolve_edit(current,target,ok,position=position)
-                if(.not.ok)return
                 delta=0.0_rk
                 if(first/=last)delta=target-current
             else
                 call coordinates%resolve_edit(zero,delta,ok,offset=offset)
-                if(.not.ok)return
+            end if
+            if(.not.ok)then
+                call lattice_error(op,1048,'The handle coordinates cannot be resolved in this frame.', &
+                    'Provide three finite coordinates within the representable range.',error,diagnostic)
+                return
             end if
             trial=this%volume%Xc(first:last:stride,:)
             do i=1,size(trial,1)
@@ -3597,59 +3550,111 @@ contains
                     trial(i,:)=trial(i,:)+delta
                 end if
             end do
-            if(.not.all(ieee_is_finite(trial)))return
-            this%volume%Xc(first:last:stride,:)=trial
+            call check_coordinates(trial,op,issue)
+            if(.not.issue%ok)then
+                call forward_lattice_issue(issue,error,diagnostic)
+                return
+            end if
+            changed=any(this%volume%Xc(first:last:stride,:)/=trial)
+            if(changed)this%volume%Xc(first:last:stride,:)=trial
         end if
         if(present(weight))then
-            if(.not.allocated(this%volume%Wc))allocate(this%volume%Wc(size(this%volume%Xc,1)),source=1.0_rk)
-            this%volume%Wc(first:last:stride)=weight
-            this%volume%rational=nonuniform_weights(this%volume%Wc)
+            weight_changed=weight/=1.0_rk
+            if(allocated(this%volume%Wc))weight_changed=any(this%volume%Wc(first:last:stride)/=weight)
+            if(weight_changed)then
+                if(.not.allocated(this%volume%Wc))allocate(this%volume%Wc(size(this%volume%Xc,1)),source=1.0_rk)
+                this%volume%Wc(first:last:stride)=weight
+                this%volume%rational=nonuniform_weights(this%volume%Wc,first)
+                changed=.true.
+            end if
         end if
-        call invalidate_samples(this%volume)
+        if(changed)call invalidate_samples(this%volume)
         error=''
     end subroutine
 
-    pure subroutine sample_lattice_positions(this,moved,error)
+    pure subroutine unbound_lattice(location,error,diagnostic)
+        character(*),intent(in) :: location
+        character(:),allocatable,intent(out) :: error
+        type(debug),optional,intent(out) :: diagnostic
+        call lattice_error(location,1049,'The control lattice has no source binding.', &
+            'Fit the lattice to the source controls first.',error,diagnostic)
+    end subroutine
+
+    ! Sample just the requested binding rows. The private binding is already finite.
+    pure subroutine sample_lattice_positions(this,moved,error,diagnostic,rows)
         class(nurbs_control_lattice),intent(in) :: this
         real(rk),allocatable,intent(out) :: moved(:,:)
         character(:),allocatable,intent(out) :: error
-        real(rk), allocatable :: parameters(:,:), axis(:)
+        type(debug),optional,intent(out) :: diagnostic
+        integer,optional,intent(in) :: rows(:)
+        real(rk),allocatable :: parameters(:,:),axis(:)
         real(rk) :: a,b
-        integer :: d
+        integer :: d,n
         type(debug) :: status
+        character(*),parameter :: op='evaluate_lattice'
 
-        error='Fit a control lattice and provide valid control points and positive weights.'
-        if(.not.allocated(this%source).or..not.this%volume%err%ok)return
-        if(.not.this%volume%is_valid())return
+        if(.not.this%volume%err%ok)then
+            call forward_lattice_issue(this%volume%err,error,diagnostic)
+            return
+        end if
+        if(.not.this%volume%is_valid())then
+            call lattice_error(op,1050,'The lattice volume is invalid.', &
+                'Fit a new lattice or restore the last valid volume.',error,diagnostic)
+            return
+        end if
+        n=size(this%indices)
+        if(present(rows))then
+            n=size(rows)
+            parameters=this%parameters(rows,:)
+        end if
         do d=1,3
             a=this%volume%get_knot(d,this%volume%get_degree(d)+1)
             b=this%volume%get_knot(d,this%volume%get_nc(d)+1)
             if(a==0.0_rk.and.b==1.0_rk)cycle
             if(.not.allocated(parameters))parameters=this%parameters
-            call map_parameter_values(this%parameters(:,d),0.0_rk,1.0_rk,a,b,axis,status)
-            if(.not.status%ok)return
+            call map_parameter_values(parameters(:,d),0.0_rk,1.0_rk,a,b,axis,status)
+            if(.not.status%ok)then
+                call forward_lattice_issue(status,error,diagnostic)
+                return
+            end if
             parameters(:,d)=axis
         end do
         if(allocated(parameters))then
-            moved=this%volume%cmp_Xg(parameters)
+            call volume_geometry_derivative(this%volume,parameters,Xg=moved)
         else
-            moved=this%volume%cmp_Xg(this%parameters)
+            call volume_geometry_derivative(this%volume,this%parameters,Xg=moved)
         end if
-        if(any(shape(moved)/=shape(this%rest)))return
-        if(.not.all(ieee_is_finite(moved)))return
+        if(any(shape(moved)/=[n,3]).or..not.all(ieee_is_finite(moved)))then
+            call lattice_error(op,1051,'The lattice did not return finite XYZ positions.', &
+                'Check the volume dimension and reduce the handle displacement or weight range.',error,diagnostic)
+            return
+        end if
         error=''
     end subroutine
 
     !> Keep the fitted lattice and start the next deformation at the accepted positions.
-    pure subroutine rebase_lattice(this,points,error)
+    pure subroutine rebase_lattice(this,points,error,diagnostic)
         class(nurbs_control_lattice),intent(inout) :: this
         real(rk),intent(in) :: points(:,:)
         character(:),allocatable,intent(out) :: error
+        type(debug),optional,intent(out) :: diagnostic
+        type(debug) :: issue
         real(rk),allocatable :: rest(:,:)
-        error='The accepted controls must match the fitted lattice.'
-        if(.not.allocated(this%source))return
-        if(any(shape(points)/=shape(this%source)).or..not.all(ieee_is_finite(points)))return
-        call sample_lattice_positions(this,rest,error)
+        if(.not.allocated(this%source))then
+            call unbound_lattice('rebase_lattice',error,diagnostic)
+            return
+        end if
+        if(any(shape(points)/=shape(this%source)))then
+            call lattice_error('rebase_lattice',1052,'The accepted controls do not match the fitted lattice.', &
+                'Provide the original control count and coordinate dimension, or fit again.',error,diagnostic)
+            return
+        end if
+        call check_coordinates(points,'rebase_lattice',issue)
+        if(.not.issue%ok)then
+            call forward_lattice_issue(issue,error,diagnostic)
+            return
+        end if
+        call sample_lattice_positions(this,rest,error,diagnostic)
         if(len(error)>0)return
         this%source=points
         call move_alloc(rest,this%rest)
@@ -3657,31 +3662,47 @@ contains
 
     !> Evaluate the edited lattice at the original binding. Repeated previews
     !! always use the source geometry and never accumulate displacements.
-    pure subroutine evaluate_lattice(this,points,error,pinned)
-        class(nurbs_control_lattice), intent(in) :: this
-        real(rk), allocatable, intent(out) :: points(:,:)
-        character(:), allocatable, intent(out) :: error
-        logical, optional, intent(in) :: pinned(:)
+    pure subroutine evaluate_lattice(this,points,error,pinned,diagnostic)
+        class(nurbs_control_lattice),intent(in) :: this
+        real(rk),allocatable,intent(out) :: points(:,:)
+        character(:),allocatable,intent(out) :: error
+        logical,optional,intent(in) :: pinned(:)
+        type(debug),optional,intent(out) :: diagnostic
         real(rk),allocatable :: moved(:,:)
-        if(present(pinned))then
-            error='The pin mask must match the fitted controls.'
-            if(.not.allocated(this%source))return
-            if(size(pinned)/=size(this%source,1))return
-        end if
-        call sample_lattice_positions(this,moved,error)
-        if(len(error)>0)return
-        moved=moved-this%rest
-        points=this%source
-        points(this%indices,:)=this%source(this%indices,:)+moved(:,:size(points,2))
-        if(.not.all(ieee_is_finite(points)))then
-            error='The deformed coordinates must be finite.'
-            deallocate(points)
+        integer,allocatable :: rows(:)
+        integer :: i,j,k,d,n
+        character(*),parameter :: op='evaluate_lattice'
+
+        if(.not.allocated(this%source))then
+            call unbound_lattice(op,error,diagnostic)
             return
         end if
+        n=size(this%indices)
         if(present(pinned))then
-            where(spread(pinned,2,size(points,2)))points=this%source
+            if(size(pinned)/=size(this%source,1))then
+                call lattice_error(op,1053,'The pin mask does not match the fitted controls.', &
+                    'Supply one pin flag per original control point.',error,diagnostic)
+                return
+            end if
+            if(any(pinned))rows=pack([(i,i=1,n)],.not.pinned(this%indices))
         end if
-        error=''
+        call sample_lattice_positions(this,moved,error,diagnostic,rows)
+        if(len(error)>0)return
+        points=this%source
+        do d=1,size(points,2)
+            do i=1,size(moved,1)
+                j=i
+                if(allocated(rows))j=rows(i)
+                k=this%indices(j)
+                points(k,d)=points(k,d)+(moved(i,d)-this%rest(j,d))
+                if(.not.ieee_is_finite(points(k,d)))then
+                    call lattice_error(op,1054,'A deformed control exceeds the coordinate range.', &
+                        'Reduce the lattice displacement or move the source closer to the origin.',error,diagnostic)
+                    deallocate(points)
+                    return
+                end if
+            end do
+        end do
     end subroutine
 
     !===============================================================================
@@ -3728,13 +3749,11 @@ contains
         if (present(error_bound)) error_bound=0.0_rk
         if (.not.this%err%ok) return
         if (.not.this%is_valid()) then
-            call this%err%set(code=103,severity=1,category="forcad_nurbs_volume",location="remove_knots", &
-                message="Knot removal requires valid geometry.",suggestion="Initialize valid controls, knots and weights.")
+            call invalid_spline(this%err,"remove_knots")
             return
         end if
         if (dir<1 .or. dir>3) then
-            call this%err%set(code=100,severity=1,category="forcad_nurbs_volume",location="remove_knots", &
-                message="Invalid knot removal direction.",suggestion="Use dir from 1 through 3.")
+            call invalid_knot_direction(this%err,"remove_knots")
             return
         end if
         nc=this%nc
@@ -3783,6 +3802,20 @@ contains
 
 
     !===============================================================================
+    !> Number of independent controls per axis, or zero for an invalid patch.
+    pure function get_dof_shape(this) result(counts)
+        class(nurbs_volume), intent(in) :: this
+        integer :: counts(3)
+        integer :: dir
+
+        counts = 0
+        if (.not. this%is_valid()) return
+        counts = this%nc
+        do dir = 1, 3
+            if (periodic_axis(this, dir)) counts(dir) = this%nc(dir) - this%degree(dir)
+        end do
+    end function get_dof_shape
+
     !> author: Seyed Ali Ghasemi
     !> license: BSD 3-Clause
     !> Map stored controls to independent cyclic IGA degrees of freedom.
@@ -3796,20 +3829,15 @@ contains
         integer, allocatable :: map(:)
         integer :: independent_count(3)
 
-        if (.not. this%is_valid()) return
-
-        independent_count = this%nc
-        if (this%get_parameter_topology(1) == "periodic") then
-            independent_count(1) = this%nc(1) - this%degree(1)
-        end if
-        if (this%get_parameter_topology(2) == "periodic") then
-            independent_count(2) = this%nc(2) - this%degree(2)
-        end if
-        if (this%get_parameter_topology(3) == "periodic") then
-            independent_count(3) = this%nc(3) - this%degree(3)
-        end if
-
+        independent_count = this%get_dof_shape()
+        if (any(independent_count == 0)) return
         allocate(map(product(this%nc)))
+        if (all(independent_count == this%nc)) then
+            do concurrent (integer :: i = 1:product(this%nc))
+                map(i) = i
+            end do
+            return
+        end if
         do concurrent (integer :: i = 0:product(this%nc)-1)
             map(i+1) = modulo(modulo(i,this%nc(1)),independent_count(1)) + 1 + &
                 modulo(modulo(i/this%nc(1),this%nc(2)),independent_count(2))*independent_count(1) + &
@@ -3833,10 +3861,8 @@ contains
         class(nurbs_volume), intent(inout) :: this
         real(rk), intent(in) :: alpha, beta, theta
 
-        if (.not. this%err%ok) return
-        if (.not. allocated(this%Xc)) return
-
-        call rotate_points(this%Xc, this%nc(1)*this%nc(2)*this%nc(3), alpha, beta, theta)
+        if (.not.allocated(this%Xc)) return
+        call transform_geometry(this%Xc,this%Xg,this%sample_bound,this%err,angles=[alpha,beta,theta],samples=.false.)
     end subroutine
     !===============================================================================
 
@@ -3852,10 +3878,8 @@ contains
         class(nurbs_volume), intent(inout) :: this
         real(rk), intent(in) :: alpha, beta, theta
 
-        if (.not. this%err%ok) return
-        if (.not. allocated(this%Xg)) return
-
-        call rotate_points(this%Xg, this%ng(1)*this%ng(2)*this%ng(3), alpha, beta, theta)
+        if (.not.allocated(this%Xg)) return
+        call transform_geometry(this%Xc,this%Xg,this%sample_bound,this%err,angles=[alpha,beta,theta],samples=.true.)
     end subroutine
     !===============================================================================
 
@@ -3871,12 +3895,8 @@ contains
         class(nurbs_volume), intent(inout) :: this
         real(rk), intent(in), contiguous :: vec(:)
 
-        if (.not. this%err%ok) return
-        if (.not. allocated(this%Xc)) return
-
-        do concurrent (integer :: i = 1:this%nc(1)*this%nc(2)*this%nc(3), d = 1:size(this%Xc,2))
-            this%Xc(i,d) = this%Xc(i,d) + vec(d)
-        end do
+        if (.not.allocated(this%Xc)) return
+        call transform_geometry(this%Xc,this%Xg,this%sample_bound,this%err,translation=vec,samples=.false.)
     end subroutine
     !===============================================================================
 
@@ -3892,12 +3912,8 @@ contains
         class(nurbs_volume), intent(inout) :: this
         real(rk), intent(in), contiguous :: vec(:)
 
-        if (.not. this%err%ok) return
-        if (.not. allocated(this%Xg)) return
-
-        do concurrent (integer :: i = 1:this%ng(1)*this%ng(2)*this%ng(3), d = 1:size(this%Xg,2))
-            this%Xg(i,d) = this%Xg(i,d) + vec(d)
-        end do
+        if (.not.allocated(this%Xg)) return
+        call transform_geometry(this%Xc,this%Xg,this%sample_bound,this%err,translation=vec,samples=.true.)
     end subroutine
     !===============================================================================
 
@@ -4219,7 +4235,7 @@ contains
     !! the knot so nearest_Xg agrees with cmp_Xg(nearest_Xt).
     !! Invalid inputs return zero outputs; numerical or convergence failures
     !! retain a valid candidate when available. maxit=0 retains the seed and
-    !! reports code109. Caller-owned err bypasses and preserves this%err.
+    !! reports code 1316. Caller-owned err bypasses and preserves this%err.
     pure subroutine nearest_point2(this, point_Xg, tol, maxit, nearest_Xt, nearest_Xg, initial_Xt, err)
         class(nurbs_volume), intent(inout) :: this
         real(rk), intent(in), contiguous :: point_Xg(:)
@@ -4246,9 +4262,7 @@ contains
         call status%reset()
         if (.not.allocated(this%Xc) .or. .not.allocated(this%knot1) .or. &
             .not.allocated(this%knot2) .or. .not.allocated(this%knot3)) then
-            call status%set(code=103,severity=1,category="forcad_nurbs_volume",location="nearest_point2", &
-                message="Nearest-point search requires initialized knots and control points.", &
-                suggestion="Set complete volume geometry before searching.")
+            call invalid_spline(status,"nearest_point2")
         else
             call nearest_spline_point(this%Xc,this%Wc,this%nc,this%degree,this%knot1,point_Xg,tol,maxit, &
                 nearest_Xt,nearest_Xg,status,knot2=this%knot2,knot3=this%knot3,initial_Xt=initial_Xt, &
@@ -4530,7 +4544,7 @@ contains
     !! positively unless `strict` is true. This does not certify injectivity.
     !! Caller-owned `err` is reset and leaves the object diagnostic untouched;
     !! without it an active object diagnostic returns zero. Caches are unchanged.
-    pure subroutine cmp_volume(this, volume, ngauss, strict, err)
+    pure subroutine cmp_volume(this, volume, ngauss, strict, err, warn_reversed)
         class(nurbs_volume), intent(inout) :: this
         real(rk), intent(out) :: volume
             !! Accumulated nonnegative physical volume; partial on quadrature failure.
@@ -4540,8 +4554,19 @@ contains
             !! Omit and diagnose orientation-reversed quadrature points.
         type(debug), intent(out), optional :: err
             !! Caller-owned diagnostic for shared-geometry integration.
+        logical, optional, intent(in) :: warn_reversed
+            !! Report reversed quadrature points as a warning (1301) in caller-owned `err`.
+            !! The unsigned result remains usable. Strict errors always take precedence.
+        logical :: reversed
+
         call tensor_measure(this%Xc,this%degree,this%nc,this%knot1,this%knot2,this%Wc,this%rational, &
-            volume,this%err,err,ngauss,strict,this%knot3)
+            volume,this%err,err,ngauss,strict,this%knot3,reversed)
+        if (.not.reversed.or..not.present(err).or..not.present(warn_reversed)) return
+        if (warn_reversed.and.err%ok) then
+            call err%set(code=1301,category="analysis",location="cmp_volume", &
+                message="Reversed orientation at volume quadrature points. The volume is unsigned.", &
+                suggestion="Check the volume orientation and control points.",severity=debug_warning)
+        end if
     end subroutine cmp_volume
     !===============================================================================
 
@@ -4697,15 +4722,20 @@ contains
         real(rk), intent(in) :: u(:),v(:),w(:)
         real(rk), allocatable, intent(out) :: points(:,:)
         real(rk), contiguous, optional, intent(in) :: weights(:)
-        real(rk), allocatable :: basis_u(:,:,:)
-        integer, allocatable :: first_u(:)
-        real(rk) :: basis_v(1,this%degree(2)+1), basis_w(1,this%degree(3)+1), basis(product(this%degree+1))
-        integer :: i,j,k,first_v,first_w,row
+        real(rk), allocatable :: basis_u(:,:,:), basis_v(:,:,:)
+        integer, allocatable :: first_u(:), first_v(:)
+        real(rk) :: basis_w(1,this%degree(3)+1), basis(product(this%degree+1))
+        integer :: i,j,k,first_w,row
 
         allocate(first_u(size(u)),basis_u(1,this%degree(1)+1,size(u)))
         do i=1,size(u)
             call basis_bspline_der_all_active(u(i),this%knot1,this%nc(1),this%degree(1),0,first_u(i), &
                 basis_u(:,:,i),0,this%wrap_parameters(1))
+        end do
+        allocate(first_v(size(v)),basis_v(1,this%degree(2)+1,size(v)))
+        do j=1,size(v)
+            call basis_bspline_der_all_active(v(j),this%knot2,this%nc(2),this%degree(2),0,first_v(j), &
+                basis_v(:,:,j),0,this%wrap_parameters(2))
         end do
         allocate(points(size(u)*size(v)*size(w),size(this%Xc,2)))
         row=0
@@ -4713,13 +4743,11 @@ contains
             call basis_bspline_der_all_active(w(k),this%knot3,this%nc(3),this%degree(3),0,first_w, &
                 basis_w,0,this%wrap_parameters(3))
             do j=1,size(v)
-                call basis_bspline_der_all_active(v(j),this%knot2,this%nc(2),this%degree(2),0,first_v, &
-                    basis_v,0,this%wrap_parameters(2))
                 do i=1,size(u)
-                    call tensor_basis_derivative_local(first_u(i),this%nc(1),basis_u(:,:,i),first_v,this%nc(2), &
-                        basis_v,first_w,this%nc(3),basis_w,basis,weights)
+                    call tensor_basis_derivative_local(first_u(i),this%nc(1),basis_u(:,:,i),first_v(j),this%nc(2), &
+                        basis_v(:,:,j),first_w,this%nc(3),basis_w,basis,weights)
                     row=row+1
-                    points(row,:)=point_from_basis([first_u(i),first_v,first_w],this%degree,this%nc,basis,this%Xc)
+                    points(row,:)=point_from_basis([first_u(i),first_v(j),first_w],this%degree,this%nc,basis,this%Xc)
                 end do
             end do
         end do
@@ -4742,7 +4770,7 @@ contains
 
         npoint=size(Xt,1)
         if (present(ng)) npoint=product(ng)
-        allocate(Xg(npoint,size(Xc,2)),source=0.0_rk)
+        allocate(Xg(npoint,size(Xc,2)))
 #if defined(__NVCOMPILER_STDPAR_GPU)
         do point=1,npoint
             Xg(point,:)=compute_Xg_3d_1point(Xt(point,:),knot1,knot2,knot3,degree,nc,Xc,wrap_parameters,Wc,side)
@@ -4978,7 +5006,7 @@ contains
     !! Only `Xc` is replaced; cached `Xg` is not recomputed.
     !!
     !! All paths require numerical full column rank. The QR fallback diagnoses
-    !! rank deficiency with code 108 instead of returning nonunique controls.
+    !! rank deficiency with code 1322 instead of returning nonunique controls.
     pure subroutine lsq_fit_bspline(this, Xt, Xdata, ndata)
         use forcad_utils, only: solve_least_squares_qr, solve_spd_banded
         class(nurbs_volume), intent(inout) :: this
@@ -5005,44 +5033,12 @@ contains
         if (.not. this%err%ok) return
 
         if (this%is_rational()) then
-            call this%err%set(&
-                code       = 100,&
-                severity   = 1,&
-                category   = "forcad_nurbs_volume",&
-                message    = "Polynomial fitting cannot retain nonuniform rational weights.",&
-                location   = "lsq_fit_bspline",&
-                suggestion = "Use lsq_fit_nurbs() or reset the volume with uniform weights.")
+            call fit_rational_error(this%err)
             return
         end if
 
-        if (this%nc(1) > ndata(1)) then
-            call this%err%set(&
-                code       = 106,&
-                severity   = 1,&
-                category   = "forcad_nurbs_volume",&
-                message    = "Invalid number of control points in the first direction.",&
-                location   = "lsq_fit_bspline",&
-                suggestion = "Ensure that the number of control points does not exceed the number of data points.")
-            return
-        end if
-        if (this%nc(2) > ndata(2)) then
-            call this%err%set(&
-                code       = 106,&
-                severity   = 1,&
-                category   = "forcad_nurbs_volume",&
-                message    = "Invalid number of control points in the second direction.",&
-                location   = "lsq_fit_bspline",&
-                suggestion = "Ensure that the number of control points does not exceed the number of data points.")
-            return
-        end if
-        if (this%nc(3) > ndata(3)) then
-            call this%err%set(&
-                code       = 106,&
-                severity   = 1,&
-                category   = "forcad_nurbs_volume",&
-                message    = "Invalid number of control points in the third direction.",&
-                location   = "lsq_fit_bspline",&
-                suggestion = "Ensure that the number of control points does not exceed the number of data points.")
+        if (any(this%nc>ndata)) then
+            call fit_count_error(this%err,"lsq_fit_bspline")
             return
         end if
 
@@ -5280,13 +5276,7 @@ contains
             end do
             sol1 = solve_least_squares_qr(design1, qr_rhs1)
             if (size(sol1,1) /= this%nc(1) .or. size(sol1,2) /= ndata(2)*ndata(3)*dim_) then
-                call this%err%set(&
-                    code       = 108,&
-                    severity   = 1,&
-                    category   = "forcad_nurbs_volume",&
-                    message    = "The first directional design is numerically rank deficient.",&
-                    location   = "lsq_fit_bspline",&
-                    suggestion = "Use distinct first-direction parameters with full spline-space coverage.")
+                call fit_rank_error(this%err)
                 return
             end if
 
@@ -5304,13 +5294,7 @@ contains
             end do
             sol2 = solve_least_squares_qr(design2, qr_rhs2)
             if (size(sol2,1) /= this%nc(2) .or. size(sol2,2) /= this%nc(1)*ndata(3)*dim_) then
-                call this%err%set(&
-                    code       = 108,&
-                    severity   = 1,&
-                    category   = "forcad_nurbs_volume",&
-                    message    = "The second directional design is numerically rank deficient.",&
-                    location   = "lsq_fit_bspline",&
-                    suggestion = "Use distinct second-direction parameters with full spline-space coverage.")
+                call fit_rank_error(this%err)
                 return
             end if
 
@@ -5328,13 +5312,7 @@ contains
             end do
             sol3 = solve_least_squares_qr(design3, qr_rhs3)
             if (size(sol3,1) /= this%nc(3) .or. size(sol3,2) /= this%nc(1)*this%nc(2)*dim_) then
-                call this%err%set(&
-                    code       = 108,&
-                    severity   = 1,&
-                    category   = "forcad_nurbs_volume",&
-                    message    = "The third directional design is numerically rank deficient.",&
-                    location   = "lsq_fit_bspline",&
-                    suggestion = "Use distinct third-direction parameters with full spline-space coverage.")
+                call fit_rank_error(this%err)
                 return
             end if
             do k = 1, dim_
@@ -5421,13 +5399,7 @@ contains
             Xsol = solve_least_squares_qr(design, Xdata(1:n,:))
         end if
         if (size(Xsol,1) /= ncp .or. size(Xsol,2) /= dim_) then
-            call this%err%set(&
-                code       = 108,&
-                severity   = 1,&
-                category   = "forcad_nurbs_volume",&
-                message    = "The tensor-product design is numerically rank deficient.",&
-                location   = "lsq_fit_bspline",&
-                suggestion = "Use parameters with full spline-space coverage or reduce the control counts.")
+            call fit_rank_error(this%err)
             return
         end if
         this%Xc = Xsol
@@ -5531,60 +5503,18 @@ contains
         if (present(mu0))       mu     = mu0
         if (present(reg_logw))  regw   = reg_logw
 
-        if (maxit_ < 1 .or. .not. ieee_is_finite(tol_) .or. tol_ < 0.0_rk .or. &
-            .not. ieee_is_finite(lamx_) .or. lamx_ < 0.0_rk .or. &
-            .not. ieee_is_finite(mu) .or. mu < 0.0_rk .or. &
-            .not. ieee_is_finite(regw) .or. regw < 0.0_rk) then
-            call this%err%set(&
-                code       = 107,&
-                severity   = 1,&
-                category   = "forcad_nurbs_volume",&
-                message    = "Invalid nonlinear fitting controls.",&
-                location   = "lsq_fit_nurbs",&
-                suggestion = "Use maxit > 0 and finite, nonnegative tolerances and damping.")
-            return
-        end if
+        call check_fit_settings(maxit_,tol_,lamx_,mu,regw,this%err)
+        if (.not.this%err%ok) return
         mu = min(mu, damping_max)
         regw = min(regw, damping_max)
 
-        if (this%nc(1) > ndata(1)) then
-            call this%err%set(&
-                code       = 106,&
-                severity   = 1,&
-                category   = "forcad_nurbs_volume",&
-                message    = "Too few samples in dir-1.",&
-                location   = "lsq_fit_nurbs",&
-                suggestion = "Use nc(1) <= ndata(1).")
+        if (any(this%nc>ndata)) then
+            call fit_count_error(this%err,"lsq_fit_nurbs")
             return
         end if
-        if (this%nc(2) > ndata(2)) then
-            call this%err%set(&
-                code       = 106,&
-                severity   = 1,&
-                category   = "forcad_nurbs_volume",&
-                message    = "Too few samples in dir-2.",&
-                location   = "lsq_fit_nurbs",&
-                suggestion = "Use nc(2) <= ndata(2).")
-            return
-        end if
-        if (this%nc(3) > ndata(3)) then
-            call this%err%set(&
-                code       = 106,&
-                severity   = 1,&
-                category   = "forcad_nurbs_volume",&
-                message    = "Too few samples in dir-3.",&
-                location   = "lsq_fit_nurbs",&
-                suggestion = "Use nc(3) <= ndata(3).")
-            return
-        end if
+
         if (n <= 0 .or. ncp < 2) then
-            call this%err%set(&
-                code       = 106,&
-                severity   = 1,&
-                category   = "forcad_nurbs_volume",&
-                message    = "Invalid sizes for LSQ fitting.",&
-                location   = "lsq_fit_nurbs",&
-                suggestion = "Check ndata and nc.")
+            call fit_size_error(this%err)
             return
         end if
 
@@ -5648,13 +5578,7 @@ contains
                     trial_pending = .false.
                     cycle
                 end if
-                call this%err%set(&
-                    code       = 108,&
-                    severity   = 1,&
-                    category   = "forcad_nurbs_volume",&
-                    message    = "Banded rational control-point solve failed.",&
-                    location   = "lsq_fit_nurbs",&
-                    suggestion = "Check parameter coverage or increase lambda_xc.")
+                call fit_control_failure(this%err)
                 return
             end if
 
@@ -5711,13 +5635,7 @@ contains
                 cost_prev = cost_now
             else
                 if (.not. ieee_is_finite(cost_now)) then
-                    call this%err%set(&
-                        code       = 108,&
-                        severity   = 1,&
-                        category   = "forcad_nurbs_volume",&
-                        message    = "Nonlinear fitting produced a nonfinite residual.",&
-                        location   = "lsq_fit_nurbs",&
-                        suggestion = "Check the data, weights, and parameter coverage.")
+                    call fit_cost_failure(this%err)
                     return
                 end if
                 this%Xc = Xsol
@@ -5737,13 +5655,7 @@ contains
             delta_u = solve_spd_banded(Jband, Jrhs)
             if (size(delta_u,1) /= ncp .or. size(delta_u,2) /= 1 .or. &
                 any(.not. ieee_is_finite(delta_u))) then
-                call this%err%set(&
-                    code       = 108,&
-                    severity   = 1,&
-                    category   = "forcad_nurbs_volume",&
-                    message    = "Sparse rational weight solve failed.",&
-                    location   = "lsq_fit_nurbs",&
-                    suggestion = "Increase mu0 or reg_logw for the rational weight update.")
+                call fit_weight_failure(this%err)
                 return
             end if
             delta_u(:,1) = v - delta_u(:,1)
@@ -5767,13 +5679,7 @@ contains
                 end do
             end if
             this%rational = nonuniform_weights(this%Wc)
-            call this%err%set(&
-                code       = 109,&
-                severity   = 1,&
-                category   = "forcad_nurbs_volume",&
-                message    = "Nonlinear NURBS fitting did not converge.",&
-                location   = "lsq_fit_nurbs",&
-                suggestion = "Increase maxit or mu0, or relax tol for this data set.")
+            call fit_nonconvergence(this%err)
         end if
     contains
         pure subroutine sample_basis(sample,ids,weighted,nactive,denominator)

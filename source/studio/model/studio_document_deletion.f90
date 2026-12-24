@@ -86,10 +86,9 @@ contains
         error=''
     end subroutine collect_deletion_targets
 
-    subroutine delete_document_selection(document,targets,mesh_only,removed,error)
+    subroutine delete_document_selection(document,targets,removed,error)
         type(studio_document_t), intent(inout) :: document
         type(selection_target_t), intent(in) :: targets(:)
-        logical, intent(in) :: mesh_only
         integer, intent(out) :: removed
         character(:), allocatable, intent(out) :: error
         type(deletion_targets) :: deleted
@@ -122,7 +121,7 @@ contains
         end do
         groups=pack([(i,i=1,size(deleted%groups))],deleted%groups)
         meshes=pack([(i,i=1,size(deleted%meshes))],deleted%meshes)
-        call commit_document_deletion(document,patches,groups,meshes,mesh_only,error)
+        call commit_document_deletion(document,patches,groups,meshes,error)
         if(len(error)==0)removed=n+size(groups)+size(meshes)
     end subroutine delete_document_selection
 
@@ -164,10 +163,9 @@ contains
         call remove_multipatch(document%multipatches,id,catalog=document%patches,error=error)
     end subroutine delete_document_assembly
 
-    subroutine delete_document_mesh(document,id,selected_mesh,mesh_only,removed,error)
+    subroutine delete_document_mesh(document,id,selected_mesh,removed,error)
         type(studio_document_t), intent(inout) :: document
         integer, intent(in) :: id,selected_mesh
-        logical, intent(in) :: mesh_only
         type(deleted_mesh_t), intent(out) :: removed
         character(:), allocatable, intent(out) :: error
         logical :: saved
@@ -178,7 +176,7 @@ contains
         removed%kind=document%meshes(id)%kind
         removed%variant=document%meshes(id)%variant
         removed%source_group=document_mesh_source_group(document,id)
-        call record_document_mesh_edit(document,[id],0,selected_mesh,mesh_only,saved)
+        call record_document_mesh_edit(document,[id],0,selected_mesh,saved)
         error='Could not write the mesh history.'
         if(.not.saved)return
         call remove_document_mesh(document,id)

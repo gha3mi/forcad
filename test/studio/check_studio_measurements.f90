@@ -64,6 +64,11 @@ contains
         ti = ti + 1
         call commit_single_patch_reverse(3, 1, changed, error, catalog=doc%patches, patch_id=id)
         call measure_document_geometry(doc, 3, [id], result, error, reversed)
+        call measure_document_selection(doc,[selection_target_t(selection_patch,id,3)],parts)
+        call ut%test(ti)%check(name="Studio keeps the core orientation warning with the numeric result",group="studio_measurements", &
+            res=parts(3)%diagnostic%has_warning().and.parts(3)%diagnostic%get_code()==1301.and. &
+                parts(3)%diagnostic%get_location()=='cmp_volume'.and.parts(3)%value==result,expected=.true.)
+        ti=ti+1
         call ut%test(ti)%check(name="Reversed volume reports its orientation", group="studio_measurements", &
             res=reversed, expected=.true.)
         ti = ti + 1

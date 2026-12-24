@@ -2,7 +2,7 @@ module studio_workspace_preferences
     use studio_commands, only: workspace_panels
     use studio_preferences, only: workspace_preferences_t, read_preferences, write_preferences
     use studio_single_patch, only: active_patch_id, set_active_patch
-    use studio_state, only: studio_t
+    use studio_state, only: studio_t, dp
     implicit none(type, external)
     private
     public :: restore_preferences, save_preferences, apply_viewport_preferences
@@ -13,9 +13,9 @@ contains
 
         workspace%viewport_style=values%viewport_style
         workspace%geometry_edges=values%geometry_edges
+        workspace%options=values%options
         workspace%viewport_quality=values%viewport_quality
-        workspace%custom_quality=values%custom_quality
-        workspace%interactive_quality=values%interactive_quality
+        workspace%navigation_scale=1.0_dp
     end subroutine apply_viewport_preferences
 
     subroutine restore_preferences(workspace,file_name,restored)
@@ -53,6 +53,7 @@ contains
             visible=values%visible_panels(i).or.panel==4
             call workspace%panels(panel)%setVisible(visible)
             if(panel==1)left_visible=visible
+            if(panel==5)workspace%widgets%domain_requested=visible
             if(panel==6)basis_visible=visible
             if(panel==4)call workspace%panel_actions(panel)%setChecked(visible)
             if(panel==8)workspace%widgets%inspector_requested=visible
@@ -83,10 +84,12 @@ contains
             panel=workspace_panels(i)
             values%visible_panels(i)=workspace%panel_actions(panel)%isChecked()
             if(panel==8)values%visible_panels(i)=workspace%widgets%inspector_requested
+            if(panel==5)values%visible_panels(i)=workspace%widgets%domain_requested
+            if(panel==6.and.workspace%canvas_only)values%visible_panels(i)=workspace%before_canvas_basis
             if(workspace%focused_surface)values%visible_panels(i)=workspace%saved_panels(panel)
             if(panel==1)values%visible_panels(i)=workspace%widgets%scene_requested
         end do
-        if(workspace%focused_surface)then
+        if(workspace%focused_surface.or.workspace%canvas_only)then
             values%columns=workspace%normal_columns
             values%center_rows=workspace%normal_center
         else
@@ -114,8 +117,7 @@ contains
         values%world_grid=workspace%world_grid
         values%viewport_style=workspace%viewport_style
         values%geometry_edges=workspace%geometry_edges
+        values%options=workspace%options
         values%viewport_quality=workspace%viewport_quality
-        values%custom_quality=workspace%custom_quality
-        values%interactive_quality=workspace%interactive_quality
     end function workspace_settings
 end module studio_workspace_preferences

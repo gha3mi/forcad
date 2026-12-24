@@ -6,7 +6,7 @@ module studio_capture
     use studio_state, only: studio_t,callback_workspace
     use studio_ui, only: capture_workspace,invoke_command
     use studio_preview, only: is_dialog_preview
-    use studio_commands, only: units_command,find_command
+    use studio_commands, only: find_command
     implicit none(type,external)
     private
     public :: schedule_preview,capture_error
@@ -53,20 +53,14 @@ contains
 
         select type(s=>data)
         type is(studio_t)
-            if(preview_name=='units')then
-                call s%window%findChild('studioUnitsDialog',dialog)
-            else
-                call s%window%findChild('studioCommandFinder',dialog)
-            end if
+            call s%window%findChild('studioCommandFinder',dialog)
             if(dialog%isNull())then
                 capture_error='Could not open the requested dialog.'
                 call QApplication_quit()
                 return
             end if
-            if(preview_name=='commands')then
-                call dialog%findChild('studioCommandQuery',query)
-                if(.not.query%isNull())call query%setText('camera')
-            end if
+            call dialog%findChild('studioCommandQuery',query)
+            if(.not.query%isNull())call query%setText('camera')
             pixmap=dialog%grab()
             saved=pixmap%save(staged_path)
             call pixmap%delete()
@@ -81,12 +75,7 @@ contains
 
         s=>callback_workspace(data)
         if(.not.associated(s))return
-        select case(preview_name)
-        case('units')
-            call invoke_command(s,units_command)
-        case default
-            call invoke_command(s,find_command)
-        end select
+        call invoke_command(s,find_command)
     end subroutine open_tool_dialog
 
     recursive subroutine capture_preview(data)

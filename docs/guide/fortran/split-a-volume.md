@@ -38,4 +38,4 @@ print *, "Upper child of member 1",upper_ids(1)
 
 The same procedure is available on curve and surface assemblies. A split can propagate through several members. ForCAD rejects a cut that would open a wrapped parameter seam, require multiple distinct cuts in one member, or invalidate an existing interface. Restriction of full Bernstein interface jets along a cut is currently unsupported. On failure check `err` before using the output IDs.
 
-**Studio equivalent.** [Split a patch](../how-to/split-a-patch.html) shows how to choose the same direction and parameter in the dialog.
+**Studio equivalent.** [Split a patch](../how-to/split-a-patch.html) shows how to enter the same parameter on the U ruler in **Parameter Space**.

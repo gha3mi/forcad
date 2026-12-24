@@ -12,7 +12,7 @@ Type `/` at the start of a line to find a request such as `/measure` or `/mesh`.
 | Current view | Frame the detail in the 3D viewport and choose **Attach screenshot**. The image excludes the Assistant panel. |
 
 <figure class="doc-figure">
-  <a href="../../media/assistant-attach-selection.webp"><img src="../../media/assistant-attach-selection.webp" width="328" height="134" alt="Assistant draft with the Block selection attached to a measurement request."></a>
+  <a href="../../media/assistant-attach-selection.webp"><img src="../../media/assistant-attach-selection.webp" width="332" height="114" alt="Assistant draft with the Block selection attached to a measurement request."></a>
   <figcaption>The buttons below the draft attach files, a selection or a viewport screenshot.</figcaption>
 </figure>
 

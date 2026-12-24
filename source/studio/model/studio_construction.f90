@@ -1,20 +1,96 @@
 ! Stage and publish patches produced by the native ForCAD construction operators.
 module studio_construction
+    use fordebug, only: debug
     use studio_forcad, only: rk, studio_native_patch, construction_names, construction_actions, stage_studio_construction, &
         extrude_operation, loft_operation, stage_studio_primitive
     use forcad, only: coordinate_frame,make_coordinate_frame,frame_from_points,nurbs_curve,nurbs_surface,nurbs_volume
-    use studio_selection, only: selection_target_t, selection_patch, pick_edge,pick_face,pick_vertex,patch_edge_boundaries
+    use studio_selection, only: selection_target_t, selection_set_t, selection_patch, pick_edge,pick_face,pick_vertex,patch_edge_boundaries
     use studio_forcad_parameter_parts, only: extract_native_boundaries
     use studio_forcad, only: native_knot_axis,describe_patch,evaluate_patch
     use studio_single_patch, only: studio_patch_catalog, copy_single_patch_geometry, publish_native_patches
+    use studio_single_patch, only: single_patch_available,single_patch_count,single_patch_name
+    use studio_presentation_text, only: integer_text
     implicit none(type, external)
     private
     public :: construction_names, publish_construction, stage_studio_construction, construction_actions
     public :: publish_selected_construction,resolve_construction_profile,profile_dimension,construction_axis,construction_normal
     public :: selected_coordinate_frame,selected_placement,resolve_pattern_reference,selected_pattern_sources,construct_studio_primitive
 
+    public :: construction_target_label,construction_choices,next_primitive_name
+
 contains
-    subroutine publish_construction(operation,kind,sections,name,created_kind,error,vector,axis_point,angle_degrees,spine,degree,catalog)
+    ! Find the first unused suffix in a single pass, even for large numbered assemblies.
+    function next_primitive_name(prefix,catalog) result(name)
+        character(*),intent(in) :: prefix
+        type(studio_patch_catalog),intent(in) :: catalog
+        character(:),allocatable :: name,stem,label
+        logical,allocatable :: used(:)
+        integer :: rank,item,serial,first,stat,counts(3)
+
+        stem=prefix//' '
+        first=len(stem)+1
+        counts=[(single_patch_count(rank,catalog),rank=1,3)]
+        allocate(used(sum(counts)+1),source=.false.)
+        do rank=1,3
+            do item=1,counts(rank)
+                label=single_patch_name(rank,item,catalog)
+                if(len(label)<first.or.index(label,stem)/=1)cycle
+                if(label(first:first)=='0'.or.verify(label(first:),'0123456789')/=0)cycle
+                read(label(first:),*,iostat=stat)serial
+                if(stat/=0)cycle
+                if(serial>=1.and.serial<=size(used))used(serial)=.true.
+            end do
+        end do
+        name=stem//integer_text(findloc(used,.false.,dim=1))
+    end function next_primitive_name
+
+    function construction_target_label(catalog,target) result(text)
+        type(studio_patch_catalog),intent(in) :: catalog
+        type(selection_target_t),intent(in) :: target
+        character(:),allocatable :: text
+        text=single_patch_name(target%rank,target%id,catalog)
+        select case(target%feature)
+        case(pick_face)
+            text=text//' · Face '//integer_text(target%item)
+        case(pick_edge)
+            text=text//' · Edge '//integer_text(target%item)
+        case(pick_vertex)
+            text=text//' · Vertex '//integer_text(target%item)
+        case default
+            return
+        end select
+    end function
+
+    function construction_choices(catalog,selection,first,rank) result(options)
+        type(studio_patch_catalog),intent(in) :: catalog
+        type(selection_set_t),intent(in) :: selection
+        integer,intent(in) :: first,rank
+        type(selection_target_t),allocatable :: options(:)
+        logical,allocatable :: listed(:)
+        integer :: i,n,used
+        n=single_patch_count(rank,catalog)
+        allocate(listed(n),source=.false.)
+        allocate(options(n+selection%count()))
+        used=0
+        do i=1,selection%count()
+            associate(t=>selection%items(i))
+                if(profile_dimension(t)/=rank.or.t%id<first)cycle
+                if(.not.single_patch_available(t%rank,t%id,catalog))cycle
+                if(t%feature==0)listed(t%id)=.true.
+                used=used+1
+                options(used)=t
+            end associate
+        end do
+        do i=first,n
+            if(listed(i).or..not.single_patch_available(rank,i,catalog))cycle
+            used=used+1
+            options(used)=selection_target_t(selection_patch,i,rank)
+        end do
+        options=options(:used)
+    end function
+
+    subroutine publish_construction(operation,kind,sections,name,created_kind,error,vector,axis_point,angle_degrees,spine,degree,catalog,diagnostic)
+        type(debug),optional,intent(out) :: diagnostic
         integer, intent(in) :: operation,kind,sections(:)
         character(*), intent(in) :: name
         integer, intent(out) :: created_kind
@@ -28,7 +104,8 @@ contains
 
         targets=[(selection_target_t(selection_patch,sections(i),kind),i=1,size(sections))]
         if(present(spine))path=selection_target_t(selection_patch,spine,1)
-        call publish_selected_construction(operation,targets,name,created_kind,error,vector,axis_point,angle_degrees,path,degree,catalog)
+        call publish_selected_construction(operation,targets,name,created_kind,error,vector,axis_point,angle_degrees,path,degree,catalog, &
+            diagnostic=diagnostic)
     end subroutine publish_construction
 
     pure integer function profile_dimension(target) result(rank)
@@ -148,7 +225,7 @@ contains
     end subroutine construction_axis
 
     subroutine selected_pattern_sources(picks,refs,sources,use_reference_parent)
-        use studio_selection,only: selection_set_t,change_selection_batch,selection_replace
+        use studio_selection,only: change_selection_batch,selection_replace
         type(selection_target_t),intent(in) :: picks(:),refs(:)
         type(selection_set_t),intent(out) :: sources
         logical,optional,intent(in) :: use_reference_parent
@@ -213,7 +290,8 @@ contains
     end subroutine resolve_pattern_reference
 
     subroutine publish_selected_construction(operation,targets,name,created_kind,error,vector,axis_point,angle_degrees,spine,degree,catalog, &
-        attachment,follow_tolerance,match_sections,reference,orientations,candidate,parameters,profile_frame)
+        attachment,follow_tolerance,match_sections,reference,orientations,candidate,parameters,profile_frame,diagnostic)
+        type(debug),optional,intent(out) :: diagnostic
         integer,intent(in) :: operation
         type(selection_target_t),intent(in) :: targets(:)
         character(*),intent(in) :: name
@@ -249,7 +327,7 @@ contains
             end if
         end if
         call stage_studio_construction(operation,profiles,objects(1),error,vector,axis_point,angle_degrees,path,degree, &
-            attachment,follow_tolerance,match_sections,reference,orientations,parameters,profile_frame)
+            attachment,follow_tolerance,match_sections,reference,orientations,parameters,profile_frame,diagnostic)
         if(len(error)>0)return
         if(present(candidate))then
             created_kind=profile_dimension(targets(1))+1

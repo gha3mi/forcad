@@ -67,6 +67,7 @@ contains
     module procedure release_patch_undo
 
         call release_history_blob(edit%before)
+        call release_history_blob(edit%dimensions)
         edit=patch_edit()
     end procedure release_patch_undo
 
@@ -86,6 +87,7 @@ contains
             return
         end if
         associate(edit=>catalog%undo_history(catalog%undo_count))
+            if(present(prior_appearance).and.allocated(edit%prior_appearance))prior_appearance=edit%prior_appearance
             current_counts=[(catalog%patch_count(rank),rank=1,3)]
             before_counts=undo_counts(edit,current_counts)
             n=size(edit%targets,2)
@@ -115,6 +117,7 @@ contains
     end function undo_counts
 
     module procedure undo_single_patch
+        type(dimension_edit) :: change
         type(patch_entry), allocatable :: entries(:)
         integer, allocatable :: targets(:,:)
         integer :: latest,counts(3),selection(3),rank,status
@@ -152,7 +155,6 @@ contains
                     replay%counts=counts
                     replay%selection=owner%selection
                     call move_alloc(targets,replay%targets)
-                    replay%edit=edit
                 end if
 
                 selection=owner%selection
@@ -164,13 +166,25 @@ contains
                     selection(edit%kind)=edit%targets(2,1)
                 end if
 
+                if(edit%dimensions%recorded())then
+                    call replay_design_change(owner%design,edit%dimensions,.false.,change,error,frames)
+                    if(len(error)>0)return
+                end if
                 call apply_history_state(owner,undo_counts(edit,counts),selection,entries,names_only)
+                if(edit%dimensions%recorded())then
+                    owner%design%state=edit%prior_design
+                    if(allocated(change%parameter).or.change%move_frame)call sync_dimension_stamps(owner,change)
+                end if
                 kind=edit%kind
                 if(present(operation))operation=edit%operation
                 if(present(axis))axis=edit%axis
                 if(present(multipatch_id))multipatch_id=edit%multipatch_id
-                if(.not.present(replay))call release_history_blob(edit%before)
-                edit=patch_edit()
+                if(present(replay))then
+                    replay%edit=edit
+                    edit=patch_edit()
+                else
+                    call release_patch_undo(edit)
+                end if
             end associate
             owner%undo_count=latest-1
             error=''
@@ -178,6 +192,7 @@ contains
     end procedure undo_single_patch
 
     module procedure redo_single_patch
+        type(dimension_edit) :: change
         type(patch_entry), allocatable :: entries(:)
         logical :: names_only
         integer :: status
@@ -199,7 +214,15 @@ contains
             error='Could not read geometry Redo data.'
             call read_history_state(replay%after,replay%targets,names_only,entries,status)
             if(status/=0)return
+            if(replay%edit%dimensions%recorded())then
+                call replay_design_change(owner%design,replay%edit%dimensions,.true.,change,error,frames)
+                if(len(error)>0)return
+            end if
             call apply_history_state(owner,replay%counts,replay%selection,entries,names_only)
+            if(replay%edit%dimensions%recorded())then
+                owner%design%state=replay%edit%stamp
+                call sync_dimension_stamps(owner,change)
+            end if
             call append_patch_undo(owner,replay%edit)
             call release_patch_replay(replay)
             error=''

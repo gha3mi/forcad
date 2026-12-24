@@ -30,7 +30,7 @@ release = ["release"]
 
 [dependencies]
 forIGES = { git = "https://github.com/rweed/forIGES.git" }
-fordebug = { git = "https://github.com/gha3mi/fordebug.git", tag = "v0.2.1", preprocess.cpp.macros = ["FOR_DEBUG", "NOPURE_DEBUG"] }
+fordebug = { git = "https://github.com/gha3mi/fordebug.git", tag = "v0.3.0", preprocess.cpp.macros = ["FOR_DEBUG", "NOPURE_DEBUG"] }
 
 [features.core]
 library.source-dir = "source/core"

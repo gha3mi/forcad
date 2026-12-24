@@ -1,14 +1,16 @@
 module studio_viewport_scene
+    use studio_view_options, only: opt_vertex,opt_snap,opt_control,opt_edge
+    use forcad_camera, only: camera_visible,unproject_vertex,projection_weight
     use forcad_utils, only: quad_grid_offsets
     use forcad_raster, only: projected_face_hit
     use studio_forcad, only: rk,studio_native_patch,sample_patch_geometry,replace_native_controls
+    use studio_single_patch, only: studio_patch_resolution,reference_grid_counts
     use studio_single_patch, only: single_patch_controls,read_single_patch_controls,copy_single_patch_geometry
     use studio_multipatch_controls, only: set_control_displacement
     use studio_knot_interaction, only: knot_edit_in_progress
     use studio_state, only: live_patch_grid
-    use studio_display_cache, only: display_grid
-    use studio_commands, only: quality_balanced,quality_fast
-    use studio_display_sampling_policy, only: quality_settings,quality_settings_t
+    use studio_display_cache, only: projected_patch,cluster_width
+    use studio_edit_history,only: document_undo_stamp
     use studio_display_refinement, only: display_grid_current
     use studio_commands, only: parameter_lines_layer
     use, intrinsic :: iso_fortran_env,only: int64
@@ -17,7 +19,7 @@ module studio_viewport_scene
     use forcad, only: plane_axes
     use studio_commands, only: grid_snap,closest_snap,control_free_axes
     use studio_single_patch, only: project_single_patch,patch_projection,control_snap_tolerance
-    use studio_viewport_camera, only: gizmo_screen_axes,projected_drag_offset
+    use studio_viewport_camera, only: screen_drag_offset
     use studio_selection, only: pick_automatic, pick_face, pick_edge, pick_vertex, pick_control_points, pick_multipatch, &
         patch_edge_boundaries, selection_target_t, selection_patch,selection_control,selection_assembly
     use studio_state, only: viewport_wireframe, studio_t, dp, scene_patch_drawn, scene_drawn_patch_count, &
@@ -27,15 +29,16 @@ module studio_viewport_scene
         preview_document_multipatch_controls, set_multipatch_control_displacement,assembly_control_ids
     use studio_multipatch_collection, only: count_multipatches,multipatch_contains
     use studio_single_patch, only: single_patch_scene
-    use studio_scene, only: get_studio_material
+    use studio_scene, only: studio_scene_t, scene_has_entry, effective_material
     use studio_viewport_camera, only: viewport_camera, prepare_camera, project_vertex, workspace_view_hit, &
         in_drawable_view,project_viewport_box,viewport_clip_intersects,viewport_preview_raster,viewport_thread_count
     use studio_viewport_mesh, only: mesh_replaces_patch_fill,mesh_covered_patches,pick_mesh_cell
     use studio_viewport_primitives, only: project_points, nearest_curve_parameter, &
-        nearest_quad_point, pick_sample_grid
+        nearest_quad_point, pick_sample_grid, nearest_projected_segment
     implicit none(type, external)
     private
 
+    public :: prepare_display_index
     public :: projected_patch, project_scene, active_patch_visible, has_controls, has_slice, show_volume_slice
     public :: update_control_dependency_preview,control_drag_matches
     public :: pick_scene_patch, pick_live_viewport, begin_live_control_drag, update_live_control_drag, viewport_feature_text
@@ -43,21 +46,10 @@ module studio_viewport_scene
     public :: projected_control_patch, project_selected_controls, pick_selected_control, selected_controls_available
     public :: viewport_patch_target, multipatch_control_scope, project_shared_controls, pick_shared_control
     public :: shared_control_position,viewport_control_position, project_control_dependencies
-    public :: projected_edge, projected_edge_range, projected_face_axes
+    public :: projected_edge, projected_edge_range, projected_face_axes, face_opacity
     public :: pick_automatic, pick_face, pick_edge, pick_vertex, pick_control_points
 
-    real(dp), parameter :: control_hit_radius=6.0_dp, control_drag_slop=3.0_dp
-    real(dp), parameter :: edge_pick_radius=7.0_dp, vertex_pick_radius=9.0_dp, snap_pick_radius=14.0_dp
-    type :: projected_patch
-        real(dp), allocatable :: points(:,:)
-        type(display_grid) :: boundary(6)
-        integer :: boundary_counts(3)=1
-        integer :: kind, variant, counts(3)
-        integer :: rgb(3),opacity,feature,feature_number
-        integer :: selected_features(3)=0
-        logical :: selected, selection_marked, group_member, is_point
-    end type projected_patch
-
+    real(dp), parameter :: control_drag_slop=3.0_dp
     type :: projected_control_patch
         real(dp),allocatable :: points(:,:)
         integer,allocatable :: shared_ids(:)
@@ -72,27 +64,64 @@ module studio_viewport_scene
 
 contains
 
-    subroutine project_scene(s,camera,objects,preview,clip,display,highlights,covered,source_selected,snap_targets,projected_points)
+    ! Group neighbors in catalog order. Preserve the original draw order and
+    ! tie breaking, and never reject a group with an unknown world extent.
+    subroutine prepare_display_index(s)
+        type(studio_t),intent(inout) :: s
+        integer(int64) :: key(2)
+        integer :: kind,first,last,i,n,group
+
+        if(.not.s%display%geometry)return
+        key=[s%document%document_revision,document_undo_stamp(s%document)]
+        if(all(s%display_cache%catalog_key==key))return
+        s%display_cache%catalog_key=key
+        do kind=1,3
+            associate(index=>s%display_cache%catalog(kind),catalog=>s%document%scene%catalog(kind))
+                if(allocated(index%groups))deallocate(index%groups)
+                if(.not.allocated(catalog%entries))cycle
+                n=size(catalog%entries)
+                if(n<cluster_width)cycle
+                allocate(index%groups(1+(n-1)/cluster_width))
+                do group=1,size(index%groups)
+                    first=1+(group-1)*cluster_width
+                    last=min(first+cluster_width-1,n)
+                    associate(box=>index%groups(group))
+                        box%lower=huge(1.0_dp)
+                        box%upper=-huge(1.0_dp)
+                        do i=first,last
+                            associate(patch=>catalog%entries(i)%patch)
+                                if(.not.allocated(patch%controls))exit
+                                box%lower=min(box%lower,patch%world_bounds(:,1))
+                                box%upper=max(box%upper,patch%world_bounds(:,2))
+                            end associate
+                        end do
+                        box%bounded=i>last
+                    end associate
+                end do
+            end associate
+        end do
+    end subroutine
+
+    subroutine project_scene(s,camera,objects,preview,clip,display,highlights,covered,snap_targets,projected_points,indexed,pointer_query)
         type(studio_t), intent(in) :: s
         type(viewport_camera), intent(in) :: camera
         type(projected_patch), allocatable, intent(out) :: objects(:)
         logical,intent(in),optional :: preview
         real(dp),intent(in),optional :: clip(4)
-        logical,intent(in),optional :: display,highlights,snap_targets
+        logical,intent(in),optional :: display,highlights,snap_targets,indexed,pointer_query
         integer(int64),intent(out),optional :: projected_points
         logical,intent(in),optional :: covered(:,:)
-        logical,allocatable,intent(out),optional :: source_selected(:,:)
         integer,allocatable :: targets(:,:),edit_slots(:)
         real(dp),allocatable :: screen_spans(:)
         type(patch_display_selection),allocatable :: selection(:,:)
         integer(int64) :: point_count
         integer :: kind,variant,n,side,i,threads
         real(dp) :: bounds(4),span,spacing
-        type(quality_settings_t) :: options
         logical :: moving,refined,preview_active,rendering,mark_selection,light
 
-        logical :: snapping,edited
-        integer :: edit_kind,slot
+        logical :: snapping,edited,query
+        integer :: edit_kind,slot,group,first,last
+        logical :: clustered
 
         snapping=.false.
         if(present(snap_targets))snapping=snap_targets
@@ -100,15 +129,16 @@ contains
         if(present(preview))preview_active=preview
         rendering=.false.
         if(present(display))rendering=display
+        query=snapping
+        if(present(pointer_query))query=pointer_query
         mark_selection=.true.
         if(present(highlights))mark_selection=highlights
-        light=rendering.and.(viewport_preview_raster(s).or.(s%viewport_style==viewport_wireframe.and.s%viewport_quality<=quality_balanced))
-        options=quality_settings(merge(quality_fast,s%viewport_quality,light),s%custom_quality)
-        spacing=options%spacing
-        if(present(covered).or.present(source_selected))call build_patch_selection(s,selection)
-        if(present(source_selected))source_selected=selection%patch.or.selection%member
+        light=rendering.and.viewport_preview_raster(s)
+        spacing=s%viewport_quality%spacing
+        if(light)spacing=min(spacing,huge(spacing)/max(1.0_dp,s%navigation_scale))*s%navigation_scale
+        if(present(covered))call build_patch_selection(s,selection)
         edit_kind=0
-        if(rendering.and..not.s%mesh_only)then
+        if(rendering.and.s%display%geometry)then
             if(allocated(s%deformation%draft))then
                 associate(d=>s%deformation%draft)
                     if(d%samples_current)then
@@ -133,65 +163,77 @@ contains
                 end if
             end if
         end if
+        clustered=.false.
+        if(present(indexed))clustered=indexed.and.rendering.and.present(clip).and..not.preview_active
         allocate(targets(2,scene_drawn_patch_count(s)))
         allocate(screen_spans(size(targets,2)))
         n=0
-        if(.not.s%mesh_only)then
+        if(s%display%geometry)then
             do kind=1,size(s%document%scene%catalog)
                 if(.not.allocated(s%document%scene%catalog(kind)%entries))cycle
-                do variant=1,size(s%document%scene%catalog(kind)%entries)
-                    if(.not.scene_patch_drawn(s,kind,variant))cycle
-                    if(snapping)then
-                        if(s%live_scene%valid.and.kind==s%live_scene%dimension.and.variant==s%live_scene%variant)cycle
-                        if(multipatch_contains(s%document%multipatches,s%selected_multipatch,kind,variant))cycle
-                        if(s%document%scene%catalog(kind)%entries(variant)%opacity==0)cycle
-                    end if
-                    edited=.false.
-                    if(kind==edit_kind)edited=edit_slots(variant)/=0
-                    if(present(covered).and..not.edited)then
-                        if(covered(variant,kind))then
-                            if(s%live_scene%dimension/=kind.or.s%live_scene%variant/=variant)then
-                                associate(mark=>selection(variant,kind))
-                                    if(.not.any(mark%features/=0))then
-                                        if(.not.(rendering.and.s%layers(parameter_lines_layer).and.(mark%patch.or.mark%member)))cycle
-                                    end if
-                                end associate
-                            end if
-                        end if
-                    end if
-                    span=huge(1.0_dp)
-                    if((present(clip).or.rendering).and..not.preview_active.and..not.edited)then
-                        associate(patch=>s%document%scene%catalog(kind)%entries(variant)%patch)
-                            if(allocated(patch%controls))then
-                                bounds=project_viewport_box(camera,patch%world_bounds(:,1),patch%world_bounds(:,2))
-                                if(present(clip))then
-                                    if(.not.viewport_clip_intersects(bounds,clip))cycle
-                                end if
-                                if(rendering)span=maxval(bounds(3:)-bounds(:2))
+                do first=1,size(s%document%scene%catalog(kind)%entries),cluster_width
+                    last=min(first+cluster_width-1,size(s%document%scene%catalog(kind)%entries))
+                    if(clustered.and.kind/=edit_kind.and.allocated(s%display_cache%catalog(kind)%groups))then
+                        group=1+(first-1)/cluster_width
+                        associate(box=>s%display_cache%catalog(kind)%groups(group))
+                            if(box%bounded)then
+                                bounds=project_viewport_box(camera,box%lower,box%upper)
+                                if(.not.viewport_clip_intersects(bounds,clip))cycle
                             end if
                         end associate
                     end if
-                    n=n+1
-                    targets(:,n)=[kind,variant]
-                    screen_spans(n)=span
+                    do variant=first,last
+                        if(.not.scene_patch_drawn(s,kind,variant))cycle
+                        if(snapping)then
+                            if(s%live_scene%valid.and.kind==s%live_scene%dimension.and.variant==s%live_scene%variant)cycle
+                            if(multipatch_contains(s%document%multipatches,s%selected_multipatch,kind,variant))cycle
+                        end if
+                        edited=.false.
+                        if(kind==edit_kind)edited=edit_slots(variant)/=0
+                        if(present(covered).and..not.edited)then
+                            if(covered(variant,kind))then
+                                if(s%live_scene%dimension/=kind.or.s%live_scene%variant/=variant)then
+                                    associate(mark=>selection(variant,kind))
+                                        if(.not.any(mark%features/=0))then
+                                            if(.not.(rendering.and.s%layers(parameter_lines_layer).and.(mark%patch.or.mark%member)))cycle
+                                        end if
+                                    end associate
+                                end if
+                            end if
+                        end if
+                        span=huge(1.0_dp)
+                        if((present(clip).or.rendering).and..not.preview_active.and..not.edited)then
+                            associate(patch=>s%document%scene%catalog(kind)%entries(variant)%patch)
+                                if(allocated(patch%controls))then
+                                    bounds=project_viewport_box(camera,patch%world_bounds(:,1),patch%world_bounds(:,2))
+                                    if(present(clip))then
+                                        if(.not.viewport_clip_intersects(bounds,clip))cycle
+                                    end if
+                                    if(rendering)span=maxval(bounds(3:)-bounds(:2))
+                                end if
+                            end associate
+                        end if
+                        n=n+1
+                        targets(:,n)=[kind,variant]
+                        screen_spans(n)=span
+                    end do
                 end do
             end do
         end if
         point_count=0_int64
-        allocate(objects(n+merge(1,0,rendering.and.allocated(s%tool%grid%points))))
+        allocate(objects(n+merge(1,0,rendering.and.s%display%geometry.and.allocated(s%tool%grid%points))))
         if(size(objects)>n)then
             associate(object=>objects(n+1),grid=>s%tool%grid)
                 object%variant=0
                 object%kind=s%tool%kind
                 object%counts=grid%counts
-                object%points=project_points(s,camera,grid%points)
+                call project_points(s,camera,object%points,grid%points)
                 point_count=size(object%points,2,kind=int64)
                 object%selected=.false.
                 object%selection_marked=.false.
                 object%group_member=.false.
                 object%is_point=object%kind==1.and.size(grid%points,2)==1
-                object%rgb=[100,193,201]
-                object%opacity=255
+                object%material%rgb=[100,193,201]
                 object%feature=0
                 object%feature_number=0
                 if(object%kind==3)then
@@ -208,9 +250,9 @@ contains
         end if
         if((mark_selection.or.preview_active).and..not.allocated(selection))call build_patch_selection(s,selection)
         threads=1
-        if(rendering.and..not.light.and.n>=64)threads=viewport_thread_count(8)
+        if(rendering.and.n>=64)threads=viewport_thread_count(n,64)
         !$omp parallel do if(threads>1) num_threads(threads) schedule(guided) &
-        !$omp default(none) shared(s,camera,objects,n,targets,selection,screen_spans,light,rendering,preview_active,spacing,edit_kind,edit_slots) &
+        !$omp default(none) shared(s,camera,objects,n,targets,selection,screen_spans,light,query,rendering,preview_active,spacing,edit_kind,edit_slots) &
         !$omp private(kind,variant,side,moving,refined,slot) reduction(+:point_count)
         do i=1,n
             kind=targets(1,i)
@@ -229,8 +271,7 @@ contains
                 end if
                 object%counts=entry%patch%sample_counts
                 object%is_point=kind==1.and.entry%patch%control_counts(1)==1
-                object%rgb=entry%rgb
-                object%opacity=entry%opacity
+                call resolve_material(s%document%scene,kind,variant,object)
                 object%feature=0
                 object%feature_number=0
                 if(object%selected.and.all(s%viewport_feature(:2)==[kind,variant]))then
@@ -238,6 +279,7 @@ contains
                     object%feature_number=s%viewport_feature(4)
                 end if
                 moving=preview_active.and.(object%selected.or.(s%selected_multipatch>0.and.object%group_member))
+                object%moving=moving
                 refined=rendering.and..not.light.and.display_grid_current(s,kind,variant)
                 if(kind==edit_kind)then
                     slot=edit_slots(variant)
@@ -249,12 +291,15 @@ contains
                 end if
                 if(refined.and.kind<3)then
                     object%counts=display%entries(variant)%counts
-                    object%points=project_points(s,camera,display%entries(variant)%grids(1)%points,moving)
+                    call project_points(s,camera,object%points,display%entries(variant)%grids(1)%points,moving)
                 else if(rendering.and..not.moving.and..not.refined.and.kind>1)then
+                    object%source_counts=entry%patch%sample_counts
                     object%counts=display_grid_counts(entry%patch%points,object%counts,screen_spans(i),spacing)
-                    object%points=project_display_grid(s,camera,entry%patch%points,entry%patch%sample_counts,object%counts)
+                    call project_display_grid(s,camera,object%points,entry%patch%points,entry%patch%sample_counts,object%counts)
+                else if(query)then
+                    call project_query_patch(s,camera,object,entry%patch%points)
                 else
-                    object%points=project_points(s,camera,entry%patch%points,moving)
+                    call project_points(s,camera,object%points,entry%patch%points,moving)
                 end if
                 point_count=point_count+size(object%points,2,kind=int64)
                 if(kind/=3)cycle
@@ -262,7 +307,7 @@ contains
                 if(refined)object%boundary_counts=display%entries(variant)%counts
                 do side=1,6
                     if(refined)then
-                        object%boundary(side)%points=project_points(s,camera,display%entries(variant)%grids(side)%points,moving)
+                        call project_points(s,camera,object%boundary(side)%points,display%entries(variant)%grids(side)%points,moving)
                         point_count=point_count+size(object%boundary(side)%points,2,kind=int64)
                     else
                         call copy_coarse_volume_face(object%points,object%counts,side,object%boundary(side)%points)
@@ -274,6 +319,33 @@ contains
         if(present(projected_points))projected_points=point_count
     end subroutine project_scene
 
+    ! Resolve overlapping cursor candidates on a stable parameter grid. Reducing
+    ! straight directions changes depth tie breaks at coincident patch corners.
+    ! Only resample candidates under the pointer, never the whole visible scene.
+    subroutine project_query_patch(s,camera,object,base)
+        type(studio_t),intent(in) :: s
+        type(viewport_camera),intent(in) :: camera
+        type(projected_patch),intent(inout) :: object
+        real(dp),intent(in) :: base(:,:)
+        integer :: counts(3),resolution(3)
+        class(*),allocatable :: geometry
+        real(rk),allocatable :: points(:,:)
+
+        resolution=studio_patch_resolution(object%kind,object%variant,s%document%patches)
+        counts=reference_grid_counts(object%kind,resolution)
+        if(any(counts/=object%counts))then
+            call copy_single_patch_geometry(object%kind,object%variant,geometry,catalog=s%document%patches)
+            if(allocated(geometry))then
+                if(sample_patch_geometry(geometry,counts,points))then
+                    object%counts=counts
+                    call project_points(s,camera,object%points,transpose(real(points,dp)))
+                    return
+                end if
+            end if
+        end if
+        call project_points(s,camera,object%points,base)
+    end subroutine
+
     subroutine project_edited_patch(s,camera,slot,object)
         type(studio_t),intent(in) :: s
         type(viewport_camera),intent(in) :: camera
@@ -283,16 +355,16 @@ contains
 
         if(slot<0)then
             object%counts=s%knot_drag_grid%counts
-            object%points=project_points(s,camera,s%knot_drag_grid%points)
+            call project_points(s,camera,object%points,s%knot_drag_grid%points)
         else if(allocated(s%deformation%draft))then
             associate(d=>s%deformation%draft)
                 object%counts=d%resolution
-                object%points=project_points(s,camera,transpose(d%members(slot)%wire))
+                call project_points(s,camera,object%points,transpose(d%members(slot)%wire))
             end associate
         else
             associate(grid=>s%control_dependency_source%grids(slot))
                 object%counts=grid%counts
-                object%points=project_points(s,camera,grid%points)
+                call project_points(s,camera,object%points,grid%points)
             end associate
         end if
         if(object%kind==3)then
@@ -422,7 +494,7 @@ contains
         integer :: kind,id
 
         available=.false.
-        if(s%mesh_only)return
+        if(.not.s%display%geometry)return
         call build_patch_selection(s,selection)
         do kind=1,size(s%document%scene%catalog)
             if(.not.allocated(s%document%scene%catalog(kind)%entries))cycle
@@ -452,7 +524,7 @@ contains
         logical :: moving,focused,with_preview,shared
         real(dp) :: displacement(3)
 
-        if(s%mesh_only.or..not.any(s%layers(3:4)))then
+        if(.not.s%display%geometry.or..not.any(s%layers(3:4)))then
             allocate(patches(0))
             return
         end if
@@ -500,10 +572,10 @@ contains
                 controls%counts=patch%control_counts
                 controls%focused=focused
                 if(focused.and.has_controls(s))then
-                    controls%points=project_points(s,camera,s%live_scene%controls,moving)
+                    call project_points(s,camera,controls%points,s%live_scene%controls,moving)
                     controls%counts=s%live_scene%control_counts
                 else
-                    controls%points=project_points(s,camera,patch%controls,moving)
+                    call project_points(s,camera,controls%points,patch%controls,moving)
                 end if
                 if(shared.and.selection(id,kind)%member)then
                     member=findloc(s%shared_controls%members,id,dim=1)
@@ -568,7 +640,7 @@ contains
             return
         end if
         call visible_shared_controls(s,patches,visible)
-        points=project_points(s,camera,s%shared_controls%points,preview)
+        call project_points(s,camera,points,s%shared_controls%points,preview)
         if(.not.present(preview))return
         call shared_control_preview(s,moved,displacement)
         if(allocated(moved))then
@@ -650,7 +722,7 @@ contains
         end if
         associate(dependent=>s%control_dependency_preview,base=>s%control_dependency_source%member_controls)
             allocate(visible(size(dependent%ids)),source=.false.)
-            points=project_points(s,camera,dependent%points)
+            call project_points(s,camera,points,dependent%points)
             if(.not.base%valid)then
                 if(size(shared_visible)>0)visible=shared_visible(dependent%ids)
                 return
@@ -729,17 +801,17 @@ contains
         end do
     end function display_grid_counts
 
-    function project_display_grid(s,camera,points,counts,samples) result(projected)
+    subroutine project_display_grid(s,camera,projected,points,counts,samples)
         type(studio_t),intent(in) :: s
         type(viewport_camera),intent(in) :: camera
         real(dp),intent(in) :: points(:,:)
         integer,intent(in) :: counts(3),samples(3)
-        real(dp),allocatable :: projected(:,:)
+        real(dp),allocatable,intent(out) :: projected(:,:)
         integer :: i,j,k,index,node
         real(dp) :: step(3)
 
         if(all(counts==samples))then
-            projected=project_points(s,camera,points)
+            call project_points(s,camera,projected,points)
             return
         end if
         allocate(projected(3,product(samples)))
@@ -754,7 +826,35 @@ contains
                 end do
             end do
         end do
-    end function project_display_grid
+    end subroutine project_display_grid
+
+    ! Resolve links once, before parallel raster bands. Most patches need no face storage.
+    pure subroutine resolve_material(scene,kind,variant,object)
+        type(studio_scene_t),intent(in) :: scene
+        integer,intent(in) :: kind,variant
+        type(projected_patch),intent(inout) :: object
+        integer :: side
+
+        object%material=effective_material(scene,kind,variant)
+        object%opaque=object%material%opacity==255
+        if(kind/=3)return
+        associate(ids=>scene%catalog(kind)%entries(variant)%face_ids)
+            if(all(ids==0))return
+            allocate(object%faces(6),source=object%material)
+            do side=1,6
+                if(ids(side)>0)object%faces(side)=effective_material(scene,kind,variant,side)
+            end do
+            object%opaque=all(object%faces%opacity==255)
+        end associate
+    end subroutine resolve_material
+
+    pure integer function face_opacity(object,side) result(opacity)
+        type(projected_patch),intent(in) :: object
+        integer,intent(in) :: side
+
+        opacity=object%material%opacity
+        if(allocated(object%faces))opacity=object%faces(side)%opacity
+    end function face_opacity
 
     pure subroutine projected_face_axes(object,side,axes,counts)
         type(projected_patch),intent(in) :: object
@@ -833,14 +933,15 @@ contains
 
     logical function show_volume_slice(s) result(shown)
         type(studio_t),intent(in) :: s
-        integer :: rgb(3),opacity
+        type(projected_patch) :: active
 
         shown=.false.
         if(s%selected_multipatch>0.or.s%live_scene%dimension/=3)return
         shown=s%layers(2).or..not.s%layers(1)
         if(shown)return
-        call get_studio_material(s%document%scene,3,s%live_scene%variant,rgb,opacity)
-        shown=opacity<255
+        if(.not.scene_has_entry(s%document%scene,3,s%live_scene%variant))return
+        call resolve_material(s%document%scene,3,s%live_scene%variant,active)
+        shown=.not.active%opaque
     end function show_volume_slice
 
     logical function active_patch_visible(s) result(visible)
@@ -964,7 +1065,7 @@ contains
         integer :: i
 
         point=0
-        if(s%mesh_only.or..not.s%layers(4).or..not.active_patch_visible(s).or..not.has_controls(s))return
+        if(.not.s%display%geometry.or..not.s%layers(4).or..not.active_patch_visible(s).or..not.has_controls(s))return
         width=real(s%surface%width(),dp)
         height=real(s%surface%height(),dp)
         if(.not.in_drawable_view(width,height,x,y))return
@@ -972,10 +1073,11 @@ contains
         if(camera%scale<=0.0_dp)return
         if(present(view))view=camera
 
-        nearest=control_hit_radius**2
+        nearest=s%options%value(opt_control)**2
         nearest_depth=-huge(1.0_dp)
         do i=1,size(s%live_scene%controls,2)
             projected=project_vertex(camera,s%live_scene%controls(:,i))
+            if(.not.camera_visible(camera,projected(3)))cycle
             if(.not.in_drawable_view(width,height,projected(1),projected(2)))cycle
             distance=(projected(1)-x)**2+(projected(2)-y)**2
             if(distance>nearest)cycle
@@ -997,20 +1099,21 @@ contains
         logical :: focused
 
         kind=0; id=0; point=0
-        if(s%mesh_only.or..not.s%layers(4).or.multipatch_control_scope(s))return
+        if(.not.s%display%geometry.or..not.s%layers(4).or.multipatch_control_scope(s))return
         width=real(s%surface%width(),dp)
         height=real(s%surface%height(),dp)
         if(.not.in_drawable_view(width,height,x,y))return
         if(.not.prepare_camera(s,camera))return
-        call project_selected_controls(s,camera,[x-control_hit_radius,y-control_hit_radius, &
-            x+control_hit_radius,y+control_hit_radius],patches)
-        nearest=control_hit_radius**2
+        call project_selected_controls(s,camera,[x-s%options%value(opt_control),y-s%options%value(opt_control), &
+            x+s%options%value(opt_control),y+s%options%value(opt_control)],patches)
+        nearest=s%options%value(opt_control)**2
         nearest_depth=-huge(1.0_dp)
         focused=.false.
         do i=1,size(patches)
             associate(patch=>patches(i))
                 do j=1,size(patch%points,2)
                     projected=patch%points(:,j)
+                    if(.not.camera_visible(camera,projected(3)))cycle
                     if(.not.in_drawable_view(width,height,projected(1),projected(2)))cycle
                     distance=(projected(1)-x)**2+(projected(2)-y)**2
                     if(distance>nearest)cycle
@@ -1038,20 +1141,21 @@ contains
         integer :: i
 
         point=0
-        if(s%mesh_only.or..not.s%layers(4).or..not.s%shared_controls%valid)return
+        if(.not.s%display%geometry.or..not.s%layers(4).or..not.s%shared_controls%valid)return
         if(.not.multipatch_control_scope(s))return
         width=real(s%surface%width(),dp)
         height=real(s%surface%height(),dp)
         if(.not.in_drawable_view(width,height,x,y))return
         if(.not.prepare_camera(s,camera))return
-        call project_selected_controls(s,camera,[x-control_hit_radius,y-control_hit_radius, &
-            x+control_hit_radius,y+control_hit_radius],patches)
+        call project_selected_controls(s,camera,[x-s%options%value(opt_control),y-s%options%value(opt_control), &
+            x+s%options%value(opt_control),y+s%options%value(opt_control)],patches)
         call visible_shared_controls(s,patches,visible)
-        nearest=control_hit_radius**2
+        nearest=s%options%value(opt_control)**2
         depth=-huge(1.0_dp)
         do i=1,size(visible)
             if(.not.visible(i))cycle
             projected=project_vertex(camera,s%shared_controls%points(:,i))
+            if(.not.camera_visible(camera,projected(3)))cycle
             if(.not.in_drawable_view(width,height,projected(1),projected(2)))cycle
             distance=sum((projected(:2)-[x,y])**2)
             if(distance>nearest.or.(distance==nearest.and.projected(3)<=depth))cycle
@@ -1069,7 +1173,7 @@ contains
         real(dp) :: origin(3)
 
         hit=.false.
-        if(s%mesh_only)return
+        if(.not.s%display%geometry)return
         s%control_dragging=.false.
         s%control_fields%editing=.false.
         s%control_snapped=.false.
@@ -1102,8 +1206,7 @@ contains
             drag%grid_plane=s%grid_plane
             drag%grid_spacing=s%grid_spacing
             drag%snap_target=s%snap_target
-            drag%scale=camera%scale
-            drag%axes=gizmo_screen_axes(camera,drag%frame)
+            drag%camera=camera
             drag%last_pointer=[x,y]
             drag%projection_visible=.true.
             drag%point=s%selected_control
@@ -1146,7 +1249,7 @@ contains
         integer,allocatable :: points(:)
         matches=.false.
         associate(drag=>s%control_drag)
-            if(s%selected_control/=drag%point.or.s%mesh_only)return
+            if(s%selected_control/=drag%point.or..not.s%display%geometry)return
             if(merge(s%selected_multipatch,0,multipatch_control_scope(s))/=drag%assembly)return
             if(drag%assembly==0.and.(drag%patch/=s%live_scene%variant.or.drag%kind/=s%entity_kind))return
             if(any(geometry_stamps(s)/=drag%stamps))return
@@ -1197,7 +1300,7 @@ contains
             s%control_preview=origin
             s%control_snapped=.false.
             if(norm2(displacement)>=control_drag_slop)then
-                drag%projection_visible=projected_drag_offset(drag%axes,drag%scale,displacement,drag%constraint,offset)
+                drag%projection_visible=screen_drag_offset(drag%camera,drag%frame,displacement,drag%constraint,offset,drag%origin)
                 if(drag%projection_visible)then
                     call drag%frame%resolve_edit(origin,candidate,ok,offset=offset)
                     if(ok)s%control_preview=candidate
@@ -1229,6 +1332,8 @@ contains
     end subroutine update_live_control_drag
 
     subroutine update_control_dependency_preview(s,origin,weight)
+        use fordebug, only: debug
+        type(debug) :: diagnostic
         type(studio_t), intent(inout) :: s
         real(dp), intent(in) :: origin(3)
         real(dp),optional,intent(in) :: weight
@@ -1238,7 +1343,7 @@ contains
         type(single_patch_controls) :: controls
         integer,allocatable :: ids(:)
         type(live_patch_grid),allocatable :: grids(:)
-        real(rk),allocatable :: xyz(:,:),unused(:,:)
+        real(rk),allocatable :: xyz(:,:)
         integer :: i,kind
         kind=s%control_drag%kind
         associate(source=>s%control_dependency_source)
@@ -1269,7 +1374,10 @@ contains
                 call copy_single_patch_geometry(kind,ids(1),candidates(1)%geometry,catalog=s%document%patches)
                 if(.not.allocated(candidates(1)%geometry))return
                 if(.not.replace_native_controls(candidates(1)%geometry,transpose(real(controls%points,rk)), &
-                    real(controls%weights,rk),.true.,present(weight)))return
+                    real(controls%weights,rk),.true.,present(weight),diagnostic))then
+                    source%error=trim(diagnostic%get_message())
+                    return
+                end if
                 source%error=''
             else if(source%member_controls%valid)then
                 edited=source%member_controls
@@ -1294,7 +1402,7 @@ contains
                 associate(grid=>grids(i))
                     grid%id=ids(i)
                     grid%counts=s%document%scene%catalog(kind)%entries(ids(i))%patch%sample_counts
-                    if(.not.sample_patch_geometry(candidates(i)%geometry,grid%counts,xyz,unused))return
+                    if(.not.sample_patch_geometry(candidates(i)%geometry,grid%counts,xyz))return
                     allocate(grid%points(3,size(xyz,1)),source=0.0_dp)
                     grid%points(:size(xyz,2),:)=transpose(xyz)
                 end associate
@@ -1333,8 +1441,9 @@ contains
         width=real(s%surface%width(),dp); height=real(s%surface%height(),dp)
         if(.not.prepare_camera(s,camera))return
         target=project_vertex(camera,s%control_preview)
-        clip=cursor_clip(target(1),target(2))
-        nearest=snap_pick_radius**2; depth=-huge(1.0_dp)
+        if(.not.camera_visible(camera,target(3)))return
+        clip=cursor_clip(s,target(1),target(2))
+        nearest=s%options%value(opt_snap)**2; depth=-huge(1.0_dp)
         do kind=1,size(s%document%scene%catalog)
             if(.not.allocated(s%document%scene%catalog(kind)%entries))cycle
             do variant=1,size(s%document%scene%catalog(kind)%entries)
@@ -1346,7 +1455,8 @@ contains
                         node=corner_sample(entry%patch%sample_counts,kind,corner)
                         candidate=entry%patch%points(:,node)
                         screen=project_vertex(camera,candidate)
-                        if(sum((screen(:2)-target(:2))**2)>snap_pick_radius**2)cycle
+                        if(.not.camera_visible(camera,screen(3)))cycle
+                        if(sum((screen(:2)-target(:2))**2)>s%options%value(opt_snap)**2)cycle
                         call project_single_patch(kind,variant,0,s%control_preview,s%document%patches,native,error,vertex=corner)
                         if(len(error)>0)cycle
                         candidate=native%position
@@ -1359,6 +1469,7 @@ contains
                             if(multipatch_contains(s%document%multipatches,s%selected_multipatch,kind,variant))cycle
                         end if
                         screen=project_vertex(camera,candidate)
+                        if(.not.camera_visible(camera,screen(3)))cycle
                         if(.not.in_drawable_view(width,height,screen(1),screen(2)))cycle
                         distance=sum((screen(:2)-target(:2))**2)
                         if(distance>nearest.or.(distance==nearest.and.screen(3)<depth))cycle
@@ -1377,7 +1488,7 @@ contains
         type(projected_patch), allocatable :: objects(:)
         type(patch_projection) :: native
         character(:),allocatable :: error
-        real(dp) :: position(3),target(3),view_normal(3),query(3),candidate(3),screen(3),normalized(3)
+        real(dp) :: position(3),target(3),query(3),candidate(3),screen(3),normalized(3)
         real(dp) :: depth,distance,nearest,nearest_depth
         integer :: i,kind,variant,face
         logical :: hit
@@ -1385,35 +1496,37 @@ contains
         if (.not.prepare_camera(s,camera))return
         position=s%control_preview
         target=project_vertex(camera,position)
+        if(.not.camera_visible(camera,target(3)))return
         if (.not.workspace_view_hit(s,target(1),target(2)))return
-        view_normal=camera%basis(3,:)
-        call project_scene(s,camera,objects,clip=cursor_clip(target(1),target(2)),highlights=.false.,snap_targets=.true.)
-        nearest=snap_pick_radius**2
+        call project_scene(s,camera,objects,clip=cursor_clip(s,target(1),target(2)),highlights=.false.,snap_targets=.true.)
+        nearest=s%options%value(opt_snap)**2
         nearest_depth=-huge(1.0_dp)
         do i=1,size(objects)
             associate(object=>objects(i))
-                if(object%selected.or.object%opacity==0)cycle
+                if(object%selected)cycle
+                if(.not.allocated(object%faces).and.object%material%opacity==0)cycle
                 kind=object%kind
                 variant=object%variant
                 if(multipatch_contains(s%document%multipatches,s%selected_multipatch,kind,variant))cycle
                 normalized=0.0_dp
                 face=0
                 if(kind==1)then
-                    call nearest_curve_parameter(object%points,target(:2),normalized(1),hit,distance,depth)
+                    call nearest_curve_parameter(camera,object%points,target(:2),normalized(1),hit,distance,depth)
                 else
-                    call nearest_patch_face(object,target(:2),hit,distance,depth,face,normalized)
+                    call nearest_patch_face(camera,object,target(:2),hit,distance,depth,face,normalized,minimum_opacity=1,snap_radius=s%options%value(opt_snap))
                 end if
-                if(.not.hit.or.distance>snap_pick_radius**2)cycle
+                if(.not.hit.or.distance>s%options%value(opt_snap)**2)cycle
                 ! Locate the cursor at the rendered target's depth before exact native projection.
-                query=position+(depth-target(3))*view_normal
+                query=unproject_vertex(camera,[target(:2),depth])
                 if(kind/=3)face=0
                 call project_single_patch(kind,variant,face,query,s%document%patches,native,error,normalized=normalized)
                 if(len(error)>0)cycle
                 candidate=native%position
                 screen=project_vertex(camera,candidate)
+                if(.not.camera_visible(camera,screen(3)))cycle
                 if (.not.workspace_view_hit(s,screen(1),screen(2)))cycle
                 distance=sum((screen(:2)-target(:2))**2)
-                if(distance>snap_pick_radius**2)cycle
+                if(distance>s%options%value(opt_snap)**2)cycle
                 if(.not.accept_snap(s,candidate))then
                     s%control_drag%snap_rejected=.true.
                     cycle
@@ -1447,7 +1560,7 @@ contains
         kind=0; variant=0
         if(present(element))element=0
         if(present(number))number=0
-        if(s%mesh_only)return
+        if(.not.s%display%geometry)return
         wants_feature=present(element).or.present(number)
         mode=pick_automatic
         if(wants_feature.and.s%feature_pick_mode>=pick_face.and.s%feature_pick_mode<=pick_vertex)mode=s%feature_pick_mode
@@ -1456,17 +1569,17 @@ contains
         height=real(s%surface%height(),dp)
         if(.not.in_drawable_view(width,height,x,y))return
         if(.not.prepare_camera(s,camera))return
-        call project_scene(s,camera,objects,clip=cursor_clip(x,y),highlights=.false.)
+        call project_scene(s,camera,objects,clip=cursor_clip(s,x,y),highlights=.false.,pointer_query=.true.)
         if(s%viewport_style==viewport_wireframe)then
             depth_limit=-huge(1.0_dp)
             best=0
             classification=pick_vertex
             if(mode==pick_automatic.or.mode==pick_vertex)then
-                call choose_scene_feature(s,objects,1,size(objects),pick_vertex,[x,y],depth_limit,best,which)
+                call choose_scene_feature(camera,s,objects,1,size(objects),pick_vertex,[x,y],depth_limit,best,which)
             end if
             if(best==0.and.(mode==pick_automatic.or.mode==pick_edge))then
                 classification=pick_edge
-                call choose_scene_feature(s,objects,1,size(objects),pick_edge,[x,y],depth_limit,best,which)
+                call choose_scene_feature(camera,s,objects,1,size(objects),pick_edge,[x,y],depth_limit,best,which)
             end if
             if(best==0)return
             kind=objects(best)%kind; variant=objects(best)%variant
@@ -1482,6 +1595,7 @@ contains
             mesh_kind=s%document%meshes(mesh)%kind
         end if
         depth_bias=0.85_dp/camera%scale
+        if(mesh>0)depth_bias=depth_bias*projection_weight(camera,mesh_depth)
         best_depth=-huge(1.0_dp)
         best_distance=huge(1.0_dp)
         best=0; best_side=0
@@ -1490,12 +1604,12 @@ contains
                 if(.not.pickable_object(s,object))cycle
                 if(object%kind==1)then
                     if(mode==pick_face)cycle
-                    call nearest_curve_parameter(object%points,[x,y],parameter,hit,distance,depth)
-                    if(distance<=25.0_dp)distance=0.0_dp
-                    if(distance>100.0_dp)hit=.false.
+                    call nearest_curve_parameter(camera,object%points,[x,y],parameter,hit,distance,depth)
+                    if(distance<=(0.5_dp*curve_radius(s))**2)distance=0.0_dp
+                    if(distance>curve_radius(s)**2)hit=.false.
                     side=1
                 else
-                    call nearest_patch_face(object,[x,y],hit,distance,depth,side)
+                    call nearest_patch_face(camera,object,[x,y],hit,distance,depth,side)
                 end if
                 if(.not.hit.or.distance>best_distance)cycle
                 if(depth<mesh_depth-depth_bias)then
@@ -1514,7 +1628,7 @@ contains
         end if
 
         depth_limit=-huge(1.0_dp)
-        if(best_distance==0.0_dp)depth_limit=best_depth-6.0_dp/camera%scale
+        if(best_distance==0.0_dp)depth_limit=best_depth-6.0_dp*projection_weight(camera,best_depth)/camera%scale
         if(mesh>0)then
             if(best==0)then
                 depth_limit=max(depth_limit,mesh_depth-depth_bias)
@@ -1529,10 +1643,10 @@ contains
         end if
         select case(mode)
         case(pick_automatic)
-            call choose_scene_feature(s,objects,first,last,pick_vertex,[x,y],depth_limit,i,which)
+            call choose_scene_feature(camera,s,objects,first,last,pick_vertex,[x,y],depth_limit,i,which)
             classification=pick_vertex
             if(i==0)then
-                call choose_scene_feature(s,objects,first,last,pick_edge,[x,y],depth_limit,i,which)
+                call choose_scene_feature(camera,s,objects,first,last,pick_edge,[x,y],depth_limit,i,which)
                 classification=pick_edge
             end if
             if(i==0.and.best>0)then
@@ -1543,7 +1657,7 @@ contains
             i=best; which=best_side; classification=pick_face
             if(which==0)i=0
         case(pick_edge,pick_vertex)
-            call choose_scene_feature(s,objects,first,last,mode,[x,y],depth_limit,i,which)
+            call choose_scene_feature(camera,s,objects,first,last,mode,[x,y],depth_limit,i,which)
             classification=mode
         case default
             return
@@ -1564,26 +1678,36 @@ contains
         integer :: i,side
 
         depth=-huge(1.0_dp)
-        if(s%mesh_only.or.s%viewport_style==viewport_wireframe)return
+        if(.not.s%display%geometry.or.s%viewport_style==viewport_wireframe)return
         if(.not.prepare_camera(s,camera))return
-        call project_scene(s,camera,objects,clip=cursor_clip(x,y),highlights=.false.)
+        call project_scene(s,camera,objects,clip=cursor_clip(s,x,y),highlights=.false.,pointer_query=.true.)
         do i=1,size(objects)
             associate(object=>objects(i))
-                if(object%kind==1.or.object%opacity<255)cycle
+                if(object%kind==1)cycle
+                if(.not.object%opaque.and..not.allocated(object%faces))cycle
                 if(object%selected.and..not.s%layers(1))cycle
                 if(mesh_replaces_patch_fill(s,object%kind,object%variant))cycle
-                call nearest_patch_face(object,[x,y],hit,distance,candidate,side)
+                call nearest_patch_face(camera,object,[x,y],hit,distance,candidate,side,minimum_opacity=255)
                 if(hit.and.distance==0.0_dp)depth=max(depth,candidate)
             end associate
         end do
-        depth=depth-0.85_dp/camera%scale
+        if(depth> -huge(depth))depth=depth-0.85_dp*projection_weight(camera,depth)/camera%scale
     end function opaque_patch_depth
 
-    pure function cursor_clip(x,y) result(clip)
+    pure real(dp) function curve_radius(s) result(radius)
+        type(studio_t),intent(in) :: s
+        ! Standalone curves have a wider hit area than patch edges.
+        radius=s%options%value(opt_edge)*(10.0_dp/7.0_dp)
+    end function
+
+    pure function cursor_clip(s,x,y) result(clip)
+        type(studio_t),intent(in) :: s
+        real(dp) :: radius
         real(dp),intent(in) :: x,y
         real(dp) :: clip(4)
 
-        clip=[x-snap_pick_radius,y-snap_pick_radius,x+snap_pick_radius,y+snap_pick_radius]
+        radius=max(s%options%value(opt_snap),s%options%value(opt_vertex),curve_radius(s))
+        clip=[x-radius,y-radius,x+radius,y+radius]
     end function cursor_clip
 
     logical function pickable_object(s,object) result(pickable)
@@ -1595,7 +1719,8 @@ contains
         end if
     end function pickable_object
 
-    subroutine choose_scene_feature(s,objects,first,last,feature,click,depth_limit,best,number)
+    subroutine choose_scene_feature(camera,s,objects,first,last,feature,click,depth_limit,best,number)
+        type(viewport_camera),intent(in) :: camera
         type(studio_t),intent(in) :: s
         type(projected_patch),intent(in) :: objects(:)
         integer,intent(in) :: first,last,feature
@@ -1609,9 +1734,9 @@ contains
         do i=first,last
             if(.not.pickable_object(s,objects(i)))cycle
             if(feature==pick_vertex)then
-                call nearest_patch_vertex(objects(i),click,depth_limit,candidate,distance,depth)
+                call nearest_patch_vertex(s,camera,objects(i),click,depth_limit,candidate,distance,depth)
             else
-                call nearest_patch_edge(objects(i),click,depth_limit,candidate,distance,depth)
+                call nearest_patch_edge(s,camera,objects(i),click,depth_limit,candidate,distance,depth)
             end if
             if(candidate==0.or.distance>best_distance)cycle
             if(distance==best_distance.and.depth<best_depth)cycle
@@ -1619,7 +1744,9 @@ contains
         end do
     end subroutine choose_scene_feature
 
-    pure subroutine nearest_patch_vertex(object,click,depth_limit,vertex,distance,depth)
+    pure subroutine nearest_patch_vertex(s,camera,object,click,depth_limit,vertex,distance,depth)
+        type(studio_t),intent(in) :: s
+        type(viewport_camera),intent(in) :: camera
         type(projected_patch),intent(in) :: object
         real(dp),intent(in) :: click(2),depth_limit
         integer,intent(out) :: vertex
@@ -1627,10 +1754,11 @@ contains
         real(dp) :: candidate(3),d
         integer :: i,node
 
-        vertex=0; distance=vertex_pick_radius**2; depth=-huge(1.0_dp)
+        vertex=0; distance=s%options%value(opt_vertex)**2; depth=-huge(1.0_dp)
         do i=1,2**object%kind
             node=corner_sample(object%counts,object%kind,i)
             candidate=object%points(:,node)
+            if(.not.camera_visible(camera,candidate(3)))cycle
             if(candidate(3)<depth_limit)cycle
             d=sum((candidate(:2)-click)**2)
             if(d>distance.or.(d==distance.and.candidate(3)<depth))cycle
@@ -1638,40 +1766,42 @@ contains
         end do
     end subroutine nearest_patch_vertex
 
-    subroutine nearest_patch_edge(object,click,depth_limit,edge,distance,depth)
+    subroutine nearest_patch_edge(s,camera,object,click,depth_limit,edge,distance,depth)
+        type(studio_t),intent(in) :: s
+        type(viewport_camera),intent(in) :: camera
         type(projected_patch),intent(in) :: object
         real(dp),intent(in) :: click(2),depth_limit
         integer,intent(out) :: edge
         real(dp),intent(out) :: distance,depth
-        real(dp) :: a(3),b(3),delta(2),length,fraction,candidate(3),d
+        real(dp) :: a(3),b(3),fraction,z,d
         real(dp),allocatable :: points(:,:)
         integer :: i,j,sides(2)
 
-        edge=0; distance=edge_pick_radius**2; depth=-huge(1.0_dp)
+        edge=0; distance=s%options%value(opt_edge)**2; depth=-huge(1.0_dp)
         do i=1,edge_total(object%kind)
             points=projected_edge(object,i,sides)
             do j=1,size(points,2)-1
                 a=points(:,j); b=points(:,j+1)
-                delta=b(:2)-a(:2)
-                length=sum(delta**2)
-                if(length<1.0e-8_dp)cycle
-                fraction=max(0.0_dp,min(1.0_dp,dot_product(click-a(:2),delta)/length))
-                candidate=a+fraction*(b-a)
-                if(candidate(3)<depth_limit)cycle
-                d=sum((candidate(:2)-click)**2)
-                if(d>distance.or.(d==distance.and.candidate(3)<depth))cycle
-                edge=i; distance=d; depth=candidate(3)
+                call nearest_projected_segment(camera,click,a,b,d,fraction)
+                if(d>distance)cycle
+                z=a(3)+fraction*(b(3)-a(3))
+                if(z<depth_limit.or.(d==distance.and.z<depth))cycle
+                edge=i; distance=d; depth=z
             end do
         end do
     end subroutine nearest_patch_edge
 
-    subroutine nearest_patch_face(object,click,hit,distance,depth,face,normalized)
+    subroutine nearest_patch_face(camera,object,click,hit,distance,depth,face,normalized,minimum_opacity,snap_radius)
+        real(dp),optional,intent(in) :: snap_radius
+        type(viewport_camera),intent(in) :: camera
         type(projected_patch), intent(in) :: object
         real(dp), intent(in) :: click(2)
         logical, intent(out) :: hit
         real(dp), intent(out) :: distance,depth
         integer,intent(out) :: face
         real(dp),intent(out),optional :: normalized(3)
+        integer,intent(in),optional :: minimum_opacity
+        logical :: eligible(6)
         integer :: side,axes(2),counts(2)
         real(dp) :: padding
 
@@ -1680,10 +1810,14 @@ contains
         padding=0.0_dp
         if(present(normalized))then
             normalized=0.0_dp
-            padding=snap_pick_radius
+            if(present(snap_radius))padding=snap_radius
         end if
         if(object%kind==3)then
+            ! Geometry picks ignore appearance. Only snapping and mesh occlusion filter faces.
+            eligible=.true.
+            if(present(minimum_opacity).and.allocated(object%faces))eligible=object%faces%opacity>=minimum_opacity
             do side=1,6
+                if(.not.eligible(side))cycle
                 call projected_face_axes(object,side,axes,counts)
                 call test_face(object%boundary(side)%points,side,axes,counts)
             end do
@@ -1694,6 +1828,7 @@ contains
         if(hit.or.present(normalized))return
         if(object%kind==3)then
             do side=1,6
+                if(.not.eligible(side))cycle
                 call test_vertices(object%boundary(side)%points)
             end do
         else
@@ -1705,29 +1840,40 @@ contains
             integer,intent(in) :: side,axes(2),counts(2)
             integer :: offsets(4),i,j,base,vertices(4),stride,axis,strip_start,strip_end
             real(dp) :: weight(4),d,screen_distance,corners(3,4)
-            logical :: inside
+            logical :: inside,crosses_near
 
             if(any(counts<2))return
-            if(any(click<minval(points(:2,:),dim=2)-padding).or.any(click>maxval(points(:2,:),dim=2)+padding))return
+            crosses_near=.false.
+            if(camera%distance>0)then
+                if(.not.camera_visible(camera,minval(points(3,:))))return
+                crosses_near=.not.camera_visible(camera,maxval(points(3,:)))
+            end if
+            if(.not.crosses_near)then
+                if(any(click<minval(points(:2,:),dim=2)-padding).or.any(click>maxval(points(:2,:),dim=2)+padding))return
+            end if
             stride=counts(1)
             offsets=quad_grid_offsets(stride)
             do j=1,counts(2)-1
                 strip_start=1+(j-1)*stride
                 strip_end=(j+1)*stride
-                if(any(click<minval(points(:2,strip_start:strip_end),dim=2)-padding))cycle
-                if(any(click>maxval(points(:2,strip_start:strip_end),dim=2)+padding))cycle
+                if(.not.crosses_near)then
+                    if(any(click<minval(points(:2,strip_start:strip_end),dim=2)-padding))cycle
+                    if(any(click>maxval(points(:2,strip_start:strip_end),dim=2)+padding))cycle
+                end if
                 do i=1,stride-1
                     base=strip_start+i-1
                     vertices=base+offsets
                     corners=points(:,vertices)
-                    if(any(click<minval(corners(:2,:),dim=2)-padding).or.any(click>maxval(corners(:2,:),dim=2)+padding))cycle
+                    if(.not.crosses_near.or.camera_visible(camera,maxval(corners(3,:))))then
+                        if(any(click<minval(corners(:2,:),dim=2)-padding).or.any(click>maxval(corners(:2,:),dim=2)+padding))cycle
+                    end if
                     screen_distance=0
                     if(present(normalized))then
-                        call nearest_quad_point(corners,click,min(distance,padding**2),weight,screen_distance)
+                        call nearest_quad_point(camera,corners,click,min(distance,padding**2),weight,screen_distance)
                         if(screen_distance>padding**2.or.screen_distance>distance)cycle
                         d=dot_product(weight,corners(3,:))
                     else
-                        call projected_face_hit(corners,click,weight,d,inside)
+                        call projected_face_hit(corners,click,weight,d,inside,camera=camera)
                         if(.not.inside)cycle
                     end if
                     if(screen_distance==distance.and.d<depth)cycle
@@ -1753,6 +1899,7 @@ contains
 
             if(any(click<minval(points(:2,:),dim=2)-8.0_dp).or.any(click>maxval(points(:2,:),dim=2)+8.0_dp))return
             do i=1,size(points,2)
+                if(.not.camera_visible(camera,points(3,i)))cycle
                 d=sum((points(:2,i)-click)**2)
                 if(d>64.0_dp.or.d>=distance)cycle
                 distance=d; depth=points(3,i)
@@ -1781,15 +1928,15 @@ contains
         if (dimension==3) then
             if (.not.has_slice(s,counts)) return
             if (.not.show_volume_slice(s)) return
-            projected=project_points(s,camera,s%live_slice)
+            call project_points(s,camera,projected,s%live_slice)
         else
-            projected=project_points(s,camera,s%live_scene%points)
+            call project_points(s,camera,projected,s%live_scene%points)
         end if
 
         if (dimension==1) then
-            call nearest_curve_parameter(projected,[x,y],uv(1),hit)
+            call nearest_curve_parameter(camera,projected,[x,y],uv(1),hit)
         else
-            call pick_sample_grid(projected,counts(1),counts(2),[x,y],uv,hit)
+            call pick_sample_grid(camera,projected,counts(1),counts(2),[x,y],uv,hit)
         end if
         if (.not.hit) return
         call s%probe_u%setValue(min(1.0_dp,max(0.0_dp,uv(1))))

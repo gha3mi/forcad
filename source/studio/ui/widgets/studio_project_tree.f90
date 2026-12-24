@@ -2,11 +2,14 @@ module studio_project_tree
     use studio_status_hints, only: set_status_hint, prepare_tree_item_hints
     use, intrinsic :: iso_c_binding, only: c_associated
     use, intrinsic :: iso_fortran_env, only: int64
-    use qt, only: QAbstractItemView_ExtendedSelection, QAbstractItemView_SelectRows, QHeaderView, &
+    use qt, only: QAbstractItemView_ExtendedSelection, QAbstractItemView_SelectRows, QHeaderView, QFontMetrics, &
+        QtfEventFilter, QResizeEvent, &
         QHeaderView_Fixed, QHeaderView_Stretch, QIcon, QScrollBar, QTreeWidget, QTreeWidgetItem, &
         QVBoxLayout, Qt_ItemIsEnabled, Qt_ItemIsSelectable, Qt_ScrollBarAlwaysOff
+    use forcad, only: design_definition
+    use studio_dimensions, only: feature_action
     use studio_document, only: document_has_patch
-    use studio_icons, only: line_icon, icon_mesh, icon_refresh, icon_visibility_mixed, icon_scene_reference
+    use studio_icons, only: line_icon, icon_mesh, icon_refresh, icon_visibility_mixed, icon_scene_reference, icon_design_parameters
     use studio_multipatch_collection, only: count_multipatches
     use studio_presentation_text, only: entity_name, integer_text
     use studio_scene, only: studio_scene_is_visible
@@ -23,8 +26,8 @@ module studio_project_tree
     public :: update_project_summary, project_item_identity, project_target_row
     public :: apply_project_filter, reveal_project_row, project_row_visibility
 
-    integer, parameter, public :: scene_visibility_column=1
-    integer, parameter :: visibility_column_width=27
+    integer, parameter, public :: scene_visibility_column=2,scene_feature_row=-5,scene_features_branch=-2
+    integer, parameter :: count_column=1,visibility_column_width=27,geometry_branch=-4
     integer, parameter, public :: scene_filter_all=0, scene_filter_geometry=1, scene_filter_multipatches=2
     integer, parameter, public :: scene_filter_meshes=3, scene_filter_hidden=4, scene_filter_stale=5
     integer, parameter, public :: scene_filter_curves=6, scene_filter_surfaces=7, scene_filter_volumes=8
@@ -32,21 +35,23 @@ module studio_project_tree
 contains
 
     subroutine create_project_tree_widgets(view,layout)
-        type(project_tree_view), intent(inout) :: view
+        type(project_tree_view), intent(inout), target :: view
         type(QVBoxLayout), intent(inout) :: layout
         type(QHeaderView) :: header
+        type(QtfEventFilter) :: events
         integer :: rank
         integer, parameter :: icons(3)=[23,24,8]
 
         view%tree=QTreeWidget()
         call view%tree%setObjectName('studioProjectTree')
-        call view%tree%setColumnCount(2)
-        call view%tree%setHeaderLabels(['Scene object','Visibility  '])
+        call view%tree%setColumnCount(3)
+        call view%tree%setHeaderLabels(['Scene object','Count       ','Visibility  '])
         call prepare_tree_item_hints(view%tree)
         header=view%tree%header()
         call header%setStretchLastSection(.false.)
         call header%setMinimumSectionSize(visibility_column_width)
         call header%setSectionResizeMode(0,QHeaderView_Stretch)
+        call header%setSectionResizeMode(count_column,QHeaderView_Fixed)
         call header%setSectionResizeMode(scene_visibility_column,QHeaderView_Fixed)
         call header%resizeSection(scene_visibility_column,visibility_column_width)
         call view%tree%setHeaderHidden(.true.)
@@ -58,6 +63,8 @@ contains
         call view%tree%setIconSize(18,18)
         call view%tree%setProperty('uniformRowHeights',.true.)
         call view%tree%setProperty('expandsOnDoubleClick',.false.)
+        events=QtfEventFilter(view%tree)
+        call events%resizeEvent%connect(on_tree_resize,view)
         view%viewport=view%tree%viewport()
         do rank=1,3
             view%geometry_icons(rank)=line_icon(icons(rank))
@@ -66,12 +73,47 @@ contains
         view%hidden_icon=line_icon(32)
         view%mixed_icon=line_icon(icon_visibility_mixed)
         view%reference_icon=line_icon(icon_scene_reference)
+        view%feature_icon=line_icon(icon_design_parameters)
         view%assembly_icon=line_icon(87)
         view%folder_icon=line_icon(2)
         view%mesh_row_icon=line_icon(icon_mesh)
         view%stale_mesh_icon=line_icon(icon_refresh)
         call layout%addWidget(view%tree,1)
     end subroutine create_project_tree_widgets
+
+    subroutine on_tree_resize(event,data)
+        type(QResizeEvent),intent(in) :: event
+        class(*),intent(inout),optional :: data
+        type(QHeaderView) :: header
+        logical :: compact
+
+        select type(view=>data)
+        type is(project_tree_view)
+            ! Reserve the full name column on a narrow panel. Counts remain in the row hints.
+            header=view%tree%header()
+            compact=event%width()<250
+            if(header%isSectionHidden(count_column).neqv.compact)call header%setSectionHidden(count_column,compact)
+        end select
+    end subroutine on_tree_resize
+
+    subroutine set_group_count(view,item,description,matches)
+        type(project_tree_view),intent(in) :: view
+        type(QTreeWidgetItem),intent(in) :: item
+        character(*),optional,intent(in) :: description
+        integer,optional,intent(in) :: matches
+        character(:),allocatable :: count_text,hint,total
+
+        if(item%childCount()==0)return
+        total=integer_text(item%childCount())
+        count_text=total
+        if(present(matches))count_text=integer_text(matches)
+        hint=item%text(0)
+        if(present(description))hint=description
+        hint=hint//' · '//count_text
+        if(count_text/=total)hint=hint//' of '//total
+        call item%setText(count_column,count_text)
+        call set_status_hint(view%tree,item,0,hint)
+    end subroutine set_group_count
 
 
     subroutine build_project_rows(view,s,restored_current)
@@ -105,7 +147,7 @@ contains
         view%geometry_branch=QTreeWidgetItem(view%tree,['Geometry'])
         call view%geometry_branch%setIcon(0,view%folder_icon)
         call view%geometry_branch%setFlags(Qt_ItemIsEnabled)
-        call register_project_row(view,view%geometry_branch,'geometry',branch=-4)
+        call register_project_row(view,view%geometry_branch,'geometry',branch=geometry_branch)
         do rank=1,3
             branch=QTreeWidgetItem(view%geometry_branch,[trim(section_names(rank))])
             call branch%setFlags(Qt_ItemIsEnabled)
@@ -120,11 +162,12 @@ contains
                 call register_project_row(view,item,patch_row_key(rank,id),category=selection_patch,rank=rank,id=id)
                 call sync_patch_tree_item(view,item,s,rank,id)
             end do
-            if(branch%childCount()>0)call branch%setText(0,trim(section_names(rank))//'  ·  '//integer_text(branch%childCount()))
+            call set_group_count(view,branch)
             call branch%setExpanded(count_multipatches(s%document%multipatches)==0.or.branch%childCount()<=12)
         end do
         call view%geometry_branch%setExpanded(.true.)
 
+        call build_feature_rows(view,s)
         call build_multipatch_rows(view,s)
         view%mesh_branch=QTreeWidgetItem(view%tree,['Meshes'])
         call view%mesh_branch%setFlags(Qt_ItemIsEnabled)
@@ -140,6 +183,60 @@ contains
         call scrollbar%setValue(scroll)
         if(present(restored_current))restored_current=current_restored
     end subroutine build_project_rows
+
+    ! The same patch can appear in Geometry, Features and an assembly.
+    ! Use its ordinary selection target so the three views stay synchronized.
+    subroutine build_feature_rows(view,s)
+        type(project_tree_view),intent(inout) :: view
+        type(studio_t),intent(in) :: s
+        type(QTreeWidgetItem) :: branch,item
+        type(design_definition) :: info
+        integer,allocatable :: roots(:)
+        character(:),allocatable :: label,inputs
+        integer :: i,j,id,kind,variant
+
+        call s%document%patches%live_outputs(roots)
+        if(size(roots)==0)return
+        branch=QTreeWidgetItem(view%tree,['Features'])
+        call branch%setFlags(Qt_ItemIsEnabled)
+        call branch%setIcon(0,view%folder_icon)
+        call register_project_row(view,branch,'features',branch=scene_features_branch)
+        associate(d=>s%document%patches%design)
+            do i=1,size(roots)
+                id=roots(i)
+                kind=d%links(id)%kind
+                variant=d%links(id)%variant
+                call d%model%get_definition(id,info)
+                label=feature_action(info%op)
+                label(1:1)=achar(iachar(label(1:1))-iachar('a')+iachar('A'))
+                label=label//' · '//project_patch_name(s,kind,variant)
+                inputs=''
+                if(info%source>0)then
+                    associate(b=>d%links(info%source))
+                        inputs=d%model%name(info%source)
+                        if(b%variant>0)inputs=project_patch_name(s,b%kind,b%variant)
+                    end associate
+                end if
+                if(allocated(info%inputs))then
+                    do j=1,size(info%inputs)
+                        if(.not.allocated(info%inputs(j)%text))cycle
+                        if(len(inputs)>0)inputs=inputs//', '
+                        inputs=inputs//info%inputs(j)%text
+                    end do
+                end if
+                item=QTreeWidgetItem(branch,[label])
+                call register_project_row(view,item,'feature:'//integer_text(id),category=selection_patch,rank=kind,id=variant, &
+                    branch=scene_feature_row)
+                call item%setIcon(0,view%feature_icon)
+                call set_row_visibility(view,item,merge(1,0,studio_scene_is_visible(s%document%scene,kind,variant,catalog=s%document%patches)))
+                if(len(inputs)>0)label=label//' ← '//inputs
+                view%rows(view%row_count)%search_key=lowercase(label)
+                call set_status_hint(view%tree,item,0,label)
+            end do
+        end associate
+        call set_group_count(view,branch)
+        call branch%setExpanded(size(roots)<=12)
+    end subroutine
 
     subroutine build_multipatch_rows(view,s)
         type(project_tree_view), intent(inout) :: view
@@ -158,7 +255,6 @@ contains
                 rank=definition%kind
                 group=QTreeWidgetItem(view%multipatch_branch,[definition%name])
                 call group%setIcon(0,view%assembly_icon)
-                call set_status_hint(view%tree,group,0,definition%name//' · '//entity_name(rank)//' multipatch')
                 key='multipatch:'//definition%name
                 call register_project_row(view,group,key,category=selection_assembly,id=id)
                 do member=1,size(definition%members)
@@ -170,11 +266,11 @@ contains
                         category=selection_patch,rank=rank,id=variant,assembly=id)
                     call sync_patch_tree_item(view,item,s,rank,variant)
                 end do
+                call set_group_count(view,group,definition%name//' · '//entity_name(rank)//' multipatch')
                 call group%setExpanded(id==s%selected_multipatch)
             end associate
         end do
-        if(view%multipatch_branch%childCount()>0)call view%multipatch_branch%setText(0, &
-            'Multipatches  ·  '//integer_text(view%multipatch_branch%childCount()))
+        call set_group_count(view,view%multipatch_branch)
         call view%multipatch_branch%setExpanded(.true.)
     end subroutine build_multipatch_rows
 
@@ -210,7 +306,9 @@ contains
         type(studio_t), intent(in) :: s
         logical, optional, intent(out) :: changed
         type(QTreeWidgetItem) :: item
-        integer :: id,slot,existing,state
+        type(QHeaderView) :: header
+        type(QFontMetrics) :: metrics
+        integer :: id,slot,existing,state,digits
         logical :: new_row,stale,validity_changed
 
         if(present(changed))changed=.false.
@@ -228,11 +326,12 @@ contains
                 slot=project_row_index(view,item)
                 stale=.not.studio_mesh_valid(s,id)
                 validity_changed=new_row.or.(view%rows(slot)%stale.neqv.stale)
+                if(validity_changed.and.allocated(view%rows(slot)%search_key))deallocate(view%rows(slot)%search_key)
                 view%rows(slot)%stale=stale
                 if(stale)then
                     if(.not.validity_changed)cycle
                     call item%setText(0,mesh%name//' · Needs update')
-                    call set_status_hint(view%tree,item,0,mesh%name//' · Source geometry changed or is unavailable. Regenerate from Mesh.')
+                    call set_status_hint(view%tree,item,0,mesh%name//' · Check the source geometry, then choose Mesh → Update stale.')
                     call item%setData(scene_visibility_column,-1)
                     call item%setIcon(scene_visibility_column,view%stale_mesh_icon)
                     call set_status_hint(view%tree,item,scene_visibility_column,'Needs update')
@@ -252,7 +351,15 @@ contains
                 end if
             end associate
         end do
-        if(existing/=view%mesh_branch%childCount())call view%mesh_branch%setText(0,'Meshes  ·  '//integer_text(view%mesh_branch%childCount()))
+        if(existing/=view%mesh_branch%childCount())call set_group_count(view,view%mesh_branch)
+        if(.not.present(changed).or.existing/=view%mesh_branch%childCount())then
+            ! Bound the widest count once, without asking Qt to measure thousands of member rows.
+            metrics=QFontMetrics(view%tree%font())
+            header=view%tree%header()
+            digits=len(integer_text(view%row_count))
+            call header%resizeSection(count_column,metrics%horizontalAdvance(repeat('8',digits))+16)
+            call metrics%delete()
+        end if
     end subroutine fill_project_mesh_rows
 
     subroutine register_project_row(view,item,key,category,rank,id,branch,assembly)
@@ -520,9 +627,9 @@ contains
     subroutine apply_project_filter(view)
         type(project_tree_view), intent(inout) :: view
         type(QScrollBar) :: scrollbar
-        character(:), allocatable :: query
+        character(:), allocatable :: query,scope
         integer :: results
-        logical :: active,was_active,empty,restored
+        logical :: active,was_active,empty,restored,changed
 
         if(view%tree%isNull())return
         call update_project_visibility_columns(view)
@@ -531,22 +638,28 @@ contains
         if(.not.allocated(view%applied_search))view%applied_search=''
         was_active=len(view%applied_search)>0.or.view%applied_filter/=scene_filter_all
         active=len(query)>0.or.view%filter_mode/=scene_filter_all
-        if(query/=view%applied_search.or.view%filter_mode/=view%applied_filter)then
-            if(allocated(view%reveal_key))deallocate(view%reveal_key)
-        end if
+        changed=query/=view%applied_search.or.view%filter_mode/=view%applied_filter
+        if(changed.and.allocated(view%reveal_key))deallocate(view%reveal_key)
         if(active.and..not.was_active)then
-            view%expanded_before_filter=capture_project_tree(view)
+            view%expanded_before_filter=capture_project_tree(view,expansion_only=.true.)
             scrollbar=view%tree%verticalScrollBar()
             view%scroll_before_filter=scrollbar%value()
         end if
         view%applied_search=query
         view%applied_filter=view%filter_mode
         if(.not.view%filter_button%isNull())then
+            scope=view%filters(view%filter_mode+1)%text()
             call view%filter_button%setChecked(view%filter_mode/=scene_filter_all)
-            call set_status_hint(view%filter_button,'Filter scene objects · '//view%filters(view%filter_mode+1)%text())
+            call set_status_hint(view%filter_button,'Filter scene objects · '//scope)
+            call view%filter_clear%setVisible(view%filter_mode/=scene_filter_all)
+            if(view%filter_mode/=scene_filter_all)then
+                call view%filter_clear%setText(scope)
+                call view%filter_clear%setAccessibleName('Clear filter · '//scope)
+                call set_status_hint(view%filter_clear,'Clear the '//scope//' filter and keep the search text')
+            end if
         end if
         if(active.or.was_active)then
-            call filter_project_tree_rows(view,query,active,results)
+            call filter_project_tree_rows(view,query,active,changed,results)
         else
             results=count(view%rows(:view%row_count)%category>0)
         end if
@@ -565,10 +678,10 @@ contains
         call view%empty_clear%setVisible(active)
     end subroutine apply_project_filter
 
-    subroutine filter_project_tree_rows(view,query,active,results)
-        type(project_tree_view), intent(in) :: view
+    subroutine filter_project_tree_rows(view,query,active,changed,results)
+        type(project_tree_view), intent(inout) :: view
         character(*), intent(in) :: query
-        logical, intent(in) :: active
+        logical, intent(in) :: active,changed
         integer, intent(out) :: results
         type(QTreeWidgetItem) :: root
         integer :: i
@@ -577,39 +690,54 @@ contains
         results=0
         do i=0,view%tree%topLevelItemCount()-1
             root=view%tree%topLevelItem(i)
-            matched=filter_project_row(view,root,query,.false.,active,results)
+            matched=filter_project_row(view,root,query,.false.,active,changed,results)
         end do
     end subroutine filter_project_tree_rows
 
-    recursive logical function filter_project_row(view,item,query,ancestor_matches,active,results) result(visible)
-        type(project_tree_view), intent(in) :: view
+    recursive logical function filter_project_row(view,item,query,ancestor_matches,active,changed,results) result(visible)
+        type(project_tree_view), intent(inout) :: view
         type(QTreeWidgetItem), intent(inout) :: item
         character(*), intent(in) :: query
-        logical, intent(in) :: ancestor_matches,active
+        logical, intent(in) :: ancestor_matches,active,changed
         integer, intent(inout) :: results
         type(QTreeWidgetItem) :: child
-        logical :: name_matches,self_matches,has_child,child_matches,revealed
-        integer :: i,slot
+        logical :: name_matches,self_matches,child_matches,revealed
+        integer :: i,slot,matches
 
         slot=project_row_index(view,item)
         visible=.false.
         if(slot==0)return
-        name_matches=ancestor_matches.or.len(query)==0.or.index(lowercase(item%text(0)),query)>0
-        has_child=.false.
+        name_matches=ancestor_matches.or.len(query)==0
+        if(.not.name_matches)then
+            ! Cache normalized names only for rows visited by a text search.
+            associate(row=>view%rows(slot))
+                if(.not.allocated(row%search_key))row%search_key=lowercase(item%text(0))
+                name_matches=index(row%search_key,query)>0
+            end associate
+        end if
+        matches=0
         do i=0,item%childCount()-1
             child=item%child(i)
-            child_matches=filter_project_row(view,child,query,name_matches,active,results)
-            has_child=has_child.or.child_matches
+            child_matches=filter_project_row(view,child,query,name_matches,active,changed,results)
+            if(child_matches)matches=matches+1
         end do
         associate(row=>view%rows(slot))
+            ! Folders count matching rows. An assembly always reports its full membership.
+            if(row%category==0.and.row%branch/=geometry_branch.and.matches>0)call set_group_count(view,item,matches=matches)
             revealed=.false.
             if(allocated(view%reveal_key))revealed=row%key==view%reveal_key
             self_matches=row%category>0.and.name_matches.and.row_matches_project_filter(row,item,view%filter_mode)
             if(self_matches.or.revealed)results=results+1
         end associate
-        visible=.not.active.or.self_matches.or.has_child.or.revealed
-        call item%setHidden(.not.visible)
-        if(active.and.has_child)call item%setExpanded(.true.)
+        visible=.not.active.or.self_matches.or.matches>0.or.revealed
+        if(item%isHidden().eqv.visible)call item%setHidden(.not.visible)
+        if(.not.active.or.matches==0)return
+        ! A matching assembly is one result. Open it only to expose a matching member.
+        if(view%rows(slot)%category==selection_assembly.and.self_matches)then
+            if(changed)call item%setExpanded(.false.)
+        else
+            call item%setExpanded(.true.)
+        end if
     end function filter_project_row
 
     logical function row_matches_project_filter(row,item,mode) result(matches)
@@ -651,7 +779,7 @@ contains
         view%reveal_key=view%rows(slot)%key
         if(allocated(view%applied_search))then
             if(len(view%applied_search)>0.or.view%applied_filter/=scene_filter_all)then
-                call filter_project_tree_rows(view,view%applied_search,.true.,results)
+                call filter_project_tree_rows(view,view%applied_search,.true.,.false.,results)
             end if
         end if
         call expand_project_path(item,unhide=.true.)
@@ -679,18 +807,24 @@ contains
         end do
     end subroutine expand_project_path
 
-    function capture_project_tree(view) result(states)
+    function capture_project_tree(view,expansion_only) result(states)
         type(project_tree_view), intent(in) :: view
+        logical,optional,intent(in) :: expansion_only
         type(project_tree_state), allocatable :: states(:)
         type(QTreeWidgetItem) :: item,current
-        logical :: selected,focused
+        logical :: selected,focused,branches_only
         integer :: i,n
 
+        branches_only=.false.
+        if(present(expansion_only))branches_only=expansion_only
         allocate(states(view%row_count))
         current=view%tree%currentItem()
         n=0
         do i=1,view%row_count
             item=view%rows(i)%item
+            if(branches_only)then
+                if(item%childCount()==0)cycle
+            end if
             selected=item%isSelected()
             focused=c_associated(item%ptr,current%ptr)
             if(.not.(selected.or.focused.or.item%childCount()>0))cycle
@@ -728,6 +862,9 @@ contains
             end if
         end if
         do i=1,view%row_count
+            if(.not.keep_selection)then
+                if(view%rows(i)%item%childCount()==0)cycle
+            end if
             do j=1,size(states)
                 if(view%rows(i)%key/=states(j)%key)cycle
                 item=view%rows(i)%item
@@ -773,8 +910,8 @@ contains
         visible_meshes=count([(scene_mesh_drawn(s,i),i=1,studio_mesh_count(s))])
         patches=integer_text(visible_patches)//trim(merge(' patch  ',' patches',visible_patches==1))
         meshes=integer_text(visible_meshes)//trim(merge(' mesh  ',' meshes',visible_meshes==1))
-        if(s%mesh_only)then
-            summary='Meshes only · '//meshes
+        if(.not.s%display%geometry)then
+            summary=meshes//' visible'
         else if(visible_meshes>0)then
             summary=patches//' · '//meshes//' visible'
         else

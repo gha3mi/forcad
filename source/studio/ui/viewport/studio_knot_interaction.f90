@@ -1,12 +1,17 @@
 ! Native pointer and keyboard knot editing for the parameter canvas.
 module studio_knot_interaction
+    use fordebug, only: debug
+    use studio_diagnostics, only: show_studio_diagnostic
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use, intrinsic :: iso_fortran_env, only: int64
     use, intrinsic :: iso_c_binding, only: c_associated
-    use qt, only: QLineEdit,QShortcut,Qt_WidgetShortcut
+    use qt, only: QLineEdit,QShortcut,QtfEventFilter,Qt_WidgetShortcut,Qt_WidgetWithChildrenShortcut,QVBoxLayout,QHBoxLayout, &
+        QWidget,QPushButton,QComboBox,QSpinBox,QSizePolicy_Ignored,QSizePolicy_Fixed
+    use studio_presentation_text, only: integer_text
     use studio_edit_history, only: document_undo_stamp
     use studio_parameter_editor, only: parse_parameter_number,number_text,focus_exact_input
-    use studio_icons, only: line_icon
+    use studio_icons, only: icon_edit,icon_insert_knot,icon_remove_knot
+    use studio_workspace_widgets, only: workspace_action
     use studio_signals, only: connect_notification
     use qt, only: QAction, QContextMenuEvent, QContextMenuEvent_Keyboard, QKeyEvent, QMenu, QMouseEvent, &
         QPoint, Qt_Key_Delete, Qt_Key_Escape, Qt_LeftButton, Qt_ShiftModifier, Qt_StrongFocus
@@ -20,6 +25,7 @@ module studio_knot_interaction
     use studio_status_hints, only: register_status_menu,set_status_hint
     implicit none(type, external)
     private
+    public :: build_knot_inputs,sync_knot_inputs,focus_knot_inputs
     public :: connect_knot_interactions, domain_knot_anchor, knot_selection, knot_drag_position
     public :: handle_domain_knot_press, handle_domain_knot_move, handle_domain_knot_release
     public :: knot_edit_in_progress,edit_exact_knot,cancel_knot_edit
@@ -78,12 +84,212 @@ module studio_knot_interaction
 
 contains
 
+    subroutine build_knot_inputs(s,layout,inset)
+        type(studio_t), intent(inout), target :: s
+        type(QVBoxLayout), intent(inout) :: layout
+        integer, intent(in) :: inset
+        type(QHBoxLayout) :: row
+        type(QShortcut) :: escape
+
+        associate(e=>s%widgets%knot_inputs)
+            e%row=QWidget()
+            row=QHBoxLayout(e%row)
+            call row%setContentsMargins(inset,0,inset,4)
+            call row%setSpacing(4)
+            e%value=QLineEdit(parent=e%row)
+            call e%value%setMaxLength(128)
+            call e%value%setMinimumWidth(48)
+            call e%value%setObjectName('studioRulerValue')
+            call connect_notification(e%value%textChanged,knot_input_changed,s%callback)
+            call e%value%returnPressed%connect(commit_knot_input,s%callback)
+            call row%addWidget(e%value,1)
+            e%groups=QComboBox()
+            call e%groups%setMinimumWidth(48)
+            call e%groups%setSizePolicy(QSizePolicy_Ignored,QSizePolicy_Fixed)
+            call e%groups%setAccessibleName('Interior knot to remove')
+            call set_status_hint(e%groups,'Choose an interior knot on the active axis')
+            call connect_notification(e%groups%currentIndexChanged,knot_input_changed,s%callback)
+            call row%addWidget(e%groups,1)
+            e%copies=QSpinBox()
+            call e%copies%setPrefix('× ')
+            call e%copies%setAccessibleName('Knot copies')
+            call set_status_hint(e%copies,'Number of copies to insert or remove')
+            call row%addWidget(e%copies)
+            e%action=QPushButton('')
+            call e%action%clicked%connect(commit_knot_input,s%callback)
+            call row%addWidget(e%action)
+            escape=QShortcut('Esc',e%row)
+            call escape%setContext(Qt_WidgetWithChildrenShortcut)
+            call escape%activated%connect(leave_knot_input,s%callback)
+            call layout%addWidget(e%row)
+            call e%row%hide()
+        end associate
+    end subroutine
+
+    logical function knot_input_current(s) result(current)
+        type(studio_t), intent(in) :: s
+
+        current=.false.
+        if(.not.knots_loaded(s).or..not.s%domain_edit_knots.or.s%selected_mesh>0.or.s%selected_multipatch>0)return
+        if(s%selection%count()>1.or.s%domain_knot_tool==knot_select_tool)return
+        associate(e=>s%widgets%knot_inputs)
+            if(any(e%context/=[s%entity_kind,s%live_scene%variant,s%knot_axis,s%domain_knot_tool]))return
+            current=e%document==s%document%document_revision.and.e%revision==s%document%patches%patch_revision(s%entity_kind,s%live_scene%variant)
+        end associate
+    end function
+
+    subroutine sync_knot_inputs(s)
+        type(studio_t), intent(inout) :: s
+        character(*), parameter :: verbs(3)=[character(6)::'Insert','Remove','Split']
+        real(dp) :: value,selected
+        integer :: axis,i,last
+        logical :: removing
+
+        associate(e=>s%widgets%knot_inputs)
+            if(e%row%isNull())return
+            if(s%domain_knot_tool==knot_select_tool.or..not.s%domain_edit_knots.or.s%selected_mesh>0.or.s%selected_multipatch>0.or. &
+                s%selection%count()>1.or..not.knots_loaded(s))then
+                e%context=0
+                call e%row%hide()
+                return
+            end if
+            if(knot_input_current(s))return
+            e%loading=.true.
+            axis=s%knot_axis
+            e%context=[s%entity_kind,s%live_scene%variant,axis,s%domain_knot_tool]
+            e%document=s%document%document_revision
+            e%revision=s%document%patches%patch_revision(s%entity_kind,s%live_scene%variant)
+            value=0.5_dp*s%live_scene%bounds(1,axis)+0.5_dp*s%live_scene%bounds(2,axis)
+            if(s%live_probe%valid)then
+                if(interior(s,s%live_probe%parameters(axis)))value=s%live_probe%parameters(axis)
+            end if
+            if(knot_selection(s,selected))then
+                if(interior(s,selected))value=selected
+            end if
+            removing=s%domain_knot_tool==knot_remove_tool
+            call e%value%setVisible(.not.removing)
+            call e%groups%setVisible(removing)
+            call e%copies%setVisible(s%domain_knot_tool/=knot_split_tool)
+            call e%copies%setValue(1)
+            call e%action%setText(trim(verbs(s%domain_knot_tool)))
+            call set_status_hint(e%action,trim(verbs(s%domain_knot_tool))//' at this parameter · Esc to leave the tool')
+            if(removing)then
+                call e%groups%clear()
+                e%first_group=1+count(s%live_knot_groups<=s%live_scene%bounds(1,axis))
+                last=count(s%live_knot_groups<s%live_scene%bounds(2,axis))
+                do i=e%first_group,last
+                    call e%groups%addItem(number_text(s%live_knot_groups(i)))
+                end do
+                if(last>=e%first_group)call e%groups%setCurrentIndex(minloc(abs(s%live_knot_groups(e%first_group:last)-value),dim=1)-1)
+            else
+                call e%value%setText(number_text(value))
+                call e%value%setAccessibleName(trim(verbs(s%domain_knot_tool))//' at parameter')
+                call set_status_hint(e%value,'Enter a value inside the parameter range · Enter to '//merge('split ','insert',s%domain_knot_tool==knot_split_tool))
+            end if
+            e%loading=.false.
+            call update_knot_limit(s)
+            call e%row%show()
+        end associate
+    end subroutine
+
+    subroutine focus_knot_inputs(s)
+        type(studio_t), intent(inout) :: s
+        if(.not.knot_input_current(s))return
+        if(s%domain_knot_tool==knot_remove_tool)then
+            call s%widgets%knot_inputs%groups%setFocus()
+        else
+            call focus_exact_input(s%widgets%knot_inputs%value)
+        end if
+    end subroutine
+
+    logical function knot_input_value(s,value) result(valid)
+        type(studio_t), intent(in) :: s
+        real(dp), intent(out) :: value
+        integer :: index_
+
+        valid=.false.
+        associate(e=>s%widgets%knot_inputs)
+            if(s%domain_knot_tool==knot_remove_tool)then
+                index_=e%groups%currentIndex()
+                if(index_<0.or.e%first_group+index_>size(s%live_knot_groups))return
+                value=s%live_knot_groups(e%first_group+index_)
+            else
+                if(.not.parse_parameter_number(s%widgets%interval_validator,e%value%text(),value))return
+            end if
+            valid=interior(s,value)
+        end associate
+    end function
+
+    subroutine update_knot_limit(s)
+        type(studio_t), intent(inout) :: s
+        real(dp) :: value
+        integer :: available,multiplicity
+
+        associate(e=>s%widgets%knot_inputs)
+            available=0
+            if(knot_input_value(s,value))then
+                multiplicity=count(s%live_knots==value)
+                available=merge(multiplicity,s%live_scene%degree(s%knot_axis)+1-multiplicity,s%domain_knot_tool==knot_remove_tool)
+                if(s%domain_knot_tool==knot_split_tool)available=1
+                call e%copies%setRange(1,max(1,available))
+                call set_status_hint(e%copies,'Current multiplicity '//integer_text(multiplicity)//' · Available copies '//integer_text(available))
+            end if
+            call e%copies%setEnabled(available>0)
+            call e%action%setEnabled(available>0)
+        end associate
+    end subroutine
+
+    subroutine knot_input_changed(data)
+        class(*), intent(inout), optional :: data
+        type(studio_t), pointer :: s
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        if(s%widgets%knot_inputs%loading)return
+        if(knot_input_current(s))call update_knot_limit(s)
+    end subroutine
+
+    subroutine commit_knot_input(data)
+        class(*), intent(inout), optional :: data
+        type(studio_t), pointer :: s
+        real(dp) :: value
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        if(.not.knot_input_current(s))then
+            call sync_knot_inputs(s)
+            call s%status%showMessage('The active patch changed. Review the current ruler.',5000)
+            return
+        end if
+        if(.not.knot_input_value(s,value))then
+            call s%status%showMessage('Enter a value strictly inside the active parameter range.',5000)
+        else if(s%domain_knot_tool==knot_split_tool)then
+            call report(s,value,'Split at ruler','',.false.)
+        else if(.not.s%widgets%knot_inputs%action%isEnabled())then
+            call s%status%showMessage('This knot is already at its multiplicity limit.',5000)
+        else
+            call change_knot_count(s,value,s%domain_knot_tool==knot_remove_tool,s%widgets%knot_inputs%copies%value())
+        end if
+    end subroutine
+
+    subroutine leave_knot_input(data)
+        class(*), intent(inout), optional :: data
+        type(studio_t), pointer :: s
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        s%domain_knot_tool=knot_select_tool
+        call report(s,0.0_dp,'Select knot tool','',.false.)
+        call s%domain%setFocus()
+    end subroutine
+
     subroutine connect_knot_interactions(s,callback,mapper,anchor)
         type(studio_t), intent(inout), target :: s
         procedure(edit_report) :: callback
         procedure(domain_map), optional :: mapper
         procedure(domain_anchor), optional :: anchor
-        type(QShortcut) :: escape,enter,accept,pad
+        type(QShortcut) :: enter
+        type(QtfEventFilter) :: keys
 
         workspace=>s
         s%callback%workspace=>s
@@ -105,16 +311,9 @@ contains
         call s%knot_exact%setMaxLength(128)
         call set_status_hint(s%knot_exact,'Move this knot group · Enter to move · Esc to reset')
         call connect_notification(s%knot_exact%textChanged,exact_changed,s%callback)
-        accept=QShortcut('Return',s%knot_exact)
-        call accept%setContext(Qt_WidgetShortcut)
-        call accept%activated%connect(commit_exact,s%callback)
-        pad=QShortcut('Enter',s%knot_exact)
-        call pad%setContext(Qt_WidgetShortcut)
-        call pad%activated%connect(commit_exact,s%callback)
+        keys=QtfEventFilter(s%knot_exact)
+        call keys%keyPressEvent%connect(exact_key,s%callback)
         call s%knot_exact%editingFinished%connect(leave_exact,s%callback)
-        escape=QShortcut('Esc',s%knot_exact)
-        call escape%setContext(Qt_WidgetShortcut)
-        call escape%activated%connect(cancel_exact,s%callback)
         call s%knot_exact%hide()
         enter=QShortcut('Return',s%knot_table)
         call enter%setContext(Qt_WidgetShortcut)
@@ -306,13 +505,22 @@ contains
         call update_knot_view(s,value,value/=drag%knot_at_start)
     end subroutine
 
-    subroutine commit_exact(data)
+    subroutine exact_key(event,data)
+        type(QKeyEvent), intent(in) :: event
         class(*),optional,intent(inout) :: data
         type(studio_t),pointer :: s
         real(dp) :: value
 
+        if(.not.any(event%key()==[Qt_Key_Return,Qt_Key_Enter,Qt_Key_Escape]))return
+        call event%accept()
+        if(event%isAutoRepeat())return
         s=>callback_workspace(data)
         if(.not.associated(s).or..not.drag%exact)return
+        if(event%key()==Qt_Key_Escape)then
+            call cancel_knot_edit(s)
+            call s%domain%setFocus()
+            return
+        end if
         if(.not.drag_matches(s))then
             call cancel_knot_edit(s)
             return
@@ -336,16 +544,6 @@ contains
         s=>callback_workspace(data)
         if(.not.associated(s).or..not.drag%exact)return
         if(.not.s%knot_exact%hasFocus())call cancel_knot_edit(s)
-    end subroutine
-
-    subroutine cancel_exact(data)
-        class(*),optional,intent(inout) :: data
-        type(studio_t),pointer :: s
-
-        s=>callback_workspace(data)
-        if(.not.associated(s))return
-        call cancel_knot_edit(s)
-        call s%domain%setFocus()
     end subroutine
 
     logical function drag_matches(s) result(matches)
@@ -403,6 +601,7 @@ contains
     end subroutine update_knot_view
 
     subroutine sample_knot_drag(s)
+        type(debug) :: issue
         type(studio_t),intent(inout) :: s
         type(studio_native_patch) :: patch
         real(dp),allocatable :: knots(:)
@@ -411,7 +610,8 @@ contains
 
         knots=drag%original
         where(knots==drag%knot_at_start) knots=drag%preview
-        call stage_single_patch_knot_values(drag%kind,drag%axis,knots,patch,error,s%document%patches,drag%variant)
+        call stage_single_patch_knot_values(drag%kind,drag%axis,knots,patch,error,s%document%patches,drag%variant,issue)
+        call show_studio_diagnostic(s,issue,3500,'edit_patch')
         if (.not.allocated(patch%geometry)) return
         associate(grid=>s%knot_drag_grid)
             grid%counts=s%live_scene%sample_counts
@@ -435,6 +635,7 @@ contains
     end subroutine finish_drag
 
     subroutine commit_knot_move(s)
+        type(debug) :: issue
         type(studio_t),intent(inout),target :: s
         real(dp), allocatable :: candidate(:)
         real(dp) :: value,original
@@ -452,7 +653,9 @@ contains
         patch_id=drag%variant
         call cancel_knot_edit(s)
         where(candidate==original) candidate=value
-        call move_document_knots(s%document,s%entity_kind,patch_id,s%knot_axis,candidate,changed,error)
+        call move_document_knots(s%document,s%entity_kind,patch_id,s%knot_axis,candidate,changed,error,issue)
+        call show_studio_diagnostic(s,issue,5500,'edit_patch')
+        if(issue%has_error())return
         call report(s,merge(value,original,changed),'Move knot',error,changed)
     end subroutine commit_knot_move
 
@@ -486,23 +689,38 @@ contains
         if (nearest_knot(s,location,value)) return
         value=location%lower+location%span*location%fraction
         if (.not.interior(s,value)) return
-        call change_knot_count(s,value,.false.)
+        if(s%domain_knot_tool==knot_insert_tool.and.knot_input_current(s))then
+            call change_knot_count(s,value,.false.,s%widgets%knot_inputs%copies%value())
+        else
+            call change_knot_count(s,value,.false.)
+        end if
     end subroutine insert_at_pointer
 
-    subroutine change_knot_count(s,value,remove)
+    subroutine change_knot_count(s,value,remove,copies)
+        type(debug) :: issue
         type(studio_t), intent(inout), target :: s
         real(dp), intent(in) :: value
         logical, intent(in) :: remove
-        integer :: accepted
+        integer, optional, intent(in) :: copies
+        integer :: accepted,requested
         character(:), allocatable :: error,operation
 
-        if (remove) then
-            operation='Remove knot'
-        else
-            operation='Insert knot'
+        if(s%selected_multipatch>0.or.s%selected_mesh>0.or.s%selection%count()>1)return
+        requested=1
+        if(present(copies))requested=copies
+        call edit_document_knots(s%document,s%entity_kind,s%live_scene%variant,s%knot_axis,value,requested,remove,accepted,error,issue)
+        call show_studio_diagnostic(s,issue,5500,'edit_patch')
+        if(issue%has_error())return
+        if(accepted==0.and.len(error)==0)then
+            call s%status%showMessage('No knot copies removed. The patch is unchanged.',4500)
+            return
         end if
-        call edit_document_knots(s%document,s%entity_kind,s%live_scene%variant,s%knot_axis,value,1,remove,accepted,error)
-        call report(s,value,operation,error,accepted>0)
+        operation=merge('Removed ','Inserted',remove)
+        operation=trim(operation)//' '//integer_text(accepted)
+        if(accepted<requested)operation=operation//' of '//integer_text(requested)
+        operation=operation//' knot'
+        if(requested/=1)operation=operation//'s'
+        call report(s,value,operation//' at '//number_text(value),error,accepted>0)
     end subroutine change_knot_count
 
     logical function editing_knots(s,modifiers)
@@ -545,7 +763,8 @@ contains
                 call cancel_knot_edit(s)
                 if (.not.pointer_location(s,event%x(),event%y(),location)) return
                 if (.not.nearest_knot(s,location,value)) return
-                if (interior(s,value)) call change_knot_count(s,value,.true.)
+                if(.not.interior(s,value))return
+                call change_knot_count(s,value,.true.,min(s%widgets%knot_inputs%copies%value(),count(s%live_knots==value)))
             case default
                 call begin_drag(s,event%x(),event%y())
             end select
@@ -692,17 +911,12 @@ contains
         revision=s%document%patches%patch_revision(kind,variant)
         menu=QMenu('Knot',s%domain)
         call register_status_menu(menu)
-        edit=QAction('Edit knot value',menu)
-        call edit%setIcon(line_icon(68))
-        call set_status_hint(edit,'Move the entire knot group to an exact value · Enter')
+        edit=workspace_action(menu,'Edit knot value',icon_edit, &
+            'Move the entire knot group to an exact value · Enter',shortcut='Enter')
+        add=workspace_action(menu,'Insert one copy',icon_insert_knot,'Increase the multiplicity of the selected knot by one')
+        remove=workspace_action(menu,'Remove one copy',icon_remove_knot,'Decrease the multiplicity of the selected knot by one')
         call menu%addAction(edit)
-        add=QAction('Insert one copy',menu)
-        call add%setIcon(line_icon(65))
-        call set_status_hint(add,'Increase the multiplicity of the selected knot by one')
         call menu%addAction(add)
-        remove=QAction('Remove one copy',menu)
-        call remove%setIcon(line_icon(66))
-        call set_status_hint(remove,'Remove one occurrence of the selected knot. Undo with Ctrl+Z.')
         call menu%addAction(remove)
         chosen=menu%exec(at%x,at%y)
         if (.not.chosen%isNull().and.s%entity_kind==kind.and.s%knot_axis==axis.and.s%live_scene%variant==variant) then

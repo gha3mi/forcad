@@ -1,14 +1,17 @@
 module studio_mcp_inspection
+    use fordebug, only: debug,debug_error
     use, intrinsic :: iso_fortran_env, only: int64
     use qt, only: QJsonObject, QJsonArray, QJsonValue_Array, QJsonValue_Object
-    use studio_diagnostics, only: studio_diagnostic_summary
+    use studio_diagnostics, only: current_studio_diagnostic
     use studio_edit_history, only: document_undo_stamp, document_can_redo
     use studio_mcp_arguments, only: only_fields, bounded_integer, vector_arg,mcp_coordinates,read_coordinates,describe_coordinates,describe_point,describe_frame,insert_numbers,unit_name
-    use studio_multipatch_collection, only: count_multipatches
+    use studio_multipatch_collection, only: count_multipatches,refresh_multipatch
     use studio_multipatch_controls, only: multipatch_controls_t, read_document_multipatch_controls
     use studio_geometry_operations, only: read_geometry_target
-    use studio_measurements, only: closest_in_frame, probe_in_frame, vertex_pair, measure_vertices, measure_document_selection, measurement_t, measurement_label, measurement_unit, measurement_warning
-    use studio_scene, only: project_patch_exists, project_geometry_targets, studio_scene_is_visible, get_studio_material
+    use studio_measurements, only: closest_in_frame, probe_in_frame, vertex_pair, measure_vertices, measure_document_selection, measurement_t, measurement_label, measurement_unit, measurement_warning, measurement_issue
+    use forcad_raster, only: projection_uv,projection_uvw,projection_name
+    use studio_materials, only: material_slots, material_channels,linked_channels
+    use studio_scene, only: scene_has_entry, project_patch_exists, project_geometry_targets, studio_scene_is_visible, get_studio_material
     use studio_selection, only: selection_target_t, selection_patch, selection_assembly, selection_control, selection_mesh
     use studio_single_patch, only: patch_inspection, single_patch_name, single_patch_revision, &
         read_patch_inspection, patch_projection
@@ -20,8 +23,8 @@ module studio_mcp_inspection
     private
 
     public :: inspect_scene, inspect_patch, inspect_assembly, measure_geometry, describe_selection, describe_probe, query_closest_point
-    public :: append_selection_target,insert_numbers,unit_name
-    public :: patch_identity, assembly_identity, mesh_identity, active_rank, patch_kind, revision_text
+    public :: append_selection_target,insert_numbers,unit_name,describe_diagnostic
+    public :: design_revision,material_identity,patch_identity, assembly_identity, mesh_identity, active_rank, patch_kind, revision_text
 
     integer, parameter, public :: default_scene_page=64, max_scene_page=128
     integer, parameter :: inline_member_count=16
@@ -29,16 +32,51 @@ module studio_mcp_inspection
 
 contains
 
+    subroutine describe_diagnostic(result,diagnostic,error)
+        type(QJsonObject),intent(inout) :: result
+        type(debug),intent(in) :: diagnostic
+        character(:),allocatable,optional,intent(out) :: error
+        type(QJsonObject) :: item
+
+        if(present(error))error=''
+        if(diagnostic%ok)return
+        item=QJsonObject()
+        call item%insert('code',diagnostic%get_code())
+        call item%insert('category',trim(diagnostic%get_category()))
+        call item%insert('location',trim(diagnostic%get_location()))
+        call item%insert('message',trim(diagnostic%get_message()))
+        call item%insert('suggestion',trim(diagnostic%get_suggestion()))
+        if(diagnostic%has_error())then
+            call item%insert('severity','error')
+            if(present(error))error=trim(diagnostic%get_message())
+        else if(diagnostic%has_warning())then
+            call item%insert('severity','warning')
+        else
+            call item%insert('severity','info')
+        end if
+        call result%insert('diagnostic',item)
+        call item%delete()
+    end subroutine
+
+    function design_revision(s) result(text)
+        type(studio_t),intent(in) :: s
+        character(:),allocatable :: text
+        integer(int64) :: state
+        state=0
+        if(allocated(s%document%patches%design))state=s%document%patches%design%state
+        text=revision_text(s%document%document_revision)//'/'//revision_text(document_undo_stamp(s%document))//'/'// &
+            revision_text(state)//'/'//unit_name(s%document%model_unit)
+    end function
+
     subroutine inspect_scene(s,result,offset,limit,scope)
         type(studio_t),intent(in) :: s
         type(QJsonObject),intent(inout) :: result
         integer,intent(in) :: offset,limit
         character(*),intent(in) :: scope
         type(QJsonObject) :: item
-        type(QJsonArray) :: objects,assemblies,meshes,frames
+        type(QJsonArray) :: objects,assemblies,meshes,frames,materials
         integer,allocatable :: targets(:,:)
         integer :: i,kind,id,total,count,last
-        character(:),allocatable :: diagnostic
 
         total=0
         call result%insert('project_open',.not.s%home_active)
@@ -61,6 +99,25 @@ contains
             call frames%delete()
         end if
         call result%insert('document_revision',revision_text(s%document%document_revision))
+        call result%insert('design_revision',design_revision(s))
+        if(scope=='all'.or.scope=='materials')then
+            materials=QJsonArray()
+            count=0
+            if(.not.s%home_active)then
+                do id=1,material_slots(s%document%scene%library)
+                    if(len_trim(s%document%scene%library%items(id)%name)==0)cycle
+                    count=count+1
+                    if(count<=offset.or.count-offset>limit)cycle
+                    item=material_identity(s,id)
+                    call materials%append(item)
+                    call item%delete()
+                end do
+            end if
+            call result%insert('materials',materials)
+            call materials%delete()
+            call result%insert('material_count',count)
+            total=max(total,count)
+        end if
         if(scope=='all'.or.scope=='objects')then
             objects=QJsonArray()
             count=0
@@ -119,8 +176,8 @@ contains
             if(kind>0)call describe_probe(s,kind,result)
             call result%insert('undo_available',document_undo_stamp(s%document)>0_int64)
             call result%insert('redo_available',document_can_redo(s%document))
-            diagnostic=studio_diagnostic_summary(s)
-            if(len(diagnostic)>0)call result%insert('diagnostic',diagnostic)
+            ! Do not attach local Messages text, filenames or the parameter dependency chain.
+            if(current_studio_diagnostic(s))call describe_diagnostic(result,s%diagnostic%cause)
         end if
     end subroutine inspect_scene
 
@@ -236,24 +293,133 @@ contains
         call item%delete()
     end subroutine append_selection_target
 
+    subroutine describe_finish(item,rgb,opacity,metallic,roughness)
+        type(QJsonObject),intent(inout) :: item
+        integer,intent(in) :: rgb(3),opacity,metallic,roughness
+        type(QJsonArray) :: color
+
+        if(all(rgb>=0))then
+            color=QJsonArray()
+            call color%appendInts(rgb)
+            call item%insert('rgb',color)
+            call color%delete()
+        end if
+        call item%insert('opacity',opacity)
+        if(metallic>=0)call item%insert('metallic',metallic)
+        if(roughness>=0)call item%insert('roughness',roughness)
+    end subroutine describe_finish
+
+    function material_identity(s,id) result(item)
+        use studio_document, only: texture_placement_warning
+        use forcad_texture, only: detail_fields,channel_names
+        use studio_materials, only: detail_values
+        type(studio_t),intent(in) :: s
+        integer,intent(in) :: id
+        type(QJsonObject) :: item,bindings,texture
+        real(dp) :: values(size(material_channels)-3)
+        character(:),allocatable :: warning
+        logical :: valid
+        integer :: i
+
+        item=QJsonObject()
+        call item%insert('id',id)
+        associate(definition=>s%document%scene%library%items(id))
+            call item%insert('name',trim(definition%name))
+            associate(value=>definition%value)
+                call describe_finish(item,value%rgb,value%opacity,value%metallic,value%roughness)
+            end associate
+            values=detail_values(definition%detail)
+            do i=1,size(values)
+                call item%insert(trim(material_channels(i+3)),values(i))
+            end do
+            call item%insert('albedo',definition%detail%albedo)
+            call item%insert('boundary',trim(merge('closed','thin  ',definition%detail%boundary==1)))
+            call item%insert('ray_depth',definition%detail%ray_depth)
+            do i=1,size(detail_fields)
+                call item%insert(trim(detail_fields(i))//'_channel',trim(channel_names(definition%detail%channel(i))))
+            end do
+            if(definition%texture>0)then
+                texture=QJsonObject()
+                call texture%insert('id',definition%texture)
+                warning=texture_placement_warning(s%document,id,valid)
+                if(len(warning)>0)call texture%insert('seam_warning',warning)
+                if(definition%field/='')call texture%insert('field',trim(definition%field))
+                if(definition%encoded_field)call texture%insert('baked_field',.true.)
+                if(allocated(definition%inputs))then
+                    bindings=QJsonObject()
+                    do i=1,size(definition%inputs)
+                        associate(link=>definition%inputs(i))
+                            call bindings%insert(trim(link%name),link%parameter)
+                        end associate
+                    end do
+                    call texture%insert('parameters',bindings)
+                    call bindings%delete()
+                end if
+                associate(image=>s%document%scene%textures%items(definition%texture),m=>definition%mapping)
+                    call texture%insert('width',size(image%pixels,1))
+                    call texture%insert('height',size(image%pixels,2))
+                    if(definition%field/='')call texture%insert('field_resolution',size(image%pixels,2))
+                    call texture%insert('projection',trim(projection_name(m%projection)))
+                    if(m%projection/=projection_uvw)then
+                        call texture%insert('repeat',m%repeat)
+                        call insert_numbers(texture,'scale',m%scale)
+                        call insert_numbers(texture,'offset',m%offset)
+                        call texture%insert('rotation',m%rotation)
+                        if(m%projection/=projection_uv)then
+                            if(definition%anchor(1)>0)then
+                                call texture%insert('anchor_kind',trim(rank_names(definition%anchor(1))))
+                                call texture%insert('anchor_patch',definition%anchor(2))
+                                call texture%insert('anchor_valid',valid)
+                            else
+                                call texture%insert('patch_local',m%patch_local)
+                            end if
+                            if(.not.m%patch_local)then
+                                call insert_numbers(texture,'origin',m%origin)
+                                call insert_numbers(texture,'x_direction',m%x)
+                                call insert_numbers(texture,'y_direction',m%y)
+                            end if
+                        end if
+                    end if
+                end associate
+                call item%insert('texture',texture)
+                call texture%delete()
+            end if
+            if(any(definition%bindings>0))then
+                bindings=QJsonObject()
+                do i=1,size(linked_channels)
+                    if(definition%bindings(i)>0)call bindings%insert(trim(linked_channels(i)),definition%bindings(i))
+                end do
+                call item%insert('bindings',bindings)
+                call bindings%delete()
+            end if
+        end associate
+    end function material_identity
+
     function patch_identity(s,kind,id) result(item)
         type(studio_t),intent(in) :: s
         integer,intent(in) :: kind,id
         type(QJsonObject) :: item
-        type(QJsonArray) :: color
-        integer :: rgb(3),opacity
+        type(QJsonArray) :: faces
+        integer :: rgb(3),opacity,metallic,roughness
 
         item=QJsonObject()
         call item%insert('kind',trim(rank_names(kind)))
         call item%insert('id',id)
         call item%insert('name',single_patch_name(kind,id,catalog=s%document%patches))
         call item%insert('visible',studio_scene_is_visible(s%document%scene,kind,id,catalog=s%document%patches))
-        call get_studio_material(s%document%scene,kind,id,rgb,opacity)
-        color=QJsonArray()
-        call color%appendInts(rgb)
-        call item%insert('rgb',color)
-        call item%insert('opacity',opacity)
-        call color%delete()
+        call get_studio_material(s%document%scene,kind,id,rgb,opacity,metallic,roughness)
+        call describe_finish(item,rgb,opacity,metallic,roughness)
+        if(scene_has_entry(s%document%scene,kind,id))then
+            associate(entry=>s%document%scene%catalog(kind)%entries(id))
+                if(entry%material_id>0)call item%insert('material_id',entry%material_id)
+                if(kind==3.and.any(entry%face_ids>0))then
+                    faces=QJsonArray()
+                    call faces%appendInts(entry%face_ids)
+                    call item%insert('face_material_ids',faces)
+                    call faces%delete()
+                end if
+            end associate
+        end if
         call item%insert('revision',revision_text(single_patch_revision(kind,id,catalog=s%document%patches)))
     end function patch_identity
 
@@ -263,6 +429,7 @@ contains
         logical,optional,intent(in) :: summary
         type(QJsonObject) :: item
         type(QJsonArray) :: members
+        type(debug) :: issue
         integer :: i,j,visible,count_members
         logical :: include_members
 
@@ -294,16 +461,18 @@ contains
                     j=group%definition%members(i)
                     if(single_patch_revision(group%definition%kind,j,catalog=s%document%patches)==group%revisions(i))cycle
                     call item%insert('valid',.false.)
-                    call item%insert('diagnostic','A member changed since assembly validation.')
+                    call issue%set(code=2056,category='workspace',location='assembly_identity',severity=debug_error, &
+                        message='A member changed since assembly validation.',suggestion='Recheck the assembly interfaces.')
+                    call describe_diagnostic(item,issue)
                     return
                 end do
             end if
-            if(allocated(group%validation%message))call item%insert('diagnostic',group%validation%message)
+            if(.not.group%validation%diagnostic%ok)call describe_diagnostic(item,group%validation%diagnostic)
         end associate
     end function assembly_identity
 
     subroutine inspect_assembly(s,args,result,error)
-        type(studio_t),intent(in) :: s
+        type(studio_t),intent(inout) :: s
         type(QJsonObject),intent(in) :: args
         type(QJsonObject),intent(inout) :: result
         character(:),allocatable,intent(out) :: error
@@ -312,7 +481,7 @@ contains
         type(QJsonArray) :: joins,flip,derivatives
         integer :: id,offset,limit,total,last,i,control_offset,control_limit
 
-        character(:),allocatable :: detail
+        character(:),allocatable :: detail,diagnostic_text
         logical :: list_members,list_joins,list_controls
 
         error='Supply an assembly ID with summary, members, joins, controls or full detail.'
@@ -340,6 +509,7 @@ contains
         call read_coordinates(args,s%document%frames,s%document%model_unit,coordinates,error)
         if(len(error)>0)return
         call describe_coordinates(args,coordinates,result)
+        if(list_joins)call refresh_multipatch(s%document%multipatches,id,.false.,s%document%patches)
         item=assembly_identity(s,id,summary=.not.list_members)
         call result%insert('assembly',item)
         call item%delete()
@@ -373,6 +543,11 @@ contains
                         call join%insert('reparameterization',derivatives)
                         call derivatives%delete()
                     end if
+                    associate(check=>s%document%multipatches%groups(id)%validation%joins(i))
+                        call join%insert('valid',check%valid)
+                        call join%insert('recorded',check%recorded)
+                        if(allocated(check%diagnostic))call describe_diagnostic(join,check%diagnostic,diagnostic_text)
+                    end associate
                     call joins%append(join)
                     call flip%delete()
                     call join%delete()
@@ -423,6 +598,7 @@ contains
     subroutine measure_geometry(s,args,result,error)
         type(studio_t),intent(inout) :: s
         type(mcp_coordinates) :: coordinates
+        type(debug) :: diagnostic
         real(dp) :: delta(3),distance
         type(QJsonArray) :: vertices
         type(QJsonObject) :: vertex
@@ -484,7 +660,8 @@ contains
             targets=[(selection_target_t(selection_patch,members(i),rank),i=1,size(members))]
         end if
         if(vertex_pair(targets))then
-            call measure_vertices(s%document,targets,coordinates%frame,coordinates%unit,delta,distance,error)
+            call measure_vertices(s%document,targets,coordinates%frame,coordinates%unit,delta,distance,error,diagnostic=diagnostic)
+            if(.not.diagnostic%ok)call describe_diagnostic(result,diagnostic,error)
             if(len(error)>0)return
             call describe_coordinates(args,coordinates,result)
             call result%insert('quantity','Distance')
@@ -511,11 +688,8 @@ contains
         if(size(targets)==0)return
         call measure_document_selection(s%document,targets,values,unit)
         if(all(values%count==0))return
-        do rank=1,3
-            if(values(rank)%count==0)cycle
-            error=values(rank)%error
-            if(len(error)>0)return
-        end do
+        call describe_diagnostic(result,measurement_issue(values),error)
+        if(len(error)>0)return
         measurements=QJsonArray()
         do rank=1,3
             if(values(rank)%count==0)cycle
@@ -724,6 +898,7 @@ contains
         type(QJsonObject),intent(inout) :: result
         character(:),allocatable,intent(out) :: error
         type(patch_projection) :: hit
+        type(debug) :: diagnostic
         real(dp) :: query(3),position(3),delta(3)
         integer :: kind,id,face
         character(:),allocatable :: search
@@ -752,7 +927,8 @@ contains
             if(search=='include_interior'.and.face/=0)return
         end if
         call closest_in_frame(s%document,kind,id,face,search=='include_interior',coordinates%frame,coordinates%unit,query, &
-            hit,position,delta,error)
+            hit,position,delta,error,diagnostic)
+        if(.not.diagnostic%ok)call describe_diagnostic(result,diagnostic,error)
         if(len(error)>0)return
         call result%insert('kind',trim(rank_names(kind)))
         call result%insert('id',id)
@@ -816,11 +992,7 @@ contains
                 call spans%delete()
                 call support%delete()
             end if
-            if(allocated(probe%diagnostic))then
-                call item%insert('diagnostic',probe%diagnostic)
-            else if(.not.probe%valid.and.allocated(probe%message))then
-                call item%insert('diagnostic',probe%message)
-            end if
+            if(allocated(probe%diagnostic))call describe_diagnostic(item,probe%diagnostic)
         end associate
         call result%insert('probe',item)
         call item%delete()

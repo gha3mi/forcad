@@ -2,55 +2,63 @@ module studio_display_sampling_policy
     use, intrinsic :: iso_c_binding, only: dp=>c_double
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use forcad_raster, only: raster_sample_counts
-    use studio_commands, only: quality_fast,quality_balanced,quality_fine,quality_presentation,quality_custom
     implicit none(type,external)
     private
-    public :: display_sampling_error,display_sample_counts,display_point_count
-
-    real(dp),parameter :: target_error=0.35_dp,refine_error=0.44_dp,coarsen_error=0.24_dp
-    integer,parameter :: curve_limit=1025,face_limit=257,display_budget=32768
+    public :: display_sampling_error,display_sample_counts,display_point_count,refinement_point_limit
 
     type, public :: quality_settings_t
-        real(dp) :: spacing=6.0_dp,tolerance=target_error
-        integer :: samples=4
-        logical :: adaptive=.true.
+        real(dp) :: spacing=5.0_dp,tolerance=0.25_dp,target_fps=60.0_dp
+        integer :: samples=2,render_samples=4
+        logical :: adaptive=.true.,auto_fps=.false.
     contains
         procedure :: valid=>quality_valid
+        procedure :: next_scale
     end type quality_settings_t
-    public :: quality_settings
 
 contains
 
     pure logical function quality_valid(self) result(valid)
         class(quality_settings_t),intent(in) :: self
 
-        valid=ieee_is_finite(self%spacing).and.ieee_is_finite(self%tolerance)
-        if(valid)valid=self%spacing>0.and.self%tolerance>0.and.any(self%samples==raster_sample_counts)
+        valid=all(ieee_is_finite([self%spacing,self%tolerance,self%target_fps]))
+        if(valid)valid=self%spacing>0.and.self%tolerance>0.and.self%target_fps>0.and. &
+            any(self%samples==raster_sample_counts).and.any(self%render_samples==raster_sample_counts)
     end function quality_valid
 
-    pure function quality_settings(level,custom) result(options)
-        integer,intent(in) :: level
-        type(quality_settings_t),intent(in),optional :: custom
-        type(quality_settings_t) :: options
+    ! Use only completed navigation frames. A dead band avoids toggling
+    ! resolution on timing noise. Return to full detail more gradually.
+    pure real(dp) function next_scale(self,scale,milliseconds,minimum_percent,previous_ms) result(next)
+        class(quality_settings_t),intent(in) :: self
+        real(dp),intent(in) :: scale,milliseconds
+        real(dp),intent(in),optional :: minimum_percent,previous_ms
+        real(dp) :: ratio,limit,prior
 
-        options=quality_settings_t()
-        select case(level)
-        case(quality_fast)
-            options%spacing=13.0_dp
-            options%samples=1
-            options%adaptive=.false.
-        case(quality_fine)
-            options%spacing=3.0_dp
-            options%tolerance=target_error/4
-        case(quality_presentation)
-            options%spacing=1.5_dp
-            options%tolerance=target_error/16
-        case(quality_custom)
-            if(present(custom))options=custom
-        case default
-            return
-        end select
-    end function quality_settings
+        next=1.0_dp
+        if(.not.self%auto_fps)return
+        limit=4.0_dp
+        if(present(minimum_percent))limit=100.0_dp/max(1.0_dp,min(100.0_dp,minimum_percent))
+        next=min(scale,limit)
+        if(.not.ieee_is_finite(milliseconds).or.milliseconds<=0)return
+        ratio=min(milliseconds,1000.0_dp)*0.001_dp*self%target_fps
+        ! A single fast frame after a reduction is insufficient evidence
+        ! to increase detail. Dampen isolated stalls before reducing it again.
+        if(present(previous_ms))then
+            if(ieee_is_finite(previous_ms).and.previous_ms>0.0_dp)then
+                prior=min(previous_ms,1000.0_dp)*0.001_dp*self%target_fps
+                if(ratio<0.80_dp)then
+                    ratio=max(ratio,prior)
+                    if(ratio>=0.80_dp)return
+                else if(ratio>1.12_dp.and.prior<=1.12_dp)then
+                    ratio=min(ratio,1.44_dp)
+                end if
+            end if
+        end if
+        if(ratio>1.12_dp)then
+            next=min(limit,next*min(2.0_dp,sqrt(ratio)))
+        else if(ratio<0.80_dp)then
+            next=max(1.0_dp,next*max(0.90_dp,sqrt(ratio)))
+        end if
+    end function next_scale
 
     pure function display_sampling_error(points,counts,rank) result(error)
         real(dp),intent(in) :: points(:,:)
@@ -147,26 +155,36 @@ contains
         if(ieee_is_finite(length).and.length>tiny(1.0_dp))direction=vector/length
     end function unit_vector
 
-    pure function display_sample_counts(base,rank,error,scale,previous,max_points,quality,custom) result(counts)
+    pure integer function refinement_point_limit(extent,objects,bytes) result(limit)
+        use, intrinsic :: iso_fortran_env, only: int64
+        integer,intent(in) :: extent(2),objects
+        integer(int64),intent(in) :: bytes
+        ! Every cached grid retains XYZ. Only the active batch needs scratch space.
+        integer(int64),parameter :: xyz_bytes=3*(storage_size(0.0_dp)/8),work_bytes=256
+        integer(int64) :: bytes_per_point
+        bytes_per_point=work_bytes+xyz_bytes*max(0_int64,int(objects,int64)-1)
+        limit=int(max(1_int64,min(product(int(extent,int64)),bytes/bytes_per_point,shiftr(int(huge(1),int64),2))))
+    end function refinement_point_limit
+
+    pure function display_sample_counts(base,rank,error,scale,previous,max_points,quality) result(counts)
         integer,intent(in) :: base(3),rank
         real(dp),intent(in) :: error(3),scale
-        integer,intent(in),optional :: previous(3),max_points,quality
-        type(quality_settings_t),intent(in),optional :: custom
+        integer,intent(in),optional :: previous(3),max_points
+        type(quality_settings_t),intent(in),optional :: quality
         type(quality_settings_t) :: options
-        integer :: counts(3),limit,axis,candidate(3),best(3),level
-        real(dp) :: budget,pixels(3),threshold,worst,deviation,tolerance_factor
+        integer :: counts(3),limit,axis,candidate(3),best(3)
+        real(dp) :: budget,pixels(3),threshold,worst,deviation
 
         counts=base
         if(rank<1.or.rank>3.or.any(base<1))return
         if(.not.ieee_is_finite(scale).or.scale<=0.0_dp)return
-        level=quality_balanced
-        if(present(quality))level=quality
-        options=quality_settings(level,custom)
+        options=quality_settings_t()
+        if(present(quality))options=quality
         if(.not.options%adaptive)return
-        tolerance_factor=min(options%tolerance,huge(target_error)*target_error)/target_error
-        limit=merge(curve_limit,face_limit,rank==1)
-        budget=real(display_budget,dp)
-        if(present(max_points))budget=real(max(1,max_points),dp)
+        ! Only the display budget and safe integer arithmetic bound a grid.
+        limit=shiftr(huge(1),1)+1
+        budget=real(limit,dp)
+        if(present(max_points))budget=min(budget,real(max(1,max_points),dp))
         budget=max(budget,display_point_count(base,rank))
         pixels=0.0_dp
         do axis=1,rank
@@ -176,18 +194,18 @@ contains
 
         if(present(previous))then
             do axis=1,rank
+                if(counts(axis)<2)cycle
                 candidate=counts
                 do while(candidate(axis)<limit.and.candidate(axis)<previous(axis))
-                    if(estimated_error(pixels(axis),base(axis),candidate(axis))<coarsen_error*tolerance_factor)exit
-                    candidate(axis)=min(limit,2*candidate(axis)-1)
+                    if(estimated_error(pixels(axis),base(axis),candidate(axis))<(0.24_dp/0.35_dp)*options%tolerance)exit
+                    candidate(axis)=min(limit,2*(candidate(axis)-1)+1)
                 end do
                 if(display_point_count(candidate,rank)<=budget)counts=candidate
             end do
         end if
 
-        threshold=target_error
-        if(present(previous))threshold=refine_error
-        threshold=threshold*tolerance_factor
+        threshold=options%tolerance
+        if(present(previous))threshold=(0.44_dp/0.35_dp)*min(threshold,huge(threshold)/2)
         do
             best=counts
             worst=threshold
@@ -196,7 +214,7 @@ contains
                 deviation=estimated_error(pixels(axis),base(axis),counts(axis))
                 if(deviation<=worst)cycle
                 candidate=counts
-                candidate(axis)=min(limit,2*candidate(axis)-1)
+                candidate(axis)=min(limit,2*(candidate(axis)-1)+1)
                 if(display_point_count(candidate,rank)>budget)cycle
                 worst=deviation
                 best=candidate

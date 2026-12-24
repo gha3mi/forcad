@@ -7,7 +7,9 @@ module studio_control_editor
         QAbstractItemView_EditKeyPressed, QAbstractItemView_SelectItems, QAbstractItemView_SingleSelection, &
         QColor, QDialog, QDialog_Accepted, QDialogButtonBox, QDialogButtonBox_AcceptRole, &
         QTimer, QDialogButtonBox_Cancel, QHBoxLayout, QHeaderView, QHeaderView_ResizeToContents, &
-        QHeaderView_Stretch, QLabel, QPushButton, QRegularExpressionValidator, &
+        QHeaderView_Stretch, QHeaderView_Fixed,QLabel, QPushButton, QRegularExpressionValidator, &
+        QtfItemDelegate,QtfPaintCell,QPainter,QFontMetrics,QtfEventFilter,QResizeEvent,QScrollBar, &
+        Qt_ElideMiddle,QSizePolicy_Ignored,QSizePolicy_Preferred, &
         Qt_AlignCenter, Qt_AlignRight, Qt_AlignVCenter, Qt_ItemIsEditable, Qt_ItemIsEnabled, &
         Qt_ItemIsSelectable, Qt_PlainText, QTableWidget, QTableWidgetItem, &
         QValidator_Acceptable, QVBoxLayout, QWidget
@@ -16,9 +18,13 @@ module studio_control_editor
     use studio_document, only: studio_document_t
     use studio_multipatch_controls, only: multipatch_controls_t, multipatch_control_preview_t, read_document_multipatch_controls, &
         preview_document_multipatch_controls, commit_document_multipatch_controls
-    use forcad, only: coordinate_frame
+    use forcad, only: coordinate_frame,rk
+    use fordebug, only: debug
+    use forcad_utils, only: valid_weight,invalid_weight
     use studio_units, only: unitless,display_length,model_length,length_caption
-    use studio_theme, only: studio_active_edge, studio_selected_fill, studio_style_primary
+    use studio_theme, only: studio_active_edge, studio_selected_fill, studio_style_primary,dialog_layout,size_dialog
+    use studio_presentation_text, only: number_text,integer_text,compact_scalar
+    use studio_commands, only: edit_controls_command
     implicit none(type, external)
     private
     public :: edit_single_patch_controls, edit_multipatch_controls, index_text
@@ -32,6 +38,7 @@ module studio_control_editor
         type(QPushButton) :: apply
         type(QTimer) :: update_timer
         type(QRegularExpressionValidator) :: decimal
+        type(QFontMetrics) :: metrics
         type(coordinate_frame) :: frame
         character(:),allocatable :: frame_name
         type(single_patch_controls) :: original
@@ -42,6 +49,7 @@ module studio_control_editor
         integer :: model_unit=unitless,display_unit=unitless
         integer(int64) :: revision
         logical :: changed=.false., updating_feedback=.false.
+        logical,allocatable :: edited(:,:)
     end type control_editor
 
 contains
@@ -99,10 +107,13 @@ contains
         integer, optional, intent(in) :: selected_point
         type(QVBoxLayout) :: layout
         type(QHBoxLayout) :: header
-        type(QLabel) :: title, count_label
+        type(QLabel),target :: title
+        type(QLabel) :: count_label
+        type(QtfEventFilter) :: title_events,viewport_events
         type(QDialogButtonBox) :: buttons
         type(QPushButton) :: cancel
         type(QHeaderView) :: header_view
+        type(QtfItemDelegate) :: numbers
         character(len=:), allocatable :: name
         integer :: count_rows,initial_row,height
 
@@ -125,8 +136,7 @@ contains
             'QTableWidget#studioControlTable QLineEdit { background:#102a32; border:1px solid '//studio_active_edge//';'// &
             'padding:2px 6px; selection-background-color:#386d7a; }')
         layout=QVBoxLayout(editor%dialog)
-        call layout%setContentsMargins(18,16,18,16)
-        call layout%setSpacing(10)
+        call dialog_layout(layout)
 
         header=QHBoxLayout()
         if(allocated(editor%frame_name))name=name//' · '//editor%frame_name
@@ -134,7 +144,11 @@ contains
         call title%setObjectName('studioControlTitle')
         call title%setProperty('dialogRole','title')
         call title%setTextFormat(Qt_PlainText)
-        call title%setWordWrap(.true.)
+        call title%setAccessibleName(name)
+        call set_status_hint(title,name)
+        call title%setSizePolicy(QSizePolicy_Ignored,QSizePolicy_Preferred)
+        title_events=QtfEventFilter(title)
+        call title_events%resizeEvent%connect(fit_title,title)
         call header%addWidget(title,1)
         if (count_rows>0) then
             count_label=QLabel(integer_text(count_rows)//' control points',editor%dialog)
@@ -163,20 +177,23 @@ contains
             ior(QAbstractItemView_EditKeyPressed,QAbstractItemView_AnyKeyPressed)))
         call add_controls(editor,count_rows)
         header_view=editor%table%horizontalHeader()
-        call header_view%setMinimumSectionSize(108)
-        call editor%table%resizeColumnsToContents()
+        call header_view%setMinimumSectionSize(76)
+        call header_view%setSectionResizeMode(QHeaderView_Stretch)
+        call header_view%setSectionResizeMode(0,QHeaderView_ResizeToContents)
+        header_view=editor%table%verticalHeader()
+        call header_view%setSectionResizeMode(QHeaderView_Fixed)
+        editor%metrics=QFontMetrics(editor%table%font())
+        call header_view%setDefaultSectionSize(max(30,editor%metrics%lineSpacing()+10))
         height=min(540,max(304,184+29*min(count_rows,13)))
         if(editor%shared%smooth_joins)height=540
-        call editor%dialog%resize(max(640,min(900,header_view%length()+58)),height)
-        call editor%table%setStretchLastSection(.true.)
         call layout%addWidget(editor%table,3)
         if(editor%shared%smooth_joins)call add_preview_table(editor,layout)
 
 
         buttons=QDialogButtonBox(QDialogButtonBox_Cancel,editor%dialog)
-        editor%apply=buttons%addButton('Apply',QDialogButtonBox_AcceptRole)
+        editor%apply=buttons%addButton('Update points',QDialogButtonBox_AcceptRole)
         call editor%apply%setObjectName('studioControlApply')
-        call studio_style_primary(editor%apply)
+        call studio_style_primary(editor%apply,edit_controls_command)
         call editor%apply%setDefault(.true.)
         call editor%apply%setMinimumWidth(80)
         call editor%apply%setEnabled(count_rows>0.and..not.editor%shared%smooth_joins)
@@ -192,6 +209,13 @@ contains
 
         editor%decimal=QRegularExpressionValidator( &
             '[+-]?(?:[0-9]+(?:[.,][0-9]*)?|[.,][0-9]+)(?:[eE][+-]?[0-9]+)?',editor%dialog)
+        allocate(editor%edited(weight_column,count_rows),source=.false.)
+        numbers=QtfItemDelegate(editor%table)
+        call numbers%paintCell%connect(paint_number,editor)
+        call editor%table%setItemDelegate(numbers)
+        viewport_events=QtfEventFilter(editor%table%viewport())
+        call viewport_events%resizeEvent%connect(keep_current_visible,editor)
+        call size_dialog(editor%dialog,parent,820,height)
         call buttons%accepted%connect(apply_controls,editor)
         call buttons%rejected%connect(cancel_controls,editor)
         call editor%table%cellChanged%connect(control_cell_changed,editor)
@@ -206,7 +230,89 @@ contains
         changed=.false.
         if (editor%dialog%exec()==QDialog_Accepted) changed=editor%changed
         call editor%dialog%delete()
+        call editor%metrics%delete()
     end function run_control_editor
+
+    subroutine fit_title(event,data)
+        type(QResizeEvent),intent(in) :: event
+        class(*),intent(inout),optional :: data
+        type(QFontMetrics) :: metrics
+        character(:),allocatable :: name
+        integer :: width,available
+        select type(title=>data)
+        type is(QLabel)
+            name=title%accessibleName()
+            available=max(1,event%width()-28)
+            width=title%textWidth(name)
+            if(width>available)then
+                ! QWidget%font omits stylesheet weight and pixel size. Scale to the actual heading.
+                metrics=QFontMetrics(title%font())
+                available=int(int(available,int64)*metrics%horizontalAdvance(name)/width)
+                name=metrics%elidedText(name,Qt_ElideMiddle,available)
+                call metrics%delete()
+            end if
+            call title%setText(name)
+        end select
+    end subroutine
+
+    ! Preserve a visible selection when shrinking, without undoing a user's scroll.
+    subroutine keep_current_visible(event,data)
+        type(QResizeEvent),intent(in) :: event
+        class(*),intent(inout),optional :: data
+        type(QScrollBar) :: bar
+        integer :: row,first,rows,height
+        if(event%height()>=event%oldHeight())return
+        select type(editor=>data)
+        type is(control_editor)
+            row=editor%table%currentRow()
+            if(row<0)return
+            bar=editor%table%verticalScrollBar()
+            first=bar%value()
+            height=max(1,editor%table%rowHeight(row))
+            if(row<first.or.row-first>=(event%oldHeight()+height-1)/height)return
+            rows=max(1,event%height()/height)
+            if(row-first>=rows)call bar%setValue(row-rows+1)
+        end select
+    end subroutine
+
+    ! Compact only the visible cell. Qt edits the full-precision text stored in the item.
+    subroutine paint_number(cell,data)
+        type(QtfPaintCell),intent(in) :: cell
+        class(*),intent(inout),optional :: data
+        type(QPainter) :: p
+        character(:),allocatable :: text
+        character(14) :: exponent
+        real(c_double) :: value
+        integer :: width
+
+        if(cell%column()==0)then
+            call cell%drawDefault()
+            return
+        end if
+        text=cell%text()
+        width=cell%width()-16
+        select type(editor=>data)
+        type is(control_editor)
+            if(editor%metrics%horizontalAdvance(text)<=width)then
+                call cell%drawDefault()
+                return
+            end if
+            if(.not.decimal_value(editor,text,value))then
+                call cell%drawDefault()
+                return
+            end if
+            text=compact_scalar(value)
+            if(editor%metrics%horizontalAdvance(text)>width.or.abs(value)>=1.0e98_c_double.or.abs(value)<1.0e-96_c_double)then
+                write(exponent,'(es14.3e3)')value
+                if(editor%metrics%horizontalAdvance(trim(adjustl(exponent)))>width)write(exponent,'(es14.1e3)')value
+                text=trim(adjustl(exponent))
+            end if
+            call cell%drawBackground()
+            p=cell%painter()
+            call p%setPen(cell%textColor())
+            call p%drawText(cell%x()+8,cell%y(),width,cell%height(),ior(Qt_AlignRight,Qt_AlignVCenter),text)
+        end select
+    end subroutine
 
     subroutine add_preview_table(editor,layout)
         type(control_editor), intent(inout) :: editor
@@ -268,7 +374,7 @@ contains
             call item%setTextAlignment(Qt_AlignCenter)
             call editor%table%setItem(row-1,0,item)
             do column=1,weight_column
-                text=display_value(component(editor,row,column))
+                text=number_text(component(editor,row,column))
                 item=QTableWidgetItem(text)
                 call item%setFlags(edit_flags)
                 call item%setTextAlignment(ior(Qt_AlignRight,Qt_AlignVCenter))
@@ -276,7 +382,6 @@ contains
                 call editor%table%setItem(row-1,column,item)
             end do
         end do
-        call editor%table%resizeRowsToContents()
     end subroutine add_controls
 
     function index_text(row,counts,kind) result(text)
@@ -291,14 +396,6 @@ contains
         if (kind>2) text=text//', '//integer_text(index_w)
     end function index_text
 
-    function integer_text(value) result(text)
-        integer, intent(in) :: value
-        character(len=:), allocatable :: text
-        character(len=20) :: buffer
-        write(buffer,'(i0)') value
-        text=trim(buffer)
-    end function integer_text
-
     real(c_double) function component(editor,row,column) result(value)
         type(control_editor), intent(in) :: editor
         integer, intent(in) :: row,column
@@ -310,42 +407,6 @@ contains
             value=display_length(point(column),editor%model_unit,editor%display_unit)
         end if
     end function component
-
-    function display_value(value) result(text)
-        real(c_double), intent(in) :: value
-        character(len=:), allocatable :: text
-        character(len=48) :: buffer
-        real(c_double) :: roundtrip
-        integer :: status,last,exponent
-
-        if (value==0.0_c_double) then
-            text='0'
-            return
-        end if
-        if (abs(value)>=1.0e98_c_double.or.abs(value)<1.0e-96_c_double) then
-            write(buffer,'(es30.16e3)') value
-        else
-            write(buffer,'(g0.10)') value
-            read(buffer,*,iostat=status,decimal='point') roundtrip
-            if (status/=0) roundtrip=0.0_c_double
-            if (roundtrip/=value) write(buffer,'(g0.17)') value
-        end if
-        text=trim(adjustl(buffer))
-        exponent=index(text,'E')
-        last=len(text)
-        if (exponent>0) last=exponent-1
-        if (index(text,'.')==0) return
-        do while (last>1)
-            if (text(last:last)/='0') exit
-            last=last-1
-        end do
-        if (text(last:last)=='.') last=last-1
-        if (exponent>0) then
-            text=text(:last)//text(exponent:)
-        else
-            text=text(:last)
-        end if
-    end function display_value
 
     logical function decimal_value(editor,input,value) result(valid)
         type(control_editor), intent(in) :: editor
@@ -375,25 +436,29 @@ contains
         real(c_double) :: value,local(3),desired(3)
         logical :: altered(3),ok,world_axes
         type(coordinate_frame) :: world
+        type(debug) :: diagnostic
 
         world_axes=all(editor%frame%axes==world%axes).and.all(editor%frame%origin==world%origin)
         valid=.false.
         candidate=editor%original
         do row=1,size(candidate%weights)
+            if(.not.any(editor%edited(:,row)))cycle
             local=editor%frame%point_to_local(editor%original%points(:,row))
             desired=local
             altered=.false.
             do column=1,weight_column
+                if(.not.editor%edited(column,row))cycle
                 item=editor%table%item(row-1,column)
                 text=item%text()
-                if(text==display_value(component(editor,row,column)))cycle
+                if(text==number_text(component(editor,row,column)))cycle
                 if(.not.decimal_value(editor,text,value))then
                     call mark_invalid(editor,row-1,column,'Enter a finite number.')
                     return
                 end if
                 if(column==weight_column)then
-                    if(value<=0.0_c_double)then
-                        call mark_invalid(editor,row-1,column,'Enter a weight greater than zero.')
+                    if(.not.valid_weight(real(value,rk)))then
+                        call invalid_weight(diagnostic,'modify_wc')
+                        call mark_invalid(editor,row-1,column,trim(diagnostic%get_message()))
                         return
                     end if
                     candidate%weights(row)=value
@@ -505,7 +570,7 @@ contains
         call table%setItem(row,0,QTableWidgetItem(integer_text(id)))
         call table%setItem(row,1,QTableWidgetItem(field))
         do column=2,3
-            text=display_value(merge(before,after,column==2))
+            text=number_text(merge(before,after,column==2))
             item=QTableWidgetItem(text)
             call item%setTextAlignment(ior(Qt_AlignRight,Qt_AlignVCenter))
             call set_status_hint(item,text)
@@ -622,13 +687,14 @@ contains
             if (editor%updating_feedback.or.column<1.or.column>weight_column) return
             item=editor%table%item(row,column)
             if (item%isNull()) return
+            editor%edited(column,row+1)=.true.
             if(editor%shared%smooth_joins)then
                 call invalidate_control_preview(editor)
                 call editor%update_timer%start(120)
             end if
             if (row==editor%invalid_row.and.column==editor%invalid_column) then
                 if (.not.decimal_value(editor,item%text(),value)) return
-                if (column==weight_column.and.value<=0.0_c_double) return
+                if (column==weight_column.and..not.valid_weight(real(value,rk))) return
                 call clear_error(editor)
             else
                 editor%updating_feedback=.true.

@@ -3,10 +3,12 @@ module studio_measurements
     use, intrinsic :: iso_fortran_env, only: int64
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use forcad, only: coordinate_frame
+    use fordebug, only: debug,debug_error
+    use forcad_utils, only: accumulate_measure
     use studio_document, only: studio_document_t, document_has_patch
     use studio_edit_history, only: document_undo_stamp
     use studio_forcad, only: rk, measure_native_patch, native_knot_axis, describe_patch, evaluate_patch
-    use studio_single_patch, only: copy_single_patch_geometry, single_patch_name, single_patch_info, patch_projection, project_single_patch
+    use studio_single_patch, only: copy_single_patch_geometry, single_patch_info, patch_projection, project_single_patch
     use studio_selection, only: selection_target_t, selection_set_t, selection_patch, selection_add, &
         pick_face, pick_edge, pick_vertex, patch_edge_boundaries
     use studio_forcad_parameter_parts, only: extract_native_boundaries
@@ -15,6 +17,7 @@ module studio_measurements
     implicit none(type, external)
     private
     public :: measure_document_geometry, measure_document_selection, measurement_label, measurement_unit, measurement_warning
+    public :: measurement_issue
     public :: vertex_pair, measure_vertices, closest_in_frame, probe_in_frame
     character(6), parameter :: labels(3)=[character(6) :: 'Length','Area','Volume']
     character(*), parameter :: missing_geometry='Select a curve, edge, surface, face, volume, or assembly to measure.'
@@ -22,8 +25,7 @@ module studio_measurements
     type, public :: measurement_t
         real(c_double) :: value=0.0_c_double
         integer :: count=0
-        logical :: reversed=.false.
-        character(:), allocatable :: error
+        type(debug) :: diagnostic
         real(c_double) :: anchor(3)=0.0_c_double
         logical :: positioned=.false.
     end type measurement_t
@@ -62,7 +64,7 @@ contains
         vertex_pair=all(targets%category==selection_patch).and.all(targets%feature==pick_vertex)
     end function
 
-    subroutine measure_vertices(document,targets,frame,unit,components,distance,error,points)
+    subroutine measure_vertices(document,targets,frame,unit,components,distance,error,points,diagnostic)
         type(studio_document_t),intent(inout) :: document
         type(selection_target_t),intent(in) :: targets(:)
         type(coordinate_frame),intent(in) :: frame
@@ -70,17 +72,24 @@ contains
         real(c_double),intent(out) :: components(3),distance
         character(:),allocatable,intent(out) :: error
         real(c_double),intent(out),optional :: points(3,2)
+        type(debug),optional,intent(out) :: diagnostic
         type(patch_projection) :: hit
         real(rk) :: vertices(3,2)
         integer :: i
 
         components=0
         distance=0
-        error='Select two patch vertices in measurement order.'
-        if(.not.vertex_pair(targets))return
+        if(.not.vertex_pair(targets))then
+            error='Select two patch vertices in measurement order.'
+            if(present(diagnostic))then
+                call diagnostic%set(code=2067,category='workspace',location='measure', &
+                    message=error,suggestion='Select the start vertex before the end vertex.',severity=debug_error)
+            end if
+            return
+        end if
         do i=1,2
             associate(t=>targets(i))
-                call project_single_patch(t%rank,t%id,0,[0,0,0]*1.0_c_double,document%patches,hit,error,vertex=t%item)
+                call project_single_patch(t%rank,t%id,0,[0,0,0]*1.0_c_double,document%patches,hit,error,vertex=t%item,diagnostic=diagnostic)
             end associate
             if(len(error)>0)return
             vertices(:,i)=hit%position
@@ -89,10 +98,12 @@ contains
         call frame%measure_displacement(vertices(:,1),vertices(:,2),components,distance)
         components=display_length(components,document%model_unit,unit)
         distance=display_length(distance,document%model_unit,unit)
-        if(.not.all(ieee_is_finite(components)).or..not.ieee_is_finite(distance))error='Distance exceeds the numeric range.'
+        if(.not.all(ieee_is_finite(components)).or..not.ieee_is_finite(distance))then
+            call display_range_error('measure',error,diagnostic)
+        end if
     end subroutine
 
-    subroutine closest_in_frame(document,kind,id,face,interior,frame,unit,query,hit,position,components,error)
+    subroutine closest_in_frame(document,kind,id,face,interior,frame,unit,query,hit,position,components,error,diagnostic)
         type(studio_document_t),intent(inout) :: document
         integer,intent(in) :: kind,id,face,unit
         logical,intent(in) :: interior
@@ -101,16 +112,32 @@ contains
         type(patch_projection),intent(out) :: hit
         real(c_double),intent(out) :: position(3),components(3)
         character(:),allocatable,intent(out) :: error
+        type(debug),optional,intent(out) :: diagnostic
         real(rk) :: world(3)
 
         world=frame%point_to_world(model_length(query,document%model_unit,unit))
-        call project_single_patch(kind,id,face,world,document%patches,hit,error,include_interior=interior)
+        call project_single_patch(kind,id,face,world,document%patches,hit,error,include_interior=interior,diagnostic=diagnostic)
         if(len(error)>0)return
         components=display_length(frame%vector_to_local(hit%position-world),document%model_unit,unit)
         position=display_length(frame%point_to_local(hit%position),document%model_unit,unit)
         if(.not.all(ieee_is_finite(position)).or..not.all(ieee_is_finite(components)).or. &
-            .not.ieee_is_finite(display_length(hit%distance,document%model_unit,unit)))error='Closest-point result exceeds the numeric range.'
+            .not.ieee_is_finite(display_length(hit%distance,document%model_unit,unit)))then
+            call display_range_error('closest_point',error,diagnostic)
+        end if
     end subroutine
+
+    subroutine display_range_error(location,error,diagnostic)
+        character(*),intent(in) :: location
+        character(:),allocatable,intent(out) :: error
+        type(debug),optional,intent(out) :: diagnostic
+        type(debug) :: issue
+
+        call issue%set(code=2012,category='workspace',location=location, &
+            message='The measure in display units exceeds the numeric range.', &
+            suggestion='Choose a larger display unit.',severity=debug_error)
+        if(present(diagnostic))diagnostic=issue
+        error=trim(issue%get_message())
+    end subroutine display_range_error
 
     pure subroutine probe_in_frame(info,frame,model_unit,unit,point,derivatives)
         type(single_patch_info),intent(in) :: info
@@ -146,9 +173,30 @@ contains
         call measure_document_selection(document,[(selection_target_t(selection_patch,patch_ids(i),kind),i=1,size(patch_ids))],results)
         if(results(kind)%count==0)return
         measure=results(kind)%value
-        error=results(kind)%error
-        if(present(reversed))reversed=results(kind)%reversed
+        error=''
+        associate(issue=>results(kind)%diagnostic)
+            if(issue%has_error())error=trim(issue%get_message())
+            if(present(reversed))reversed=issue%get_code()==1301
+        end associate
     end subroutine measure_document_geometry
+
+    ! Prefer a failure over a usable result with a warning, in rank order.
+    pure function measurement_issue(results) result(issue)
+        type(measurement_t),intent(in) :: results(3)
+        type(debug) :: issue
+        integer :: i
+
+        do i=1,size(results)
+            associate(cause=>results(i)%diagnostic)
+                if(cause%ok)cycle
+                if(cause%has_error())then
+                    issue=cause
+                    return
+                end if
+                if(issue%ok)issue=cause
+            end associate
+        end do
+    end function measurement_issue
 
     subroutine measure_document_selection(document,targets,results,output_unit)
         type(studio_document_t), intent(in) :: document
@@ -159,9 +207,9 @@ contains
         type(selection_set_t) :: measured
         type(selection_target_t) :: target
         real(rk) :: sums(3),part
-        character(:), allocatable :: error
+        type(debug) :: diagnostic
         integer :: i,kind,sides(2)
-        logical :: orientation_ok
+        character(:),allocatable :: error
 
         unit=document%display_unit
         if(present(output_unit))unit=output_unit
@@ -187,64 +235,56 @@ contains
             call measured%change(target,selection_add)
             kind=kind-count(sides>0)
             associate(result=>results(kind))
-                if(result%count==0)result%error=''
                 result%count=result%count+1
-                if(len(result%error)>0)cycle
+                if(result%diagnostic%has_error())cycle
                 if(size(targets)==1)then
-                    call measure_patch(document,target,sides,part,orientation_ok,error,result)
+                    call measure_patch(document,target,sides,part,diagnostic,result)
                 else
-                    call measure_patch(document,target,sides,part,orientation_ok,error)
+                    call measure_patch(document,target,sides,part,diagnostic)
                 end if
-                if(len(error)>0)then
-                    result%error=error
-                    cycle
-                end if
-                if(part>huge(part)-sums(kind))then
-                    result%error='The total measure exceeds the numeric range.'
-                    cycle
-                end if
-                sums(kind)=sums(kind)+part
-                result%reversed=result%reversed.or..not.orientation_ok
+                call accumulate_measure(sums(kind),part,diagnostic)
+                if(.not.diagnostic%ok)result%diagnostic=diagnostic
             end associate
         end do
 
         do kind=1,3
             associate(result=>results(kind))
                 if(result%count==0)cycle
-                if(len(result%error)>0)cycle
+                if(result%diagnostic%has_error())cycle
                 result%value=display_length(1.0_c_double,document%model_unit,unit)**kind*real(sums(kind),c_double)
                 if(.not.ieee_is_finite(result%value))then
                     result%value=0.0_c_double
-                    result%error='The measure in display units exceeds the numeric range.'
+                    call display_range_error('measure',error,result%diagnostic)
                 end if
             end associate
         end do
     end subroutine measure_document_selection
 
-    subroutine measure_patch(document,target,sides,value,orientation_ok,error,placement)
-        type(studio_document_t), intent(in) :: document
-        type(selection_target_t), intent(in) :: target
-        integer, intent(in) :: sides(2)
-        real(rk), intent(out) :: value
-        logical, intent(out) :: orientation_ok
-        character(:), allocatable, intent(out) :: error
-        class(*), allocatable :: geometry
+    subroutine measure_patch(document,target,sides,value,diagnostic,placement)
+        type(studio_document_t),intent(in) :: document
+        type(selection_target_t),intent(in) :: target
+        integer,intent(in) :: sides(2)
+        real(rk),intent(out) :: value
+        type(debug),intent(out) :: diagnostic
         type(measurement_t),intent(inout),optional :: placement
-        logical :: valid
+        class(*),allocatable :: geometry
+        character(:),allocatable :: error
 
-        orientation_ok=.true.
-        error='A selected patch is no longer available.'
-        if(.not.document_has_patch(document,target%rank,target%id))return
-        call copy_single_patch_geometry(target%rank,target%id,geometry,catalog=document%patches)
-        if(.not.allocated(geometry))return
-        call extract_native_boundaries(geometry,sides,error)
-        if(len(error)>0)return
-        call measure_native_patch(geometry,value,valid,orientation_ok)
-        if(.not.valid)then
-            error='ForCAD could not measure '//single_patch_name(target%rank,target%id,catalog=document%patches)//'.'
+        value=0.0_rk
+        if(document_has_patch(document,target%rank,target%id))then
+            call copy_single_patch_geometry(target%rank,target%id,geometry,catalog=document%patches)
+        end if
+        if(.not.allocated(geometry))then
+            call diagnostic%set(code=2013,category='workspace',location='measure', &
+                message='A selected patch is no longer available.',suggestion='Select an existing patch.',severity=debug_error)
             return
         end if
-        error=''
+        if(sides(1)>0)then
+            call extract_native_boundaries(geometry,sides,error,diagnostic)
+            if(diagnostic%has_error())return
+        end if
+        call measure_native_patch(geometry,value,diagnostic)
+        if(diagnostic%has_error())return
         if(present(placement))call locate_measurement(geometry,target%rank-count(sides>0),placement)
     end subroutine measure_patch
 
@@ -271,9 +311,9 @@ contains
 
         text=''
         if(result%count>1)text='Sum of '//integer_text(result%count)//' selected measures. Overlaps contribute to the sum.'
-        if(result%reversed)then
+        if(result%diagnostic%has_warning())then
             if(len(text)>0)text=text//new_line('a')
-            text=text//'ForCAD detected reversed orientation at volume quadrature points. The displayed volume is unsigned.'
+            text=text//trim(result%diagnostic%get_message())
         end if
     end function measurement_warning
 

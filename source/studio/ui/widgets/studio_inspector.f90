@@ -1,39 +1,55 @@
 module studio_inspector
     use studio_status_hints, only: set_status_hint
     use studio_command_registry, only: command_visual
-    use studio_commands, only: diagnose_with_ai_command
+    use studio_commands, only: diagnose_with_ai_command,edit_controls_command,edit_dimension_command
     use, intrinsic :: iso_c_binding, only: dp=>c_double
-    use qt, only: QDoubleSpinBox, QGridLayout, QHBoxLayout, QLabel, QPushButton, QScrollArea, QVBoxLayout, QWidget, &
+    use, intrinsic :: iso_fortran_env, only: int64
+    use qt, only: QDoubleSpinBox, QGridLayout, QHBoxLayout, QIcon, QLabel, QPushButton, QScrollArea, QVBoxLayout, QWidget, &
         QFrame_NoFrame, Qt_AlignHCenter, Qt_AlignLeft, Qt_AlignTop, Qt_PlainText, Qt_ScrollBarAlwaysOff, Qt_StrongFocus
-    use studio_icons, only: line_icon, icon_chevron, icon_chevron_right, icon_refresh
+    use studio_icons, only: line_icon, icon_chevron, icon_chevron_right, icon_refresh,icon_detach,icon_design_parameters
     implicit none(type, external)
     private
 
-    public :: studio_inspector_t, build_inspector_widgets, update_inspector_section
+    public :: studio_inspector_t, build_inspector_widgets, update_inspector_section, inspector_action
 
-    character(len=24), parameter :: section_titles(2)=[character(len=24)::'Selection and probe','Diagnostics']
+    character(len=24), parameter :: section_titles(2)=[character(len=24)::'Probe','Diagnostics']
 
     type :: studio_inspector_t
-        type(QPushButton) :: headers(2), reset_probe, edit_control, repair_diagnostic
+        type(QPushButton) :: headers(2), reset_probe, edit_control, repair_diagnostic, derivative_toggle
         type(QWidget) :: sections(2), bodies(2), selected_control_row
         type(QLabel) :: context_icon, context_identity, context_dimensions
-        type(QLabel) :: probe_v_label, probe_w_label, selected_control_label, probe_frame
-        integer :: context_kind=0
+        type(QLabel) :: probe_v_label, probe_w_label, probe_frame, derivative_label
+        type(QLabel) :: selected_control_label, selected_control_detail
+        type(QWidget) :: dimension_card
+        type(QPushButton) :: edit_parameters,detach_feature
+        integer(int64) :: dimension_stamp=0,design_revision=0
+        integer :: context_kind=-1
     end type studio_inspector_t
 
 contains
 
+    function inspector_action(title,glyph,hint) result(button)
+        character(*),intent(in) :: title,hint
+        integer,intent(in) :: glyph
+        type(QPushButton) :: button
+        type(QIcon) :: icon
+        button=QPushButton(title)
+        icon=line_icon(glyph)
+        call button%setIcon(icon)
+        call icon%delete()
+        call button%setIconSize(16,16)
+        call set_status_hint(button,hint)
+    end function
+
     subroutine build_context_card(parent,view)
         type(QVBoxLayout),intent(inout)::parent
         type(studio_inspector_t),intent(inout)::view
-        type(QWidget)::wrapper,card
-        type(QHBoxLayout)::outer,row
+        type(QWidget)::card
+        type(QHBoxLayout)::row
         type(QVBoxLayout)::identity
-        wrapper=QWidget(); outer=QHBoxLayout(wrapper)
-        call outer%setContentsMargins(8,6,8,2); call outer%setSpacing(0)
         card=QWidget(); call card%setObjectName('entityContext')
-        row=QHBoxLayout(card); call row%setContentsMargins(10,6,10,6); call row%setSpacing(8)
-        view%context_icon=QLabel(''); call view%context_icon%setFixedSize(28,28)
+        row=QHBoxLayout(card); call row%setContentsMargins(8,5,8,5); call row%setSpacing(6)
+        view%context_icon=QLabel(''); call view%context_icon%setFixedSize(24,24)
         call view%context_icon%setScaledContents(.true.)
         call view%context_icon%setAccessibleName('Selected geometry icon')
         call row%addWidget(view%context_icon)
@@ -49,60 +65,74 @@ contains
         call view%context_dimensions%setTextFormat(Qt_PlainText)
         call view%context_dimensions%setAccessibleName('Selected object details')
         call identity%addWidget(view%context_dimensions); call row%addLayout(identity,1)
-        call outer%addWidget(card); call parent%addWidget(wrapper)
+        call parent%addWidget(card)
     end subroutine build_context_card
+
+    subroutine build_dimension_card(parent,view)
+        type(QVBoxLayout),intent(inout) :: parent
+        type(studio_inspector_t),intent(inout) :: view
+        type(QHBoxLayout) :: row
+        view%dimension_card=QWidget()
+        row=QHBoxLayout(view%dimension_card)
+        call row%setContentsMargins(0,0,0,0)
+        call row%setSpacing(4)
+        associate(visual=>command_visual(edit_dimension_command,'Edit parameters',icon_design_parameters))
+            view%edit_parameters=inspector_action(visual%caption,visual%glyph,'Show this feature and its inputs in Parameters.')
+        end associate
+        call row%addWidget(view%edit_parameters,1)
+        view%detach_feature=inspector_action('Detach',icon_detach,'Keep this shape and stop following its inputs. Undo restores the links.')
+        call view%detach_feature%setAccessibleName('Detach feature')
+        call row%addWidget(view%detach_feature)
+        call view%dimension_card%setVisible(.false.)
+        call parent%addWidget(view%dimension_card)
+    end subroutine
 
     subroutine build_inspector_widgets(layout,position,view,probe_u,probe_v,probe_w,probe_label,diagnostic_label)
         type(QVBoxLayout),intent(inout)::layout
         real(dp),intent(in)::position(3)
-        type(studio_inspector_t),intent(out)::view
+        type(studio_inspector_t),intent(out),target::view
         type(QDoubleSpinBox),intent(out)::probe_u,probe_v,probe_w
         type(QLabel),intent(out)::probe_label,diagnostic_label
         type(QScrollArea)::scroll
         type(QWidget)::page
         type(QVBoxLayout)::content,section
-        type(QHBoxLayout)::probe_heading
         type(QGridLayout)::probe
-        type(QLabel)::label,u_axis
-        call build_context_card(layout,view)
+        type(QLabel)::u_axis
         page=QWidget(); content=QVBoxLayout(page)
-        call content%setContentsMargins(8,4,8,8); call content%setSpacing(6)
+        call content%setContentsMargins(6,5,6,4); call content%setSpacing(4)
+        call build_context_card(content,view)
+        call build_dimension_card(content,view)
+        call build_selected_control(content,view)
         call add_section(content,section,view,1,.true.)
-        probe_heading=QHBoxLayout()
-        call probe_heading%setContentsMargins(10,4,10,0)
-        call probe_heading%setSpacing(6)
-        label=QLabel('Normalized inputs · 0–1')
-        call label%setObjectName('studioNormalizedProbe')
-        call probe_heading%addWidget(label,1)
-        call section%addLayout(probe_heading)
         probe=QGridLayout()
-        call probe%setContentsMargins(10,0,10,6)
+        call probe%setContentsMargins(8,4,8,0)
         call probe%setSpacing(4)
         call build_probe_axis(probe,'U',0,position(1),u_axis,probe_u)
         call build_probe_axis(probe,'V',2,position(2),view%probe_v_label,probe_v)
         call build_probe_axis(probe,'W',4,position(3),view%probe_w_label,probe_w)
         call probe%setColumnStretch(6,1)
         call section%addLayout(probe)
-        view%reset_probe=QPushButton('Reset')
-        call view%reset_probe%setObjectName('probeReset')
-        call view%reset_probe%setFixedHeight(26)
-        call view%reset_probe%setIcon(line_icon(icon_refresh))
-        call view%reset_probe%setIconSize(14,14)
-        call set_status_hint(view%reset_probe,'Restore default selection coordinates; preserve the view')
-        call view%reset_probe%setAccessibleName('Reset selection coordinates')
-        call probe_heading%addWidget(view%reset_probe)
-        call build_selected_control(section,view)
         view%probe_frame=QLabel('')
         call view%probe_frame%setTextFormat(Qt_PlainText)
-        call view%probe_frame%setContentsMargins(10,4,10,0)
+        call view%probe_frame%setWordWrap(.true.)
+        call view%probe_frame%setContentsMargins(8,2,8,0)
         call view%probe_frame%setVisible(.false.)
         call section%addWidget(view%probe_frame)
         probe_label=QLabel(''); call probe_label%setAlignment(ior(Qt_AlignLeft,Qt_AlignTop))
         call probe_label%setObjectName('studioProbeValues')
-        call probe_label%setAccessibleName('Probe point and first derivatives')
+        call probe_label%setAccessibleName('Probe point')
         call probe_label%setWordWrap(.true.)
-        call probe_label%setContentsMargins(10,0,10,7)
+        call probe_label%setContentsMargins(6,0,6,2)
         call section%addWidget(probe_label)
+        call build_toggle(view%derivative_toggle,'First derivatives',.false.)
+        call view%derivative_toggle%clicked%connect(toggle_derivatives,view)
+        call section%addWidget(view%derivative_toggle)
+        view%derivative_label=QLabel('')
+        call view%derivative_label%setAccessibleName('Probe derivatives')
+        call view%derivative_label%setWordWrap(.true.)
+        call view%derivative_label%setContentsMargins(6,2,6,2)
+        call view%derivative_label%hide()
+        call section%addWidget(view%derivative_label)
         call add_section(content,section,view,2,.false.)
         diagnostic_label=QLabel(''); call diagnostic_label%setWordWrap(.true.)
         call diagnostic_label%setObjectName('studioPatchDiagnostics')
@@ -110,11 +140,9 @@ contains
         call diagnostic_label%setContentsMargins(10,4,10,7)
         call section%addWidget(diagnostic_label)
         associate(visual=>command_visual(diagnose_with_ai_command,'Ask Assistant…',29))
-            view%repair_diagnostic=QPushButton(visual%caption)
-            call view%repair_diagnostic%setIcon(line_icon(visual%glyph))
+            view%repair_diagnostic=inspector_action(visual%caption,visual%glyph,'Add this diagnostic to an Assistant draft for review.')
         end associate
         call view%repair_diagnostic%setObjectName('studioRepairDiagnostic')
-        call set_status_hint(view%repair_diagnostic,'Add the current diagnostic to an Assistant draft for review.')
         call view%repair_diagnostic%hide()
         call section%addWidget(view%repair_diagnostic,alignment=Qt_AlignHCenter)
 
@@ -154,24 +182,32 @@ contains
     subroutine build_selected_control(layout,view)
         type(QVBoxLayout),intent(inout)::layout
         type(studio_inspector_t),intent(inout)::view
+        type(QVBoxLayout)::body
         type(QHBoxLayout)::row
 
         view%selected_control_row=QWidget()
         call view%selected_control_row%setObjectName('studioSelectedControl')
-        row=QHBoxLayout(view%selected_control_row)
-        call row%setContentsMargins(10,4,10,5)
+        body=QVBoxLayout(view%selected_control_row)
+        call body%setContentsMargins(4,0,0,0)
+        call body%setSpacing(2)
+        row=QHBoxLayout()
+        call body%addLayout(row)
         view%selected_control_label=QLabel('')
         call view%selected_control_label%setObjectName('studioSelectedControlReadout')
         call view%selected_control_label%setTextFormat(Qt_PlainText)
         call view%selected_control_label%setWordWrap(.true.)
         call row%addWidget(view%selected_control_label,1)
-        view%edit_control=QPushButton('Edit…')
+        associate(visual=>command_visual(edit_controls_command,'Points + weights',22))
+            view%edit_control=inspector_action(visual%caption,visual%glyph,'Open the control point and weight table · Ctrl+E')
+        end associate
         call view%edit_control%setObjectName('studioEditSelectedControl')
-        call view%edit_control%setAccessibleName('Edit selected control point coordinates and weight')
-        call view%edit_control%setMinimumSize(68,27)
-        call view%edit_control%setIcon(line_icon(68))
-        call view%edit_control%setIconSize(15,15)
+        call view%edit_control%setAccessibleName('Open the control point and weight table')
         call row%addWidget(view%edit_control)
+        view%selected_control_detail=QLabel('')
+        call view%selected_control_detail%setObjectName('contextDimensions')
+        call view%selected_control_detail%setTextFormat(Qt_PlainText)
+        call view%selected_control_detail%setWordWrap(.true.)
+        call body%addWidget(view%selected_control_detail)
         call layout%addWidget(view%selected_control_row)
         call view%selected_control_row%hide()
     end subroutine build_selected_control
@@ -184,39 +220,78 @@ contains
         logical,intent(in)::expanded
         type(QWidget)::container,body
         type(QVBoxLayout)::container_layout
+        type(QHBoxLayout)::heading
+        type(QLabel)::normalized
         container=QWidget(); call container%setObjectName('inspectorSection')
         view%sections(index)=container
         container_layout=QVBoxLayout(container)
         call container_layout%setContentsMargins(0,0,0,0); call container_layout%setSpacing(0)
-        view%headers(index)=QPushButton(trim(section_titles(index)))
-        call view%headers(index)%setIconSize(14,14)
-        call view%headers(index)%setObjectName('sectionToggle')
-        call view%headers(index)%setCheckable(.true.)
-        call view%headers(index)%setChecked(expanded)
-        call view%headers(index)%setFocusPolicy(Qt_StrongFocus)
-        call view%headers(index)%setAccessibleName(trim(section_titles(index)))
-        call container_layout%addWidget(view%headers(index))
+        call build_toggle(view%headers(index),trim(section_titles(index)),expanded)
+        if(index==1)then
+            heading=QHBoxLayout()
+            call heading%setSpacing(6)
+            call heading%addWidget(view%headers(index),1)
+            normalized=QLabel('Normalized 0–1')
+            call normalized%setObjectName('studioNormalizedProbe')
+            call heading%addWidget(normalized)
+            view%reset_probe=inspector_action('',icon_refresh,'Reset normalized probe coordinates without moving the view.')
+            call view%reset_probe%setObjectName('probeReset')
+            call view%reset_probe%setFixedSize(30,28)
+            call view%reset_probe%setAccessibleName('Reset probe')
+            call heading%addWidget(view%reset_probe)
+            call container_layout%addLayout(heading)
+        else
+            call container_layout%addWidget(view%headers(index))
+        end if
         body=QWidget(); view%bodies(index)=body
         layout=QVBoxLayout(body)
         call layout%setContentsMargins(0,0,0,0); call layout%setSpacing(0)
         call container_layout%addWidget(body); call parent%addWidget(container)
-        call update_inspector_section(view,index)
+        call body%setVisible(expanded)
     end subroutine add_section
+
+    subroutine build_toggle(button,title,expanded)
+        type(QPushButton),intent(out) :: button
+        character(*),intent(in) :: title
+        logical,intent(in) :: expanded
+        button=QPushButton(title)
+        call button%setIconSize(14,14)
+        call button%setObjectName('sectionToggle')
+        call button%setCheckable(.true.)
+        call button%setChecked(expanded)
+        call button%setFocusPolicy(Qt_StrongFocus)
+        call button%setAccessibleName(title)
+        call sync_toggle(button)
+    end subroutine
+
+    subroutine toggle_derivatives(data)
+        class(*),intent(inout),optional :: data
+        select type(view=>data)
+        type is(studio_inspector_t)
+            call sync_toggle(view%derivative_toggle)
+            call view%derivative_label%setVisible(view%derivative_toggle%isChecked())
+        end select
+    end subroutine
 
     subroutine update_inspector_section(view,index)
         type(studio_inspector_t),intent(inout)::view
         integer,intent(in)::index
-        logical::expanded
-        expanded=view%headers(index)%isChecked()
-        if(expanded)then
-            call view%headers(index)%setIcon(line_icon(icon_chevron))
-            call set_status_hint(view%headers(index),'Collapse '//trim(section_titles(index))//' · Space')
-            call view%headers(index)%setAccessibleDescription('Expanded section. Activate to collapse.')
-        else
-            call view%headers(index)%setIcon(line_icon(icon_chevron_right))
-            call set_status_hint(view%headers(index),'Expand '//trim(section_titles(index))//' · Space')
-            call view%headers(index)%setAccessibleDescription('Collapsed section. Activate to expand.')
-        end if
-        call view%bodies(index)%setVisible(expanded)
+        call sync_toggle(view%headers(index))
+        call view%bodies(index)%setVisible(view%headers(index)%isChecked())
     end subroutine update_inspector_section
+
+    subroutine sync_toggle(button)
+        type(QPushButton),intent(inout) :: button
+        type(QIcon) :: icon
+        icon=line_icon(merge(icon_chevron,icon_chevron_right,button%isChecked()))
+        call button%setIcon(icon)
+        call icon%delete()
+        if(button%isChecked())then
+            call set_status_hint(button,'Collapse '//button%text()//' · Space')
+            call button%setAccessibleDescription('Expanded section. Activate to collapse.')
+        else
+            call set_status_hint(button,'Expand '//button%text()//' · Space')
+            call button%setAccessibleDescription('Collapsed section. Activate to expand.')
+        end if
+    end subroutine
 end module studio_inspector

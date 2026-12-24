@@ -8,14 +8,14 @@ module studio_ai_cursor
     use studio_state, only: studio_t, dp, scene_patch_drawn, scene_mesh_drawn, studio_mesh_valid
     use studio_multipatch_collection, only: count_multipatches
     use studio_multipatch_controls, only: multipatch_controls_t,read_document_multipatch_controls
-    use studio_single_patch, only: single_patch_revision
+    use studio_single_patch, only: single_patch_revision,single_patch_info,read_single_patch
     use studio_scene, only: studio_scene_control_position
     use studio_live_viewport, only: live_viewport_point, workspace_view_bounds, workspace_view_hit
     use studio_viewport_camera, only: in_drawable_view
-    use studio_viewport_scene, only: corner_sample, edge_samples
+    use studio_viewport_scene, only: corner_sample, edge_total
     use studio_knot_interaction, only: domain_knot_anchor
     use studio_mcp_arguments, only: axis_number, number_arg, vector_arg
-    use studio_selection, only: selection_target_t, selection_patch, selection_control, selection_assembly, selection_mesh
+    use studio_selection, only: patch_edge_boundaries, selection_target_t, selection_patch, selection_control, selection_assembly, selection_mesh
     use studio_workspace_selection, only: primary_workspace_target
     implicit none(type, external)
     private
@@ -144,6 +144,7 @@ contains
             label=deformation_action_label(name,args%stringValue('mode'))
         case('edit_patch','construct','transform_selection','pattern_selection')
             label=args%stringValue('op',name)
+            if(name=='edit_patch'.and.label=='dimension')label='Edit dimension'
             if(name=='edit_patch'.and.label=='control')then
                 label='Edit control point'
                 if(.not.args%contains('position').and.args%contains('weight'))label='Edit weight'
@@ -177,6 +178,9 @@ contains
         integer :: axis
 
         select case(name)
+        case('inspect_design')
+            call read_member(args,'target',target)
+            target%activity='Linked dimensions'
         case('inspect_patch','select','measure','set_visibility','rename_patch')
             if(name=='measure'.and.args%isEmpty())then
                 call active_target(s,target)
@@ -203,7 +207,18 @@ contains
             if(present(result))call read_selected_target(result,'created_objects',target)
             if(.not.has_identity(target))call read_selected_target(args,'targets',target)
             if(.not.has_identity(target))call active_target(s,target)
+        case('set_light_source')
+            target%activity='Project light'
         case('transform_selection','set_material','deform_selection','inspect_lattice')
+            if(name=='set_material')then
+                if(args%stringValue('action')=='lighting')then
+                    target%activity='Project lighting'
+                    return
+                else if(args%stringValue('action')=='texture')then
+                    target%activity='Material texture'
+                    return
+                end if
+            end if
             if(present(result))call read_selected_target(result,'selected_items',target)
             if(.not.has_identity(target))call active_target(s,target)
             if(name=='deform_selection'.and.present(result))then
@@ -223,6 +238,12 @@ contains
             if(target%mesh>0)target=cursor_target()
             target%activity='Entire scene'
         case('edit_patch')
+            if(args%stringValue('op')=='dimension')then
+                call read_member(args,'target',target)
+                if(present(result).and..not.has_identity(target))call read_selected_target(result,'updated',target)
+                target%activity='Linked dimensions'
+                return
+            end if
             if(present(result))then
                 if(result%valueType('created')==QJsonValue_Object)then
                     call read_member(result,'created',target)
@@ -299,6 +320,7 @@ contains
         case('construct','build_model','preview_model')
             if(present(result))then
                 call read_selected_target(result,'created_objects',target)
+                if(.not.has_identity(target))call read_selected_target(result,'created',target)
                 if(.not.has_identity(target))call read_member(result,'created',target)
                 if(.not.has_identity(target))call read_member(result,'selection',target)
             else if(name=='construct')then
@@ -640,8 +662,9 @@ contains
     subroutine patch_anchor(s,target)
         type(studio_t), intent(in) :: s
         type(cursor_target), intent(inout) :: target
-        integer, allocatable :: nodes(:)
-        integer :: sample,side,axis,counts(3),index(3),sides(2),n
+        type(single_patch_info) :: info
+        real(dp) :: parameters(3)
+        integer :: sample,side,axis,counts(3),index(3),sides(2),i
 
         if(target%axis>0)return
         if(.not.scene_patch_drawn(s,target%rank,target%variant))then
@@ -657,32 +680,48 @@ contains
         associate(patch=>s%document%scene%catalog(target%rank)%entries(target%variant)%patch)
             if(.not.patch%valid.or..not.allocated(patch%points))return
             counts=patch%sample_counts
-            index=(counts+1)/2
             side=target%feature_index
+            sides=0
             select case(target%feature)
             case(0)
-                sample=sample_index(counts,index)
+                ! Center of the parameter domain.
             case(1)
                 if(side<1.or.target%rank<2)return
                 if(target%rank==3)then
                     if(side>6)return
-                    axis=(side+1)/2
-                    index(axis)=merge(counts(axis),1,mod(side,2)==0)
+                    sides(1)=side
                 else if(side/=1)then
                     return
                 end if
-                sample=sample_index(counts,index)
             case(2)
-                allocate(nodes(maxval(counts)))
-                call edge_samples(counts,target%rank,side,nodes,n,sides)
-                if(n<1)return
-                sample=nodes((n+1)/2)
+                if(side<1.or.side>edge_total(target%rank))return
+                sides=patch_edge_boundaries(target%rank,side)
             case(3)
                 if(side<1.or.side>2**target%rank)return
-                sample=corner_sample(counts,target%rank,side)
             case default
                 return
             end select
+            if(target%feature==3)then
+                sample=corner_sample(counts,target%rank,side)
+            else
+                parameters=0.5_dp
+                do i=1,size(sides)
+                    if(sides(i)==0)cycle
+                    axis=(sides(i)+1)/2
+                    parameters(axis)=real(mod(sides(i)-1,2),dp)
+                end do
+                ! Even grids omit the midpoint. Anchor on the native patch,
+                ! independently of how many display samples are resident.
+                if(any(mod(counts,2)==0.and.parameters==0.5_dp))then
+                    call read_single_patch(target%rank,parameters,1,info,target%variant,s%document%patches)
+                    if(.not.info%valid)return
+                    target%anchor=info%point
+                    target%has_anchor=.true.
+                    return
+                end if
+                index=1+nint(parameters*(counts-1))
+                sample=sample_index(counts,index)
+            end if
             if(sample<1.or.sample>size(patch%points,2))return
             target%anchor=patch%points(:,sample)
             target%has_anchor=all(ieee_is_finite(target%anchor))

@@ -1,9 +1,7 @@
 module studio_project_widgets
-    use studio_status_hints, only: set_status_hint
-    use studio_theme, only: studio_style_primary
+    use studio_status_hints, only: set_status_hint,register_status_menu
     use qt, only: QAbstractButton, QToolButton, QGridLayout, Qt_ToolButtonTextUnderIcon, Qt_StrongFocus, &
-        QWidget, QLabel, QVBoxLayout, QHBoxLayout, QFormLayout, QPushButton, QIcon, QDialog, QComboBox, &
-        QDialogButtonBox, QDialogButtonBox_Cancel, QDialogButtonBox_AcceptRole, QDialog_Accepted, Qt_AlignHCenter
+        QWidget, QLabel, QVBoxLayout, QHBoxLayout, QPushButton, QIcon, Qt_AlignHCenter
     use studio_state, only: studio_t
     use studio_icons, only: line_icon
     use studio_storage_paths, only: studio_sample_path
@@ -14,7 +12,7 @@ module studio_project_widgets
     use studio_units, only: unitless, unit_labels
     implicit none(type, external)
     private
-    public :: build_project_home, edit_project_units, sync_home_density
+    public :: build_project_home, choose_iges_unit, sync_home_density
     integer,parameter :: columns=5
 
     abstract interface
@@ -138,96 +136,39 @@ contains
         call layout%addWidget(button)
     end function home_action
 
-    logical function edit_project_units(parent,model_unit,display_unit) result(accepted)
-        class(QWidget), intent(in) :: parent
-        integer, intent(inout) :: model_unit,display_unit
-        type(QDialog),target::dialog
-        type(QVBoxLayout)::layout
-        type(QFormLayout)::form
-        type(QLabel)::header,note
-        type(QComboBox)::model
-        type(QComboBox),target::display
-        type(QDialogButtonBox)::buttons
-        type(QPushButton)::apply
-        integer::i
+    logical function choose_iges_unit(parent,source) result(accepted)
+        use, intrinsic :: iso_c_binding, only: c_associated
+        use qt, only: QMenu,QAction,QCursor_pos
+        use studio_icons, only: icon_units
+        use studio_workspace_widgets, only: workspace_action
+        class(QWidget),intent(in) :: parent
+        integer,intent(inout) :: source
+        type(QMenu) :: menu
+        type(QAction) :: heading,choice,options(unitless:ubound(unit_labels,1))
+        integer :: i
 
-        dialog=QDialog(parent)
-        call dialog%setObjectName('studioUnitsDialog')
-        call dialog%setWindowTitle('Project units')
-        call dialog%setMinimumWidth(436)
-        layout=QVBoxLayout(dialog)
-        call layout%setContentsMargins(18,16,18,16)
-        call layout%setSpacing(10)
-        header=QLabel('Project units')
-        call header%setObjectName('studioDialogTitle')
-        call layout%addWidget(header)
-        note=QLabel('Set the unit of the stored coordinates and choose a unit for measurements and numeric inputs.')
-        call note%setProperty('dialogRole','detail')
-        call note%setWordWrap(.true.)
-        call layout%addWidget(note)
-        form=QFormLayout()
-        call form%setSpacing(10)
-        model=QComboBox(dialog)
-        display=QComboBox(dialog)
-        call model%setObjectName('studioModelUnits')
-        call display%setObjectName('studioDisplayUnits')
-        call display%addItem('Same as model')
-        do i=lbound(unit_labels,1),ubound(unit_labels,1)
-            call model%addItem(trim(unit_labels(i)))
-            if(i/=unitless)call display%addItem(trim(unit_labels(i)))
+        menu=QMenu('IGES source units',parent)
+        call menu%setObjectName('studioIgesUnits')
+        call register_status_menu(menu)
+        heading=QAction('IGES source units',menu)
+        call heading%setEnabled(.false.)
+        call menu%addAction(heading)
+        call menu%addSeparator()
+        options(unitless)=workspace_action(menu,'Keep numeric values',icon_units,'Import the coordinates without scaling.')
+        call menu%addAction(options(unitless))
+        do i=1,ubound(unit_labels,1)
+            options(i)=workspace_action(menu,trim(unit_labels(i)),icon_units, &
+                'This IGES file has no length unit. Interpret the coordinates as '//trim(unit_labels(i))//'.')
+            call menu%addAction(options(i))
         end do
-        call model%setCurrentIndex(model_unit)
-        call display%setCurrentIndex(display_unit)
-        call model_unit_changed(model_unit,display)
-        call model%currentIndexChanged%connect(model_unit_changed,display)
-        call model%setAccessibleName('Model unit')
-        call display%setAccessibleName('Display unit')
-        call set_status_hint(model,'The length unit attached to the geometry coordinates.')
-        call set_status_hint(display,'The length unit shown in measurements and numeric inputs.')
-        call form%addRow('Model unit',model)
-        call form%addRow('Display unit',display)
-        call layout%addLayout(form)
-        buttons=QDialogButtonBox(QDialogButtonBox_Cancel,dialog)
-        apply=buttons%addButton('Apply units',QDialogButtonBox_AcceptRole)
-        call apply%setObjectName('studioUnitsApply')
-        call studio_style_primary(apply)
-        call apply%setDefault(.true.)
-        call model%setFocus()
-        call buttons%accepted%connect(accept_units,dialog)
-        call buttons%rejected%connect(reject_units,dialog)
-        call layout%addWidget(buttons)
-        accepted=dialog%exec()==QDialog_Accepted
-        if(accepted)then
-            model_unit=model%currentIndex()
-            display_unit=display%currentIndex()
-            if(model_unit==unitless)display_unit=unitless
-        end if
-        call dialog%delete()
-    end function edit_project_units
-
-    subroutine model_unit_changed(index,data)
-        integer,intent(in)::index
-        class(*),intent(inout),optional::data
-        select type(display=>data)
-        type is(QComboBox)
-            call display%setEnabled(index/=unitless)
-            if(index==unitless)call display%setCurrentIndex(unitless)
-        end select
-    end subroutine model_unit_changed
-
-    subroutine accept_units(data)
-        class(*),intent(inout),optional::data
-        select type(dialog=>data)
-        type is(QDialog)
-            call dialog%accept()
-        end select
-    end subroutine accept_units
-
-    subroutine reject_units(data)
-        class(*),intent(inout),optional::data
-        select type(dialog=>data)
-        type is(QDialog)
-            call dialog%reject()
-        end select
-    end subroutine reject_units
+        choice=menu%exec(QCursor_pos())
+        accepted=.false.
+        do i=unitless,ubound(options,1)
+            if(.not.c_associated(choice%ptr,options(i)%ptr))cycle
+            source=i
+            accepted=.true.
+            exit
+        end do
+        call menu%delete()
+    end function choose_iges_unit
 end module studio_project_widgets

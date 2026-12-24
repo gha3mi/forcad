@@ -3,7 +3,7 @@ module studio_preview
     use studio_state, only: studio_t,dp
     use studio_ui, only: invoke_command,new_studio_project,select_entity,show_home,show_ready,open_studio_sample
     use studio_live_viewport, only: fit_around_panels,zoom_live_viewport
-    use studio_commands, only: sample_project_command,canvas_command,inspect_patch_command, &
+    use studio_commands, only: sample_project_command,canvas_command,inspect_patch_command,units_command, &
         top_view_command,wireframe_display_command,show_inspector_command,show_assistant_command,clean_display_command, &
         project_ribbon_tab,create_ribbon_tab,model_ribbon_tab,patch_ribbon_tab,multipatch_ribbon_tab,view_ribbon_tab
     implicit none(type,external)
@@ -32,7 +32,7 @@ contains
     logical function is_dialog_preview(name)
         character(*),intent(in) :: name
 
-        is_dialog_preview=name=='commands'.or.name=='units'
+        is_dialog_preview=name=='commands'
     end function is_dialog_preview
 
     subroutine apply_preview(s,name,error)
@@ -49,6 +49,7 @@ contains
             return
         case('empty','units')
             call new_studio_project(s,'')
+            if(name=='units')call invoke_command(s,units_command)
             return
         case default
             call open_studio_sample(s,sample_project_command,error)

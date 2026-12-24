@@ -11,6 +11,12 @@ description: Plan and build exact ForCAD curves, surfaces, and volumes from dime
 4. To create a connected multipatch, give an `assembly` name. Identify intended joins with one-based **positions in outputs** and side numbers, or let ForCAD identify unique coincident interfaces. Check the construction result. Resolve missing or ambiguous joins and orientation mismatches by revising the construction. Explain any dimensions you inferred.
 5. One successful construction creates one Undo entry. Use `construct` with live targets for construction from existing geometry. Keep the assembly ID for measurement and meshing.
 
+## Keep dimensions linked
+
+When the user wants editable dimensions or relationships, read `design_revision` from `inspect_design`. Send one `build_model` step with `origin`, `name`, `op`, `design_revision` and `dimensions`. Use the usual dimension order, omitting unused zeros. For a rectangle, for example, use `"dimensions":[{"name":"Width","value":20},{"name":"Length","expression":"2*Width"}]`. Use `{"parameter":"Width"}` to follow an existing parameter. Each field takes one value, expression or parameter. Numbers use model units or degrees. Lines take endpoint XYZ or length and angle. Omit outputs, assembly and preview for linked creation.
+
+Use the returned revision and created patch ID for the next operation. To keep an extrusion linked to its profile, call `construct` with the whole linked profile, a typed `distance` such as `{"name":"Depth","value":5}` and the current `design_revision`. For a revolution use a typed `angle_degrees` and an axis. Use one operation per Undo step.
+
 For an oriented radial multipatch, pass `frame` to `build_curved_volume`. Station heights and angular sectors follow the local axes. Discover named frames with `inspect` and scope `frames`.
 
 Use `construct` with picked boundaries to extrude, revolve around an edge, or loft between sections. For a connected extension specify the source volume assembly. Set `match_sections` for compatible sections with different degrees or knots. Use `follow_tolerance` for a moving-frame sweep when the profile must follow the spine.
@@ -47,7 +53,7 @@ Pass a JSON object with an ordered `steps` array. Give every step a distinct nam
 | --- | --- |
 | `point` | `origin` as XYZ |
 | `line`, `circle`, `arc`, `rectangle`, `box`, `cylinder`, `tube` | `origin` and three numbers in `values`. The steps description gives the order for each primitive. |
-| `nurbs` | `degrees`, `knots`, `points` |
+| `nurbs` | `knots` and `points` in U-fastest order. Supply `degrees` to resolve ambiguous dimensions. |
 | `existing` | `target` with its live kind and ID |
 | `boundary` | `source`, `side` |
 | `extrude` | `source`, `values` (displacement XYZ) |

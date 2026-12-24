@@ -70,4 +70,33 @@ end program
 
 `copies` always counts additional instances. Each index starts from the original geometry. A tilted placement can embed a planar curve or surface in 3D. A mirrored volume keeps its original handedness by reversing its three parameter directions. Call its `create` method if a new sample grid is needed.
 
-**Studio equivalent.** [Transform geometry](../how-to/transform-a-patch.html).
+For a signed distance along a direction, set `pattern%direction = pattern_displacement(axis, distance)`. For an assembly, prepare the placement once per copy and apply it to each member. This subroutine returns the placed volumes in the same order as the inputs.
+
+```fortran
+subroutine copy_members(pattern, i, members, placed)
+    use forcad, only: rk, nurbs_volume, geometry_pattern, pattern_transform, pattern_placement
+    use fordebug, only: debug
+    implicit none
+    type(geometry_pattern), intent(in) :: pattern
+    integer, intent(in) :: i
+    type(nurbs_volume), intent(in) :: members(:)
+    type(nurbs_volume), intent(out) :: placed(size(members))
+    type(pattern_transform) :: placement
+    type(debug) :: issue
+    real(rk) :: linear(3,3), offset(3), pivot(3)
+    character(:), allocatable :: error
+    integer :: j
+
+    call pattern_placement(pattern, i, linear, offset, pivot, error, prepared=placement)
+    if (len(error) > 0) error stop error
+    do j = 1, size(members)
+        placed(j) = members(j)
+        call placement%apply(placed(j), issue)
+        if (.not. issue%ok) error stop issue%get_message()
+    end do
+end subroutine
+```
+
+For reflected volumes, use `pattern_join` to map the interface sides and derivative data before connecting the new members. See [pattern diagnostics](../reference/api.html#mirror-and-patterns).
+
+**Studio equivalent.** [Mirror or pattern geometry](../how-to/pattern-geometry.html).

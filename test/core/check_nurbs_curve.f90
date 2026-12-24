@@ -27170,21 +27170,24 @@ contains
         grid=curve%get_Xt()
         display=curve%get_elem_Xg_vis()
         call curve%nearest_point2([real(rk) ::],0.0_rk,10,parameter,point,err=status)
-        correct=correct .and. .not.status%ok .and. parameter==0.0_rk .and. all(point==0.0_rk)
+        correct=correct .and. status%get_code()==1305 .and. parameter==0.0_rk .and. all(point==0.0_rk)
         call curve%nearest_point2([0.3_rk],0.0_rk,10,parameter,wrong_shape,err=status)
-        correct=correct .and. .not.status%ok .and. all(wrong_shape==0.0_rk)
+        correct=correct .and. status%get_code()==1306 .and. all(wrong_shape==0.0_rk)
         call curve%nearest_point2([nan],0.0_rk,10,parameter,point,err=status)
-        correct=correct .and. .not.status%ok
+        correct=correct .and. status%get_code()==1307 .and. status%has_error() .and. &
+            status%get_category()=="analysis" .and. status%get_location()=="nearest_point2" .and. &
+            status%get_message()=="The query contains a nonfinite coordinate." .and. &
+            status%get_suggestion()=="Use only finite coordinates for the query point."
         call curve%nearest_point2([0.3_rk],-1.0_rk,10,parameter,point,err=status)
-        correct=correct .and. .not.status%ok
+        correct=correct .and. status%get_code()==1308
         call curve%nearest_point2([0.3_rk],nan,10,parameter,point,err=status)
-        correct=correct .and. .not.status%ok
+        correct=correct .and. status%get_code()==1308
         call curve%nearest_point2([0.3_rk],0.0_rk,-1,parameter,point,err=status)
-        correct=correct .and. .not.status%ok
+        correct=correct .and. status%get_code()==1309
         call curve%nearest_point2([0.3_rk],0.0_rk,10,parameter,point,initial_Xt=1.1_rk,err=status)
-        correct=correct .and. .not.status%ok
+        correct=correct .and. status%get_code()==1312
         call curve%nearest_point2([0.3_rk],1.0e-12_rk,0,parameter,point,err=status)
-        correct=correct .and. .not.status%ok .and. parameter>=0.0_rk .and. parameter<=1.0_rk &
+        correct=correct .and. status%get_code()==1316 .and. parameter>=0.0_rk .and. parameter<=1.0_rk &
             .and. all(point==curve%cmp_Xg(parameter))
         call curve%err%set(code=100,severity=1,category="regression",location="curve projection test", &
             message="Source diagnostic",suggestion="Preserve this diagnostic.")

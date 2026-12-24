@@ -23,7 +23,8 @@ contains
         status=merge(0,1,io==0)
     end subroutine write_text
 
-    subroutine read_text(unit,value,status)
+    subroutine read_text(unit,value,status,limit)
+        integer, optional, intent(in) :: limit
         integer, intent(in) :: unit
         character(:), allocatable, intent(out) :: value
         integer, intent(out) :: status
@@ -33,6 +34,9 @@ contains
         if(status/=0)return
         status=1
         if(length<1.or.length>remaining_file_units(unit)/character_units)return
+        if(present(limit))then
+            if(length>limit)return
+        end if
         allocate(character(length)::value,stat=status)
         if(status/=0)return
         read(unit,iostat=status)value

@@ -28,7 +28,7 @@ Select a single patch, open **Model → Measure**, and enter the query X, Y, Z i
 On curved or folded geometry the result is a numerical candidate. The viewport’s closest-point snap continues to use the exterior.
 
 <figure class="doc-figure">
-  <a href="../../media/measure-plate.webp"><img src="../../media/measure-plate.webp" width="336" height="146" alt="Measurement dialog for Plate showing an area of 6 mm²."></a>
+  <a href="../../media/measure-plate.webp"><img src="../../media/measure-plate.webp" width="511" height="267" alt="Measurement dialog for Plate showing an area of 6 mm²."></a>
   <figcaption>This rectangular plate measures 2 mm by 3 mm. Switching the display unit to centimeters gives an area of 0.06 cm².</figcaption>
 </figure>
 

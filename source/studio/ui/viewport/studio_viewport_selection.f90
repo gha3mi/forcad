@@ -1,4 +1,5 @@
 module studio_viewport_selection
+    use forcad_camera, only: camera_visible,clip_projected_polygon,clip_projected_segment,projected_bounds
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use qt, only: QColor, QPainter, QPainterPath, QPen, QPoint, Qt_DashLine, Qt_SolidLine
     use studio_selection, only: selection_target_t, selection_patch, selection_control, selection_mesh, selection_assembly, &
@@ -15,6 +16,7 @@ module studio_viewport_selection
     public :: collect_viewport_region, paint_viewport_selection
 
     type :: viewport_region
+        type(viewport_camera) :: camera
         type(QPainterPath) :: path
         real(dp) :: bounds(4)=0.0_dp
         real(dp) :: excluded(4)=0.0_dp
@@ -42,9 +44,10 @@ contains
         if(.not.valid_outline(points,tool))return
         if(.not.prepare_camera(s,camera))return
         call visible_region(s,points,tool,region)
+        region%camera=camera
         if(.not.region%path%isEmpty())then
             n=0
-            if(s%mesh_pick.or.s%mesh_only)then
+            if(s%mesh_pick.or..not.s%display%geometry)then
                 call collect_meshes(s,camera,region,targets)
             else if(s%feature_pick_mode==pick_control_points)then
                 if(multipatch_control_scope(s))then
@@ -59,6 +62,7 @@ contains
                     do i=1,size(controls)
                         associate(patch=>controls(i))
                             do j=1,size(patch%points,2)
+                                if(.not.camera_visible(camera,patch%points(3,j)))cycle
                                 if(.not.region%path%containsPoint(patch%points(1,j),patch%points(2,j)))cycle
                                 n=n+1
                                 selected(n)=selection_target_t(selection_control,patch%id,patch%kind,item=j)
@@ -166,7 +170,8 @@ contains
             hit=grid_hit(region,points,1,[n,1,1],[0,0,0],[n-1,0,0])
         case(pick_vertex)
             node=corner_sample(patch%counts,patch%kind,item)
-            hit=region%path%containsPoint(patch%points(1,node),patch%points(2,node))
+            hit=camera_visible(region%camera,patch%points(3,node)).and. &
+                region%path%containsPoint(patch%points(1,node),patch%points(2,node))
         case default
             hit=.false.
         end select
@@ -185,7 +190,7 @@ contains
         call project_selected_controls(s,camera,region%bounds,patches)
         call project_shared_controls(s,camera,patches,projected,included)
         do i=1,size(included)
-            if(included(i))included(i)=region%path%containsPoint(projected(1,i),projected(2,i))
+            if(included(i))included(i)=camera_visible(camera,projected(3,i)).and.region%path%containsPoint(projected(1,i),projected(2,i))
         end do
         targets=pack([(selection_target_t(selection_assembly,s%selected_multipatch,item=i),i=1,size(included))],included)
     end subroutine collect_shared_controls
@@ -249,9 +254,10 @@ contains
                         associate(face=>part%section_faces(f))
                             if(.not.face%front)cycle
                             if(region%crossing)then
-                                hit=footprint_hit(region,face%points(:2,:face%count))
+                                hit=face_crosses(region,face%points(:,:face%count))
                             else
-                                hit=box_contains_face(region,face%points(:2,:face%count))
+                                hit=camera_visible(camera,maxval(face%points(3,:face%count))).and. &
+                                    box_contains_face(region,face%points(:2,:face%count))
                             end if
                         end associate
                         if(hit.eqv.region%crossing)then
@@ -277,15 +283,18 @@ contains
         integer, intent(in) :: rank,counts(3),lower(3),upper(3)
         integer :: i,j,k,node,stride(3),axis,step,a,b,plane,position,offset
         integer :: face(4)
-        real(dp) :: bounds(4)
-        logical :: inside
+        real(dp) :: bounds(4),p(3),q(3)
+        logical :: inside,visible
 
         hit=.false.
         if(any(counts<1).or.size(vertices,2)/=product(counts))return
         if(any(lower<0).or.any(upper>=counts).or.any(upper<lower))return
-        bounds=[minval(vertices(:2,:),dim=2),maxval(vertices(:2,:),dim=2)]
+        bounds=projected_bounds(region%camera,vertices)
         if(.not.boxes_overlap(region%bounds,bounds))return
         if(region%box.and.all(lower==0).and.all(upper==counts-1))then
+            if(.not.region%crossing.and.region%camera%distance>0)then
+                if(.not.camera_visible(region%camera,maxval(vertices(3,:))))return
+            end if
             if(all(bounds(:2)>region%bounds(:2)).and.all(bounds(3:)<region%bounds(3:)))then
                 if(.not.region%has_excluded.or..not.boxes_overlap(region%excluded,bounds))then
                     hit=.true.
@@ -298,6 +307,10 @@ contains
             do j=lower(2),upper(2)
                 do i=lower(1),upper(1)
                     node=1+i+j*stride(2)+k*stride(3)
+                    if(.not.camera_visible(region%camera,vertices(3,node)))then
+                        if(.not.region%crossing)return
+                        cycle
+                    end if
                     inside=region%path%containsPoint(vertices(1,node),vertices(2,node))
                     if(region%crossing.eqv.inside)then
                         hit=inside
@@ -312,7 +325,11 @@ contains
         end if
         if(rank==1)then
             do i=lower(1)+1,upper(1)
-                if(segment_hit(region,vertices(:2,i),vertices(:2,i+1)))then
+                p=vertices(:,i)
+                q=vertices(:,i+1)
+                call clip_projected_segment(region%camera,p,q,visible)
+                if(.not.visible)cycle
+                if(segment_hit(region,p(:2),q(:2)))then
                     hit=.true.
                     return
                 end if
@@ -330,7 +347,7 @@ contains
                     do i=lower(a),upper(a)-1
                         position=offset+i*stride(a)+j*stride(b)
                         face=position+[0,stride(a),stride(a)+stride(b),stride(b)]
-                        if(footprint_hit(region,vertices(:2,face)))then
+                        if(face_crosses(region,vertices(:,face)))then
                             hit=.true.
                             return
                         end if
@@ -339,6 +356,21 @@ contains
             end do
         end do
     end function grid_hit
+
+    logical function face_crosses(region,face) result(hit)
+        type(viewport_region),intent(in) :: region
+        real(dp),intent(in) :: face(:,:)
+        real(dp) :: polygon(3,2*size(face,2))
+        integer :: n
+
+        if(region%camera%distance>0)then
+            call clip_projected_polygon(region%camera,face,polygon,n)
+            hit=.false.
+            if(n>=3)hit=footprint_hit(region,polygon(:2,:n))
+        else
+            hit=footprint_hit(region,face(:2,:))
+        end if
+    end function face_crosses
 
     logical function segment_hit(region,a,b) result(hit)
         type(viewport_region), intent(in) :: region

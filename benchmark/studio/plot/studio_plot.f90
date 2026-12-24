@@ -39,6 +39,8 @@ program studio_plot
         integer :: visible_curves = 0, visible_surfaces = 0, visible_volumes = 0
         integer :: mesh_visible = 0
         integer :: repeats = 0, frames_per_action = 0, samples_per_pixel = 0
+        real(dp) :: spacing = 0.0_dp, tolerance = 0.0_dp, target_fps = 0.0_dp
+        integer :: adaptive = 0
     end type settings_t
 
     type :: run_t
@@ -90,10 +92,10 @@ contains
     subroutine read_run(path, run)
         character(len=*), intent(in) :: path
         type(run_t), intent(out) :: run
-        integer :: u, ios, n_hdr, n_f, line_num, col_idx(24)
+        integer :: u, ios, n_hdr, n_f, line_num, col_idx(28)
         character(len=8192) :: line
         character(len=4096) :: hdr(MAX_COLS), fields(MAX_COLS)
-        character(len=256) :: col_names(24)
+        character(len=256) :: col_names(size(col_idx))
         character(len=256) :: comp_desc
         character(len=4096) :: comp_opts
         type(settings_t) :: cur_s
@@ -111,7 +113,8 @@ contains
             "projected_points", "display_quads", "project", "studio_version", &
             "omp_num_threads", "width", "height", "visible_curves", &
             "visible_surfaces", "visible_volumes", "mesh_visible", &
-            "repeats", "frames_per_action", "samples_per_pixel" ]
+            "repeats", "frames_per_action", "samples_per_pixel", &
+            "spacing_px", "tolerance_px", "adaptive", "target_fps" ]
 
         open(newunit=u, file=path, status="old", action="read", iostat=ios)
         if (ios /= 0) call fail("Cannot open CSV file: "//path)
@@ -122,7 +125,7 @@ contains
 
         call parse_csv_line(line, hdr, n_hdr)
         col_idx = 0
-        do r = 1, 24
+        do r = 1, size(col_idx)
             do iv = 1, n_hdr
                 if (trim(hdr(iv)) == trim(col_names(r))) then
                     col_idx(r) = iv
@@ -160,6 +163,12 @@ contains
             call parse_int(fields(col_idx(22)), cur_s%repeats, path)
             call parse_int(fields(col_idx(23)), cur_s%frames_per_action, path)
             call parse_int(fields(col_idx(24)), cur_s%samples_per_pixel, path)
+            call parse_real(fields(col_idx(25)), cur_s%spacing, path)
+            call parse_real(fields(col_idx(26)), cur_s%tolerance, path)
+            call parse_int(fields(col_idx(27)), cur_s%adaptive, path)
+            call parse_real(fields(col_idx(28)), cur_s%target_fps, path)
+            if (min(cur_s%spacing, cur_s%tolerance) <= 0 .or. cur_s%target_fps < 0 .or. &
+                .not. any(cur_s%adaptive == [0, 1])) call fail(path//": invalid viewport settings")
 
             if (.not. has_meta) then
                 comp_desc = trim(fields(col_idx(1)))
@@ -257,6 +266,18 @@ contains
         end do
     end subroutine read_run
 
+    pure function setting_text(value) result(label)
+        real(dp), intent(in) :: value
+        character(:), allocatable :: label
+        character(32) :: buf
+
+        write(buf, '(g0.8)') value
+        label = trim(buf)
+        if (index(label, ".") == 0 .or. scan(label, "eE") > 0) return
+        label = label(:verify(label, "0", back=.true.))
+        if (label(len(label):) == ".") label = label(:len(label)-1)
+    end function setting_text
+
     pure logical function settings_equal(a, b)
         type(settings_t), intent(in) :: a, b
         settings_equal = (trim(a%project) == trim(b%project)) .and. &
@@ -269,6 +290,8 @@ contains
                          (a%mesh_visible == b%mesh_visible) .and. &
                          (a%repeats == b%repeats) .and. &
                          (a%frames_per_action == b%frames_per_action) .and. &
+                         (a%spacing == b%spacing) .and. (a%tolerance == b%tolerance) .and. &
+                         (a%adaptive == b%adaptive) .and. (a%target_fps == b%target_fps) .and. &
                          (a%samples_per_pixel == b%samples_per_pixel)
     end function settings_equal
 
@@ -462,11 +485,21 @@ contains
 
         detail_labels(3) = "Viewport"
         detail_n(3) = 1
-        detail_lines(3, 1) = trim(int_to_str(runs(1)%settings%width))//" "//U_TIMES//" "// &
-            trim(int_to_str(runs(1)%settings%height))//" px   "//U_DOT//"   Presentation   "//U_DOT// &
-            "   Shaded with edges   "//U_DOT//"   "// &
-            trim(int_to_str(runs(1)%settings%samples_per_pixel))// &
-            " samples per pixel   "//U_DOT//"   Fast Navigation off"
+        associate(s => runs(1)%settings)
+            detail_lines(3, 1) = trim(int_to_str(s%width))//" "//U_TIMES//" "//trim(int_to_str(s%height))// &
+                " px   "//U_DOT//"   Spacing "//setting_text(s%spacing)//" px   "//U_DOT
+            if (s%adaptive == 1) then
+                detail_lines(3, 1) = trim(detail_lines(3, 1))//"   Tolerance "//setting_text(s%tolerance)//" px"
+            else
+                detail_lines(3, 1) = trim(detail_lines(3, 1))//"   Adaptive off"
+            end if
+            detail_lines(3, 1) = trim(detail_lines(3, 1))//"   "//U_DOT//"   AA "//trim(int_to_str(s%samples_per_pixel))//U_TIMES
+            if (s%target_fps > 0) then
+                detail_lines(3, 1) = trim(detail_lines(3, 1))//"   "//U_DOT//"   Auto FPS target "//setting_text(s%target_fps)
+            else
+                detail_lines(3, 1) = trim(detail_lines(3, 1))//"   "//U_DOT//"   Auto FPS off"
+            end if
+        end associate
 
         detail_labels(4) = "Run"
         detail_n(4) = 1

@@ -1,6 +1,8 @@
 module studio_measure_dialog
+    use studio_theme, only: dialog_layout
     use, intrinsic :: iso_c_binding, only: dp=>c_double
     use forcad, only: coordinate_frame
+    use fordebug, only: debug
     use qt, only: QComboBox, QPushButton, QRegularExpressionValidator, QCheckBox
     use studio_edit_history, only: document_undo_stamp
     use studio_parameter_editor, only: parse_parameter_number, parameter_number_pattern
@@ -56,8 +58,7 @@ contains
         call dialog%setWindowTitle('Measurements')
         call dialog%setMinimumWidth(336)
         layout=QVBoxLayout(dialog)
-        call layout%setContentsMargins(18,16,18,16)
-        call layout%setSpacing(10)
+        call dialog_layout(layout)
         if(name/='')then
             heading=QLabel(name,dialog)
             call heading%setObjectName('studioDialogTitle')
@@ -75,8 +76,8 @@ contains
                     call layout%addWidget(separator)
                 end if
                 rows=rows+1
-                if(len(measure%error)>0)then
-                    readout=QLabel(measurement_label(kind)//' unavailable. '//measure%error,dialog)
+                if(measure%diagnostic%has_error())then
+                    readout=QLabel(measurement_label(kind)//' unavailable. '//trim(measure%diagnostic%get_message()),dialog)
                     call readout%setTextFormat(Qt_PlainText)
                     call readout%setWordWrap(.true.)
                     call readout%setProperty('dialogRole','error')
@@ -98,6 +99,7 @@ contains
                 call value%setObjectName('studioMeasureResult')
                 call value%setAccessibleName(measurement_label(kind))
                 call value%setReadOnly(.true.)
+                call value%setProperty('cursorPosition',0)
                 call row%addWidget(value,1)
                 call layout%addLayout(row)
                 warning=measurement_warning(measure)
@@ -107,7 +109,7 @@ contains
                 call readout%setTextFormat(Qt_PlainText)
                 call readout%setWordWrap(.true.)
                 call readout%setProperty('dialogRole','detail')
-                if(measure%reversed)call readout%setStyleSheet('color:#f4ce8b;')
+                if(measure%diagnostic%has_warning())call readout%setStyleSheet('color:#f4ce8b;')
                 call layout%addWidget(readout)
             end associate
         end do
@@ -310,6 +312,7 @@ contains
     subroutine find_closest(data)
         class(*),intent(inout),optional :: data
         type(patch_projection) :: hit
+        type(debug) :: diagnostic
         real(dp) :: query(3),point(3),delta(3)
         integer :: i,mode
         character(:),allocatable :: message
@@ -324,7 +327,8 @@ contains
             mode=0
             if(editor%target%rank==3)mode=editor%mode%currentIndex()
             call closest_in_frame(editor%document,editor%target%rank,editor%target%id,max(0,mode-1),mode==1,editor%frame, &
-                editor%unit,query,hit,point,delta,message)
+                editor%unit,query,hit,point,delta,message,diagnostic)
+            if(diagnostic%has_error())message=message//' '//trim(diagnostic%get_suggestion())
             if(len(message)==0)then
                 message='Closest XYZ   '//format_vector(point)//new_line('a')//'ΔX, ΔY, ΔZ   '//format_vector(delta)//new_line('a')// &
                     'Distance   '//compact_scalar(display_length(hit%distance,editor%document%model_unit,editor%unit))//new_line('a')// &

@@ -3,6 +3,7 @@ module studio_mcp_stdio
     use, intrinsic :: iso_fortran_env, only: output_unit,int64
     use qt, only: QJsonArray,QJsonDocument,QJsonDocument_fromJson,QJsonObject,QJsonValue, &
         QJsonValue_Object,QJsonValue_String,QJsonValue_Double,QJsonValue_Bool,QThread_msleep
+    use studio_operations, only: reject_request
     use studio_mcp_schema, only: studio_mcp_catalog,studio_mcp_tool_schema,studio_mcp_valid_arguments,studio_rpc_token
     use studio_mcp_mailbox, only: mcp_mailbox,submit_mcp_request,read_mcp_response,close_mcp_mailbox,mcp_mailbox_exists, &
         mcp_request_waiting,mcp_request_claimed,retract_mcp_request,mcp_response_pending,mcp_response_valid,max_mcp_request_bytes
@@ -283,7 +284,10 @@ contains
             else
                 problem=problem//' Use the supplied dimensions and target to call '//name//' again with corrected arguments. Omit unsupported fields.'
             end if
-            call send_tool_error(id,name//' rejected the request. '//problem)
+            request=QJsonObject()
+            call reject_request(request,name//' rejected the request. '//problem)
+            call send_tool_response(id,request)
+            call request%delete()
         end if
         call schema%delete()
         call arguments%delete()
@@ -405,8 +409,7 @@ contains
     subroutine forward_response(id,payload)
         type(QJsonValue), intent(in) :: id
         character(*), intent(in) :: payload
-        type(QJsonObject) :: response,data,result
-        type(QJsonArray) :: contents
+        type(QJsonObject) :: response
         logical :: object_value,valid
 
         call parse_frame(payload,response,object_value,valid)
@@ -414,21 +417,31 @@ contains
             call send_invalid_response(id)
             return
         end if
+        call send_tool_response(id,response)
+        call response%delete()
+    end subroutine forward_response
+
+    subroutine send_tool_response(id,response)
+        type(QJsonValue),intent(in) :: id
+        type(QJsonObject),intent(in) :: response
+        type(QJsonObject) :: data,result
+        type(QJsonArray) :: contents
+
         if(response%valueType('ok')/=QJsonValue_Bool)then
             call send_invalid_response(id)
-        else if(response%boolValue('ok'))then
+        else if(response%boolValue('ok').or.response%valueType('diagnostic')==QJsonValue_Object)then
             if(.not.response%contains('result'))then
                 data=response%copy()
                 call data%remove('ok')
             else if(response%valueType('result')==QJsonValue_Object)then
                 data=response%objectValue('result')
             else
-                call response%delete()
                 call send_invalid_response(id)
                 return
             end if
             result=QJsonObject()
             contents=text_content(data%toJson(.true.))
+            if(.not.response%boolValue('ok'))call result%insert('isError',.true.)
             call result%insert('structuredContent',data)
             call result%insert('content',contents)
             call send_result(id,result)
@@ -440,8 +453,7 @@ contains
         else
             call send_invalid_response(id)
         end if
-        call response%delete()
-    end subroutine forward_response
+    end subroutine send_tool_response
 
     subroutine send_invalid_response(id)
         type(QJsonValue), intent(in) :: id

@@ -1,18 +1,20 @@
 module studio_mcp_mesh
     use, intrinsic :: iso_fortran_env, only: int64
-    use qt, only: QJsonArray,QJsonObject,QJsonValue_Array,QJsonValue_Object
+    use qt, only: QJsonArray,QJsonObject,QJsonValue_Array,QJsonValue_Object,QJsonValue_Double,QJsonValue_String
+    use studio_mesh,only: mesh_rule_t,resolve_mesh_rule,set_mesh_expression
     use studio_state, only: studio_t,dp
-    use studio_forcad, only: resolve_mesh_interfaces,mesh_axis_conflict
+    use fordebug, only: debug,debug_error
+    use studio_forcad, only: check_mesh_conformity,mesh_axis_conflict
     use forcad_utils, only: mesh_cell_quality
     use studio_edit_history, only: document_undo_stamp
     use studio_document, only: document_mesh_valid
-    use studio_mesh, only: mesh_samples_fit
-    use studio_mesh_operations, only: mesh_source_t,read_document_mesh_source,estimate_document_mesh_samples, &
-        mesh_target_fits_memory,mesh_source_revisions
+    use studio_mesh_operations, only: mesh_source_t,read_document_mesh_source,request_document_mesh_cells, &
+        resolve_document_mesh_cells, &
+        mesh_target_fits_memory,mesh_source_revisions,require_mesh_joins
     use studio_multipatch_collection, only: refresh_multipatch
     use studio_workspace_widgets, only: mesh_sizing_t
     use studio_mcp_arguments, only: only_fields,bounded_integer,number_arg,integer_array_arg,optional_boolean,read_geometry_identity
-    use studio_mcp_inspection, only: patch_kind,revision_text,default_scene_page,max_scene_page
+    use studio_mcp_inspection, only: describe_diagnostic,patch_kind,revision_text,default_scene_page,max_scene_page
     use studio_mcp_interfaces, only: interface_preview_revision
     use studio_presentation_text, only: integer_text,number_text
     use studio_mcp_arguments, only: unit_name
@@ -23,6 +25,7 @@ module studio_mcp_mesh
     character(*), parameter :: sizing_fields='|target|cells|patch_cells|target_size|synchronize|conforming|',axes='UVW'
 
     type :: mesh_plan
+        type(debug) :: diagnostic
         type(mesh_source_t) :: source
         type(mesh_sizing_t) :: sizing
         integer, allocatable :: requested(:,:),synchronized(:,:)
@@ -140,6 +143,38 @@ contains
         error=''
     end subroutine
 
+    ! Preserve literal axes alongside expressions when a mesh is regenerated.
+    logical function read_mesh_expressions(args,rank,rule) result(ok)
+        type(QJsonObject),intent(in) :: args
+        integer,intent(in) :: rank
+        type(mesh_rule_t),intent(out) :: rule
+        type(QJsonArray) :: values
+        integer :: i,count
+        real(dp) :: number
+
+        ok=.false.
+        if(args%valueType('cells')/=QJsonValue_Array)return
+        values=args%arrayValue('cells')
+        if(values%size()==rank)then
+            do i=1,rank
+                select case(values%typeAt(i-1))
+                case(QJsonValue_String)
+                    if(.not.set_mesh_expression(rule,i,values%stringAt(i-1)))exit
+                case(QJsonValue_Double)
+                    number=values%doubleAt(i-1)
+                    if(.not.(number>=1.and.number<=huge(1)-1))exit
+                    count=int(number)
+                    if(real(count,dp)/=number)exit
+                    rule%text(i)=integer_text(count)
+                case default
+                    exit
+                end select
+            end do
+            ok=i>rank
+        end if
+        call values%delete()
+    end function
+
     subroutine prepare_mesh(s,args,plan,error,preview)
         type(studio_t), intent(inout) :: s
         type(QJsonObject), intent(in) :: args
@@ -147,7 +182,7 @@ contains
         character(:), allocatable, intent(out) :: error
         logical, intent(in) :: preview
         integer, allocatable :: uniform(:),samples(:,:)
-        integer :: rank,n,i,group
+        integer :: rank,n,group
         character(:), allocatable :: fields
 
         fields=sizing_fields
@@ -168,67 +203,67 @@ contains
             sizing%synchronize=args%boolValue('synchronize',args%contains('target_size'))
             if(source%mesh_id>0)sizing%conforming=allocated(s%document%meshes(source%mesh_id)%connected_cells)
             if(args%contains('conforming'))sizing%conforming=args%boolValue('conforming')
-            if(group>0)then
-                call refresh_multipatch(s%document%multipatches,group,.false.,catalog=s%document%patches)
-                associate(entry=>s%document%multipatches%groups(group))
-                    error='Resolve the assembly interfaces before sizing the mesh.'
-                    if(.not.allocated(entry%native).or..not.entry%validation%valid)return
-                end associate
-            end if
+            if(group>0)call refresh_multipatch(s%document%multipatches,group,.false.,catalog=s%document%patches)
             if(args%contains('target_size'))then
                 error='Enter a positive finite target size in model units.'
-                if(.not.number_arg(args,'target_size',sizing%target_size))return
-                if(sizing%target_size<=0.0_dp)return
-                call estimate_document_mesh_samples(s%document,source,sizing%target_size,.false.,plan%requested,error)
+                if(args%valueType('target_size')==QJsonValue_String)then
+                    allocate(sizing%rule,uniform(rank))
+                    if(.not.set_mesh_expression(sizing%rule,1,args%stringValue('target_size')))return
+                    call resolve_mesh_rule(sizing%rule,s%document%patches%design,s%document%model_unit,.true., &
+                        uniform,sizing%target_size,error)
+                    if(len(error)>0)return
+                else if(.not.number_arg(args,'target_size',sizing%target_size))then
+                    return
+                end if
+                call request_document_mesh_cells(s%document,source,sizing%target_size,plan%requested,error,plan%diagnostic)
                 if(len(error)>0)return
             else if(args%contains('cells'))then
                 error='Supply one positive cell count per active parameter direction.'
-                if(.not.integer_array_arg(args,'cells',uniform,rank,rank,huge(1)-1))return
+                if(.not.integer_array_arg(args,'cells',uniform,rank,rank,huge(1)-1))then
+                    allocate(sizing%rule)
+                    if(.not.read_mesh_expressions(args,rank,sizing%rule))return
+                    if(.not.allocated(uniform))allocate(uniform(rank))
+                    call resolve_mesh_rule(sizing%rule,s%document%patches%design,s%document%model_unit,.false., &
+                        uniform,sizing%target_size,error)
+                    if(len(error)>0)return
+                end if
                 plan%requested=spread(uniform,2,n)
             else
                 if(.not.read_member_cell_counts(source,args,plan%requested,error))return
             end if
-            if(group>0)then
-                call resolve_mesh_interfaces(s%document%multipatches%groups(group)%native,plan%requested, &
-                    plan%synchronized,plan%conflicts,error)
-                if(len(error)>0)return
-            else
-                plan%synchronized=plan%requested
-                allocate(plan%conflicts(0))
-            end if
-            if(sizing%synchronize)then
-                sizing%cells=plan%synchronized
-            else
-                sizing%cells=plan%requested
-            end if
+            call resolve_document_mesh_cells(s%document,source,plan%requested,sizing%cells,sizing%synchronize, &
+                error,plan%diagnostic,total=plan%total,requested_total=plan%requested_total, &
+                synchronized=plan%synchronized,conflicts=plan%conflicts)
+            if(len(error)>0)return
             plan%changed=count(any(plan%synchronized/=plan%requested,dim=1))
             sizing%per_patch=group>0.and.(.not.args%contains('cells').or.any(sizing%cells/=plan%requested))
-            allocate(samples(3,n),source=1)
-            samples(:rank,:)=sizing%cells+1
-            error='The proposed mesh exceeds the supported node or cell index range. Reduce the counts.'
-            if(.not.mesh_samples_fit(rank,samples))return
             if(sizing%target_size>0.0_dp)then
-                error='The proposed mesh exceeds the available memory budget. Increase the target size.'
-                if(.not.mesh_target_fits_memory(rank,samples))return
+                allocate(samples(3,n),source=1)
+                samples(:rank,:)=sizing%cells+1
+                if(.not.mesh_target_fits_memory(rank,samples,plan%diagnostic))then
+                    error=trim(plan%diagnostic%get_message())
+                    return
+                end if
                 sizing%preview_revisions=mesh_source_revisions(s%document,source)
             end if
-            plan%total=sum([(product(sizing%cells(:,i)),i=1,n)])
-            plan%requested_total=sum([(product(plan%requested(:,i)),i=1,n)])
             plan%blocked=''
             if(sizing%conforming)then
-                if(group==0.or.rank/=3)then
-                    plan%blocked='Select a volume assembly for a stitched hex mesh.'
-                else if(s%document%multipatches%groups(group)%validation%connections==0)then
-                    plan%blocked='The volume assembly needs a validated join for a stitched hex mesh.'
-                else if(size(plan%conflicts)>0.and..not.sizing%synchronize)then
-                    plan%blocked='Connected faces have different counts. Enable synchronization or change the requested counts.'
+                call require_mesh_joins(s%document,source,plan%diagnostic)
+                call check_mesh_conformity(size(plan%conflicts)>0.and..not.sizing%synchronize,plan%diagnostic)
+                if(plan%diagnostic%has_error())then
+                    plan%blocked=trim(plan%diagnostic%get_message())//' '//trim(plan%diagnostic%get_suggestion())
                 end if
             end if
             plan%revision=mesh_revision(s,plan,args%contains('cells'))
         end associate
         if(args%contains('preview_revision'))then
-            error='The project, target or sizing changed after the mesh preview. Run preview_mesh again before Apply.'
-            if(args%stringValue('preview_revision')/=plan%revision)return
+            if(args%stringValue('preview_revision')/=plan%revision)then
+                call plan%diagnostic%set(code=2042,category='workspace',location='mesh',severity=debug_error, &
+                    message='The project, target or sizing changed after the mesh preview.', &
+                    suggestion='Run preview_mesh again before Apply.')
+                error=trim(plan%diagnostic%get_message())
+                return
+            end if
         end if
         error=''
     end subroutine
@@ -248,6 +283,16 @@ contains
                 fingerprint=modulo(fingerprint*bases+plan%requested(d,i),primes)
             end do
         end do
+        if(allocated(plan%sizing%rule))then
+            do i=1,plan%source%kind
+                associate(field=>plan%sizing%rule%text(i))
+                    fingerprint=modulo(fingerprint*bases+len_trim(field),primes)
+                    do d=1,len_trim(field)
+                        fingerprint=modulo(fingerprint*bases+iachar(field(d:d)),primes)
+                    end do
+                end associate
+            end do
+        end if
         revision=interface_preview_revision(s)//'/'//revision_text(s%document%mesh_generation)//'/'// &
             integer_text(plan%source%kind)//'/'//integer_text(plan%source%assembly_id)//'/'//integer_text(plan%source%mesh_id)//'/'// &
             merge('U','P',uniform)//merge('S','E',plan%sizing%synchronize)//merge('C','I',plan%sizing%conforming)//'/'// &
@@ -281,13 +326,15 @@ contains
         if(len(plan%blocked)>0)summary=summary//' '//plan%blocked
     end function
 
-    subroutine mesh_approval_summary(s,args,summary,error)
+    subroutine mesh_approval_summary(s,args,summary,error,diagnostic)
+        type(debug), optional, intent(out) :: diagnostic
         type(studio_t), intent(inout) :: s
         type(QJsonObject), intent(in) :: args
         character(:), allocatable, intent(out) :: summary,error
         type(mesh_plan) :: plan
         summary=''
         call prepare_mesh(s,args,plan,error,.false.)
+        if(present(diagnostic))diagnostic=plan%diagnostic
         if(len(error)>0)return
         error=plan%blocked
         if(len(error)>0)return
@@ -344,7 +391,7 @@ contains
         type(mesh_plan) :: plan
         type(QJsonArray) :: parts,conflicts
         type(QJsonObject) :: row
-        character(:), allocatable :: detail
+        character(:), allocatable :: detail,reason
         integer :: offset,limit,i,seen,last,available
         detail=args%stringValue('detail','all')
         offset=bounded_integer(args,'offset',0,huge(1),fallback=0)
@@ -352,7 +399,10 @@ contains
         error='Choose all, changes or summary, a nonnegative offset and a valid page limit.'
         if(offset<0.or.limit<1.or..not.any(detail==[character(7)::'all','changes','summary']))return
         call prepare_mesh(s,args,plan,error,.true.)
-        if(len(error)>0)return
+        if(len(error)>0)then
+            if(plan%diagnostic%has_error())call describe_diagnostic(result,plan%diagnostic,error)
+            return
+        end if
         call result%insert('preview_revision',plan%revision)
         call result%insert('summary',mesh_summary(plan))
         call result%insert('member_count',size(plan%source%members))
@@ -364,6 +414,7 @@ contains
         call result%insert('conforming',plan%sizing%conforming)
         call result%insert('can_apply',len(plan%blocked)==0)
         if(len(plan%blocked)>0)call result%insert('reason',plan%blocked)
+        if(plan%diagnostic%has_error())call describe_diagnostic(result,plan%diagnostic,reason)
         if(plan%sizing%target_size>0.0_dp)call result%insert('target_size',plan%sizing%target_size)
         if(plan%source%assembly_id==0)call add_counts(result,'cells',plan%sizing%cells(:,1))
         if(detail=='summary')return

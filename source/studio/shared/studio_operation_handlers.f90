@@ -8,6 +8,7 @@ submodule(studio_operations) studio_operation_handlers
     use studio_mcp_interfaces, only: preview_interfaces
     use studio_mcp_refinement, only: preview_refinement
     use studio_mcp_controls, only: preview_mcp_controls
+    use studio_mcp_design, only: inspect_design
     use studio_mcp_inspection, only: describe_probe,inspect_scene, query_closest_point, inspect_patch, inspect_assembly, measure_geometry, describe_selection, active_rank, &
         default_scene_page, max_scene_page
     use studio_mcp_construction, only: preview_model,build_model, construct_existing, build_curved_volume
@@ -15,7 +16,7 @@ submodule(studio_operations) studio_operation_handlers
     use studio_mcp_transforms, only: transform_scene, transform_selection,handle_deformation_request
     use studio_mcp_geometry_edits, only: edit_patch, copy_patch, rename_patch, delete_existing, assemble_patches, mesh_selection
     use studio_mcp_mesh, only: preview_mesh,inspect_mesh_quality
-    use studio_mcp_view, only: select_object, set_material, set_visibility, set_probe, select_mesh_cell, inspect_view, set_camera, set_parameter_view, set_mesh_view, set_workspace
+    use studio_mcp_view, only: select_object, set_material, set_light_source, set_visibility, set_probe, select_mesh_cell, inspect_view, set_camera, set_parameter_view, set_mesh_view, set_workspace
     use studio_mcp_exchange, only: import_mcp_file, export_mcp_file, open_mcp_project, save_mcp_project, new_mcp_project, &
         list_mcp_project_tabs, switch_mcp_project_tab, close_mcp_project_tab
     use studio_mcp_selection, only: set_selection, select_region
@@ -26,6 +27,11 @@ submodule(studio_operations) studio_operation_handlers
     use studio_live_viewport, only: transform_dragging
     implicit none(type, external)
 contains
+
+    module procedure validate_light_change
+        ! Use the same command without a result to validate before approval.
+        call set_light_source(s,args,error)
+    end procedure
 
     module procedure prepare_operation
         type(QJsonObject) :: schema
@@ -42,7 +48,7 @@ contains
             error='Unknown Studio operation. Use list_commands to find an available action.'
             if(i>0)then
                 associate(entry=>commands(i))
-                    if(allowed(s,entry))then
+                    if(allowed(s,entry,args))then
                         call resolve_inputs(s,entry,catalog,name,args,error)
                     else
                         error='This operation is unavailable in the current workspace.'
@@ -53,16 +59,25 @@ contains
         call catalog%delete()
     end procedure prepare_operation
 
-    logical function allowed(s,entry) result(available)
+    logical function allowed(s,entry,args) result(available)
         type(studio_t),intent(in) :: s
         type(command_entry),intent(in) :: entry
+        type(QJsonObject),intent(in) :: args
+        type(QJsonObject) :: inputs
+        type(command_context) :: context
 
         available=.false.
         if(entry%route==local_only)return
         if(s%home_active)then
             available=entry%route=='new_project'.or.entry%route=='open_project'
         else
-            available=command_available(entry,workspace_command_context(s))
+            context=workspace_command_context(s)
+            if(entry%route=='set_material')then
+                inputs=args%objectValue('arguments')
+                context%project_appearance=inputs%stringValue('action')=='lighting'.or.inputs%stringValue('action')=='texture'
+                call inputs%delete()
+            end if
+            available=command_available(entry,context)
         end if
     end function allowed
 
@@ -97,9 +112,9 @@ contains
     logical function switch_enabled(s,id) result(enabled)
         use studio_interface_display,only: show_continuity,show_issues
         use studio_assistant,only: studio_assistant_is_visible
-        use studio_commands,only: geometry_edges_command,interactive_quality_command,world_grid_command,physical_knots_command, &
+        use studio_commands,only: geometry_edges_command,auto_fps_command,world_grid_command,physical_knots_command, &
             shaded_layer_command,wireframe_layer_command,control_net_layer_command,viewport_layer_base,viewport_layer_count, &
-            mesh_shaded_command,mesh_only_command,mesh_pick_command,interface_guides_command,interface_issues_command, &
+            mesh_shaded_command,geometry_display_command,meshes_display_command,render_display_command,mesh_pick_command,interface_guides_command,interface_issues_command, &
             patch_colors_command,parameter_grid_command,basis_support_command,basis_legend_command,basis_probe_command, &
             canvas_command,fullscreen_command,toggle_panel_command_base,toggle_assistant_command
         type(studio_t),intent(in) :: s
@@ -108,8 +123,8 @@ contains
         select case(id)
         case(geometry_edges_command)
             enabled=s%geometry_edges
-        case(interactive_quality_command)
-            enabled=s%interactive_quality
+        case(auto_fps_command)
+            enabled=s%viewport_quality%auto_fps
         case(world_grid_command)
             enabled=s%world_grid
         case(physical_knots_command)
@@ -122,8 +137,12 @@ contains
             enabled=s%layers(id-viewport_layer_base+1)
         case(mesh_shaded_command)
             enabled=s%mesh_shaded
-        case(mesh_only_command)
-            enabled=s%mesh_only
+        case(geometry_display_command)
+            enabled=s%display%geometry
+        case(meshes_display_command)
+            enabled=s%display%meshes
+        case(render_display_command)
+            enabled=s%display%render
         case(mesh_pick_command)
             enabled=s%mesh_pick
         case(interface_guides_command)
@@ -184,12 +203,14 @@ contains
                 error='Supply a nonnegative offset and a page limit from 1 to 128.'
             else
                 select case(scope)
-                case('all','objects','assemblies','meshes','frames')
+                case('all','objects','assemblies','meshes','frames','materials')
                     call inspect_scene(s,result,offset,limit,scope)
                 case default
-                    error='Choose all, objects, assemblies, meshes, frames or probe for scope.'
+                    error='Choose all, objects, assemblies, meshes, frames, materials or probe for scope.'
                 end select
             end if
+        case('inspect_design')
+            call inspect_design(s,arguments,result,error)
         case('closest_point')
             call query_closest_point(s,arguments,result,error)
         case('inspect_patch')
@@ -258,6 +279,8 @@ contains
                     call build_curved_volume(s,arguments,result,error)
                 case('mesh')
                     call mesh_selection(s,arguments,result,error)
+                case('set_light_source')
+                    call set_light_source(s,arguments,error,result)
                 case('set_material')
                     call set_material(s,arguments,result,error)
                 case('set_visibility')
@@ -353,7 +376,10 @@ contains
         list=QJsonArray()
         details=args%boolValue('include_schema',.false.)
         if(details)catalog=studio_mcp_catalog()
-        if(.not.s%home_active)context=workspace_command_context(s)
+        if(.not.s%home_active)then
+            context=workspace_command_context(s)
+            context%project_appearance=.true.
+        end if
         indices=search_commands(context,args%stringValue('query'))
         do i=1,size(indices)
             associate(entry=>commands(indices(i)))

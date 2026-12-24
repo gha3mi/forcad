@@ -1,26 +1,29 @@
 submodule(studio_ui) studio_ui_patch_tools
+    use fordebug, only: debug,debug_error
+    use studio_diagnostics, only: show_studio_diagnostic
     use studio_signals, only: connect_notification
     use studio_selection_status, only: knot_status_text
-    use studio_status_hints, only: publish_window_status
-    use qt, only: QButtonGroup
-    use studio_geometry_operations, only: commit_patch_section
-    use studio_parameter_editor, only: parameter_direction_buttons
-    use studio_patch_range_dialog, only: edit_studio_patch_section, edit_studio_parameter_interval, choose_studio_reverse_direction
+    use studio_status_hints, only: register_status_menu
+    use studio_state, only: sync_tool_row,refinement_current,clear_refinement_marks,scene_patch_drawn
+    use studio_multipatch_refinement, only: multipatch_refinement_bounds,multipatch_refinement_plan_t, &
+        plan_multipatch_refinement,commit_multipatch_refinement,edit_document_degree
+    use qt, only: QTimer,QSizePolicy_Fixed
+    use studio_tool_style, only: tool_row,tool_field,tool_shortcuts,exit_refinement
+    use qt, only: QButtonGroup,QCursor_pos,Qt_Key_Return,Qt_Key_Enter
+    use studio_geometry_operations, only: commit_patch_section,commit_patch_reverse
+    use studio_parameter_editor, only: parameter_direction_buttons,focus_exact_input
+    use studio_workspace_widgets, only: workspace_action
     use studio_selection, only: pick_face
-    use studio_theme, only: studio_style_primary
     implicit none(type, external)
-
-    type :: refinement_inputs
-        type(QSpinBox) :: subdivisions,degree
-        type(QDialog) :: dialog
-        integer :: kind, max_divisions(0:3), max_steps(0:3)
-    end type refinement_inputs
 contains
     module procedure on_control_open
-        if(s%control_fields%point>0.and..not.s%control_fields%bar%isNull())then
+        if(s%selected_control<1)return
+        s%control_fields%dismissed=0
+        call on_control_selection(s)
+        if(s%control_fields%point==s%selected_control)then
             call s%control_fields%field(1)%setFocus()
         else
-            call invoke_command(s,edit_controls_command)
+            call s%status%showMessage('Show control points and finish the active tool to edit this point.',3500)
         end if
     end procedure on_control_open
 
@@ -40,7 +43,8 @@ contains
         if(assembly>0)then
             call refresh_multipatch(s%document%multipatches,assembly,.false.,catalog=s%document%patches)
             if(.not.allocated(s%document%multipatches%groups(assembly)%native))then
-                call show_patch_issue(s,'Resolve the multipatch interfaces before editing controls.',5000)
+                call show_patch_issue(s,2047,'Resolve the multipatch interfaces before editing controls.',5000, &
+                    'Check the interfaces and reconnect inconsistent members.')
                 return
             end if
             if(edit_multipatch_controls(s%window,s%document,assembly,point,active_length_unit(s)))then
@@ -64,6 +68,7 @@ contains
     module procedure apply_control_values
         use studio_state, only: selected_patch_controls
         use studio_multipatch_controls, only: assembly_control_ids,set_control_displacement
+        type(debug) :: diagnostic
         type(single_patch_controls)::controls
         type(multipatch_controls_t)::shared
         logical::changed
@@ -85,7 +90,8 @@ contains
         end if
         if(assembly>0)then
             if(.not.shared%valid)then
-                call show_patch_issue(s,'Resolve the multipatch interfaces before moving controls.',5000)
+                call show_patch_issue(s,2047,'Resolve the multipatch interfaces before editing controls.',5000, &
+                    'Check the interfaces and reconnect inconsistent members.')
                 return
             end if
             if(global_id<1.or.global_id>size(shared%points,2))return
@@ -102,29 +108,32 @@ contains
                 call set_multipatch_control_displacement(shared,global_id,position)
             end if
             if(present(weight))shared%weights(global_id)=weight
-            call commit_document_multipatch_controls(s%document,assembly,shared,changed,error)
-            if(len(error)>0)then
-                call show_patch_issue(s,error,5000)
-            else if(changed)then
-                if(moved==1)then
-                    call refresh_edited_multipatch(s,assembly,global_id,'Multipatch control edited')
-                else
-                    call refresh_edited_multipatch(s,assembly,global_id,integer_text(moved)//' multipatch controls edited',ids)
-                end if
-            end if
-            return
+            call commit_document_multipatch_controls(s%document,assembly,shared,changed,error,diagnostic=diagnostic)
+        else
+            if(.not.s%live_scene%valid)return
+            call read_single_patch_controls(s%entity_kind,controls,variant=s%live_scene%variant,catalog=s%document%patches)
+            if(.not.controls%valid.or.point<1)return
+            if(point>size(controls%weights))return
+            call set_control_displacement(controls%points,point,position,selected)
+            if(present(weight))controls%weights(point)=weight
+            call commit_single_patch_controls(s%entity_kind,controls,changed,error,catalog=s%document%patches, &
+                patch_id=s%live_scene%variant,diagnostic=diagnostic)
         end if
 
-        if(.not.s%live_scene%valid)return
-        call read_single_patch_controls(s%entity_kind,controls,variant=s%live_scene%variant,catalog=s%document%patches)
-        if(.not.controls%valid.or.point<1)return
-        if(point>size(controls%weights))return
-        call set_control_displacement(controls%points,point,position,selected)
-        if(present(weight))controls%weights(point)=weight
-        call commit_single_patch_controls(s%entity_kind,controls,changed,error,catalog=s%document%patches,patch_id=s%live_scene%variant)
-        if(len(error)>0)then
-            call show_patch_issue(s,error,5000)
-        else if(changed)then
+        call show_studio_diagnostic(s,diagnostic,5000,'edit_controls')
+        if(diagnostic%has_error())then
+            call refresh_studio_diagnostics(s)
+        else if(len(error)>0)then
+            call show_patch_issue(s,2049,error,5000,'Select an editable control and check its assembly membership.')
+        else if(.not.changed)then
+            return
+        else if(assembly>0)then
+            if(moved==1)then
+                call refresh_edited_multipatch(s,assembly,global_id,'Multipatch control edited')
+            else
+                call refresh_edited_multipatch(s,assembly,global_id,integer_text(moved)//' multipatch controls edited',ids)
+            end if
+        else
             s%live_scene%valid=.false.
             call refresh_inspector(s)
             call repaint_all(s)
@@ -166,98 +175,32 @@ contains
         call invoke_command(s,apply_interval_command)
     end procedure on_interval_apply
 
-    module procedure run_knot_editor
-        real(dp)::selected,edited,probe(3)
-        integer::accepted,requested,row,axis
-        character(len=1)::axis_name
-        character(len=:),allocatable::message
+    module procedure reverse_patch
+        integer :: kind,source,axis
+        logical :: changed
+        character(:),allocatable :: name,error
 
-        if(.not.s%live_scene%valid)return
-        if(removing.and..not.can_remove_knot(s,any_direction=.true.))return
-        axis=s%knot_axis
-        probe=[s%u,s%v,s%w]
-        selected=s%live_scene%bounds(1,axis)
-        row=s%knot_table%currentRow()+1
-        if(row>0.and.row<=size(s%live_knot_groups))selected=s%live_knot_groups(row)
-
-        if(.not.edit_single_patch_knots(s%window,s%entity_kind,axis,probe,removing,accepted,requested,selected,edited, &
-            document=s%document,patch_id=s%live_scene%variant))return
-        s%live_scene%valid=.false.
-        call select_entity(s,s%entity_kind)
-        if(s%knot_axis==axis.and.allocated(s%live_knot_groups))then
-            row=findloc(s%live_knot_groups,edited,dim=1)-1
-            if(row>=0)call s%knot_table%setCurrentCell(row,1)
-        end if
-        axis_name=parameter_directions(axis:axis)
-
-        if(removing)then
-            message='Removed '
-        else
-            message='Inserted '
-        end if
-        message=message//integer_text(accepted)
-        if(accepted<requested)message=message//' of '//integer_text(requested)
-        message=message//' knot'
-        if(requested/=1)message=message//'s'
-        call s%status%showMessage(message//' in '//axis_name,5000)
-    end procedure run_knot_editor
-
-    module procedure run_patch_tool
-        integer::kind,source,created,axis
-        integer(int64)::revision,document_revision
-        real(dp)::lower,upper,probe(3)
-        logical::changed,splitting
-        character(:),allocatable::name,error,message
-
-        if(.not.s%live_scene%valid.or.s%selected_multipatch>0)return
+        if(.not.s%live_scene%valid.or.s%selected_multipatch>0.or.s%selected_mesh>0)return
         kind=s%entity_kind
         source=s%live_scene%variant
-        if(command==reverse_patch_command.and.document_patch_in_assembly(s%document,kind,source))then
+        if(.not.can_restructure_patch(s))then
             call s%status%showMessage('Detach this patch from its multipatch before reversing it.',5000)
             return
         end if
-        axis=s%knot_axis
         name=single_patch_name(kind,source,catalog=s%document%patches)
-        revision=single_patch_revision(kind,source,catalog=s%document%patches)
-        document_revision=s%document%document_revision
-        if(command==reverse_patch_command)then
-            if(kind>1)then
-                if(.not.choose_studio_reverse_direction(s%window,name,kind,axis,s%live_scene%bounds))return
-            end if
-            if(.not.patch_tool_target_current(s,kind,source,revision,document_revision))return
-            if(.not.can_restructure_patch(s))return
-            call commit_single_patch_reverse(kind,axis,changed,error,catalog=s%document%patches,patch_id=source)
-            if(len(error)>0)then
-                call show_patch_issue(s,error,6500)
-                return
-            end if
-            if(.not.changed)return
-            message='Reversed '//parameter_directions(axis:axis)//' direction · '//name
-        else
-            splitting=command==split_patch_command
-            probe=s%live_scene%bounds(1,:)
-            if(s%live_probe%valid)probe=s%live_probe%parameters
-            if(.not.edit_studio_patch_range(s%window,name,kind,axis,s%live_scene%bounds,probe,splitting,lower,upper))return
-            if(.not.patch_tool_target_current(s,kind,source,revision,document_revision))return
-            call apply_patch_range(s,axis,lower,upper,splitting,created,error)
-            if(len(error)>0)call show_patch_issue(s,error,6500)
+        axis=1
+        if(kind>1)axis=choose_patch_direction(s,kind,source,name,reverse_patch_command)
+        if(axis==0)return
+        call commit_patch_reverse(s%document,kind,source,axis,changed,error)
+        if(len(error)>0)then
+            call show_patch_issue(s,2050,error,6500,'Select one independent patch and a direction to reverse.')
             return
         end if
-        call finish_patch_tool(s,kind,s%knot_axis,message)
-    end procedure run_patch_tool
-
-    logical function patch_tool_target_current(s,kind,source,revision,document_revision) result(current)
-        type(studio_t), intent(inout) :: s
-        integer, intent(in) :: kind,source
-        integer(int64), intent(in) :: revision,document_revision
-
-        current=s%document%document_revision==document_revision.and.s%live_scene%valid.and.s%entity_kind==kind.and. &
-            s%live_scene%variant==source.and.s%selected_multipatch==0.and.s%selected_mesh==0.and.s%selection%count()<=1
-        if(current)current=single_patch_revision(kind,source,catalog=s%document%patches)==revision
-        if(.not.current)call s%status%showMessage('The patch changed while the dialog was open. Run the command again.',5500)
-    end function patch_tool_target_current
+        if(changed)call finish_patch_tool(s,kind,axis,'Reversed '//parameter_directions(axis:axis)//' direction · '//name)
+    end procedure reverse_patch
 
     module procedure apply_patch_range
+        type(debug) :: issue
         integer :: kind,source
         character(:),allocatable :: name,message
 
@@ -268,7 +211,12 @@ contains
         if(axis<1.or.axis>kind)return
         source=s%live_scene%variant
         name=single_patch_name(kind,source,catalog=s%document%patches)
-        call commit_patch_range(s%document,kind,source,axis,lower,upper,splitting,created,error,split_members)
+        call commit_patch_range(s%document,kind,source,axis,lower,upper,splitting,created,error,split_members,issue)
+        if(present(diagnostic))then
+            diagnostic=issue
+        else
+            call show_studio_diagnostic(s,issue,5500,'edit_patch')
+        end if
         if(len(error)>0.or.created==0)return
         if(splitting)then
             message='Split '//name//' at '//parameter_directions(axis:axis)//' = '//number_text(lower)
@@ -278,111 +226,79 @@ contains
         call finish_patch_tool(s,kind,axis,message)
     end procedure apply_patch_range
 
-    module procedure run_patch_section
-        character(5), parameter :: sides(6)=[character(5) :: 'U min','U max','V min','V max','W min','W max']
-        character(:), allocatable :: name,error
-        integer :: kind,source,axis,side,created
-        integer(int64) :: revision,document_revision
-        real(dp) :: parameter,probe(3),bounds(2,3)
+    module procedure run_extract_face
+        type(debug) :: issue
+        character(:),allocatable :: error
+        integer :: source,axis,side,created
+        real(dp) :: parameter
 
-        if(.not.s%live_scene%valid.or.s%selected_multipatch>0.or.s%selected_mesh>0)return
-        kind=s%entity_kind
-        if(kind<2.or.(face.and.kind/=3))return
+        if(.not.s%live_scene%valid.or.s%selected_multipatch>0.or.s%selected_mesh>0.or.s%entity_kind/=3)return
         source=s%live_scene%variant
-        axis=max(1,min(kind,s%knot_axis))
-        revision=single_patch_revision(kind,source,catalog=s%document%patches)
+        side=0
+        if(all(s%viewport_feature(:3)==[3,source,pick_face]))side=s%viewport_feature(4)
+        if(side<1.or.side>6)then
+            side=choose_patch_direction(s,3,source,single_patch_name(3,source,catalog=s%document%patches),extract_face_command)
+            if(side==0)return
+        end if
+        axis=(side+1)/2
+        parameter=s%live_scene%bounds(2-mod(side,2),axis)
+        call apply_patch_section(s,axis,parameter,created,error,issue)
+        call show_studio_diagnostic(s,issue,6500,'edit_patch')
+        if(len(error)>0.and.issue%ok)call show_patch_issue(s,2051,error,6500,'Select an active surface or volume and choose a section in its domain.')
+    end procedure run_extract_face
+
+    integer function choose_patch_direction(s,kind,source,name,command) result(choice)
+        use studio_command_registry,only: command_visual
+        type(studio_t),intent(inout) :: s
+        integer,intent(in) :: kind,source,command
+        character(*),intent(in) :: name
+        character(5),parameter :: sides(6)=[character(5) :: 'U min','U max','V min','V max','W min','W max']
+        type(QMenu) :: menu
+        type(QAction) :: options(6),chosen
+        type(QPoint) :: at
+        integer :: i,n
+        integer(int64) :: revision,document_revision
+        character(:),allocatable :: label,hint
+
         document_revision=s%document%document_revision
-        bounds=s%live_scene%bounds
-        name=single_patch_name(kind,source,catalog=s%document%patches)
-        if(face)then
-            side=0
-            if(all(s%viewport_feature(:3)==[kind,source,pick_face]))side=s%viewport_feature(4)
-            if(side<1.or.side>size(sides))then
-                side=choose_volume_face(s%window,name,sides,bounds,axis)
-                if(side<1.or.side>size(sides))return
-            end if
-            axis=(side+1)/2
-            parameter=bounds(2-mod(side,2),axis)
-        else
-            probe=0.5_dp*bounds(1,:)+0.5_dp*bounds(2,:)
-            if(s%live_probe%valid)probe=s%live_probe%parameters
-            if(.not.edit_studio_patch_section(s%window,name,kind,axis,bounds,probe,parameter))return
-        end if
-        if(s%document%document_revision/=document_revision.or.s%entity_kind/=kind.or.s%live_scene%variant/=source.or. &
-            single_patch_revision(kind,source,catalog=s%document%patches)/=revision.or. &
-            s%selected_multipatch>0.or.s%selected_mesh>0)then
-            call s%status%showMessage('The source patch changed. Open Extract again.',5500)
-            return
-        end if
-        call apply_patch_section(s,axis,parameter,created,error)
-        if(len(error)>0)call show_patch_issue(s,error,6500)
-    end procedure run_patch_section
-
-    integer function choose_volume_face(parent,name,sides,bounds,axis) result(face)
-        class(QWidget), intent(in) :: parent
-        character(*), intent(in) :: name,sides(6)
-        real(dp), intent(in) :: bounds(2,3)
-        integer, intent(in) :: axis
-        type(QDialog), target :: dialog
-        type(QVBoxLayout) :: layout
-        type(QGridLayout) :: boundaries
-        type(QLabel) :: heading,source
-        type(QPushButton) :: option
-        type(QButtonGroup) :: choices
-        type(QDialogButtonBox) :: actions
-        integer :: i,direction
-        character(:), allocatable :: caption
-
-        dialog=QDialog(parent)
-        call dialog%setObjectName('studioExtractFaceDialog')
-        call dialog%setWindowTitle('Extract face')
-        call dialog%setMinimumWidth(388)
-        layout=QVBoxLayout(dialog)
-        call layout%setContentsMargins(16,14,16,14)
-        call layout%setSpacing(8)
-        heading=QLabel('Extract face',dialog)
-        call heading%setObjectName('studioDialogTitle')
-        call layout%addWidget(heading)
-        source=QLabel('Choose a boundary of '//name//'. The face becomes a new surface.',dialog)
-        call source%setTextFormat(Qt_PlainText)
-        call source%setWordWrap(.true.)
-        call source%setProperty('dialogRole','detail')
-        call layout%addWidget(source)
-        boundaries=QGridLayout()
-        call boundaries%setSpacing(6)
-        choices=QButtonGroup(dialog)
-        do i=1,size(sides)
-            direction=(i+1)/2
-            caption=trim(sides(i))//'  ·  '//number_text(bounds(2-mod(i,2),direction))
-            option=QPushButton(caption,dialog)
-            call option%setObjectName('studioExtractBoundary'//integer_text(i))
-            call option%setAccessibleName('Extract '//caption)
-            call option%setMinimumHeight(30)
-            call option%setProperty('autoDefault',.false.)
-            call choices%addButton(option,i)
-            call boundaries%addWidget(option,direction-1,mod(i-1,2))
-            if(i==2*axis-1)call option%setFocus()
+        revision=single_patch_revision(kind,source,catalog=s%document%patches)
+        n=merge(6,kind,command==extract_face_command)
+        associate(visual=>command_visual(command,'',0))
+            menu=QMenu(visual%caption,s%window)
+            call register_status_menu(menu)
+            do i=1,n
+                if(command==extract_face_command)then
+                    label=sides(i)//' · '//number_text(s%live_scene%bounds(2-mod(i,2),(i+1)/2))
+                    hint='Extract the '//sides(i)//' face of '//name
+                else
+                    label='Reverse '//parameter_directions(i:i)
+                    hint='Reverse the '//parameter_directions(i:i)//' direction of '//name
+                end if
+                options(i)=workspace_action(menu,label,visual%glyph,hint)
+                call menu%addAction(options(i))
+            end do
+        end associate
+        at=QCursor_pos()
+        chosen=menu%exec(at%x,at%y)
+        choice=0
+        do i=1,n
+            if(c_associated(chosen%ptr,options(i)%ptr))choice=i
         end do
-        call layout%addLayout(boundaries)
-        call choices%idClicked%connect(extract_volume_face_choice,dialog)
-        actions=QDialogButtonBox(QDialogButtonBox_Cancel,dialog)
-        call actions%rejected%connect(cancel_refinement,dialog)
-        call layout%addWidget(actions)
-        face=dialog%exec()
-        call dialog%delete()
-    end function choose_volume_face
-
-    subroutine extract_volume_face_choice(face,data)
-        integer, intent(in) :: face
-        class(*), intent(inout), optional :: data
-
-        select type(dialog=>data)
-        type is(QDialog)
-            call dialog%done(face)
-        end select
-    end subroutine extract_volume_face_choice
+        call menu%delete()
+        if(choice==0)return
+        ! The popup processes events. A command may have replaced the active project or patch.
+        if(s%document%document_revision==document_revision.and.s%live_scene%valid.and.s%entity_kind==kind.and. &
+            s%live_scene%variant==source.and.s%selection%count()<=1.and.s%selected_mesh==0.and.s%selected_multipatch==0)then
+            if(single_patch_revision(kind,source,catalog=s%document%patches)==revision)then
+                if(command==extract_face_command.or.can_restructure_patch(s))return
+            end if
+        end if
+        choice=0
+        call s%status%showMessage('The active patch changed. Choose the direction again.',5500)
+    end function choose_patch_direction
 
     module procedure apply_patch_section
+        type(debug) :: issue
         integer :: kind,source
         character(:), allocatable :: name,message
 
@@ -392,20 +308,30 @@ contains
         kind=s%entity_kind
         source=s%live_scene%variant
         name=single_patch_name(kind,source,catalog=s%document%patches)
-        call commit_patch_section(s%document,kind,source,axis,parameter,created,error)
+        call commit_patch_section(s%document,kind,source,axis,parameter,created,error,issue)
+        if(present(diagnostic))then
+            diagnostic=issue
+        else
+            call show_studio_diagnostic(s,issue,5500,'edit_patch')
+        end if
         if(len(error)>0.or.created==0)return
         message='Extracted '//parameter_directions(axis:axis)//' = '//number_text(parameter)//' from '//name
         call finish_patch_tool(s,kind-1,1,message)
     end procedure apply_patch_section
 
-    subroutine show_patch_issue(s,error,duration)
+    subroutine show_patch_issue(s,code,error,duration,suggestion)
         type(studio_t), intent(inout) :: s
-        character(*), intent(in) :: error
-        integer, intent(in) :: duration
+        integer, intent(in) :: code,duration
+        character(*), intent(in) :: error,suggestion
+        type(debug) :: issue
+        character(128) :: summary
 
-        call record_studio_diagnostic(s,error)
+        summary='The selected patch cannot be edited in the current workspace.'
+        if(len_trim(error)<=len(summary).and.index(error,new_line('a'))==0)summary=error
+        call issue%set(code=code,category='workspace',location='edit_patch',message=summary, &
+            suggestion=suggestion,severity=debug_error)
+        call show_studio_diagnostic(s,issue,duration,'edit_patch',error)
         call refresh_studio_diagnostics(s)
-        call s%status%showMessage(error,duration,warning=.true.)
     end subroutine show_patch_issue
 
     subroutine finish_patch_tool(s,kind,axis,message)
@@ -422,60 +348,15 @@ contains
         call s%status%showMessage(message//' · Ctrl+Z to undo',6500)
     end subroutine finish_patch_tool
 
-    module procedure run_degree_editor
-        real(dp)::bound,probe(3)
-        integer::axis,accepted,requested,initial_degree(3)
-        character(len=1)::direction
-        character(len=:),allocatable::message
-
-        if(.not.s%live_scene%valid)return
-        if(reducing.and..not.can_reduce_degree(s))return
-        axis=s%knot_axis
-        initial_degree=s%live_scene%degree
-        probe=[s%u,s%v,s%w]
-        if(.not.edit_single_patch_degree(s%window,s%entity_kind,axis,probe,reducing,accepted,requested,bound, &
-            catalog=s%document%patches,patch_id=s%live_scene%variant))return
-        s%live_scene%valid=.false.
-        call select_entity(s,s%entity_kind)
-        if(reducing)then
-            message='Reduced '
-        else
-            message='Elevated '
-        end if
-        direction=parameter_directions(axis:axis)
-        message=message//direction//' degree '//integer_text(initial_degree(axis))//' → '//integer_text(s%live_scene%degree(axis))
-        if(accepted<requested)message=message//' · '//integer_text(accepted)//' of '//integer_text(requested)//' steps'
-        if(reducing)message=message//' · Error bound '//compact_scalar(bound)//' model units'
-        call s%status%showMessage(message,6500)
-    end procedure run_degree_editor
-
-    module procedure run_patch_interval
-        integer :: kind,source,axis
-        integer(int64) :: revision,document_revision
-        real(dp) :: lower,upper
-        character(:), allocatable :: name
-
-        if(.not.s%live_scene%valid.or.s%selected_multipatch>0.or.s%selected_mesh>0)return
-        kind=s%entity_kind
-        if(axis_hint<1.or.axis_hint>kind)return
-        axis=axis_hint
-        source=s%live_scene%variant
-        name=single_patch_name(kind,source,catalog=s%document%patches)
-        revision=single_patch_revision(kind,source,catalog=s%document%patches)
-        document_revision=s%document%document_revision
-        if(.not.edit_studio_parameter_interval(s%window,name,kind,axis,s%live_scene%bounds,lower,upper))return
-        if(.not.patch_tool_target_current(s,kind,source,revision,document_revision))return
-        call apply_parameter_interval(s,axis,lower,upper)
-    end procedure run_patch_interval
-
     module procedure apply_inline_interval
         real(dp)::lower,upper
         integer::axis
 
-        if(.not.s%live_scene%valid.or.s%selected_multipatch>0)return
+        if(.not.s%live_scene%valid.or.s%selected_multipatch>0.or.s%selected_mesh>0.or.s%selection%count()>1)return
         axis=s%knot_axis
         if(any(s%widgets%interval_context/=[s%entity_kind,s%live_scene%variant,axis]).or. &
-            s%widgets%interval_revision/=s%document%patches%patch_revision(s%widgets%interval_context(1),s%widgets%interval_context(2)))then
+            s%widgets%interval_document/=s%document%document_revision.or. &
+            s%widgets%interval_revision/=s%document%patches%patch_revision(s%entity_kind,s%live_scene%variant))then
             call refresh_inline_interval(s)
             call s%status%showMessage('The selected interval changed. Review the current bounds.',5000)
             return
@@ -494,15 +375,18 @@ contains
     end procedure apply_inline_interval
 
     subroutine apply_parameter_interval(s,axis,lower,upper)
+        type(debug) :: issue
         type(studio_t), intent(inout), target :: s
         integer, intent(in) :: axis
         real(dp), intent(in) :: lower,upper
         character(:), allocatable :: error
         logical :: changed
 
-        call commit_single_patch_interval(s%entity_kind,axis,lower,upper,changed,error,catalog=s%document%patches,patch_id=s%live_scene%variant)
+        call commit_single_patch_interval(s%entity_kind,axis,lower,upper,changed,error,s%document%patches,s%live_scene%variant,issue)
+        call show_studio_diagnostic(s,issue,5500,'edit_patch')
+        if(issue%has_error())return
         if(len(error)>0)then
-            call show_patch_issue(s,error,5500)
+            call show_patch_issue(s,2052,error,5500,'Choose an active patch and edit the interval in its current direction.')
             return
         end if
         if(.not.changed)return
@@ -511,147 +395,459 @@ contains
         call s%status%showMessage(parameter_directions(axis:axis)//' parameter interval updated',5000)
     end subroutine apply_parameter_interval
 
+    module procedure build_refinement_bar
+        use studio_theme,only: studio_style_primary
+        type(QHBoxLayout) :: row
+        type(QButtonGroup) :: buttons
+        type(QWidget) :: choices
+        type(QPushButton) :: dismiss
+        type(QtfEventFilter) :: keys
+        integer :: i
+
+        associate(r=>s%refinement)
+            r%bar=QWidget(parent)
+            call r%bar%setObjectName('studioPatchRefinement')
+            call r%bar%setProperty('liveTool',.true.)
+            row=QHBoxLayout(r%bar)
+            call tool_row(row)
+            call row%setSpacing(4)
+            r%member=QComboBox(r%bar)
+            call r%member%setAccessibleName('Starting patch')
+            call set_status_hint(r%member,'Starting patch · Refinement follows the connected parameter directions')
+            call r%member%setSizePolicy(QSizePolicy_Ignored,QSizePolicy_Fixed)
+            call r%member%setMinimumWidth(88)
+            call r%member%setMaximumWidth(195)
+            call row%addWidget(r%member,1)
+            call r%member%currentIndexChanged%connect(change_refinement_member,s%callback)
+            choices=parameter_direction_buttons(r%bar,3,1,'studioRefineAxis',buttons,change_refinement_axis,s%callback,include_all=.true.)
+            call choices%findChild('studioRefineAxisAll',r%direction(0))
+            do i=1,3
+                call choices%findChild('studioRefineAxis'//parameter_directions(i:i),r%direction(i))
+            end do
+            call choices%setSizePolicy(QSizePolicy_Fixed,QSizePolicy_Fixed)
+            call row%addWidget(choices)
+            r%divisions_label=QLabel('Divisions')
+            call row%addWidget(r%divisions_label)
+            r%divisions=QSpinBox(r%bar)
+            call r%divisions%setAccessibleName('Divisions per span')
+            call set_status_hint(r%divisions,'Divisions per existing span · 1 keeps the current spans')
+            call r%divisions%setFixedSize(72,26)
+            call row%addWidget(r%divisions)
+            keys=QtfEventFilter(r%divisions)
+            call keys%keyPressEvent%connect(refinement_key,s%callback)
+            r%steps_label=QLabel('Degree')
+            call row%addWidget(r%steps_label)
+            r%steps=QSpinBox(r%bar)
+            call r%steps%setFixedSize(66,26)
+            call row%addWidget(r%steps)
+            keys=QtfEventFilter(r%steps)
+            call keys%keyPressEvent%connect(refinement_key,s%callback)
+            call connect_notification(r%steps%valueChanged,refresh_refinement,s%callback)
+            r%summary=QLabel('')
+            call r%summary%setObjectName('studioToolCaption')
+            call set_status_hint(r%summary,'Current and requested degree on the selected axis')
+            call row%addWidget(r%summary)
+            r%value_label=QLabel('Tolerance')
+            call row%addWidget(r%value_label)
+            r%value=QLineEdit(parent=r%bar)
+            call tool_field(r%value)
+            call r%value%setMaxLength(48)
+            call connect_notification(r%value%textChanged,refresh_refinement,s%callback)
+            call row%addWidget(r%value)
+            keys=QtfEventFilter(r%value)
+            call keys%keyPressEvent%connect(refinement_key,s%callback)
+            r%affected=QComboBox(r%bar)
+            call r%affected%setAccessibleName('Affected patches and directions')
+            call set_status_hint(r%affected,'Check each patch and its mapped parameter direction')
+            call r%affected%setFixedWidth(113)
+            call row%addWidget(r%affected)
+            r%update_timer=QTimer(r%bar)
+            call r%update_timer%setSingleShot(.true.)
+            call r%update_timer%timeout%connect(show_linked_directions,s%callback)
+            r%action=QPushButton('',r%bar)
+            call r%action%setFixedHeight(26)
+            call studio_style_primary(r%action)
+            call r%action%clicked%connect(commit_refinement,s%callback)
+            call row%addWidget(r%action)
+            call row%addStretch()
+            dismiss=QPushButton('',r%bar)
+            call dismiss%setAccessibleName('Close patch refinement')
+            call set_status_hint(dismiss,'Close patch refinement without changing the patch · Esc')
+            call s%strip%add_exit(dismiss,exit_refinement)
+            call dismiss%clicked%connect(cancel_refinement,s%callback)
+            call tool_shortcuts(r%bar,s%callback,cancel_refinement)
+            call layout%addWidget(r%bar)
+            call r%bar%hide()
+        end associate
+    end procedure build_refinement_bar
+
     module procedure run_refinement
-        type(QDialog),target::dialog
-        type(QVBoxLayout)::layout
-        type(QHBoxLayout)::direction_row,inputs
-        type(QLabel)::heading,label
-        type(QButtonGroup)::directions
-        type(QWidget)::direction_choices
-        type(refinement_inputs),target::fields
-        type(QDialogButtonBox)::buttons
-        type(QPushButton)::apply
-        character(:),allocatable::error
-        integer::axis,kind,variant,i,direction_id
-        integer(int64)::revision
-        logical::changed
+        integer :: i,axis
+        logical :: reducing,refining,joined,inserting
 
-        if(.not.s%live_scene%valid.or.s%selected_multipatch>0)return
-        kind=s%entity_kind
-        variant=s%live_scene%variant
-        axis=max(1,min(kind,s%knot_axis))
-        revision=s%document%patches%patch_revision(kind,variant)
-        fields%kind=kind
-        do i=0,kind
-            call single_patch_refinement_limits(kind,i,fields%max_divisions(i),fields%max_steps(i), &
-                catalog=s%document%patches,patch_id=variant)
-        end do
-        dialog=QDialog(s%window)
-        fields%dialog=dialog
-        call dialog%setObjectName('studioRefineDialog')
-        call dialog%setWindowTitle('Refine patch')
-        call dialog%setMinimumWidth(478)
-        layout=QVBoxLayout(dialog)
-        call layout%setContentsMargins(16,14,16,14)
-        call layout%setSpacing(8)
-        heading=QLabel('Refine patch',dialog)
-        call heading%setObjectName('studioDialogTitle')
-        call layout%addWidget(heading)
-        direction_row=QHBoxLayout()
-        call direction_row%setSpacing(10)
-        label=QLabel('Direction',dialog)
-        call direction_row%addWidget(label)
-        direction_choices=parameter_direction_buttons(dialog,kind,axis,'studioRefineDirections', &
-            directions,update_refinement_inputs,fields,include_all=.true.)
-        call direction_row%addWidget(direction_choices,1)
-        call layout%addLayout(direction_row)
-
-        inputs=QHBoxLayout()
-        call inputs%setSpacing(8)
-        call inputs%addWidget(QLabel('Divisions per span',dialog))
-        fields%subdivisions=QSpinBox(dialog)
-        call fields%subdivisions%setObjectName('studioRefineSubdivisions')
-        call fields%subdivisions%setAccessibleName('Divisions per span')
-        call fields%subdivisions%setAccessibleDescription('1 keeps existing spans.')
-        call fields%subdivisions%setRange(1,fields%max_divisions(axis))
-        call fields%subdivisions%setValue(2)
-        call fields%subdivisions%setMinimumWidth(96)
-        call inputs%addWidget(fields%subdivisions,1)
-        call inputs%addSpacing(6)
-        call inputs%addWidget(QLabel('Degree increase',dialog))
-        fields%degree=QSpinBox(dialog)
-        call fields%degree%setObjectName('studioRefineDegree')
-        call fields%degree%setAccessibleName('Degree increase')
-        call fields%degree%setAccessibleDescription('0 keeps the current degree. Degree elevation runs before subdivision.')
-        call fields%degree%setRange(0,fields%max_steps(axis))
-        call fields%degree%setMinimumWidth(96)
-        call inputs%addWidget(fields%degree,1)
-        call layout%addLayout(inputs)
-        call set_status_hint(fields%subdivisions,'1 keeps existing spans.')
-        call set_status_hint(fields%degree,'0 keeps the current degree. Degree elevation runs before subdivision.')
-        call connect_notification(fields%subdivisions%valueChanged,refinement_value_changed,fields)
-        call connect_notification(fields%degree%valueChanged,refinement_value_changed,fields)
-        buttons=QDialogButtonBox(QDialogButtonBox_Cancel,dialog)
-        apply=buttons%addButton('Refine patch',QDialogButtonBox_AcceptRole)
-        call apply%setObjectName('studioRefineApply')
-        call studio_style_primary(apply)
-        call apply%setDefault(.true.)
-        call buttons%accepted%connect(accept_refinement,dialog)
-        call buttons%rejected%connect(cancel_refinement,dialog)
-        call layout%addWidget(buttons)
-        do while(dialog%exec()==QDialog_Accepted)
-            if(s%entity_kind/=kind.or.s%selected_multipatch/=0.or.active_patch_id(kind,catalog=s%document%patches)/=variant.or. &
-                s%document%patches%patch_revision(kind,variant)/=revision)then
-                call s%status%showMessage('The patch changed. Reopen refinement for the current selection.',5500)
-                exit
+        inserting=command==insert_assembly_knot_command
+        joined=inserting.or.command==elevate_assembly_degree_command
+        if(s%selected_mesh>0.or.s%selection%count()>1)return
+        if(joined)then
+            if(s%selected_multipatch<1.or.s%selected_multipatch>count_multipatches(s%document%multipatches))return
+            associate(g=>s%document%multipatches%groups(s%selected_multipatch))
+                if(.not.allocated(g%native).or..not.allocated(g%definition%members))return
+                if(size(g%definition%members)==0)return
+            end associate
+        else if(.not.s%live_scene%valid.or.s%selected_multipatch>0)then
+            return
+        end if
+        reducing=command==reduce_degree_command
+        refining=command==refine_command
+        if(reducing.and..not.can_reduce_degree(s))return
+        associate(r=>s%refinement)
+            r%active=.true.
+            r%loading=.true.
+            r%command=command
+            r%assembly=s%selected_multipatch
+            call r%member%clear()
+            call r%member%setVisible(joined)
+            call r%affected%setVisible(joined)
+            call r%summary%setVisible(.not.joined)
+            if(joined)then
+                associate(group=>s%document%multipatches%groups(r%assembly)%definition)
+                    r%kind=group%kind
+                    r%patch=group%members(1)
+                    do i=1,size(group%members)
+                        call r%member%addItem(single_patch_name(r%kind,group%members(i),catalog=s%document%patches))
+                    end do
+                end associate
+                r%revision=document_undo_stamp(s%document)
+            else
+                r%kind=s%entity_kind
+                r%patch=s%live_scene%variant
+                r%revision=s%document%patches%patch_revision(r%kind,r%patch)
             end if
-            direction_id=directions%checkedId()
-            axis=merge(0,direction_id+1,direction_id==kind)
-            call commit_single_patch_refinement(kind,axis, &
-                fields%subdivisions%value(),fields%degree%value(),changed,error,catalog=s%document%patches,patch_id=variant)
-            if(changed)then
-                s%live_scene%valid=.false.
-                call select_entity(s,kind)
-                call s%status%showMessage('Patch refined · Undo with Ctrl+Z',5000)
-                exit
+            r%document=s%document%document_revision
+            r%max_steps=-1
+            r%axis=-1
+            axis=merge(1,max(1,min(r%kind,s%knot_axis)),joined)
+            if(reducing.and.s%live_scene%degree(axis)==0)axis=maxloc(s%live_scene%degree(:r%kind),dim=1)
+            do i=1,3
+                call r%direction(i)%setVisible(i<=r%kind)
+                call r%direction(i)%setEnabled(.not.reducing.or.s%live_scene%degree(i)>0)
+            end do
+            call r%direction(0)%setVisible(refining.and.r%kind>1)
+            call r%direction(axis)%setChecked(.true.)
+            call r%divisions_label%setVisible(refining)
+            call r%divisions%setVisible(refining)
+            call r%value_label%setVisible(reducing.or.inserting)
+            call r%value%setVisible(reducing.or.inserting)
+            call r%steps_label%show()
+            call r%steps%setFixedWidth(66)
+            call r%steps_label%setText('Degree')
+            call r%steps%setPrefix(merge('-','+',reducing))
+            if(inserting)then
+                call r%steps_label%setText('Copies')
+                call r%steps%setPrefix('')
+                call r%steps%setAccessibleName('Knot copies')
+                call set_status_hint(r%steps,'Number of copies of the knot to insert')
+                call r%value_label%setText('Knot')
+                call r%value%setAccessibleName('Knot value')
+                call r%action%setText('Insert')
+            else if(reducing)then
+                call r%value_label%setText('Tolerance')
+                call r%value%setText('1e-10')
+                call r%value%setAccessibleName('Error tolerance in model units')
+                call set_status_hint(r%value,'Maximum total change in model units · Fewer steps may meet the tolerance')
+                call r%steps%setAccessibleName('Degree decrease')
+                call set_status_hint(r%steps,'Number of degrees to remove within the tolerance')
+                call r%action%setText('Reduce')
+            else
+                call r%steps%setAccessibleName('Degree increase')
+                call set_status_hint(r%steps,'Degree increase before span subdivision')
+                if(refining)then
+                    call r%action%setText('Refine')
+                else
+                    call r%action%setText('Elevate')
+                end if
             end if
-            if(len(error)==0)error='Increase subdivisions or degree to refine the patch.'
-            call publish_window_status(dialog,error,warning=.true.,blocking=.true.)
-        end do
-        call dialog%delete()
+            call set_status_hint(r%action,r%action%text()//' · Enter to finish · Esc to leave')
+            r%loading=.false.
+            if(inserting)call resize_tool_labels(s)
+            call change_refinement_axis(axis-1,s%callback)
+            call sync_tool_row(s)
+            if(inserting)then
+                call focus_exact_input(r%value)
+            else if(refining)then
+                call focus_exact_input(r%divisions)
+            else
+                call focus_exact_input(r%steps)
+            end if
+        end associate
     end procedure run_refinement
 
-    subroutine update_refinement_inputs(index,data)
-        integer, intent(in) :: index
-        class(*), optional, intent(inout) :: data
+    subroutine change_refinement_member(index,data)
+        integer,intent(in) :: index
+        class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
         integer :: axis
 
-        select type(fields=>data)
-        type is(refinement_inputs)
-            if(index<0.or.index>fields%kind)return
-            axis=merge(0,index+1,index==fields%kind)
-            call fields%subdivisions%setRange(1,fields%max_divisions(axis))
-            call fields%degree%setRange(0,fields%max_steps(axis))
-            call publish_window_status(fields%dialog,'',blocking=.true.)
-        end select
-    end subroutine update_refinement_inputs
+        s=>callback_workspace(data)
+        if(.not.associated(s).or.index<0)return
+        associate(r=>s%refinement)
+            if(r%loading.or.r%assembly==0.or..not.refinement_current(s))return
+            r%patch=s%document%multipatches%groups(r%assembly)%definition%members(index+1)
+            r%max_steps=-1
+            axis=r%axis
+            r%axis=-1
+            call change_refinement_axis(axis-1,data)
+        end associate
+    end subroutine
 
-    subroutine refinement_value_changed(data)
-        class(*), optional, intent(inout) :: data
+    subroutine change_refinement_axis(index,data)
+        integer,intent(in) :: index
+        class(*),optional,intent(inout) :: data
+        type(studio_t),pointer :: s
+        integer :: axis
+        real(dp) :: bounds(2)
+        logical :: initial,refining
 
-        select type(fields=>data)
-        type is(refinement_inputs)
-            call publish_window_status(fields%dialog,'',blocking=.true.)
-        end select
-    end subroutine refinement_value_changed
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        if(.not.refinement_current(s))return
+        associate(r=>s%refinement)
+            axis=mod(index+1,4)
+            if(r%loading.or.axis==r%axis.or.axis>r%kind)return
+            refining=r%command==refine_command
+            if(axis==0.and..not.refining)return
+            initial=r%axis<0
+            r%axis=axis
+            r%loading=.true.
+            ! Compute limits once per requested direction, never during a redraw.
+            if(r%assembly>0)call set_status_hint(r%member,'Starting patch · '//r%member%currentText())
+            if(r%command==insert_assembly_knot_command)then
+                if(multipatch_refinement_bounds(s%document,r%assembly,r%patch,axis,bounds))then
+                    r%max_steps(axis)=huge(1)
+                    call r%value%setText(number_text(0.5_dp*bounds(1)+0.5_dp*bounds(2)))
+                    call set_status_hint(r%value,'Interior knot between '//number_text(bounds(1))//' and '//number_text(bounds(2)))
+                else
+                    r%max_steps(axis)=0
+                    call r%value%clear()
+                end if
+            else if(r%max_steps(axis)<0)then
+                if(r%command==reduce_degree_command)then
+                    r%max_steps(axis)=s%live_scene%degree(axis)
+                else if(refining)then
+                    call single_patch_refinement_limits(r%kind,axis,r%max_divisions(axis),r%max_steps(axis),s%document%patches,r%patch)
+                else
+                    call single_patch_refinement_limits(r%kind,axis,max_steps=r%max_steps(axis),catalog=s%document%patches,patch_id=r%patch)
+                end if
+            end if
+            call r%divisions%setRange(1,r%max_divisions(axis))
+            call r%steps%setRange(merge(0,1,refining.or.r%max_steps(axis)==0),r%max_steps(axis))
+            call r%steps%setEnabled(r%max_steps(axis)>0)
+            call r%action%setEnabled(refining.or.r%max_steps(axis)>0)
+            if(initial)then
+                call r%divisions%setValue(2)
+                call r%steps%setValue(merge(0,1,refining))
+            end if
+            r%loading=.false.
+            call refresh_refinement(data)
+        end associate
+    end subroutine
 
-    subroutine accept_refinement(data)
-        class(*),intent(inout),optional::data
+    subroutine refresh_refinement(data)
+        class(*),optional,intent(inout) :: data
+        type(studio_t),pointer :: s
+        integer :: degree,target
 
-        select type(dialog=>data)
-        type is(QDialog)
-            call dialog%accept()
-        end select
-    end subroutine accept_refinement
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        associate(r=>s%refinement)
+            if(.not.r%active.or.r%loading)return
+            if(r%assembly>0)then
+                call clear_refinement_marks(s)
+                call r%action%setEnabled(r%max_steps(r%axis)>0)
+                if(r%action%isEnabled())call r%update_timer%start(120)
+                return
+            end if
+            call r%summary%setVisible(r%axis>0)
+            if(r%axis<=0)return
+            degree=s%live_scene%degree(r%axis)
+            target=degree+merge(-1,1,r%command==reduce_degree_command)*r%steps%value()
+            call r%summary%setText(integer_text(degree)//' → '//integer_text(target))
+        end associate
+    end subroutine
+
+    ! Read the same fields for the delayed interface highlight and the final edit.
+    subroutine linked_refinement(s,error,plan,changed,diagnostic)
+        type(debug), optional, intent(out) :: diagnostic
+        type(studio_t),intent(inout) :: s
+        character(:),allocatable,intent(out) :: error
+        type(multipatch_refinement_plan_t),optional,intent(out) :: plan
+        logical,optional,intent(out) :: changed
+        real(dp),allocatable :: knot
+        integer :: steps
+
+        associate(r=>s%refinement)
+            if(r%command==insert_assembly_knot_command)then
+                allocate(knot)
+                if(.not.parse_parameter_number(s%widgets%interval_validator,r%value%text(),knot))then
+                    error='Enter a finite knot inside the parameter range.'
+                    return
+                end if
+            end if
+            steps=r%steps%value()
+            if(present(plan))then
+                call plan_multipatch_refinement(s%document,r%assembly,r%patch,r%axis,steps,plan,error,knot,diagnostic)
+            else if(present(changed))then
+                call commit_multipatch_refinement(s%document,r%assembly,r%patch,r%axis,steps,error,changed,knot,diagnostic)
+            end if
+        end associate
+    end subroutine
+
+    subroutine show_linked_directions(data)
+        type(debug) :: issue
+        class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
+        type(multipatch_refinement_plan_t) :: plan
+        character(:),allocatable :: error,label
+        integer :: i,id,axis,visible,total
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        if(s%refinement%assembly==0.or..not.refinement_current(s))return
+        call linked_refinement(s,error,plan=plan,diagnostic=issue)
+        if(len(error)>0)then
+            call s%refinement%action%setEnabled(.false.)
+            if(issue%has_error())then
+                call show_studio_diagnostic(s,issue,4500,'edit_patch')
+            else
+                call s%status%showMessage(error,4500,warning=.true.)
+            end if
+            return
+        end if
+        s%refinement_preview_kind=plan%kind
+        allocate(s%refinement_preview_patches(maxval(plan%rows%member)),source=.false.)
+        visible=0
+        do i=1,size(plan%rows)
+            id=plan%rows(i)%member
+            if(s%refinement_preview_patches(id))cycle
+            s%refinement_preview_patches(id)=.true.
+            if(scene_patch_drawn(s,plan%kind,id))visible=visible+1
+        end do
+        total=count(s%refinement_preview_patches)
+        call s%refinement%affected%addItem(integer_text(total)//' affected')
+        do i=1,size(plan%rows)
+            id=plan%rows(i)%member
+            axis=plan%rows(i)%axis
+            label=single_patch_name(plan%kind,id,catalog=s%document%patches)//' · '//parameter_directions(axis:axis)
+            if(plan%inserting)label=label//' = '//number_text(plan%rows(i)%knot)
+            call s%refinement%affected%addItem(label//' · +'//integer_text(plan%steps))
+        end do
+        call s%surface%update()
+        label=integer_text(total)//' affected · '//integer_text(size(plan%rows))//' directions'
+        if(visible>0)label=label//' · Outlined in amber'
+        if(visible<total)label=label//' · '//integer_text(total-visible)//' hidden'
+        call s%status%showMessage(label,4500)
+    end subroutine
+
+    subroutine refinement_key(event,data)
+        type(QKeyEvent),intent(in) :: event
+        class(*),optional,intent(inout) :: data
+        if(.not.any(event%key()==[Qt_Key_Return,Qt_Key_Enter,Qt_Key_Escape]))return
+        call event%accept()
+        if(event%isAutoRepeat())return
+        if(event%key()==Qt_Key_Escape)then
+            call cancel_refinement(data)
+        else
+            call commit_refinement(data)
+        end if
+    end subroutine
 
     subroutine cancel_refinement(data)
-        class(*),intent(inout),optional::data
+        class(*),optional,intent(inout) :: data
+        type(studio_t),pointer :: s
 
-        select type(dialog=>data)
-        type is(QDialog)
-            call dialog%reject()
-        end select
-    end subroutine cancel_refinement
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        s%refinement%active=.false.
+        call clear_refinement_marks(s)
+        call sync_tool_row(s)
+        call s%surface%setFocus()
+    end subroutine
+
+    subroutine commit_refinement(data)
+        type(debug) :: issue
+        class(*),optional,intent(inout) :: data
+        type(studio_t),pointer :: s
+        integer :: axis,accepted,steps,degree
+        real(dp) :: tolerance,bound
+        logical :: changed,reducing,valid
+        character(:),allocatable :: error,message
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        associate(r=>s%refinement)
+            if(.not.r%active.or.r%loading.or..not.r%action%isEnabled())return
+            valid=refinement_current(s)
+            if(valid.and.r%assembly==0)valid=active_patch_id(r%kind,catalog=s%document%patches)==r%patch
+            if(.not.valid)then
+                call cancel_refinement(data)
+                call s%status%showMessage('The active patch changed. Start the operation again.',5000)
+                return
+            end if
+            axis=r%axis
+            steps=r%steps%value()
+            if(r%assembly>0)then
+                call linked_refinement(s,error,changed=changed,diagnostic=issue)
+                call show_studio_diagnostic(s,issue,5500,'edit_patch')
+                if(issue%has_error())return
+                if(len(error)>0)then
+                    call show_patch_issue(s,2053,error,5500,'Check the connected members and choose a compatible refinement.')
+                    return
+                end if
+                call cancel_refinement(data)
+                if(.not.changed)return
+                s%live_scene%valid=.false.
+                call refresh_inspector(s)
+                call refresh_knot_table(s)
+                call repaint_all(s)
+                call s%status%showMessage('Multipatch refined · Ctrl+Z to undo',5000)
+                return
+            else if(r%command==refine_command)then
+                call edit_document_degree(s%document,r%kind,r%patch,axis,'refine',steps,r%divisions%value(),0.0_dp, &
+                    accepted,bound,changed,error,issue)
+                if(.not.changed.and.len(error)==0)error='Increase the divisions or degree to refine the patch.'
+                message='Patch refined'
+            else
+                reducing=r%command==reduce_degree_command
+                tolerance=0.0_dp
+                if(reducing)then
+                    valid=parse_parameter_number(s%widgets%interval_validator,r%value%text(),tolerance)
+                    if(.not.valid)then
+                        call s%status%showMessage('Enter a finite, nonnegative tolerance in model units.',5500,warning=.true.)
+                        call focus_exact_input(r%value)
+                        return
+                    end if
+                end if
+                degree=s%live_scene%degree(axis)
+                call edit_document_degree(s%document,r%kind,r%patch,axis,trim(merge('reduce_degree ','elevate_degree',reducing)), &
+                    steps,1,tolerance,accepted,bound,changed,error,issue)
+                message=parameter_directions(axis:axis)//' degree '//integer_text(degree)//' → '// &
+                    integer_text(degree+merge(-accepted,accepted,reducing))
+                if(accepted<steps)message=message//' · '//integer_text(accepted)//' of '//integer_text(steps)//' steps'
+                if(reducing)message=message//' · Error bound '//compact_scalar(bound)//' model units'
+            end if
+            call show_studio_diagnostic(s,issue,5500,'edit_patch')
+            if(issue%has_error().or.(issue%has_warning().and..not.changed))return
+            if(len(error)>0)then
+                call show_patch_issue(s,2054,error,5500,'Check the active patch and the requested refinement.')
+                return
+            end if
+            call cancel_refinement(data)
+            if(axis>0)s%knot_axis=axis
+            s%live_scene%valid=.false.
+            call select_entity(s,r%kind)
+            call s%status%showMessage(message//' · Ctrl+Z to undo',6000)
+        end associate
+    end subroutine
 
     module procedure run_knot_values_editor
         character::direction
@@ -659,7 +855,7 @@ contains
 
         if(.not.can_remove_knot(s,any_direction=.true.))return
         axis=s%knot_axis
-        if(.not.edit_single_patch_knot_values(s%window,s%entity_kind,axis,document=s%document,patch_id=s%live_scene%variant))return
+        if(.not.edit_single_patch_knot_values(s,s%entity_kind,axis,s%live_scene%variant))return
         s%live_scene%valid=.false.
         call select_entity(s,s%entity_kind)
         direction=parameter_directions(axis:axis)
@@ -667,12 +863,18 @@ contains
     end procedure run_knot_values_editor
 
     module procedure on_knot_interaction
+        type(debug) :: issue
         integer::row,created
         character(:),allocatable :: text
 
         if(operation=='Split at ruler')then
-            call apply_patch_range(s,s%knot_axis,value,value,.true.,created,text)
-            if(len(text)>0)call show_patch_issue(s,text,5500)
+            if(s%selection%count()>1)then
+                call show_patch_issue(s,2048,'Select just one patch to split.',4500,'Clear the selection and pick the patch again.')
+                return
+            end if
+            call apply_patch_range(s,s%knot_axis,value,value,.true.,created,text,diagnostic=issue)
+            call show_studio_diagnostic(s,issue,5500,'edit_patch')
+            if(len(text)>0.and.issue%ok)call show_patch_issue(s,2048,text,5500,'Clear the selection and pick the patch again.')
             return
         end if
         if(operation=='Select knot tool')then
@@ -682,7 +884,7 @@ contains
             return
         end if
         if(len(error)>0)then
-            call show_patch_issue(s,error,5500)
+            call show_patch_issue(s,2055,error,5500,'Check the selected knot and its permitted range.')
             return
         end if
         if(changed)then

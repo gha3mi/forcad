@@ -1,4 +1,5 @@
 submodule(studio_ui) studio_ui_selection
+    use studio_project_tree, only: scene_feature_row
     use qt, only: QScrollBar, QCoreApplication_sendEvent, QEvent_KeyPress, Qt_ControlModifier, Qt_Key_A
     use studio_selection, only: change_selection_batch
     use studio_workspace_widgets, only: project_tree_view
@@ -37,6 +38,7 @@ contains
         end if
 
         focused=s%selection%items(n)
+        s%control_fields%dismissed=0
         mesh_pick=s%mesh_pick
         s%applying_selection=.true.
         select case(focused%category)
@@ -126,7 +128,7 @@ contains
 
     module procedure sync_selection_rows
         type(QTreeWidgetItem) :: item
-        integer :: offset(0:3),i,n
+        integer :: offset(0:3),i,n,kind,id,group,branch,focused_feature
         logical, allocatable :: patches(:),assemblies(:),meshes(:),selected_rows(:)
         logical :: updating
 
@@ -164,12 +166,21 @@ contains
             end associate
         end do
         associate(browser=>s%widgets%project_browser)
+            ! A feature and its output share one selection. Keep the highlight on
+            ! the feature when selected in Scene, otherwise on the geometry.
+            focused_feature=0
+            item=browser%tree%currentItem()
+            call project_item_identity(browser,s,item,kind,id,group,branch)
+            if(branch==scene_feature_row.and.kind>0)then
+                if(.not.item%isHidden())focused_feature=offset(kind-1)+id
+            end if
             allocate(selected_rows(browser%row_count),source=.false.)
             do i=1,browser%row_count
                 associate(row=>browser%rows(i))
                     select case(row%category)
                     case(selection_patch)
                         n=offset(row%rank-1)+row%id
+                        if((row%branch==scene_feature_row).neqv.(n==focused_feature))cycle
                         if(n<=offset(row%rank))selected_rows(i)=patches(n)
                     case(selection_assembly)
                         if(row%id<=size(assemblies))selected_rows(i)=assemblies(row%id)

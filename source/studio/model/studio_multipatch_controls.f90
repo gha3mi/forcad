@@ -1,5 +1,7 @@
 module studio_multipatch_controls
     use forcad, only: apply_control_correction
+    use forcad_multipatch, only: scale_control_weight
+    use fordebug, only: debug
     use, intrinsic :: iso_c_binding, only: c_double
     use, intrinsic :: iso_fortran_env, only: int64
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
@@ -16,7 +18,7 @@ module studio_multipatch_controls
     public :: multipatch_controls_t, read_document_multipatch_controls, commit_document_multipatch_controls
     public :: multipatch_control_preview_t, preview_document_multipatch_controls
     public :: assembly_control_ids, set_control_displacement
-    public :: joined_patch_assembly, assembly_control_id, set_multipatch_control_displacement, scale_control_weight
+    public :: joined_patch_assembly, assembly_control_id, set_multipatch_control_displacement
 
     type :: multipatch_controls_t
         logical :: valid=.false., smooth_joins=.false.
@@ -120,12 +122,13 @@ contains
         controls%message=''
     end subroutine read_document_multipatch_controls
 
-    subroutine preview_document_multipatch_controls(document,id,controls,preview,error,interactive,baseline,affected,geometry)
+    subroutine preview_document_multipatch_controls(document,id,controls,preview,error,interactive,baseline,affected,geometry,diagnostic)
         type(studio_document_t), intent(in) :: document
         integer, intent(in) :: id
         type(multipatch_controls_t), intent(in) :: controls
         type(multipatch_control_preview_t), intent(out) :: preview
         character(:), allocatable, intent(out) :: error
+        type(debug), optional, intent(out) :: diagnostic
         logical, optional, intent(in) :: interactive
         type(multipatch_controls_t), optional, intent(in) :: baseline
         integer,allocatable,optional,intent(out) :: affected(:)
@@ -152,15 +155,14 @@ contains
             type(studio_native_patch), allocatable :: candidates(:)
             integer, allocatable :: targets(:)
 
-            call prepare_control_edit(document,id,controls,current,edit,error)
+            call prepare_control_edit(document,id,controls,current,edit,error,diagnostic)
             if(len(error)>0)return
-            if(.not.live.or.(present(affected).and.present(geometry)))then
-                call stage_control_candidates(document,controls,current,edit,targets,candidates,error)
+            ! Core checks edited values even when the caller only requests dependent controls.
+            call stage_control_candidates(document,controls,current,edit,targets,candidates,error,diagnostic)
+            if(len(error)>0)return
+            if(.not.live.and.allocated(targets))then
+                call validate_multipatch_patch_edits(document%multipatches,id,current%kind,targets,candidates,document%patches,error,diagnostic=diagnostic)
                 if(len(error)>0)return
-                if(.not.live.and.allocated(targets))then
-                    call validate_multipatch_patch_edits(document%multipatches,id,current%kind,targets,candidates,document%patches,error)
-                    if(len(error)>0)return
-                end if
             end if
             if(present(affected))call move_alloc(targets,affected)
             if(present(geometry))call move_alloc(candidates,geometry)
@@ -168,12 +170,13 @@ contains
         end subroutine preview_controls
     end subroutine preview_document_multipatch_controls
 
-    subroutine commit_document_multipatch_controls(document,id,controls,changed,error)
+    subroutine commit_document_multipatch_controls(document,id,controls,changed,error,diagnostic)
         type(studio_document_t), intent(inout) :: document
         integer, intent(in) :: id
         type(multipatch_controls_t), intent(in) :: controls
         logical, intent(out) :: changed
         character(:), allocatable, intent(out) :: error
+        type(debug), optional, intent(out) :: diagnostic
         type(multipatch_controls_t) :: current
         type(control_edit) :: edit
         type(studio_native_patch), allocatable :: candidates(:)
@@ -181,20 +184,21 @@ contains
 
         changed=.false.
         call read_document_multipatch_controls(document,id,current)
-        call prepare_control_edit(document,id,controls,current,edit,error)
+        call prepare_control_edit(document,id,controls,current,edit,error,diagnostic)
         if(len(error)>0)return
-        call stage_control_candidates(document,controls,current,edit,targets,candidates,error)
+        call stage_control_candidates(document,controls,current,edit,targets,candidates,error,diagnostic)
         if(len(error)>0.or..not.allocated(targets))return
         call commit_multipatch_patch_edits(document%multipatches,id,current%kind,targets,candidates, &
-            'multipatch control edit',document%patches,changed,error)
+            'multipatch control edit',document%patches,changed,error,diagnostic=diagnostic)
     end subroutine commit_document_multipatch_controls
 
-    subroutine prepare_control_edit(document,id,controls,current,edit,error)
+    subroutine prepare_control_edit(document,id,controls,current,edit,error,diagnostic)
         type(studio_document_t), intent(in) :: document
         integer, intent(in) :: id
         type(multipatch_controls_t), intent(in) :: controls,current
         type(control_edit), intent(out) :: edit
         character(:), allocatable, intent(out) :: error
+        type(debug), optional, intent(out) :: diagnostic
         logical, allocatable :: pinned(:)
         type(multipatch_result) :: checked
         class(*), allocatable :: native
@@ -209,9 +213,7 @@ contains
         if(.not.same_control_source(controls,current))return
         if(any(shape(controls%points)/=shape(current%points)).or.size(controls%weights)/=size(current%weights))return
 
-        error='Enter finite coordinates and weights greater than zero.'
-        if(.not.all(ieee_is_finite(real(controls%points,rk))).or..not.all(ieee_is_finite(real(controls%weights,rk))))return
-        if(any(real(controls%weights,rk)<=0.0_rk))return
+        ! Smooth joins validate before solving in core. Other edits are checked on the affected candidates.
         edit%moved=any(real(controls%points,rk)/=real(current%points,rk),dim=1)
         edit%reweighted=real(controls%weights,rk)/=real(current%weights,rk)
         pinned=edit%moved.or.edit%reweighted
@@ -238,7 +240,7 @@ contains
             class(*), intent(in) :: group
 
             call native_assembly_control_correction(group,current%map,real(current%points,rk),real(current%weights,rk), &
-                real(controls%points,rk),real(controls%weights,rk),pinned,edit%delta,edit%origin,error)
+                real(controls%points,rk),real(controls%weights,rk),pinned,edit%delta,edit%origin,error,diagnostic)
         end subroutine correct
     end subroutine prepare_control_edit
 
@@ -281,15 +283,16 @@ contains
         error=''
     end subroutine describe_control_dependencies
 
-    subroutine stage_control_candidates(document,controls,current,edit,targets,candidates,error)
+    subroutine stage_control_candidates(document,controls,current,edit,targets,candidates,error,diagnostic)
         type(studio_document_t), intent(in) :: document
         type(multipatch_controls_t), intent(in) :: controls,current
         type(control_edit), intent(in) :: edit
         integer, allocatable, intent(out) :: targets(:)
         type(studio_native_patch), allocatable, intent(out) :: candidates(:)
         character(:), allocatable, intent(out) :: error
-        integer, allocatable :: patch_map(:)
+        type(debug), optional, intent(out) :: diagnostic
         real(rk), allocatable :: points(:,:),weights(:)
+        type(debug) :: issue
         logical, allocatable :: affected(:),active(:)
         logical :: points_changed,weights_changed
         integer :: i,j,global,n
@@ -299,8 +302,9 @@ contains
         if(.not.any(active))return
         allocate(affected(size(current%members)))
         do i=1,size(affected)
-            patch_map=current%map(current%offsets(i)+1:current%offsets(i+1))
-            affected(i)=any(active(patch_map))
+            associate(patch_map=>current%map(current%offsets(i)+1:current%offsets(i+1)))
+                affected(i)=any(active(patch_map))
+            end associate
         end do
         targets=pack(current%members,affected)
         allocate(candidates(size(targets)))
@@ -308,28 +312,30 @@ contains
         do i=1,size(affected)
             if(.not.affected(i))cycle
             n=n+1
-            patch_map=current%map(current%offsets(i)+1:current%offsets(i+1))
-            error='A member patch no longer has the expected controls.'
-            call copy_single_patch_geometry(current%kind,targets(n),candidates(n)%geometry,catalog=document%patches)
-            if(.not.allocated(candidates(n)%geometry))return
-            if(.not.get_native_controls(candidates(n)%geometry,size(patch_map),points,weights))return
-            points_changed=any(edit%moved(patch_map).or.edit%adjusted(patch_map))
-            weights_changed=any(edit%reweighted(patch_map))
-            do j=1,size(patch_map)
-                global=patch_map(j)
-                if(edit%adjusted(global))then
-                    call apply_control_correction(points(j,:),weights(j),edit%delta(global,:),edit%origin)
-                    weights_changed=weights_changed.or.1.0_rk+edit%delta(global,4)/=1.0_rk
-                else
-                    if(edit%moved(global))points(j,:)=real(controls%points(:,global),rk)
-                    if(edit%reweighted(global))weights(j)=scale_control_weight(weights(j),real(current%weights(global),rk), &
-                        real(controls%weights(global),rk))
+            associate(patch_map=>current%map(current%offsets(i)+1:current%offsets(i+1)))
+                error='A member patch no longer has the expected controls.'
+                call copy_single_patch_geometry(current%kind,targets(n),candidates(n)%geometry,catalog=document%patches)
+                if(.not.allocated(candidates(n)%geometry))return
+                if(.not.get_native_controls(candidates(n)%geometry,size(patch_map),points,weights))return
+                points_changed=any(edit%moved(patch_map).or.edit%adjusted(patch_map))
+                weights_changed=any(edit%reweighted(patch_map))
+                do j=1,size(patch_map)
+                    global=patch_map(j)
+                    if(edit%adjusted(global))then
+                        call apply_control_correction(points(j,:),weights(j),edit%delta(global,:),edit%origin)
+                        weights_changed=weights_changed.or.1.0_rk+edit%delta(global,4)/=1.0_rk
+                    else
+                        if(edit%moved(global))points(j,:)=real(controls%points(:,global),rk)
+                        if(edit%reweighted(global))weights(j)=scale_control_weight(weights(j),real(current%weights(global),rk), &
+                            real(controls%weights(global),rk))
+                    end if
+                end do
+                if(.not.replace_native_controls(candidates(n)%geometry,points,weights,points_changed,weights_changed,issue))then
+                    if(present(diagnostic))diagnostic=issue
+                    error=trim(issue%get_message())
+                    return
                 end if
-            end do
-            error='The continuity edit exceeds the representable coordinate or weight range.'
-            if(.not.all(ieee_is_finite(points)).or..not.all(ieee_is_finite(weights)).or.any(weights<=0.0_rk))return
-            error='ForCAD rejected the control points or weights.'
-            if(.not.replace_native_controls(candidates(n)%geometry,points,weights,points_changed,weights_changed))return
+            end associate
         end do
         error=''
     end subroutine stage_control_candidates
@@ -453,19 +459,4 @@ contains
         same=.true.
     end function same_control_definition
 
-    pure real(rk) function scale_control_weight(local,representative,updated) result(weight)
-        real(rk), intent(in) :: local,representative,updated
-        real(rk) :: ratio
-        integer :: power
-
-        if(local==representative)then
-            weight=updated
-            return
-        end if
-        ratio=fraction(local)*fraction(updated)/fraction(representative)
-        power=exponent(local)+exponent(updated)-exponent(representative)+exponent(ratio)
-        weight=0.0_rk
-        if(power>maxexponent(weight).or.power<minexponent(weight)-digits(weight))return
-        weight=scale(fraction(ratio),power)
-    end function scale_control_weight
 end module studio_multipatch_controls

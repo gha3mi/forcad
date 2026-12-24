@@ -1,7 +1,7 @@
 module forcad_test_multipatch_volume
 
     use forcad, only: rk, build_radial_volume, radial_volume_station, build_block_volume
-    use fordebug, only: debug
+    use fordebug, only: debug, debug_error
     use forcad_multipatch, only: multipatch_connection
     use forcad_multipatch_volume, only: nurbs_multipatch_volume
     use forcad_nurbs_volume, only: nurbs_volume
@@ -2962,6 +2962,16 @@ contains
             msg="A one-patch container lost intrinsic cyclic equivalences.",group="forcad_multipatch_volume")
         ti = ti + 1
         call check_shifted_span_connectivity(ut,ti,cyclic)
+        call periodic%set(knot1=periodic_knots,knot2=linear_knots,knot3=linear_knots, &
+            Xc=controls_periodic,degree=[2,1,1],wrap_parameters=[.true.,.false.,.false.])
+        call cyclic%finalize()
+        call cyclic%add_patch(periodic)
+        call cyclic%extend_face(1,1,[-1.0_rk,0.0_rk,0.0_rk],i)
+        call ut%test(ti)%check(name="An extension distinguishes a periodic seam from a connected face", &
+            res=i==0.and.cyclic%err%has_error().and.cyclic%err%get_code()==1401.and. &
+                cyclic%err%get_message()=="A periodic seam cannot be extended.".and.cyclic%get_npatch()==1, &
+            expected=.true.,group="forcad_multipatch_volume")
+        ti=ti+1
 
         call p1%set_hexahedron([1.0_rk,1.0_rk,1.0_rk],[2,2,2])
         call p2%set_hexahedron([1.0_rk,1.0_rk,1.0_rk],[3,2,2])
@@ -3187,13 +3197,33 @@ contains
         call ut%test(ti)%check(name="Ordered fill matches spline spaces and preserves supplied directions",res=ok,expected=.true.,group="forcad_nurbs_construction")
         ti=ti+1
 
+        call fill_matched_checked(shuffled,surface,error,anchor=0,side_sources=sources)
+        ok=surface%err%get_code()==1259.and.all(sources==0)
+        call fill_matched_checked(shuffled,surface,error,side_sources=sources,side_axes=axes(:,:3))
+        ok=ok.and.surface%err%get_code()==1261.and.all(sources==0)
+        call fill_matched_checked(shuffled(:3),surface,error)
+        ok=ok.and.surface%err%get_code()==1254
+        input(4)=surface
+        call fill_matched_checked(input,volume,error)
+        ok=ok.and.volume%err%get_code()==1254.and.index(error,'Section 4')>0
+        call volume%fill_boundary(input,error)
+        ok=ok.and.volume%err%get_code()==1254.and.volume%err%get_location()=='fill_matched'
+        call ut%test(ti)%check(name='Boundary maps are atomic and retain the original input error',res=ok,expected=.true., &
+            group='forcad_nurbs_construction')
+        ti=ti+1
+
+        do i=1,3
+            call shuffled(4)%modify_Xc(shuffled(4)%get_Xc(1,i),shuffled(4)%get_nc(),i)
+        end do
+        call fill_matched_checked(shuffled,surface,error)
+        ok=surface%err%get_code()==1264
         shuffled(4)=shuffled(2)
         call fill_matched_checked(shuffled,surface,error)
-        ok=.not.surface%err%ok.and.len(error)>0
+        ok=ok.and.surface%err%get_code()==1265
         call shuffled(4)%translate_Xc([0.1_rk,0.3_rk,0.8_rk])
         call fill_matched_checked(shuffled,surface,error)
-        ok=ok.and..not.surface%err%ok.and.len(error)>0
-        call ut%test(ti)%check(name="Automatic fill rejects duplicate and disconnected boundaries",res=ok,expected=.true.,group="forcad_nurbs_construction")
+        ok=ok.and.surface%err%get_code()==1263
+        call ut%test(ti)%check(name="Automatic fill rejects ambiguous, duplicate and disconnected boundaries",res=ok,expected=.true.,group="forcad_nurbs_construction")
         ti=ti+1
 
         call box%finalize()
@@ -3223,11 +3253,11 @@ contains
         input=face
         call input(1)%modify_Xc(input(1)%get_Xc(2,1)+0.01_rk,2,1)
         call fill_matched_checked(input,volume,error)
-        ok=.not.volume%err%ok.and.index(error,'shared')>0
+        ok=volume%err%get_code()==1280.and.index(error,'shared')>0
         input=face
         call input(1)%modify_Wc(input(1)%get_Wc(2)*1.1_rk,2)
         call fill_matched_checked(input,volume,error)
-        ok=ok.and..not.volume%err%ok.and.index(error,'shared')>0
+        ok=ok.and.volume%err%get_code()==1282.and.index(error,'shared')>0
         call ut%test(ti)%check(name="Matching corners cannot hide unequal edge traces or weights",res=ok,expected=.true.,group="forcad_nurbs_construction")
         ti=ti+1
     end subroutine
@@ -3246,7 +3276,7 @@ contains
         real(rk),parameter :: xyz(3)=[0.2_rk,0.3_rk,0.6_rk]
         real(rk) :: sign_,vector(3),weights(27),uv(2),tiny_gauge
         integer :: i,j,axis,id,a
-        integer,allocatable :: upper(:),dofs(:)
+        integer,allocatable :: upper(:),dofs(:),axes(:)
         real(rk),allocatable :: edge_weights(:)
         logical :: ok
         call box%set_hexahedron([2.0_rk,3.0_rk,4.0_rk],[4,4,4])
@@ -3316,26 +3346,47 @@ contains
         ok=id==0.and.failed%get_npatch()==2.and.failed%get_nconnection()==1
         call ut%test(ti)%check(name="Occupied face extension is atomic",res=ok,expected=.true.,group="forcad_multipatch_volume")
         ti=ti+1
+        associate(err=>failed%err)
+            ok=err%has_error().and.err%get_code()==1402.and.err%get_severity()==debug_error.and. &
+                err%get_category()=="multipatch".and.err%get_location()=="extend_face".and. &
+                err%get_message()=="The selected face already has a connection.".and. &
+                err%get_suggestion()=="Select an unconnected exterior face."
+            call ut%test(ti)%check(name="An occupied face explains the cause and correction", &
+                res=ok,expected=.true.,group="forcad_multipatch_volume")
+            ti=ti+1
+            call err%reset()
+        end associate
+        call failed%extend_face(1,1,[-1.0_rk,0.0_rk,0.0_rk],id)
+        call ut%test(ti)%check(name="A valid retry after reset clears the previous failure", &
+            res=id==3.and.failed%err%ok.and.failed%err%get_code()==0.and.failed%err%format()=="", &
+            expected=.true.,group="forcad_multipatch_volume")
+        ti=ti+1
         second=box%reparameterize([1,-3,2])
         call second%translate_Xc([1.0_rk,0.0_rk,0.0_rk])
         call split%add_patch(box)
         call split%add_patch(second)
         call split%connect(1,'u_max',2,'u_min',0,swap=.true.,flip=[.true.,.false.])
         ok=split%is_valid()
-        call split%split_member(1,3,0.25_rk,upper)
+        call split%split_member(1,4,0.25_rk,upper,axes)
+        ok=ok.and.split%err%get_code()==1432.and.split%get_npatch()==2.and..not.allocated(upper).and..not.allocated(axes)
+        call split%err%reset()
+        call split%split_member(1,3,0.25_rk,upper,axes)
         ok=ok.and.split%is_valid().and.split%get_npatch()==4.and.split%get_nconnection()==4
         if(allocated(upper))then
             ok=ok.and.all(upper==[3,4])
         else
             ok=.false.
         end if
+        ok=ok.and.allocated(axes)
+        if(ok)ok=all(axes==[3,2])
         call ut%test(ti)%check(name="Split follows swapped reversed tangential axes",res=ok,expected=.true.,group="forcad_multipatch_volume")
         ti=ti+1
         call mp%finalize()
         call mp%add_patch(box)
         call mp%extend_face(1,6,[0.0_rk,0.0_rk,1.0_rk],id)
-        call mp%split_member(1,3,0.4_rk,upper)
-        ok=mp%is_valid().and.mp%get_npatch()==3.and.mp%get_nconnection()==2
+        call mp%split_member(1,3,0.4_rk,upper,axes)
+        ok=mp%is_valid().and.mp%get_npatch()==3.and.mp%get_nconnection()==2.and.allocated(axes)
+        if(ok)ok=all(axes==[3,0])
         if (ok) then
             a=0
             do j=1,mp%get_nconnection()
@@ -3355,6 +3406,7 @@ contains
         type(unit_tests), intent(inout) :: ut
         integer, intent(inout) :: ti
         type(radial_volume_station) :: levels(14)
+        type(debug) :: issue
         type(nurbs_multipatch_volume) :: solid
         type(nurbs_volume) :: patch
         integer, allocatable :: ids(:,:),owners(:)
@@ -3418,7 +3470,8 @@ contains
         ti=ti+1
         levels(2)%sectors=[1,4]
         call build_radial_volume(levels(:2),solid,ids,message)
-        ok=.not.solid%err%ok.and.solid%get_npatch()==0.and..not.allocated(ids).and.index(message,'connect')>0
+        ok=solid%err%get_code()==1466.and.solid%get_npatch()==0.and..not.allocated(ids).and.index(message,'connect')>0
+        ok=ok.and.solid%err%get_location()=='build_radial_volume'.and.message==solid%err%get_message()
         call ut%test(ti)%check(name='Disconnected radial sectors return no partial assembly', &
             res=ok,expected=.true.,group='forcad_multipatch_volume')
         ti=ti+1
@@ -3433,13 +3486,14 @@ contains
         call ut%test(ti)%check(name='Partial block contacts split into matching whole faces', &
             res=ok,expected=.true.,group='forcad_multipatch_volume')
         ti=ti+1
-        call solid%get_conforming_mesh(nodes,hexes,message)
-        ok=len(message)>0.and..not.allocated(nodes).and..not.allocated(hexes)
+        call solid%get_conforming_mesh(nodes,hexes,message,issue)
+        ok=issue%get_code()==1506.and.issue%get_category()=='mesh'.and.message==issue%get_message().and. &
+            .not.allocated(nodes).and..not.allocated(hexes)
         call ut%test(ti)%check(name='Unsampled assemblies return no mesh',res=ok,expected=.true.,group='forcad_multipatch_volume')
         ti=ti+1
         call solid%create(res=[2,2,2])
-        call solid%get_conforming_mesh(nodes,hexes,message)
-        ok=len(message)==0
+        call solid%get_conforming_mesh(nodes,hexes,message,issue)
+        ok=issue%ok.and.len(message)==0
         if (ok) ok=all(shape(nodes)==[16,3]).and.all(shape(hexes)==[3,8])
         if (ok) ok=count([(any(hexes(1,:)==hexes(2,i)),i=1,8)])==4.and.count([(any(hexes(1,:)==hexes(3,i)),i=1,8)])==4
         call ut%test(ti)%check(name='Conforming hex mesh uses four shared node IDs on each joined face', &
@@ -3466,7 +3520,9 @@ contains
         ti=ti+1
         lower(1,2)=0.5_rk
         call build_block_volume(lower,upper,solid,owners,message)
-        ok=.not.solid%err%ok.and.solid%get_npatch()==0.and..not.allocated(owners).and.index(message,'overlap')>0
+        ok=solid%err%get_code()==1455.and.solid%get_npatch()==0.and..not.allocated(owners).and.index(message,'overlap')>0
+        call solid%get_conforming_mesh(nodes,hexes,message,issue)
+        ok=ok.and.issue%get_code()==1455.and.issue%get_location()=='build_block_volume'.and.message==issue%get_message()
         call ut%test(ti)%check(name='Overlapping blocks return a diagnostic and no patches', &
             res=ok,expected=.true.,group='forcad_multipatch_volume')
         ti=ti+1
@@ -3480,6 +3536,50 @@ contains
         ti=ti+1
     end subroutine check_constructed_volumes
 
+    subroutine check_periodic_dofs(ut,ti)
+        type(unit_tests), intent(inout) :: ut
+        integer, intent(inout) :: ti
+        type(nurbs_volume) :: patch
+        type(nurbs_multipatch_volume) :: assembly
+        real(rk), parameter :: knots(6)=[0,1,2,3,4,5]*1.0_rk
+        real(rk) :: points(64,3),weights(64)
+        integer :: i,j,k,n,expected(64)
+        integer,allocatable :: map(:)
+
+        n=0
+        do k=0,3
+            do j=0,3
+                do i=0,3
+                    n=n+1
+                    points(n,:)=real(mod([i,j,k],3),rk)
+                    weights(n)=1.0_rk+0.125_rk*mod(k,3)
+                    expected(n)=1+mod(i,3)+3*mod(j,3)+9*mod(k,3)
+                end do
+            end do
+        end do
+        call patch%set(knot1=knots,knot2=knots,knot3=knots,Xc=points,Wc=weights,degree=[1,1,1])
+        call assembly%add_patch(patch)
+        map=assembly%cmp_dof_map()
+        call ut%test(ti)%check(name='Periodic volume seams share edge and corner IDs in all directions', &
+            res=all(patch%get_dof_shape()==3).and.all(patch%cmp_dof_map()==expected).and.all(map==expected), &
+            expected=.true.,group='forcad_multipatch_volume')
+        ti=ti+1
+        call patch%modify_Wc(W=1.5_rk,num=64)
+        call ut%test(ti)%check(name='A changed corner weight breaks all three periodic seams', &
+            res=all(patch%get_dof_shape()==4),expected=.true.,group='forcad_multipatch_volume')
+        ti=ti+1
+        weights=1.0_rk
+        call patch%modify_Wc(Wc=weights)
+        call patch%modify_Wc(W=nearest(1.0_rk,1.0_rk),num=64)
+        call ut%test(ti)%check(name='A single representable weight difference keeps the rational basis', &
+            res=patch%is_rational().and.patch%is_valid(),expected=.true.,group='forcad_multipatch_volume')
+        ti=ti+1
+        call patch%modify_Wc(W=1.0_rk,num=64)
+        call ut%test(ti)%check(name='Restoring the last unequal weight recovers the polynomial basis', &
+            res=.not.patch%is_rational().and.patch%is_valid(),expected=.true.,group='forcad_multipatch_volume')
+        ti=ti+1
+    end subroutine check_periodic_dofs
+
     subroutine run_multipatch_volume_tests(ut, ti, export_directory)
         type(unit_tests), intent(inout) :: ut
         integer, intent(inout) :: ti
@@ -3487,6 +3587,7 @@ contains
 
         output_dir = export_directory
         call check_constructed_volumes(ut,ti)
+        call check_periodic_dofs(ut,ti)
 
         call forcad_multipatch_volume_0001(ut, ti)
         call forcad_multipatch_volume_0002(ut, ti)

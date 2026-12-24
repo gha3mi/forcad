@@ -10,43 +10,78 @@ contains
         type(patch_entry), allocatable :: candidates(:)
         type(studio_native_patch), allocatable :: members(:)
         type(affine_transform_t) :: identity
-        character(:), allocatable :: operation
-        integer :: i,variant
+        type(debug) :: issue
+        integer :: i,variant,id
 
         changed=.false.
         error='Select geometry to transform.'
         if(kind<1.or.kind>3.or.size(variants)==0)return
-        error='Enter finite transform values.'
-        if(.not.all(ieee_is_finite(transform%linear)).or..not.all(ieee_is_finite(transform%offset)).or. &
-            .not.all(ieee_is_finite(transform%pivot)))return
-        if(all(transform%linear==identity%linear).and.all(transform%offset==0.0_c_double))then
+        if(all(transform%linear==identity%linear).and.all(transform%offset==0.0_c_double).and. &
+            all(ieee_is_finite(transform%pivot)))then
             error=''
             return
         end if
+        if(present(native_model))then
+            ! Use the transformed members directly. The original catalog supplies Undo.
+            allocate(members(size(variants)))
+            if(.not.transform_assembly(native_model,kind,transform,members,issue))then
+                call transform_failure(issue,error,diagnostic)
+                return
+            end if
+            id=0
+            if(present(multipatch_id))id=multipatch_id
+            if(present(catalog))then
+                call commit_native_patch_edits(kind,variants,members,id,changed,error,catalog,'multipatch transform')
+            else
+                call commit_native_patch_edits(kind,variants,members,id,changed,error,default_catalog,'multipatch transform')
+            end if
+            return
+        end if
+
+        error='An object in this transform is unavailable.'
+        if(.not.distinct_targets(kind,variants,catalog))return
         allocate(candidates(size(variants)))
         do i=1,size(variants)
             variant=variants(i)
-            error='An object in this transform is unavailable.'
-            if(any(variants(:i-1)==variant))return
             if(.not.copy_patch_snapshot(kind,variant,candidates(i),catalog))return
+            if(.not.transform_patch(candidates(i)%geometry,transform,issue))then
+                call transform_failure(issue,error,diagnostic)
+                return
+            end if
         end do
-        error='ForCAD could not apply the transformation.'
-        if(present(native_model))then
-            if(any(candidates%dimension/=kind))return
-            allocate(members(size(candidates)))
-            if(.not.transform_assembly(native_model,kind,transform,members))return
-            do i=1,size(candidates)
-                call move_alloc(members(i)%geometry,candidates(i)%geometry)
-            end do
-            operation='multipatch transform'
-        else
-            do i=1,size(candidates)
-                if(.not.transform_patch(candidates(i)%geometry,transform))return
-            end do
-            operation='transform'
-        end if
-        call publish_patch_set_edit(kind,variants,candidates,operation,changed,error,multipatch_id,catalog)
+        call publish_patch_set_edit(kind,variants,candidates,'transform',changed,error,multipatch_id,catalog)
     end procedure commit_patch_transform
+
+    subroutine transform_failure(issue,error,diagnostic)
+        type(debug), intent(in) :: issue
+        character(:), allocatable, intent(out) :: error
+        type(debug), optional, intent(out) :: diagnostic
+
+        if(present(diagnostic))diagnostic=issue
+        error='ForCAD could not apply the transformation.'
+        if(.not.issue%ok)error=trim(issue%get_message())
+    end subroutine
+
+    pure logical function distinct_targets(kind,variants,catalog) result(valid)
+        integer, intent(in) :: kind,variants(:)
+        type(studio_patch_catalog), optional, intent(in) :: catalog
+        logical, allocatable :: seen(:)
+        integer :: i,first,last
+
+        ! Single edits already check availability and need no catalog-sized scratch array.
+        valid=.true.
+        if(size(variants)<2)return
+        valid=.false.
+        first=minval(variants)
+        last=maxval(variants)
+        if(first<1.or.last>single_patch_count(kind,catalog))return
+        allocate(seen(first:last),source=.false.)
+        do i=1,size(variants)
+            if(seen(variants(i)))return
+            seen(variants(i))=.true.
+        end do
+        valid=.true.
+    end function
 
     module procedure commit_native_patch_edits
         type(patch_entry), allocatable :: candidates(:)
@@ -55,11 +90,16 @@ contains
         changed=.false.
         error='The staged edit does not match the member patches.'
         if(kind<1.or.kind>3.or.size(variants)==0.or.size(patches)/=size(variants))return
+        if(.not.distinct_targets(kind,variants,catalog))return
         allocate(candidates(size(variants)))
         do i=1,size(variants)
-            if(any(variants(:i-1)==variants(i)))return
             if(.not.allocated(patches(i)%geometry))return
-            if(.not.copy_patch_snapshot(kind,variants(i),candidates(i),catalog))return
+            if(.not.catalog%patch_available(kind,variants(i)))return
+            ! Keep the catalog identity and sampling settings, without copying the displaced lattice.
+            candidates(i)%dimension=kind
+            candidates(i)%patch_id=variants(i)
+            candidates(i)%name=catalog%patch_name(kind,variants(i))
+            candidates(i)%resolution=studio_patch_resolution(kind,variants(i),catalog)
             call move_alloc(patches(i)%geometry,candidates(i)%geometry)
             error='ForCAD could not read the edited patch parameters.'
             if(.not.refresh_patch_metadata(candidates(i)))return
@@ -134,6 +174,7 @@ contains
         logical, allocatable :: active(:)
         integer :: i,j,axis,kind,variant,total
         character(12) :: step_number
+        type(debug) :: issue
 
         changed=.false.
         if(present(frame))then
@@ -165,8 +206,8 @@ contains
                     active(j)=angles(axis)/=0.0_c_double
                     transforms(j)%linear=rotation_matrix(angles)
                 case(scene_scale)
-                    error='Scene scale needs a nonzero dimensionless factor.'
-                    if(step%unit/=unitless.or.step%value==0.0_c_double)return
+                    error='Scene scale needs a dimensionless factor.'
+                    if(step%unit/=unitless)return
                     factors=1.0_c_double
                     factors(axis)=step%value
                     call transforms(j)%set_scale(factors)
@@ -211,20 +252,25 @@ contains
         do j=1,size(steps)
             if(.not.active(j))cycle
             do i=1,total
-                if(.not.transform_patch(candidates(i)%geometry,transforms(j)))then
+                if(.not.transform_patch(candidates(i)%geometry,transforms(j),issue))then
+                    call transform_failure(issue,error,diagnostic)
                     write(step_number,'(i0)')j
-                    error='ForCAD could not apply step '//trim(step_number)//' to '//candidates(i)%name//'.'
+                    error='Step '//trim(step_number)//' on '//candidates(i)%name//'. '//error
                     exit
                 end if
+            end do
+            if(len(error)>0)exit
+        end do
+        ! Only the final geometry is displayed and published for this transaction.
+        if(len(error)==0)then
+            do i=1,total
                 if(.not.can_sample_patch(candidates(i)))then
-                    write(step_number,'(i0)')j
-                    error='ForCAD could not sample '//candidates(i)%name//' after step '//trim(step_number)//'.'
+                    error='ForCAD could not sample '//candidates(i)%name//' after the transform.'
                     exit
                 end if
                 call advance_patch_revision(candidates(i))
             end do
-            if(len(error)>0)exit
-        end do
+        end if
         if(len(error)>0)then
             call release_patch_undo(stored)
             return

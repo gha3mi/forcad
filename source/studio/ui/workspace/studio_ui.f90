@@ -2,10 +2,10 @@
 module studio_ui
     use studio_deformation_edit, only: deformation_edit
     use studio_inspector, only: build_inspector_widgets, update_inspector_section
-    use studio_project_widgets, only: build_project_home, edit_project_units, sync_home_density
-    use studio_theme, only: studio_style_sheet, studio_tooltip, studio_command_tooltip
+    use studio_project_widgets, only: build_project_home, choose_iges_unit, sync_home_density
+    use studio_theme, only: apply_studio_theme, studio_tooltip, studio_command_tooltip
     use studio_status_hints, only: set_status_hint,watch_status_hint
-    use studio_quality_controls, only: set_viewport_quality,sync_quality_controls
+    use studio_quality_controls, only: toggle_auto_fps,sync_quality_controls
     use studio_ribbon, only: build_ribbon, &
         parameter_directions,camera_commands,camera_names
     use, intrinsic :: iso_c_binding, only: c_associated
@@ -17,13 +17,12 @@ module studio_ui
         undo_mesh, undo_material, undo_assembly, undo_patch, undo_project_merge, undo_properties, undo_deletion, prune_document_redo
     use qt, only: qt_string, QAbstractItemView_NoEditTriggers, QAbstractItemView_SelectRows, &
         QAbstractItemView_SingleSelection, QAction, QCloseEvent, QColor, &
-        QColorDialog_getColor, QComboBox, QContextMenuEvent, QContextMenuEvent_Keyboard, QDialog, &
-        QDialogButtonBox, QDialogButtonBox_AcceptRole, QDialogButtonBox_Cancel, QDialog_Accepted, &
-        QDoubleSpinBox, QFileDialog, QFileDialog_AcceptSave, QFileDialog_ExistingFile, &
-        QFileDialog_getOpenFileName, QFileDialog_getSaveFileName, QFormLayout, QGridLayout, QHBoxLayout, &
-        QIcon, QInputDialog_getText, QKeyEvent, QLabel, QLineEdit, QMainWindow, QMenu, &
-        QMessageBox_Cancel, QMessageBox_Discard, QMessageBox_No, QMessageBox_Save, QMessageBox_Yes, &
-        QMessageBox_information, QMessageBox_question, QMouseEvent, QObject, &
+        QColorDialog_getColor, QComboBox, QContextMenuEvent, QContextMenuEvent_Keyboard, QDialog_Accepted, &
+        QFileDialog, QFileDialog_AcceptSave, QFileDialog_ExistingFile, &
+        QFileDialog_getOpenFileName, QFileDialog_getSaveFileName, QGridLayout, QHBoxLayout, &
+        QIcon, QKeyEvent, QLabel, QLineEdit, QMainWindow, QMenu, &
+        QMessageBox_Cancel, QMessageBox_Discard, QMessageBox_Save, &
+        QMouseEvent, QObject, &
         QPixmap, QPoint, QPushButton, QRect, QRegularExpressionValidator, QResizeEvent, &
         QSizePolicy_Ignored, QSizePolicy_Preferred, QSpinBox, QSplitter, QStackedWidget, QTabWidget, &
         QTableWidget, QTableWidgetItem, QToolButton, QToolButton_InstantPopup, QTreeWidgetItem, &
@@ -41,10 +40,10 @@ module studio_ui
         studio_mesh_cell_label, studio_mesh_valid, area_click, area_box, area_lasso, default_assistant_width
     use studio_icons, only: line_icon,icon_close,icon_minimize,icon_maximize,icon_restore,icon_more, &
         icon_fit_selection,icon_fit_panels,icon_export,icon_mesh,icon_refresh, &
-        icon_delete,icon_extract_section,icon_extract_face,icon_generate_mesh,icon_mesh_size,icon_mesh_pick, &
+        icon_delete,icon_extract_section,icon_extract_face,icon_generate_mesh,icon_mesh_pick, &
         icon_bounding_face,icon_bounding_edge,icon_bounding_vertex
     use studio_render, only: connect_canvases, domain_knot_fraction, domain_knot_point, reset_domain_view, zoom_domain_view
-    use studio_canvas_input, only: cancel_area_drag
+    use studio_canvas_input, only: cancel_area_drag,clear_viewport_hover
     use studio_preferences, only: clear_preferences
     use studio_workspace_preferences, only: save_preferences
     use studio_commands, only: snap_grid_command,grid_spacing_command,control_drag_base,control_drag_names,vertex_snap,closest_snap,grid_snap
@@ -65,7 +64,7 @@ module studio_ui
     use studio_measure_dialog, only: show_geometry_measure
     use studio_commands, only: measure_geometry_command, extract_section_command, extract_face_command, &
         geometry_edges_command,viewport_wireframe,viewport_style_names, &
-        shaded_display_command,shaded_edges_display_command,fast_shaded_display_command,quality_fast,viewport_shaded,control_structure_command
+        shaded_display_command,shaded_edges_display_command,viewport_shaded,control_structure_command
     use studio_state, only: mesh_presentation_names
     use studio_commands, only: parameter_lines_layer, viewport_layer_count, default_viewport_layers, display_layer_presets
     use studio_commands, only: close_panel_command_base, toggle_panel_command_base, workspace_panels, shaded_layer_command, wireframe_layer_command, control_net_layer_command, &
@@ -78,7 +77,7 @@ module studio_ui
         fit_selection_command, inspect_patch_command, toggle_patch_inspection_command, viewport_layer_base, basis_legend_command, &
         basis_probe_command, world_grid_command, fit_around_panels_command, domain_details_command, &
         domain_reset_command, domain_probe_command, basis_functions_command, basis_derivative_command, &
-        domain_zoom_out_command, domain_zoom_in_command, apply_interval_command, refine_command, interactive_quality_command, &
+        domain_zoom_out_command, domain_zoom_in_command, apply_interval_command, refine_command, auto_fps_command, &
         domain_select_command, domain_insert_command, domain_remove_command,domain_split_command, translate_geometry_command, &
         affine_geometry_command, transform_exact_base, transform_apply_command, transform_done_command, &
         primitive_command, construction_command, project_duplicate_command, project_rename_command, &
@@ -86,9 +85,9 @@ module studio_ui
         project_collapse_command, project_show_branch, project_hide_branch, project_hide_selection_command, split_patch_command, &
         scene_exit_isolation_command, scene_reveal_command, scene_select_mesh_source_command, &
         extract_patch_command, reverse_patch_command, snap_off_command, snap_vertex_command, &
-        snap_closest_command, generate_mesh_command, open_mesh_dialog_command, mesh_patch_counts_command, mesh_target_size_command, &
+        snap_closest_command, generate_mesh_command, mesh_sizing_command, mesh_patch_counts_command, mesh_target_size_command, &
         mesh_edges_command, export_mesh_command, &
-        mesh_pick_command, mesh_only_command, physical_knots_command, mesh_shaded_command, &
+        mesh_pick_command, geometry_display_command,meshes_display_command,render_display_command, physical_knots_command, mesh_shaded_command, &
         home_command, new_project_command, open_project_command, &
         save_project_command, save_as_command, units_command, edit_controls_command, &
         import_project_command, copy_geometry_command, paste_geometry_command, close_project_tab_command, &
@@ -96,7 +95,7 @@ module studio_ui
         reduce_degree_command, add_patch_command, edit_knot_values_command, edit_interval_command, &
         new_multipatch_command, edit_multipatch_command, validate_multipatch_command, interface_guides_command,patch_colors_command,interface_issues_command, remove_multipatch_command, &
         insert_assembly_knot_command,elevate_assembly_degree_command, &
-        export_iges_command, color_command, translucent_command, transform_command, &
+        export_iges_command, color_command, lighting_command, translucent_command, transform_command, &
         snap_command, canvas_command, pick_mode_base, pick_controls_command, pick_multipatch_command, &
         clear_selection_command, export_vtk_command, export_fortran_command, &
         back_view_command, bottom_view_command, left_view_command, right_view_command, &
@@ -108,28 +107,22 @@ module studio_ui
     use studio_assistant, only: show_studio_assistant, sync_studio_assistant, sync_result_history, &
         studio_assistant_is_docked, studio_assistant_is_visible, hide_studio_assistant, &
         ask_studio_diagnostic
-    use studio_diagnostics, only: studio_diagnostic_summary, record_studio_diagnostic
+    use studio_diagnostics, only: studio_diagnostic_summary, clear_studio_diagnostic
     use studio_command_registry, only: command_context
 
     use studio_single_patch, only: read_single_patch, read_single_patch_scene, read_single_patch_plot, &
         read_single_patch_slice, set_active_patch, active_patch_id, &
         single_patch_count, single_patch_name, single_patch_controls, read_single_patch_controls, commit_single_patch_controls, &
         single_patch_revision, initialize_studio_patch_catalog, &
-        commit_single_patch_interval, commit_single_patch_refinement, single_patch_refinement_limits, single_patch_available, &
-        add_single_patch, &
-        commit_single_patch_reverse,studio_native_patch,publish_native_patches
-    use studio_patch_range_dialog, only: edit_studio_patch_range
+        commit_single_patch_interval, single_patch_refinement_limits, single_patch_available, &
+        studio_native_patch,publish_native_patches
     use studio_control_editor, only: edit_single_patch_controls, edit_multipatch_controls, control_index_text=>index_text
-    use studio_assembly_refinement_dialog, only: edit_assembly_refinement
     use studio_multipatch_controls, only: multipatch_controls_t,read_document_multipatch_controls, &
         commit_document_multipatch_controls,joined_patch_assembly,assembly_control_id,set_multipatch_control_displacement
-    use studio_knot_editor, only: edit_single_patch_knots
-    use studio_degree_editor, only: edit_single_patch_degree
-    use studio_create_patch, only: create_studio_patch
     use studio_forcad, only: primitive_names
     use studio_construction, only: construction_names
     use studio_parameter_editor, only: edit_single_patch_knot_values, parse_parameter_number, number_text, parameter_number_pattern
-    use studio_viewport_camera, only: fit_workspace_selection,set_interactive_quality,set_viewport_orientation
+    use studio_viewport_camera, only: fit_workspace_selection,set_viewport_orientation
     use studio_knot_interaction, only: connect_knot_interactions
     use studio_live_viewport, only: zoom_live_viewport, frame_workspace_scene, &
         fit_around_panels, fit_framed_scene_in_clear_area, workspace_view_bounds, workspace_view_hit, &
@@ -137,17 +130,16 @@ module studio_ui
         transform_gizmo_available, transform_gizmo_pivot, fit_mesh_selection, cancel_transform_drag
     use studio_scene, only: geometry_center,commit_studio_material
     use studio_scene, only: refresh_studio_scene, studio_scene_is_visible, studio_scene_set_visible, studio_scene_count, &
-        frame_studio_scene, get_studio_material, set_studio_material, studio_scene_set_visibility
+        frame_studio_scene, get_studio_material, copy_studio_material, studio_scene_set_visibility
     use studio_multipatch, only: multipatch_draft,multipatch_join
     use studio_multipatch_collection, only: count_multipatches, save_multipatch, refresh_multipatch, &
         multipatch_undo_stamp
     use studio_multipatch_dialog, only: edit_studio_multipatch
     use studio_interface_display, only: show_continuity,show_issues,prepare_interfaces
-    use studio_transform_dialog, only: edit_studio_transform
     use studio_mesh, only: mesh_axis_cell_limit
     use studio_workspace_widgets, only: mesh_sizing_t
     use studio_mesh_operations, only: mesh_source_t, mesh_publication_t, read_document_mesh_source, find_document_mesh, &
-        generate_document_mesh, mesh_source_missing, mesh_build_failed
+        generate_document_mesh
     use studio_exchange, only: studio_exchange_suffix,export_studio_mesh
     use studio_document_exchange, only: import_document_iges,export_document_geometry
     implicit none(type, external)
@@ -160,6 +152,7 @@ module studio_ui
     public :: build_ui, refresh_probe_coordinates, refresh_inspector, refresh_knot_table, sync_controls, invoke_command, show_ready, set_panel_visibility
     public :: select_entity, open_studio_scene, show_scene_multipatch, rebuild_project_tree
     public :: show_home, on_studio_close, mark_project_saved, open_project_path, new_studio_project
+    public :: save_workspace_project
     public :: open_studio_sample, load_project_workspace, open_project_tab, import_studio_project, copy_project_selection, paste_project_selection
     public :: activate_project_tab, close_project_tab, start_project_tab
     public :: prepare_workspace_deformation,active_length_unit,set_workspace_grid_spacing,mesh_source_selection
@@ -169,8 +162,11 @@ module studio_ui
     public :: show_workspace_copies
     public :: generate_workspace_mesh
     public :: selected_mesh_section_frame
+    public :: set_workspace_environment
+    public :: set_workspace_lighting,set_workspace_source,set_workspace_texture,import_workspace_texture
     public :: set_workspace_material,select_workspace_mesh_cell,set_workspace_mesh_view,set_workspace_mesh_section,has_visible_meshes
     public :: set_patch_visibility,set_mesh_visibility,rename_project_patch,set_parameter_probe
+    public :: apply_parameter_edit
     public :: import_document_geometry,export_geometry_selection
     public :: apply_patch_range, apply_patch_section, delete_project_patch, delete_project_assembly, delete_project_mesh
     public :: delete_project_selection
@@ -195,6 +191,11 @@ module studio_ui
             logical, intent(in), optional :: empty_document
         end subroutine build_ui
 
+        module subroutine resize_tool_labels(s)
+            implicit none(type,external)
+            type(studio_t),intent(inout) :: s
+        end subroutine resize_tool_labels
+
         module subroutine sync_window_controls(s)
             implicit none(type, external)
             type(studio_t), intent(inout) :: s
@@ -204,11 +205,6 @@ module studio_ui
             implicit none(type, external)
             type(studio_t), intent(inout) :: s
         end subroutine refresh_workspace_status
-
-        module logical function assistant_shares_inspector_space(s) result(shares_space)
-            implicit none(type, external)
-            type(studio_t), intent(in) :: s
-        end function assistant_shares_inspector_space
 
         recursive module subroutine sync_assistant_layout(s)
             implicit none(type, external)
@@ -255,10 +251,10 @@ module studio_ui
             logical, intent(in) :: visible
         end subroutine set_panel_visibility
 
-        module subroutine sync_project_column(s)
+        module subroutine hide_patch_plots(s)
             implicit none(type, external)
             type(studio_t), intent(inout) :: s
-        end subroutine sync_project_column
+        end subroutine hide_patch_plots
     end interface
 
     interface
@@ -322,11 +318,11 @@ module studio_ui
             type(studio_t),intent(inout),target :: s
         end function confirm_all_project_tabs
 
-        module logical function confirm_stored_document(s,index) result(allowed)
+        module logical function confirm_project_tab(s,index) result(allowed)
             implicit none(type, external)
             type(studio_t),intent(inout),target :: s
             integer,intent(in) :: index
-        end function confirm_stored_document
+        end function confirm_project_tab
 
         module integer function find_project_tab(s,path) result(tab)
             implicit none(type, external)
@@ -439,10 +435,12 @@ module studio_ui
             type(studio_t), intent(inout) :: s
         end subroutine mark_project_saved
 
-        module logical function confirm_project_change(s) result(allowed)
-            implicit none(type, external)
-            type(studio_t), intent(inout), target :: s
-        end function confirm_project_change
+        module subroutine save_workspace_project(s,path,error)
+            implicit none(type,external)
+            type(studio_t),intent(inout),target :: s
+            character(*),intent(in) :: path
+            character(:),allocatable,intent(out) :: error
+        end subroutine save_workspace_project
 
         module logical function write_project(s,save_as) result(saved)
             implicit none(type, external)
@@ -475,10 +473,22 @@ module studio_ui
             class(*), intent(inout), optional :: data
         end subroutine on_studio_close
 
-        module subroutine choose_units(s)
+        module subroutine build_unit_strip(stack,parent,s)
             implicit none(type, external)
+            type(QVBoxLayout),intent(inout) :: stack
+            type(QWidget),intent(in) :: parent
             type(studio_t), intent(inout), target :: s
-        end subroutine choose_units
+        end subroutine
+
+        module subroutine open_unit_tool(s)
+            implicit none(type, external)
+            type(studio_t),intent(inout) :: s
+        end subroutine
+
+        module subroutine close_unit_tool(s)
+            implicit none(type, external)
+            type(studio_t),intent(inout) :: s
+        end subroutine
 
         module subroutine set_workspace_units(s,model_unit,display_unit,error)
             implicit none(type, external)
@@ -573,11 +583,6 @@ module studio_ui
             implicit none(type, external)
             type(studio_t), intent(inout), target :: s
         end subroutine select_scene_mesh_source
-
-        module logical function multipatch_members_shown(s) result(visible)
-            implicit none(type, external)
-            type(studio_t), intent(in) :: s
-        end function multipatch_members_shown
 
         module subroutine forget_workspace_selection(s)
             implicit none(type, external)
@@ -690,6 +695,11 @@ module studio_ui
             type(studio_t),intent(inout),target::s
         end subroutine redo_project_edit
 
+        module subroutine finish_offset_copy(data)
+            implicit none(type, external)
+            class(*),intent(inout),optional :: data
+        end subroutine finish_offset_copy
+
         module subroutine run_project_edit(s,command)
             implicit none(type, external)
             type(studio_t), intent(inout), target :: s
@@ -744,8 +754,10 @@ module studio_ui
             type(studio_t), intent(inout), target :: s
         end subroutine run_geometry_import
 
-        module subroutine import_document_geometry(s,path,kind,variant,count,skipped,error,source_unit,needs_source_unit)
+        module subroutine import_document_geometry(s,path,kind,variant,count,skipped,error,source_unit,needs_source_unit,diagnostic)
+            use fordebug, only: debug
             implicit none(type, external)
+            type(debug),optional,intent(out) :: diagnostic
             type(studio_t), intent(inout), target :: s
             character(*), intent(in) :: path
             integer, intent(out) :: kind, variant, count, skipped
@@ -773,8 +785,10 @@ module studio_ui
             type(studio_t), intent(inout), target :: s
         end subroutine run_fortran_export
 
-        module subroutine export_geometry_selection(s,path,error)
+        module subroutine export_geometry_selection(s,path,error,diagnostic)
+            use fordebug, only: debug
             implicit none(type, external)
+            type(debug),optional,intent(out) :: diagnostic
             type(studio_t), intent(inout) :: s
             character(*), intent(in) :: path
             character(:), allocatable, intent(out) :: error
@@ -803,6 +817,44 @@ module studio_ui
             logical, intent(in) :: reveal
         end subroutine select_patch
 
+        module subroutine build_parameter_panel(s,layout,body)
+            implicit none(type,external)
+            type(studio_t),intent(inout),target :: s
+            type(QVBoxLayout),intent(inout) :: layout
+            type(QVBoxLayout),intent(out) :: body
+        end subroutine
+
+        module subroutine apply_parameter_edit(s,action,id,name,expression,quantity,unit,changed,error,outputs,diagnostic)
+            use fordebug, only: debug
+            implicit none(type,external)
+            type(studio_t),intent(inout) :: s
+            character(*),intent(in) :: action,name,expression,quantity
+            integer,intent(inout) :: id
+            integer,intent(in) :: unit
+            logical,intent(out) :: changed
+            character(:),allocatable,intent(out) :: error
+            integer,allocatable,optional,intent(out) :: outputs(:)
+            type(debug),optional,intent(out) :: diagnostic
+        end subroutine
+
+        module subroutine show_parameters(s,visible,feature)
+            implicit none(type,external)
+            type(studio_t),intent(inout) :: s
+            logical,intent(in) :: visible
+            integer,optional,intent(in) :: feature
+        end subroutine
+
+        module subroutine refresh_parameters(s,feature)
+            implicit none(type,external)
+            type(studio_t),intent(inout) :: s
+            integer,optional,intent(in) :: feature
+        end subroutine
+
+        module subroutine detach_feature(data)
+            implicit none(type, external)
+            class(*),intent(inout),optional :: data
+        end subroutine
+
         module subroutine refresh_inspector(s)
             implicit none(type, external)
             type(studio_t), intent(inout) :: s
@@ -823,10 +875,11 @@ module studio_ui
             type(studio_t), intent(in) :: s
         end function can_reduce_degree
 
-        module logical function can_remove_knot(s,any_direction) result(available)
+        module logical function can_remove_knot(s,any_direction,direction) result(available)
             implicit none(type, external)
             type(studio_t), intent(in) :: s
             logical, intent(in), optional :: any_direction
+            integer, intent(out), optional :: direction
         end function can_remove_knot
 
         module subroutine refresh_studio_diagnostics(s)
@@ -914,20 +967,15 @@ module studio_ui
             class(*), intent(inout), optional :: data
         end subroutine on_interval_apply
 
-        module subroutine run_knot_editor(s,removing)
+        module subroutine reverse_patch(s)
             implicit none(type, external)
             type(studio_t), intent(inout), target :: s
-            logical, intent(in) :: removing
-        end subroutine run_knot_editor
+        end subroutine reverse_patch
 
-        module subroutine run_patch_tool(s,command)
+        module subroutine apply_patch_range(s,axis,lower,upper,splitting,created,error,split_members,diagnostic)
+            use fordebug, only: debug
             implicit none(type, external)
-            type(studio_t), intent(inout), target :: s
-            integer, intent(in) :: command
-        end subroutine run_patch_tool
-
-        module subroutine apply_patch_range(s,axis,lower,upper,splitting,created,error,split_members)
-            implicit none(type, external)
+            type(debug), optional, intent(out) :: diagnostic
             type(studio_t), intent(inout), target :: s
             integer, intent(in) :: axis
             real(dp), intent(in) :: lower, upper
@@ -937,14 +985,15 @@ module studio_ui
             integer, allocatable, optional, intent(out) :: split_members(:,:)
         end subroutine apply_patch_range
 
-        module subroutine run_patch_section(s,face)
+        module subroutine run_extract_face(s)
             implicit none(type, external)
             type(studio_t), intent(inout), target :: s
-            logical, intent(in) :: face
-        end subroutine run_patch_section
+        end subroutine run_extract_face
 
-        module subroutine apply_patch_section(s,axis,parameter,created,error)
+        module subroutine apply_patch_section(s,axis,parameter,created,error,diagnostic)
+            use fordebug, only: debug
             implicit none(type, external)
+            type(debug), optional, intent(out) :: diagnostic
             type(studio_t), intent(inout), target :: s
             integer, intent(in) :: axis
             real(dp), intent(in) :: parameter
@@ -952,26 +1001,22 @@ module studio_ui
             character(:), allocatable, intent(out) :: error
         end subroutine apply_patch_section
 
-        module subroutine run_degree_editor(s,reducing)
-            implicit none(type, external)
-            type(studio_t), intent(inout), target :: s
-            logical, intent(in) :: reducing
-        end subroutine run_degree_editor
-
-        module subroutine run_patch_interval(s,axis_hint)
-            implicit none(type, external)
-            type(studio_t), intent(inout), target :: s
-            integer, intent(in) :: axis_hint
-        end subroutine run_patch_interval
+        module subroutine build_refinement_bar(s,layout,parent)
+            implicit none(type,external)
+            type(studio_t),intent(inout),target :: s
+            type(QVBoxLayout),intent(inout) :: layout
+            type(QWidget),intent(in) :: parent
+        end subroutine build_refinement_bar
 
         module subroutine apply_inline_interval(s)
             implicit none(type, external)
             type(studio_t), intent(inout), target :: s
         end subroutine apply_inline_interval
 
-        module subroutine run_refinement(s)
+        module subroutine run_refinement(s,command)
             implicit none(type, external)
             type(studio_t), intent(inout), target :: s
+            integer, intent(in) :: command
         end subroutine run_refinement
 
         module subroutine run_knot_values_editor(s)
@@ -1077,10 +1122,11 @@ module studio_ui
             character(:), allocatable, intent(out) :: error
         end subroutine set_workspace_mesh_section
 
-        module logical function has_visible_meshes(s,minimum_rank) result(shown)
+        module logical function has_visible_meshes(s,minimum_rank,meshes) result(shown)
             implicit none(type, external)
             type(studio_t), intent(in) :: s
             integer, intent(in), optional :: minimum_rank
+            logical, intent(in), optional :: meshes
         end function has_visible_meshes
 
         module subroutine sync_selection_filter(s)
@@ -1131,10 +1177,11 @@ module studio_ui
             integer, intent(in) :: kind, variant
         end subroutine on_assistant_geometry_changed
 
-        module subroutine on_assistant_model_created(s,group,kind,variant,mesh_id)
+        module subroutine on_assistant_model_created(s,group,kind,variant,mesh_id,source_patch)
             implicit none(type, external)
             type(studio_t), intent(inout), target :: s
             integer, intent(in) :: group, kind, variant, mesh_id
+            integer, intent(in), optional :: source_patch
         end subroutine on_assistant_model_created
 
         module function workspace_command_context(s) result(context)
@@ -1154,9 +1201,11 @@ module studio_ui
             integer, intent(in) :: id
         end subroutine run_multipatch_editor
 
-        module subroutine prepare_workspace_deformation(s,edit,name,error)
+        module subroutine prepare_workspace_deformation(s,edit,name,error,diagnostic)
+            use fordebug, only: debug
             implicit none(type,external)
             type(studio_t), intent(in) :: s
+            type(debug), optional, intent(out) :: diagnostic
             type(deformation_edit), intent(out) :: edit
             character(:), allocatable, intent(out) :: name,error
         end subroutine
@@ -1171,14 +1220,38 @@ module studio_ui
             type(studio_t), intent(inout), target :: s
         end subroutine
 
-        module subroutine run_geometry_transform(s,operation,align)
-            implicit none(type, external)
-            type(studio_t), intent(inout), target :: s
-            integer, intent(in), optional :: operation
-            logical, intent(in), optional :: align
-        end subroutine run_geometry_transform
+        module subroutine build_coordinate_bar(stack,parent,s)
+            implicit none(type,external)
+            type(QVBoxLayout),intent(inout) :: stack
+            type(QWidget),intent(in) :: parent
+            type(studio_t),intent(inout),target :: s
+        end subroutine
 
-        module subroutine apply_geometry_transform(s,transform,fit_after,changed_out,error_out,reveal)
+        module subroutine open_coordinate_bar(s,affine,edit_active)
+            implicit none(type,external)
+            type(studio_t),intent(inout),target :: s
+            logical,intent(in) :: affine,edit_active
+        end subroutine
+
+        module subroutine build_alignment_strip(stack,parent,s)
+            implicit none(type,external)
+            type(QVBoxLayout),intent(inout) :: stack
+            type(QWidget),intent(in) :: parent
+            type(studio_t),intent(inout),target :: s
+        end subroutine
+
+        module subroutine open_alignment(s)
+            implicit none(type,external)
+            type(studio_t),intent(inout) :: s
+        end subroutine
+
+        module subroutine close_alignment(s)
+            implicit none(type,external)
+            type(studio_t),intent(inout) :: s
+        end subroutine
+
+        module subroutine apply_geometry_transform(s,transform,fit_after,changed_out,error_out,reveal,diagnostic)
+            use fordebug, only: debug
             implicit none(type, external)
             type(studio_t), intent(inout), target :: s
             type(affine_transform_t), intent(in) :: transform
@@ -1186,15 +1259,60 @@ module studio_ui
             logical, intent(out), optional :: changed_out
             character(:), allocatable, intent(out), optional :: error_out
             logical, intent(in), optional :: reveal
+            type(debug), optional, intent(out) :: diagnostic
         end subroutine apply_geometry_transform
 
-        module subroutine set_workspace_material(s,changed,error,rgb,opacity)
+        module subroutine set_workspace_lighting(s,changed,error,exposure,intensity,direction,reset,point,position,range, &
+                hdr,white_balance,compression,transfer)
+            implicit none(type, external)
+            type(studio_t),intent(inout),target :: s
+            logical,intent(out) :: changed
+            character(:),allocatable,intent(out) :: error
+            real(dp),intent(in),optional :: exposure,intensity,direction(3),position(3),range
+            logical,intent(in),optional :: reset,point,hdr
+            real(dp),intent(in),optional :: white_balance(3),compression
+            integer,intent(in),optional :: transfer
+        end subroutine set_workspace_lighting
+
+        module subroutine set_workspace_material(s,changed,error,rgb,opacity,metallic,roughness,reset, &
+                action,name,face,channel,parameter,new_name,detail)
+            use studio_materials, only: material_detail_edit
             implicit none(type, external)
             type(studio_t), intent(inout), target :: s
             logical, intent(out) :: changed
             character(:), allocatable, intent(out) :: error
-            integer, intent(in), optional :: rgb(3), opacity
+            integer, intent(in), optional :: rgb(3), opacity, metallic, roughness
+            logical, intent(in), optional :: reset
+            character(*), intent(in), optional :: action,name,channel,new_name
+            integer, intent(in), optional :: face,parameter
+            type(material_detail_edit),intent(in),optional :: detail
         end subroutine set_workspace_material
+
+        module subroutine set_workspace_texture(s,changed,error,name,texture,mapping,image,field,multipatch_id,anchor_patch,pixels)
+            use forcad_raster, only: raster_mapping,raster_texture
+            implicit none(type, external)
+            type(studio_t),intent(inout),target :: s
+            logical,intent(out) :: changed
+            character(:),allocatable,intent(out) :: error
+            character(*),intent(in) :: name
+            integer,optional,intent(in) :: texture
+            type(raster_mapping),optional,intent(in) :: mapping
+            class(raster_texture),optional,intent(inout) :: image
+            character(*),optional,intent(in) :: field
+            integer,optional,intent(in) :: multipatch_id,anchor_patch,pixels
+        end subroutine set_workspace_texture
+
+        module subroutine import_workspace_texture(s,path)
+            implicit none(type, external)
+            type(studio_t),intent(inout),target :: s
+            character(*),intent(in),optional :: path
+        end subroutine import_workspace_texture
+
+        module subroutine finish_texture_import(s,shutdown)
+            implicit none(type, external)
+            type(studio_t),intent(inout),target :: s
+            logical,intent(in) :: shutdown
+        end subroutine finish_texture_import
 
         module subroutine select_workspace_mesh_cell(s,id,number,part,cell,error)
             implicit none(type, external)
@@ -1204,14 +1322,71 @@ module studio_ui
             character(:), allocatable, intent(out) :: error
         end subroutine select_workspace_mesh_cell
 
-        module subroutine change_material(s,change_color)
-            implicit none(type, external)
-            type(studio_t), intent(inout) :: s
-            logical, intent(in) :: change_color
-        end subroutine change_material
+        module subroutine set_workspace_source(s,id,item,remove,error,validate_only)
+            use studio_lights, only: light_definition
+            implicit none(type,external)
+            type(studio_t),intent(inout) :: s
+            integer,intent(in) :: id
+            type(light_definition),intent(in) :: item
+            logical,intent(in) :: remove
+            character(:),allocatable,intent(out) :: error
+            logical,intent(in),optional :: validate_only
+        end subroutine
 
-        module subroutine generate_workspace_mesh(s,requested_cells,mesh_id,failure,conforming,patch_cells,source_override,target_size,synchronize,prepared_sizing)
+        module subroutine set_workspace_environment(s,item,error,validate_only,path,remove_image)
+            use studio_lights, only: environment_definition
+            implicit none(type,external)
+            type(studio_t),intent(inout) :: s
+            type(environment_definition),intent(in) :: item
+            character(:),allocatable,intent(out) :: error
+            logical,intent(in),optional :: validate_only,remove_image
+            character(*),intent(in),optional :: path
+        end subroutine
+
+        module subroutine build_light_controls(s)
+            implicit none(type,external)
+            type(studio_t),intent(inout),target :: s
+        end subroutine
+
+        module subroutine sync_lighting_page(s)
+            implicit none(type,external)
+            type(studio_t),intent(inout) :: s
+        end subroutine
+
+        module function material_row(page) result(row)
+            implicit none(type,external)
+            type(QWidget),intent(in) :: page
+            type(QHBoxLayout) :: row
+        end function
+
+        module subroutine show_material_value(editor,text)
+            implicit none(type,external)
+            type(QLineEdit),intent(inout) :: editor
+            character(*),intent(in) :: text
+        end subroutine
+
+        module subroutine build_material_strip(stack,parent,s)
+            implicit none(type,external)
+            type(QVBoxLayout),intent(inout) :: stack
+            type(QWidget),intent(in) :: parent
+            type(studio_t),intent(inout),target :: s
+        end subroutine
+
+        module subroutine sync_material_strip(s)
+            implicit none(type,external)
+            type(studio_t),intent(inout) :: s
+        end subroutine
+
+        module subroutine change_material(s,command)
+            implicit none(type,external)
+            type(studio_t),intent(inout),target :: s
+            integer,intent(in) :: command
+        end subroutine
+
+        module subroutine generate_workspace_mesh(s,requested_cells,mesh_id,failure,conforming,patch_cells,source_override,target_size,synchronize,prepared_sizing,issue)
+            use fordebug, only: debug
             implicit none(type, external)
+            type(debug), optional, intent(out) :: issue
             type(studio_t), intent(inout) :: s
             integer, intent(in), optional :: requested_cells(:)
             integer, intent(out), optional :: mesh_id
@@ -1297,6 +1472,15 @@ module studio_ui
         end subroutine change_snap_mode
     end interface
 contains
+    subroutine hide_grid_input(data)
+        class(*),intent(inout),optional :: data
+        select type(s=>data)
+        type is(studio_t)
+            call s%widgets%grid_label%hide()
+            call s%widgets%grid_input%hide()
+        end select
+    end subroutine
+
 
     logical function alignment_available(s) result(available)
         type(studio_t),intent(in) :: s
@@ -1317,6 +1501,16 @@ contains
         end select
     end function alignment_available
 
+    logical function alignment_current(s) result(current)
+        type(studio_t),intent(in) :: s
+        type(selection_target_t) :: target
+        target=primary_workspace_target(s)
+        associate(a=>s%alignment)
+            current=a%document==s%document%document_revision.and.a%stamp==document_undo_stamp(s%document).and. &
+                target%category==a%target%category.and.target%id==a%target%id.and.target%rank==a%target%rank
+        end associate
+    end function
+
     subroutine sync_alignment_action(s)
         type(studio_t),intent(inout) :: s
         logical :: enabled
@@ -1324,6 +1518,9 @@ contains
         enabled=s%document%frames%count()>0
         if(enabled)enabled=alignment_available(s)
         call s%widgets%ribbon%align_frames%setEnabled(enabled)
+        if(s%alignment%active)then
+            if(.not.enabled.or..not.alignment_current(s))call close_alignment(s)
+        end if
     end subroutine sync_alignment_action
 
     subroutine selected_geometry(s,kind,patch_ids,name)

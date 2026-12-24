@@ -1,267 +1,275 @@
-! Native dialog for adding an independent patch to the current ForCAD Studio session.
+! An independent patch copy uses the same working frame and units as other live tools.
 module studio_create_patch
-    use forcad, only: coordinate_frame
-    use studio_signals, only: connect_notification
-    use studio_status_hints, only: set_status_hint, publish_window_status
-    use, intrinsic :: iso_c_binding, only: c_double
-    use qt, only: QButtonGroup, QComboBox, QDialog, QDialog_Accepted, QDialogButtonBox, QDialogButtonBox_AcceptRole, &
-        QDialogButtonBox_Cancel, QDoubleSpinBox, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, &
-        QSizePolicy_Fixed, QSizePolicy_Ignored, QVBoxLayout, QWidget
-    use studio_units, only: unitless,length_caption,model_length
-    use studio_single_patch, only: add_single_patch, single_patch_count, single_patch_name, active_patch_id, &
-        single_patch_available, studio_patch_catalog
+    use qt, only: QComboBox,QHBoxLayout,QLabel,QLineEdit,QPushButton,QVBoxLayout,QWidget, &
+        QFontMetrics,Qt_ElideMiddle,Qt_PlainText,QSizePolicy_Ignored,QSizePolicy_Fixed
+    use qt_core, only: qt_slot
+    use studio_tool_style, only: tool_row,tool_field,tool_number,exit_copy,tool_shortcuts
     use studio_theme, only: studio_style_primary
+    use studio_signals, only: connect_notification
+    use studio_status_hints, only: set_status_hint
+    use studio_state, only: studio_t,dp,sync_tool_row
+    use studio_edit_history, only: document_undo_stamp
+    use studio_units, only: length_caption,model_length
+    use studio_scene, only: project_geometry_targets
+    use studio_single_patch, only: single_patch_count,single_patch_name,active_patch_id,studio_patch_catalog
     implicit none(type, external)
     private
-    public :: create_studio_patch
+    public :: build_copy_bar,begin_offset_copy,cancel_offset_copy,read_copy_fields,copy_patch_name
 
-    character(len=7), parameter :: geometry_names(3)=[character(len=7)::'Curve','Surface','Volume']
-
-    type :: patch_creator
-        type(coordinate_frame) :: frame
-        type(QDialog) :: dialog
-        type(QComboBox) :: source
-        type(QLineEdit) :: name
-        type(QPushButton) :: kinds(3),add
-        type(QDoubleSpinBox) :: offset(3)
-        type(studio_patch_catalog), pointer :: catalog=>null()
-        character(len=:), allocatable :: suggested_name
-        integer,allocatable :: source_variants(:)
-        integer :: kind=0,created_kind=0,model_unit=unitless,display_unit=unitless
-    end type patch_creator
+    character(7),parameter :: geometry_names(*)=[character(7)::'Curve','Surface','Volume']
 
 contains
 
-    integer function create_studio_patch(parent,initial_kind,model_unit,display_unit,catalog,frame,frame_name) result(kind)
-        class(QWidget), intent(in) :: parent
-        integer, intent(in) :: initial_kind
-        integer,intent(in),optional::model_unit,display_unit
-        type(studio_patch_catalog), intent(inout), target, optional :: catalog
-        type(coordinate_frame),optional,intent(in) :: frame
-        character(*),optional,intent(in) :: frame_name
-        type(patch_creator), target :: editor
-        type(QVBoxLayout) :: layout
-        type(QHBoxLayout) :: placement,types
-        type(QButtonGroup) :: group
-        type(QGridLayout) :: form
-        type(QLabel) :: label
-        type(QDialogButtonBox) :: buttons
-        type(QPushButton) :: cancel
-        integer :: rank,axis
-        character(3), parameter :: axes='XYZ'
+    subroutine build_copy_bar(s,layout,parent,finish)
+        type(studio_t),intent(inout),target :: s
+        type(QVBoxLayout),intent(inout) :: layout
+        type(QWidget),intent(in) :: parent
+        procedure(qt_slot) :: finish
+        type(QHBoxLayout) :: row
+        type(QPushButton) :: dismiss
+        character(*),parameter :: xyz='XYZ'
+        integer :: i
 
-        kind=0
-        if(present(frame))editor%frame=frame
-        if(present(catalog))editor%catalog=>catalog
-        if(present(model_unit))editor%model_unit=model_unit
-        if(present(display_unit))editor%display_unit=display_unit
-        editor%dialog=QDialog(parent)
-        call editor%dialog%setObjectName('studioCreatePatchDialog')
-        call editor%dialog%setWindowTitle('Copy patch')
-        call editor%dialog%setMinimumWidth(464)
-        layout=QVBoxLayout(editor%dialog)
-        call layout%setContentsMargins(18,16,18,16)
-        call layout%setSpacing(10)
-
-        label=QLabel('Copy patch',editor%dialog)
-        call label%setObjectName('studioDialogTitle')
-        call layout%addWidget(label)
-        call set_status_hint(editor%dialog,'Choose a source patch and place the copy with an optional offset.')
-
-        form=QGridLayout()
-        call form%setSpacing(8)
-        call form%setColumnStretch(1,1)
-        label=QLabel('Geometry type',editor%dialog)
-        call form%addWidget(label,0,0)
-        group=QButtonGroup(editor%dialog)
-        call group%setExclusive(.true.)
-        types=QHBoxLayout()
-        call types%setSpacing(4)
-        do rank=1,size(geometry_names)
-            editor%kinds(rank)=QPushButton(trim(geometry_names(rank)),editor%dialog)
-            call editor%kinds(rank)%setObjectName('studioCreatePatch'//trim(geometry_names(rank)))
-            call editor%kinds(rank)%setCheckable(.true.)
-            call editor%kinds(rank)%setProperty('autoDefault',.false.)
-            call group%addButton(editor%kinds(rank),rank)
-            call types%addWidget(editor%kinds(rank),1)
-        end do
-        call form%addLayout(types,0,1)
-
-        label=QLabel('Source patch',editor%dialog)
-        call form%addWidget(label,1,0)
-        editor%source=QComboBox(editor%dialog)
-        call editor%source%setObjectName('studioCreatePatchSource')
-        call editor%source%setProperty('accessibleName','Source patch to copy')
-        call editor%source%setMinimumHeight(30)
-        call editor%source%setSizePolicy(QSizePolicy_Ignored,QSizePolicy_Fixed)
-        call form%addWidget(editor%source,1,1)
-
-        label=QLabel('Name',editor%dialog)
-        call form%addWidget(label,2,0)
-        editor%name=QLineEdit(parent=editor%dialog)
-        call editor%name%setObjectName('studioCreatePatchName')
-        call editor%name%setProperty('accessibleName','New patch name')
-        call editor%name%setPlaceholderText('Enter a patch name')
-        call editor%name%setMinimumHeight(30)
-        call form%addWidget(editor%name,2,1)
-
-        label=QLabel(length_caption('Offset',editor%display_unit),editor%dialog)
-        if(present(frame_name))call label%setText(length_caption('Offset · '//frame_name,editor%display_unit))
-        call set_status_hint(label,'Displacement along the displayed coordinate axes.')
-        call form%addWidget(label,3,0)
-        placement=QHBoxLayout()
-        call placement%setSpacing(6)
-        do axis=1,size(editor%offset)
-            editor%offset(axis)=QDoubleSpinBox(editor%dialog)
-            call editor%offset(axis)%setObjectName('studioCreatePatchOffset'//axes(axis:axis))
-            call editor%offset(axis)%setProperty('accessibleName',axes(axis:axis)//' placement offset')
-            call editor%offset(axis)%setPrefix(axes(axis:axis)//'  ')
-            call editor%offset(axis)%setDecimals(4)
-            call editor%offset(axis)%setRange(-huge(1.0_c_double),huge(1.0_c_double))
-            call editor%offset(axis)%setSingleStep(0.25_c_double)
-            call editor%offset(axis)%setMinimumHeight(30)
-            call editor%offset(axis)%setSizePolicy(QSizePolicy_Ignored,QSizePolicy_Fixed)
-            call placement%addWidget(editor%offset(axis),1)
-        end do
-        call form%addLayout(placement,3,1)
-        call layout%addLayout(form)
-
-
-        buttons=QDialogButtonBox(QDialogButtonBox_Cancel,editor%dialog)
-        editor%add=buttons%addButton('Copy patch',QDialogButtonBox_AcceptRole)
-        call editor%add%setObjectName('studioCreatePatchApply')
-        call studio_style_primary(editor%add)
-        call editor%add%setDefault(.true.)
-        cancel=buttons%button(QDialogButtonBox_Cancel)
-        call cancel%setObjectName('studioCreatePatchCancel')
-        call cancel%setMinimumWidth(80)
-        call layout%addWidget(buttons)
-
-        call update_geometry(editor,max(1,min(size(geometry_names),initial_kind)))
-        call group%idClicked%connect(geometry_changed,editor)
-        call connect_notification(editor%source%currentIndexChanged,source_changed,editor)
-        call connect_notification(editor%name%textChanged,name_changed,editor)
-        call buttons%accepted%connect(add_patch,editor)
-        call buttons%rejected%connect(cancel_patch,editor)
-        call editor%name%setFocus()
-
-        if (editor%dialog%exec()==QDialog_Accepted) kind=editor%created_kind
-        call editor%dialog%delete()
-    end function create_studio_patch
-
-    subroutine update_geometry(editor,kind)
-        type(patch_creator), intent(inout) :: editor
-        integer, intent(in) :: kind
-        integer :: variant,count
-        logical :: use_suggestion
-
-        if (kind==editor%kind.or.kind<1.or.kind>size(geometry_names)) return
-        editor%kind=kind
-        use_suggestion=.not.allocated(editor%suggested_name)
-        if (allocated(editor%suggested_name)) use_suggestion=editor%name%text()==editor%suggested_name
-        call editor%kinds(kind)%setChecked(.true.)
-        call editor%source%clear()
-        count=single_patch_count(kind,editor%catalog)
-        editor%source_variants=pack([(variant,variant=1,count)], &
-            [(single_patch_available(kind,variant,editor%catalog),variant=1,count)])
-        do variant=1,size(editor%source_variants)
-            call editor%source%addItem(single_patch_name(kind,editor%source_variants(variant),editor%catalog))
-        end do
-        call editor%source%setEnabled(size(editor%source_variants)>0)
-        call editor%add%setEnabled(size(editor%source_variants)>0)
-        if(size(editor%source_variants)>0)then
-            call editor%source%setCurrentIndex(max(0,findloc(editor%source_variants,active_patch_id(kind,editor%catalog),dim=1)-1))
-        end if
-        editor%suggested_name=next_patch_name(kind,editor%catalog)
-        if (use_suggestion) call editor%name%setText(editor%suggested_name)
-        if(size(editor%source_variants)==0)then
-            call publish_window_status(editor%dialog,'There are no patches of this type to copy.',warning=.true.,blocking=.true.)
-        else
-            call publish_window_status(editor%dialog,'',blocking=.true.)
-        end if
-    end subroutine update_geometry
-
-    function next_patch_name(kind,catalog) result(name)
-        integer, intent(in) :: kind
-        type(studio_patch_catalog), intent(in), optional :: catalog
-        character(len=:), allocatable :: name
-        character(len=24) :: number
-        integer :: serial,rank,variant,catalog_size
-
-        catalog_size=sum([(single_patch_count(rank,catalog),rank=1,size(geometry_names))])
-        candidate: do serial=1,catalog_size+1
-            write(number,'(i0)') serial
-            name=trim(geometry_names(kind))//' '//trim(number)
-            do rank=1,size(geometry_names)
-                do variant=1,single_patch_count(rank,catalog)
-                    if (single_patch_name(rank,variant,catalog)==name) cycle candidate
-                end do
+        associate(t=>s%copy_tool)
+            t%bar=QWidget(parent)
+            call t%bar%setObjectName('studioOffsetCopyBar')
+            call t%bar%setProperty('liveTool',.true.)
+            row=QHBoxLayout(t%bar)
+            call tool_row(row)
+            t%geometry=QComboBox(t%bar)
+            call t%geometry%setAccessibleName('Geometry type')
+            call set_status_hint(t%geometry,'Choose a curve, surface or volume to copy')
+            call row%addWidget(t%geometry)
+            t%source=QComboBox(t%bar)
+            call t%source%setObjectName('studioCopySource')
+            call t%source%setAccessibleName('Source patch')
+            call set_status_hint(t%source,'Choose the patch to copy')
+            call t%source%setMinimumWidth(84)
+            call t%source%setMaximumWidth(250)
+            call t%source%setSizePolicy(QSizePolicy_Ignored,QSizePolicy_Fixed)
+            call row%addWidget(t%source,2)
+            t%name=QLineEdit(parent=t%bar)
+            call t%name%setObjectName('studioCopyName')
+            call t%name%setAccessibleName('New patch name')
+            call t%name%setPlaceholderText('Copy name')
+            call set_status_hint(t%name,'Enter a unique name for the copy')
+            call tool_field(t%name)
+            call t%name%setMaximumWidth(220)
+            call row%addWidget(t%name,2)
+            t%axes=QLabel('',t%bar)
+            call t%axes%setTextFormat(Qt_PlainText)
+            call row%addWidget(t%axes)
+            do i=1,3
+                t%offset(i)=tool_number(t%bar,'studioCopyOffset'//xyz(i:i),xyz(i:i)//' offset')
+                call t%offset(i)%setMinimumWidth(55)
+                call t%offset(i)%setPrefix(xyz(i:i)//' ')
+                call t%offset(i)%setSingleStep(0.25_dp)
+                call t%offset(i)%setSizePolicy(QSizePolicy_Ignored,QSizePolicy_Fixed)
+                call set_status_hint(t%offset(i),'Offset along the working '//xyz(i:i)//' axis')
+                call row%addWidget(t%offset(i),1)
             end do
-            return
-        end do candidate
-    end function next_patch_name
+            t%copy=QPushButton('Copy',t%bar)
+            call t%copy%setObjectName('studioOffsetCopy')
+            call t%copy%setFixedHeight(26)
+            call set_status_hint(t%copy,'Create an independent patch at this offset · Enter')
+            call studio_style_primary(t%copy)
+            call row%addWidget(t%copy)
+            call row%addStretch()
+            call layout%addWidget(t%bar)
+            call t%bar%hide()
+            dismiss=QPushButton('',t%bar)
+            call dismiss%setAccessibleName('Exit offset copy')
+            call set_status_hint(dismiss,'Exit offset copy · Esc')
+            call s%strip%add_exit(dismiss,exit_copy)
+            call dismiss%clicked%connect(close_copy,s)
+            call tool_shortcuts(t%bar,s,close_copy,finish)
+            call t%copy%clicked%connect(finish,s)
+            call t%geometry%currentIndexChanged%connect(geometry_changed,s)
+            call connect_notification(t%source%currentIndexChanged,source_changed,s)
+            call connect_notification(t%name%textChanged,name_changed,s)
+        end associate
+    end subroutine build_copy_bar
 
-    subroutine geometry_changed(kind,data)
-        integer, intent(in) :: kind
-        class(*), intent(inout), optional :: data
+    subroutine begin_offset_copy(s,unit)
+        type(studio_t),intent(inout) :: s
+        integer,intent(in) :: unit
+        type(QFontMetrics) :: metrics
+        character(:),allocatable :: frame_name
+        integer :: kind,i,n
 
-        select type(editor=>data)
-        type is(patch_creator)
-            call update_geometry(editor,kind)
+        associate(t=>s%copy_tool)
+            if(t%active)call cancel_offset_copy(s)
+            t%sources=project_geometry_targets(s%document%show_templates,s%document%patches)
+            if(size(t%sources,2)==0)then
+                call s%status%showMessage('Create a patch to copy first.',3500)
+                return
+            end if
+            t%stamp=document_undo_stamp(s%document)
+            t%document=s%document%document_revision
+            t%unit=unit
+            t%frame=s%document%frames%current()
+            frame_name=s%document%frames%name_at(s%document%frames%active)
+            call set_status_hint(t%axes,length_caption('Offset in '//frame_name,unit))
+            metrics=QFontMetrics(t%axes%font())
+            call t%axes%setText(length_caption(metrics%elidedText(frame_name,Qt_ElideMiddle,92),unit))
+            call metrics%delete()
+            t%ranks=0
+            n=0
+            do kind=1,3
+                if(.not.any(t%sources(1,:)==kind))cycle
+                n=n+1
+                t%ranks(n)=kind
+                call t%geometry%addItem(trim(geometry_names(kind)))
+            end do
+            do i=1,3
+                call t%offset(i)%setValue(0.0_dp)
+            end do
+            call t%geometry%setVisible(n>1)
+            i=max(1,findloc(t%ranks(:n),s%entity_kind,dim=1))
+            call t%geometry%setCurrentIndex(i-1)
+            t%active=.true.
+            call geometry_changed(i-1,s)
+            call sync_tool_row(s)
+            call t%name%setFocus()
+        end associate
+    end subroutine begin_offset_copy
+
+    subroutine geometry_changed(index,data)
+        integer,intent(in) :: index
+        class(*),intent(inout),optional :: data
+        integer :: kind,i
+
+        select type(s=>data)
+        type is(studio_t)
+            associate(t=>s%copy_tool)
+                if(.not.t%active.or.index<0)return
+                kind=t%ranks(index+1)
+                if(kind==0.or.t%kind==kind)return
+                t%kind=0
+                call t%source%clear()
+                t%variants=pack(t%sources(2,:),t%sources(1,:)==kind)
+                do i=1,size(t%variants)
+                    call t%source%addItem(single_patch_name(kind,t%variants(i),s%document%patches))
+                end do
+                i=findloc(t%variants,active_patch_id(kind,s%document%patches),dim=1)
+                call t%source%setCurrentIndex(max(0,i-1))
+                t%kind=kind
+                call source_changed(s)
+            end associate
         end select
     end subroutine geometry_changed
 
     subroutine source_changed(data)
-        class(*), intent(inout), optional :: data
-
-        select type(editor=>data)
-        type is(patch_creator)
-            call publish_window_status(editor%dialog,'',blocking=.true.)
+        class(*),intent(inout),optional :: data
+        logical :: suggest
+        select type(s=>data)
+        type is(studio_t)
+            associate(t=>s%copy_tool)
+                if(t%kind==0)return
+                suggest=.true.
+                if(allocated(t%suggestion))suggest=t%name%text()==t%suggestion
+                t%suggestion=copy_patch_name(t%source%currentText(),s%document%patches)
+                if(suggest)then
+                    call t%name%setText(t%suggestion)
+                    call t%name%setProperty('cursorPosition',0)
+                end if
+                call set_status_hint(t%source,'Source · '//t%source%currentText())
+                call name_changed(s)
+            end associate
         end select
     end subroutine source_changed
 
     subroutine name_changed(data)
-        class(*), intent(inout), optional :: data
-
-        select type(editor=>data)
-        type is(patch_creator)
-            if(size(editor%source_variants)>0)call publish_window_status(editor%dialog,'',blocking=.true.)
+        class(*),intent(inout),optional :: data
+        select type(s=>data)
+        type is(studio_t)
+            associate(t=>s%copy_tool)
+                call t%copy%setEnabled(t%active.and.len_trim(t%name%text())>0)
+            end associate
         end select
     end subroutine name_changed
 
-    subroutine add_patch(data)
-        class(*), intent(inout), optional :: data
-        character(len=:), allocatable :: error
-        integer :: kind,source,variant,axis
-        real(c_double) :: offset(3)
+    logical function read_copy_fields(s,unit,kind,variant,offset) result(valid)
+        use forcad, only: coordinate_frame
+        type(studio_t),intent(inout) :: s
+        integer,intent(in) :: unit
+        integer,intent(out) :: kind,variant
+        real(dp),intent(out) :: offset(3)
+        integer :: i
+        type(coordinate_frame) :: frame
 
-        select type(editor=>data)
-        type is(patch_creator)
-            kind=editor%kind
-            source=editor%source%currentIndex()+1
-            if(source<1.or.source>size(editor%source_variants))return
-            source=editor%source_variants(source)
-            offset=[(editor%offset(axis)%value(),axis=1,size(editor%offset))]
-            call add_single_patch(kind,source,editor%name%text(),variant,error, &
-                editor%frame%vector_to_world(model_length(offset,editor%model_unit,editor%display_unit)),catalog=editor%catalog)
-            if (variant==0) then
-                if (len(error)==0) error='Could not add the patch.'
-                call publish_window_status(editor%dialog,error,warning=.true.,blocking=.true.)
-                call editor%name%setFocus()
+        valid=.false.
+        associate(t=>s%copy_tool)
+            if(.not.t%active.or..not.t%copy%isEnabled())return
+            frame=s%document%frames%current()
+            if(t%document/=s%document%document_revision.or.t%stamp/=document_undo_stamp(s%document).or. &
+                unit/=t%unit.or.any(frame%axes/=t%frame%axes))then
+                call cancel_offset_copy(s)
+                call s%status%showMessage('The project changed. Start Offset copy again.',5000,warning=.true.)
                 return
             end if
-            editor%created_kind=kind
-            call editor%dialog%accept()
-        end select
-    end subroutine add_patch
+            kind=t%kind
+            i=t%source%currentIndex()+1
+            if(i<1.or.i>size(t%variants))return
+            variant=t%variants(i)
+            do i=1,3
+                if(.not.t%offset(i)%boolProperty('acceptableInput'))then
+                    call s%status%showMessage('Enter a valid offset.',3500,warning=.true.)
+                    call t%offset(i)%setFocus()
+                    return
+                end if
+                offset(i)=t%offset(i)%value()
+            end do
+            offset=frame%vector_to_world(model_length(offset,s%document%model_unit,unit))
+            valid=.true.
+        end associate
+    end function read_copy_fields
 
-    subroutine cancel_patch(data)
-        class(*), intent(inout), optional :: data
-
-        select type(editor=>data)
-        type is(patch_creator)
-            call editor%dialog%reject()
+    subroutine close_copy(data)
+        class(*),intent(inout),optional :: data
+        select type(s=>data)
+        type is(studio_t)
+            call cancel_offset_copy(s)
+            call s%surface%setFocus()
         end select
-    end subroutine cancel_patch
+    end subroutine close_copy
+
+    subroutine cancel_offset_copy(s)
+        type(studio_t),intent(inout) :: s
+
+        associate(t=>s%copy_tool)
+            if(.not.t%active)return
+            t%active=.false.
+            t%kind=0
+            call t%geometry%clear()
+            call t%source%clear()
+            call t%name%clear()
+            deallocate(t%sources,t%variants,t%suggestion)
+            call sync_tool_row(s)
+        end associate
+    end subroutine cancel_offset_copy
+
+    function copy_patch_name(source,catalog) result(name)
+        character(*),intent(in) :: source
+        type(studio_patch_catalog),intent(in) :: catalog
+        character(:),allocatable :: name
+        character(24) :: number
+        integer :: serial,rank,variant
+
+        name=source//' copy'
+        serial=1
+        candidate: do
+            do rank=1,size(geometry_names)
+                do variant=1,single_patch_count(rank,catalog)
+                    if(single_patch_name(rank,variant,catalog)/=name)cycle
+                    serial=serial+1
+                    write(number,'(i0)')serial
+                    name=source//' copy '//trim(number)
+                    cycle candidate
+                end do
+            end do
+            return
+        end do candidate
+    end function copy_patch_name
 
 end module studio_create_patch

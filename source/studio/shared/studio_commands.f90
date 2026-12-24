@@ -58,7 +58,6 @@ module studio_commands
     integer, parameter, public :: clean_display_command = 180
     integer, parameter, public :: control_structure_command = 181
     integer, parameter, public :: wireframe_display_command = 182
-    integer, parameter, public :: fast_shaded_display_command = 183
     integer, parameter, public :: shaded_edges_display_command = 184
     integer, parameter, public :: shaded_display_command = 185
     integer, parameter, public :: geometry_edges_command = 186
@@ -68,8 +67,6 @@ module studio_commands
         shaded_display_command,wireframe_display_command]
     character(len=18), parameter, public :: viewport_style_names(viewport_style_count)=[character(len=18):: &
         'Shaded','Wireframe']
-    integer, parameter, public :: quality_fast=1, quality_balanced=2, quality_fine=3, quality_presentation=4, quality_custom=5
-    character(12), parameter, public :: viewport_quality_names(5)=[character(12)::'Fast','Balanced','Fine','Presentation','Custom']
     integer, parameter, public :: find_command = 190
     integer, parameter, public :: show_assistant_command = 191
     integer, parameter, public :: edit_controls_command = 192
@@ -167,7 +164,7 @@ module studio_commands
     integer, parameter, public :: mesh_edges_command = 328
     integer, parameter, public :: export_mesh_command = 329
     integer, parameter, public :: mesh_pick_command = 330
-    integer, parameter, public :: mesh_only_command = 331
+    integer, parameter, public :: geometry_display_command = 331
     integer, parameter, public :: physical_knots_command = 332
     integer, parameter, public :: mesh_shaded_command = 333
     integer, parameter, public :: diagnose_with_ai_command = 335
@@ -189,8 +186,8 @@ module studio_commands
     integer, parameter, public :: copy_geometry_command = 352
     integer, parameter, public :: paste_geometry_command = 353
     integer, parameter, public :: close_project_tab_command = 354
-    integer, parameter, public :: interactive_quality_command = 355
-    integer, parameter, public :: open_mesh_dialog_command = 356
+    integer, parameter, public :: auto_fps_command = 355
+    integer, parameter, public :: mesh_sizing_command = 356
     integer, parameter, public :: pick_multipatch_command = 357
     integer, parameter, public :: insert_assembly_knot_command = 358
     integer, parameter, public :: elevate_assembly_degree_command = 359
@@ -202,6 +199,10 @@ module studio_commands
     integer,parameter,public :: frame_choice_command=378,frame_create_command=379,frame_align_command=380,frame_normal_command=381
     integer,parameter,public :: snap_grid_command=382,grid_spacing_command=383,control_drag_base=384
     integer,parameter,public :: interface_guides_command=389,patch_colors_command=390,interface_issues_command=391
+    integer,parameter,public :: inspect_design_command=392,edit_dimension_command=393
+    integer,parameter,public :: camera_lens_command=394,lighting_command=395
+    integer,parameter,public :: interaction_options_command=398,appearance_options_command=399,snap_options_command=400
+    integer,parameter,public :: meshes_display_command=396,render_display_command=397
     integer,parameter,public :: vertex_snap=2,closest_snap=3,grid_snap=4
     character(9),parameter,public :: control_drag_names(0:4)=[character(9)::"Free","X","Y","Z","XY plane"]
     logical,parameter,public :: control_free_axes(3,0:4)=reshape([.true.,.true.,.true., &

@@ -1,11 +1,15 @@
 module forcad_test_studio_widgets
-    use studio_state, only: studio_t, initialize_state, area_box, area_lasso
-    use qt, only: QtfWidget, QScrollArea, QScrollBar, QTimer, QWidget, QStackedWidget, QToolButton, QAbstractButton, QImage, QColor, &
-        QPainter, QLabel, QLineEdit, QTimer_singleShot, QApplication_activeModalWidget, qt_string, QApplication_processEvents, &
-        QMouseEvent, QCoreApplication_sendEvent, QEvent_MouseButtonPress, QEvent_MouseMove, QEvent_MouseButtonRelease, &
-        Qt_LeftButton, Qt_NoButton, QKeyEvent, Qt_Key_Return, Qt_Key_Escape, QEvent_KeyPress, QProgressBar, QJsonObject, QPoint, &
-        QPushButton, QEvent_MouseButtonDblClick, QTabBar, QRect, QJsonDocument, QJsonDocument_fromJson, QThread_msleep, QJsonArray, &
-        QComboBox, QDoubleSpinBox, QMainWindow, QTabWidget, QCheckBox, QSpinBox, QTableWidget, QTableWidgetItem
+    use studio_view_controls, only: set_view_options
+    use studio_commands, only: interaction_options_command,snap_options_command,appearance_options_command
+    use studio_view_options, only: view_options_t,opt_labels,opt_zoom,opt_orbit,opt_scale,opt_rotate,opt_mesh_color,opt_edge_alpha,opt_top,opt_grid_count,opt_minimum
+    use studio_state, only: studio_t, initialize_state, area_box, area_lasso, viewport_workload_t
+    use qt, only: QtfWidget, QScrollArea, QScrollBar, QTimer, QWidget, QStackedWidget, QToolButton, QAbstractButton, QImage, &
+        QColor, QPainter, QLabel, QLineEdit, QTimer_singleShot, QApplication_activeModalWidget, qt_string, &
+        QApplication_processEvents, QMouseEvent, QCoreApplication_sendEvent, QEvent_MouseButtonPress, QEvent_MouseMove, &
+        QEvent_MouseButtonRelease, Qt_LeftButton, Qt_NoButton, QKeyEvent, Qt_Key_Return, Qt_Key_Escape, QEvent_KeyPress, &
+        QProgressBar, QJsonObject, QPoint, QPushButton, QEvent_MouseButtonDblClick, QTabBar, QRect, QJsonDocument, &
+        QJsonDocument_fromJson, QThread_msleep, QJsonArray, QComboBox, QMainWindow, QTabWidget, QCheckBox, QTableWidget, &
+        QTableWidgetItem, QMenu, Qt_Key_Down, QTreeWidgetItem, QAction, QPlainTextEdit, QHeaderView, QSize, QObject, QTextEdit
     use studio_construction, only: construct_studio_primitive
     use studio_edit_history, only: document_undo_stamp, undo_document_edit, document_undo_result_t
     use studio_single_patch, only: commit_single_patch_split, single_patch_controls, read_single_patch_controls, &
@@ -13,26 +17,93 @@ module forcad_test_studio_widgets
         studio_native_patch, copy_single_patch_geometry, active_patch_id
     use studio_document, only: set_document_project_directory, studio_document_t
     use studio_ui, only: build_ui, invoke_command, select_multipatch_group, rebuild_project_tree, apply_workspace_selection, &
-        set_panel_visibility, open_project_tab, apply_workspace_selection_batch
+        set_panel_visibility, open_project_tab, apply_workspace_selection_batch, generate_workspace_mesh, select_project_mesh, &
+        set_workspace_grid_spacing, workspace_command_context, set_workspace_material
     use forunittest, only: unit_tests
     use forcad_test_studio_working_frames, only: check_control_drag_coordinates
-    use, intrinsic :: iso_fortran_env, only: int8
-    use studio_viewport_camera, only: settle_camera_frame
-    use studio_display_refinement, only: watch_panel_scroll, refined_frame_ready
-    use, intrinsic :: iso_c_binding, only: c_double
+    use, intrinsic :: iso_fortran_env, only: int8, int64
+    use studio_viewport_camera, only: settle_camera_frame, frame_workspace_scene, workspace_view_hit, prepare_camera, &
+        project_vertex, viewport_camera, look_normal_to_frame, set_viewport_orientation, viewport_sample_count, &
+        clear_fit_bounds, fit_around_panels, set_camera_reference, gizmo_screen_axes, live_viewport_point, set_grid_plane, &
+        orbit_live_viewport,zoom_live_viewport
+    use studio_display_refinement, only: watch_panel_scroll, refined_frame_ready, connect_display_refinement, &
+        request_display_refinement, finish_display_refinement, display_grid_current
+    use, intrinsic :: iso_c_binding, only: c_double, c_ptr, c_associated
     use studio_signals, only: connect_notification
-    use studio_canvas_construction,only: finish_canvas_construction
-    use studio_commands, only: studio_samples, viewport_shaded, viewport_wireframe, quality_presentation, quality_custom
+    use studio_canvas_construction, only: finish_canvas_construction, construction_click, construction_move, &
+        construction_release, cancel_canvas_construction
+    use studio_display_sampling_policy, only: quality_settings_t
+    use studio_quality_controls, only: set_viewport_quality
+    use studio_commands, only: studio_samples, viewport_shaded, viewport_wireframe, &
+        color_command, lighting_command, find_command, multipatch_ribbon_tab, interface_guides_command, interface_issues_command, undo_patch_command, &
+        show_inspector_command, toggle_panel_command_base, toggle_inspector_command, canvas_command, deform_command, &
+        primitive_command, redo_patch_command, extract_patch_command, extract_section_command, mirror_command, &
+        linear_pattern_command, circular_pattern_command, fillet_command, chamfer_command, units_command, select_tool_command, &
+        clear_selection_command, fit_scene_command, fit_around_panels_command, project_show_all_command, grid_snap, &
+        home_command, resume_project_command, grid_spacing_command, view_ribbon_tab, project_ribbon_tab, &
+        frame_choice_command, construction_command, inspect_design_command, loft_command, project_rename_command, &
+        model_ribbon_tab, measure_geometry_command, apply_interval_command, mesh_sizing_command, reset_controls_command, &
+        toggle_patch_inspection_command, mesh_ribbon_tab, show_knots_command, domain_probe_command, domain_split_command, &
+        edit_interval_axis_base, insert_knot_command, remove_knot_command, split_patch_command, refine_command, &
+        elevate_degree_command, reduce_degree_command, insert_assembly_knot_command, elevate_assembly_degree_command, &
+        mesh_edges_command, translate_geometry_command, transform_exact_base, transform_apply_command, transform_done_command, &
+        transform_command, affine_geometry_command, frame_align_command, fill_surface_command, extrude_command, &
+        revolve_command, sweep_command, frame_create_command
     use studio_preferences, only: workspace_preferences_t, read_preferences, write_preferences
     use qt_core_classes, only: QSettings
     use studio_storage_paths, only: studio_sample_path
-    use studio_project_widgets, only: build_project_home
+    use studio_project_widgets, only: build_project_home, choose_iges_unit
     use studio_measure_dialog, only: show_geometry_measure
     use studio_measurements, only: measurement_t
     use studio_help_dialog, only: show_about_dialog
-    use studio_presentation_text, only: studio_version
-    use studio_units, only: unit_mm
-    use studio_viewport_depth, only: viewport_depth_t,quad_may_cover_sample
+    use studio_presentation_text, only: studio_version, number_text, integer_text
+    use studio_units, only: unit_mm, unit_cm, unitless
+    use studio_viewport_depth, only: viewport_depth_t, quad_may_cover_sample
+    use studio_command_registry, only: registered_command, command_enabled
+    use studio_operations, only: execute_operation
+    use forcad_utils, only: boundary_axes
+    use studio_multipatch, only: multipatch_join, same_join, multipatch_draft
+    use studio_multipatch_dialog, only: show_orientation, read_orientation
+    use forcad, only: rk, coordinate_frame, make_coordinate_frame, nurbs_volume, plane_yz, nurbs_curve
+    use studio_forcad, only: line_shape, rectangle_shape, box_shape, circle_shape, studio_native_patch, stage_studio_primitive, &
+        extrude_operation, rk, point_shape, arc_shape, cylinder_shape, tube_shape, revolve_operation, evaluate_patch
+    use studio_interface_display, only: join_category, join_labels, position_join, first_join, tangent_join, second_join, &
+        curvature_join, higher_join, free_join, invalid_join, ambiguous_join, unjoined_pair, show_issues, interface_display, &
+        prepare_interfaces
+    use studio_multipatch_collection, only: save_multipatch
+    use studio_scene, only: refresh_studio_scene, studio_scene_set_visible, set_studio_material, get_studio_material, &
+        geometry_center
+    use studio_viewport_interfaces, only: interface_hit, interface_description, legend_boxes
+    use studio_project_tree, only: scene_filter_multipatches, scene_filter_all, scene_feature_row
+    use studio_viewport_deformation, only: press_lattice, drag_lattice, close_deformation_controls, finish_lattice_drag, &
+        cancel_lattice_drag
+    use studio_selection, only: selection_patch, selection_control, selection_target_t, selection_replace, selection_add, &
+        pick_edge, pick_face
+    use studio_canvas_input,only: clear_viewport_hover
+    use studio_canvas_controls, only: display_control_fields
+    use studio_knot_interaction, only: domain_knot_anchor
+    use,intrinsic :: iso_fortran_env, only: int64
+    use studio_status_hints, only: status_hint_text
+    use studio_status_bar, only: studio_status_log
+    use studio_project_file, only: reset_project_document, save_project_document
+    use studio_tool_style, only: exit_construction, exit_control
+    use studio_mcp_view, only: set_workspace, inspect_view, set_mesh_view
+    use studio_multipatch_refinement, only: edit_document_knots, move_document_knots
+    use studio_mcp_construction, only: build_model
+    use studio_mcp_transforms, only: transform_selection
+    use studio_viewport_transform, only: transform_gizmo_point, transform_gizmo_pivot
+    use studio_assistant_transcript, only: assistant_transcript_t
+    use studio_assistant_markup, only: assistant_html
+    use studio_workspace_preferences, only: apply_viewport_preferences
+    use studio_live_viewport, only: paint_live_viewport
+    use studio_construction_draft, only: construction_draft
+    use studio_boundary_controls, only: prepare_boundary_fill
+    use studio_mesh_operations, only: read_document_mesh_source, generate_document_mesh, mesh_source_t, mesh_publication_t
+    use studio_viewport_scene, only: pick_scene_patch
+    use studio_viewport_mesh, only: pick_mesh_cell, mesh_section_position
+    use studio_viewport_selection, only: collect_viewport_region
+    use studio_control_editor, only: edit_multipatch_controls
+    use studio_multipatch_controls, only: multipatch_controls_t, read_document_multipatch_controls, assembly_control_id
     implicit none
     private
     integer :: finding_mesh=0,finding_cell=0
@@ -51,6 +122,8 @@ contains
         type(studio_t), target :: studio
         type(qt_string), target :: dialog_text
         integer, target :: notifications
+        integer :: source
+        logical :: accepted
         type(QLineEdit) :: field
         type(QToolButton) :: tile
         type(QImage) :: image
@@ -58,6 +131,7 @@ contains
         integer :: i
         logical :: present_tiles, thumbnails, captions
 
+        call initialize_state(studio)
         call check_shared_control_table(ut,ti,output_dir)
         studio%pages = QStackedWidget()
         wired = .false.
@@ -89,13 +163,11 @@ contains
             res=all(wired), expected=.true.)
         ti = ti + 1
 
-        call check_frame_dialog(ut,ti,studio%home_page,output_dir)
-        call check_tilted_mesh_cut(ut,ti,studio%home_page,output_dir)
+        call check_frame_bar(ut,ti,output_dir)
+        call check_tilted_mesh_cut(ut,ti,output_dir)
         call check_multipatch_sections(ut,ti,output_dir)
-        call check_boundary_dialogs(ut,ti,studio%home_page,output_dir)
-        call check_pattern_dialogs(ut,ti,studio%home_page,output_dir)
-        call check_face_extrusion_dialog(ut,ti,studio%home_page,output_dir)
-        call check_section_directions(ut,ti,studio%home_page,output_dir)
+        call check_fill_bars(ut,ti,output_dir)
+        call check_construction_inputs(ut,ti,output_dir)
 
         field = QLineEdit()
         notifications = 0
@@ -114,11 +186,21 @@ contains
         call ut%test(ti)%check(name="About displays the running version", group="studio_widgets", &
             res=dialog_text%s=='Version '//studio_version, expected=.true.)
         ti = ti + 1
+        source = unit_mm
+        call QTimer_singleShot(0, dismiss_iges_menu, studio%home_page)
+        accepted = choose_iges_unit(studio%home_page, source)
+        call ut%test(ti)%check(name="Dismissing the IGES unit menu keeps the proposed source unit", group="studio_widgets", &
+            res=.not.accepted.and.source==unit_mm, expected=.true.)
+        ti = ti + 1
+        call QTimer_singleShot(0, keep_iges_values, studio%home_page)
+        accepted = choose_iges_unit(studio%home_page, source)
+        call ut%test(ti)%check(name="The IGES unit menu offers unscaled input", group="studio_widgets", &
+            res=accepted.and.source==0, expected=.true.)
+        ti = ti + 1
         studio%document%display_unit = unit_mm
         studio%document%model_unit = unit_mm
         measures(3)%count = 1
         measures(3)%value = 24
-        measures(3)%error = ''
         call QTimer_singleShot(0, read_measurement, dialog_text)
         call show_geometry_measure(studio%home_page, studio%document, measures,'Test box')
         call ut%test(ti)%check(name="Measurements displays the numeric volume and unit", group="studio_widgets", &
@@ -133,16 +215,44 @@ contains
         call check_panel_scroll(ut, ti)
         call check_refinement_batches(ut, ti)
         call check_lattice_coordinates(ut,ti,output_dir)
+        call check_join_orientation(ut,ti)
         call check_join_display(ut,ti,output_dir)
-        call check_live_viewport_edits(ut,ti,output_dir)
+        call viewport(ut,ti,output_dir)
         call studio%pages%delete()
     end subroutine run_studio_widgets_tests
 
+    subroutine dismiss_iges_menu(data)
+        class(*),intent(inout),optional :: data
+        type(QMenu) :: menu
+
+        select type(parent=>data)
+        type is(QWidget)
+            call parent%findChild('studioIgesUnits',menu)
+            call menu%close()
+        end select
+    end subroutine
+
+    subroutine keep_iges_values(data)
+        class(*),intent(inout),optional :: data
+        type(QMenu) :: menu
+        type(QKeyEvent) :: event
+        integer,parameter :: keys(*)=[Qt_Key_Down,Qt_Key_Return]
+        integer :: i
+        logical :: delivered
+
+        select type(parent=>data)
+        type is(QWidget)
+            call parent%findChild('studioIgesUnits',menu)
+            do i=1,size(keys)
+                event=QKeyEvent(QEvent_KeyPress,keys(i))
+                delivered=QCoreApplication_sendEvent(menu,event)
+                call event%delete()
+            end do
+            if(menu%isVisible())call menu%close()
+        end select
+    end subroutine
+
     subroutine check_command_registry(ut,ti,s)
-        use studio_command_registry, only: registered_command
-        use studio_commands, only: find_command
-        use studio_operations, only: execute_operation
-        use, intrinsic :: iso_fortran_env, only: int64
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
         type(studio_t),intent(inout),target :: s
@@ -159,6 +269,11 @@ contains
             ok=.false.
         end do
         call check('Every Qt action is accounted for by the registry',ok)
+        ok=.true.
+        do k=1,size(s%widgets%project_browser%filters)
+            if(len_trim(s%widgets%project_browser%filters(k)%stringProperty('statusTip'))==0)ok=.false.
+        end do
+        call check('Every Scene filter explains its scope in the status bar',ok)
         args=QJsonObject()
         call args%insert('query','Rectangle')
         call args%insert('include_schema',.true.)
@@ -186,6 +301,10 @@ contains
 
         before=document_undo_stamp(s%document)
         grid=s%world_grid
+        ok=.false.
+        call QTimer_singleShot(0,inspect_command_finder,ok)
+        call invoke_command(s,find_command)
+        call check('Compact command finder separates shortcuts and disables empty results',ok)
         ok=.false.
         call QTimer_singleShot(0,find_working_grid,ok)
         call invoke_command(s,find_command)
@@ -215,6 +334,33 @@ contains
         end subroutine check
     end subroutine check_command_registry
 
+    subroutine inspect_command_finder(data)
+        class(*),intent(inout),optional :: data
+        type(QWidget) :: dialog
+        type(QLineEdit) :: query
+        type(QPushButton) :: run
+        type(QTableWidget) :: results
+        type(QTableWidgetItem) :: label,shortcut
+
+        dialog=QApplication_activeModalWidget()
+        call dialog%findChild('studioCommandQuery',query)
+        call dialog%findChild('studioCommandResults',results)
+        call dialog%findChild('studioCommandRun',run)
+        call dialog%resize(460,330)
+        call query%setText('Ctrl+O')
+        select type(ok=>data)
+        type is(logical)
+            if(results%rowCount()>0.and.results%columnCount()==2)then
+                label=results%item(0,0)
+                shortcut=results%item(0,1)
+                ok=run%isEnabled().and.label%text()=='Open project…'.and.shortcut%text()=='Ctrl+O'
+            end if
+            call query%setText('no_such_studio_command')
+            ok=ok.and.results%rowCount()==0.and..not.run%isEnabled()
+        end select
+        call dialog%close()
+    end subroutine inspect_command_finder
+
     subroutine find_working_grid(data)
         class(*),intent(inout),optional :: data
         type(QWidget) :: dialog
@@ -236,19 +382,53 @@ contains
         end if
     end subroutine find_working_grid
 
+    subroutine check_join_orientation(ut,ti)
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(QWidget) :: parent
+        type(QCheckBox) :: reverse,swap,flip(2)
+        type(multipatch_join) :: saved,edited
+        character(*),parameter :: uvw='UVW'
+        integer :: side,flags,axis,i,axes(3)
+        logical :: unchanged,correct
+
+        parent=QWidget()
+        reverse=QCheckBox('Reverse',parent)
+        swap=QCheckBox('Swap',parent)
+        do i=1,2
+            flip(i)=QCheckBox('',parent)
+        end do
+        unchanged=.true.
+        correct=.true.
+        do side=1,6
+            axes=boundary_axes(side)
+            do flags=0,15
+                saved=multipatch_join(side_b=side,swap=btest(flags,0),flip=[btest(flags,1),btest(flags,2)],reverse=btest(flags,3))
+                call show_orientation(3,saved,reverse,swap,flip)
+                edited=saved
+                call read_orientation(3,edited,reverse,swap,flip)
+                unchanged=unchanged.and.same_join(saved,edited)
+                do i=1,2
+                    axis=axes(i)
+                    correct=correct.and.flip(i)%text()=='Flip '//uvw(axis:axis)
+                    correct=correct.and.(flip(i)%isChecked().eqv.(saved%flip(i).neqv.saved%reverse))
+                end do
+                call flip(1)%setChecked(.not.flip(1)%isChecked())
+                call read_orientation(3,edited,reverse,swap,flip)
+                saved%flip(1)=.not.saved%flip(1)
+                correct=correct.and.same_join(saved,edited)
+            end do
+        end do
+        call ut%test(ti)%check(name='Opening a volume join preserves all eight face maps with either reversal convention', &
+            group='studio_widgets',res=unchanged,expected=.true.)
+        ti=ti+1
+        call ut%test(ti)%check(name='Face controls label and flip the actual tangent axes before swapping', &
+            group='studio_widgets',res=correct,expected=.true.)
+        ti=ti+1
+        call parent%delete()
+    end subroutine check_join_orientation
+
     subroutine check_join_display(ut,ti,directory)
-        use studio_operations, only: execute_operation
-        use, intrinsic :: iso_fortran_env,only: int64
-        use forcad,only: rk
-        use studio_commands,only: multipatch_ribbon_tab,interface_guides_command,interface_issues_command,undo_patch_command
-        use studio_forcad,only: line_shape,rectangle_shape,box_shape
-        use studio_interface_display,only: join_category,join_labels,position_join,first_join,tangent_join,second_join, &
-            curvature_join,higher_join,free_join,invalid_join,ambiguous_join,unjoined_pair,show_issues,interface_display,prepare_interfaces
-        use studio_multipatch,only: multipatch_draft,multipatch_join
-        use studio_multipatch_collection,only: save_multipatch
-        use studio_scene,only: refresh_studio_scene,studio_scene_set_visible
-        use studio_viewport_camera,only: frame_workspace_scene,workspace_view_hit
-        use studio_viewport_interfaces,only: interface_hit,interface_description,legend_boxes
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
         character(*),intent(in) :: directory
@@ -293,6 +473,7 @@ contains
             if(len(error)>0)error stop error
             call refresh_studio_scene(s%document%scene,s%document%patches)
             call rebuild_project_tree(s)
+            if(k==3)call check_scene_search()
             call select_multipatch_group(s,g,reveal=.false.)
             call frame_workspace_scene(s)
             before=document_undo_stamp(s%document)
@@ -322,7 +503,9 @@ contains
             call check(trim(names(k))//' hover identifies the saved join',s%join_view%hover==1)
             call click(point)
             call check(trim(names(k))//' click exposes the applicable orientation controls',s%join_view%selected==1.and. &
-                s%join_bar%row%isVisible().and.(s%join_bar%reverse%isVisible().eqv.(k>=2)).and.(s%join_bar%swap%isVisible().eqv.(k==3)))
+                s%join_bar%row%isVisible().and.(s%join_bar%reverse%isVisible().eqv.(k==2)).and. &
+                (s%join_bar%swap%isVisible().eqv.(k==3)).and.(s%join_bar%flip(1)%isVisible().eqv.(k==3)).and. &
+                (s%join_bar%flip(2)%isVisible().eqv.(k==3)))
         end do
         call s%join_bar%swap%setChecked(.true.)
         call check('Invalid axis swap preserves the saved join',.not.s%join_bar%swap%isChecked().and.document_undo_stamp(s%document)==before)
@@ -356,6 +539,9 @@ contains
         call invoke_command(s,undo_patch_command)
         call check('One Undo restores the original join',s%document%multipatches%groups(g)%definition%joins(1)%continuity==0.and. &
             document_undo_stamp(s%document)==before)
+        call check_panel_switches()
+        call assembly_finish()
+        call shared_texture()
         call construct_studio_primitive(box_shape,'Overlapping neighbor',[2,0,0]*1.0_rk,[2,3,2]*1.0_rk,kind,id,error,s%document%patches)
         if(len(error)>0)error stop error
         group%members=[group%members,id]
@@ -365,6 +551,157 @@ contains
         call check('Coincident neighbors make a shared face ambiguous',issues%totals(ambiguous_join)>=2)
         call s%window%delete()
     contains
+        subroutine check_panel_switches()
+            integer :: mesh
+            integer(int64) :: stamp
+
+            call invoke_command(s,show_inspector_command)
+            call select_multipatch_group(s,g,reveal=.false.)
+            call check('Selecting a multipatch keeps Inspector and closes only the patch plots', &
+                s%panels(8)%isVisible().and..not.s%panels(5)%isVisible().and..not.s%panels(6)%isVisible())
+            call generate_workspace_mesh(s,[2,2,2],mesh,error,conforming=.true.)
+            if(len(error)>0)error stop error
+            stamp=document_undo_stamp(s%document)
+            call select_multipatch_group(s,g,reveal=.false.)
+            call invoke_command(s,show_inspector_command)
+            call select_project_mesh(s,mesh)
+            call QApplication_processEvents()
+            call check('Switching to a mesh leaves Inspector visible and checked', &
+                s%selected_mesh==mesh.and.s%panels(8)%isVisible().and.s%panel_actions(8)%isChecked())
+            call s%parameters%parameters%click()
+            call s%parameters%search%setText('Len')
+            call s%window%resize(800,600)
+            call QApplication_processEvents()
+            call invoke_command(s,toggle_panel_command_base+1)
+            call check('A compact Scene temporarily covers Inspector',s%panels(1)%isVisible().and. &
+                .not.s%panels(8)%isVisible().and.s%widgets%inspector_requested)
+            call invoke_command(s,canvas_command)
+            call invoke_command(s,canvas_command)
+            call check('Canvas mode preserves the preferred narrow panel',s%panels(1)%isVisible().and. &
+                .not.s%panels(8)%isVisible().and.s%widgets%inspector_requested)
+            call s%window%resize(1180,740)
+            call QApplication_processEvents()
+            call check('Widening restores the requested panels and parameter search',s%panels(1)%isVisible().and. &
+                s%panels(8)%isVisible().and.s%parameters%page%isVisible().and.s%parameters%search%text()=='Len')
+            call invoke_command(s,canvas_command)
+            call invoke_command(s,toggle_inspector_command)
+            call check('Inspector shortcut leaves canvas mode and reopens the current page',.not.s%canvas_only.and. &
+                s%panels(8)%isVisible().and.s%parameters%page%isVisible().and.s%parameters%search%text()=='Len')
+            call invoke_command(s,toggle_inspector_command)
+            call select_multipatch_group(s,g,reveal=.false.)
+            call invoke_command(s,canvas_command)
+            call invoke_command(s,canvas_command)
+            call check('An explicitly closed Inspector stays closed after canvas mode', &
+                .not.s%panels(8)%isVisible().and.document_undo_stamp(s%document)==stamp)
+        end subroutine check_panel_switches
+
+        subroutine assembly_finish()
+            integer :: a,b
+            integer(int64) :: stamp
+            logical :: changed
+            character(:),allocatable :: problem
+
+            call select_multipatch_group(s,g,reveal=.false.)
+            a=group%members(1)
+            b=group%members(2)
+            call set_studio_material(s%document%scene,3,a,metallic=80)
+            stamp=document_undo_stamp(s%document)
+            call invoke_command(s,color_command)
+            call check('Mixed assembly finishes stay unset in the editor',s%material%active.and.s%material%field(3)%text()=='')
+            call s%material%field(3)%setText('37')
+            call set_workspace_material(s,changed,problem,roughness=44)
+            call check('Refreshing another property keeps the pending edit',s%material%field(3)%text()=='37'.and. &
+                s%material%field(4)%text()=='44')
+            call s%material%field(3)%setText('')
+            associate(entries=>s%document%scene%catalog(3)%entries)
+                call check('One finish edit touches both volumes and preserves individual values',changed.and.len(problem)==0.and. &
+                    all(entries([a,b])%roughness==44).and.entries(a)%metallic==80.and.entries(b)%metallic==-1)
+            end associate
+            call invoke_command(s,undo_patch_command)
+            associate(entries=>s%document%scene%catalog(3)%entries)
+                call check('One Undo restores both volume finishes',document_undo_stamp(s%document)==stamp.and. &
+                    all(entries([a,b])%roughness==-1).and.entries(a)%metallic==80)
+            end associate
+        end subroutine
+
+        subroutine shared_texture()
+            use studio_ui, only: set_workspace_texture
+            use studio_document, only: texture_placement_warning
+            use forcad_raster, only: raster_mapping,projection_planar
+            type(QJsonObject) :: request,reply,item,texture
+            character(:),allocatable :: problem
+            integer(int64) :: stamp
+            logical :: changed
+
+            call select_multipatch_group(s,g,reveal=.false.)
+            call set_workspace_material(s,changed,problem,action='create',name='Joined')
+            if(.not.changed)error stop problem
+            call set_workspace_texture(s,changed,problem,'Joined',field='u', &
+                mapping=raster_mapping(projection=projection_planar,patch_local=.true.))
+            if(.not.changed)error stop problem
+            call check('Independent patch coordinates flag a possible seam',index(texture_placement_warning(s%document,1),'seam')>0)
+            if(.not.s%material%active)call invoke_command(s,color_command)
+            call s%material%mode%setCurrentText('Texture')
+            stamp=document_undo_stamp(s%document)
+            call s%material%texture_frame%setCurrentText('Shared #'//integer_text(neighbor_id))
+            call QApplication_processEvents()
+            call check('A shared texture follows the chosen member of a volume pair', &
+                all(s%document%scene%library%items(1)%anchor==[kind,neighbor_id]).and.len(texture_placement_warning(s%document,1))==0)
+            call invoke_command(s,undo_patch_command)
+            call check('One Undo restores per-patch mapping',document_undo_stamp(s%document)==stamp.and. &
+                all(s%document%scene%library%items(1)%anchor==0))
+            request=QJsonObject()
+            call request%insert('action','texture')
+            call request%insert('name','Joined')
+            call request%insert('projection','planar')
+            call request%insert('multipatch_id',g)
+            call request%insert('anchor_patch',neighbor_id+100)
+            call execute_operation(s,'set_material',request,reply)
+            call check('A patch outside the multipatch cannot become its anchor', &
+                .not.reply%boolValue('ok').and.document_undo_stamp(s%document)==stamp)
+            call reply%delete()
+            call request%insert('anchor_patch',neighbor_id)
+            call execute_operation(s,'set_material',request,reply)
+            item=reply%objectValue('material')
+            texture=item%objectValue('texture')
+            call check('Assistant returns the shared anchor without fixed frame axes',reply%boolValue('ok').and. &
+                texture%intValue('anchor_patch')==neighbor_id.and.texture%stringValue('anchor_kind')=='volume'.and. &
+                texture%boolValue('anchor_valid').and..not.texture%contains('origin'))
+            call texture%delete()
+            call item%delete()
+            call reply%delete()
+            call request%delete()
+        end subroutine
+
+        subroutine check_scene_search()
+            type(QTreeWidgetItem) :: assembly,member
+            integer(int64) :: stamp,undo
+
+            associate(tree=>s%widgets%project_browser)
+                stamp=tree%stamp
+                undo=document_undo_stamp(s%document)
+                assembly=tree%multipatch_branch%child(0)
+                member=assembly%child(1)
+                call assembly%setExpanded(.false.)
+                call tree%search%setText('Curve pair')
+                call check('Scene counts the matching groups and retains the full membership', &
+                    tree%multipatch_branch%text(1)=='1'.and.assembly%text(1)=='2')
+                call tree%search%setText('PAIR')
+                call check('A matching multipatch stays compact with its members available', &
+                    .not.assembly%isHidden().and..not.assembly%isExpanded().and..not.member%isHidden())
+                call tree%filters(1+scene_filter_multipatches)%trigger()
+                call check('The active Scene filter is identified by name',tree%filter_clear%text()=='Multipatches')
+                call tree%filter_clear%click()
+                call check('Clearing a Scene filter preserves the search',tree%filter_mode==scene_filter_all.and.tree%search%text()=='PAIR')
+                call tree%search%setText(member%text(0))
+                call check('Searching for a member opens its multipatch',assembly%isExpanded().and..not.member%isHidden())
+                call tree%search%clear()
+                call check('Clearing search restores expansion without rebuilding the tree or editing the project', &
+                    .not.assembly%isExpanded().and.tree%multipatch_branch%text(1)=='3'.and. &
+                    tree%stamp==stamp.and.document_undo_stamp(s%document)==undo)
+            end associate
+        end subroutine
+
         subroutine click(p)
             real(rk),intent(in) :: p(2)
             call mouse(QEvent_MouseButtonPress,p,Qt_LeftButton,Qt_LeftButton)
@@ -389,17 +726,6 @@ contains
     end subroutine
 
     subroutine check_lattice_coordinates(ut,ti,directory)
-        use forcad,only: coordinate_frame,make_coordinate_frame,rk
-        use studio_commands,only: deform_command
-        use studio_forcad,only: box_shape
-        use studio_multipatch,only: multipatch_draft,multipatch_join
-        use studio_multipatch_collection,only: save_multipatch
-        use studio_presentation_text,only: number_text
-        use studio_scene,only: refresh_studio_scene
-        use studio_units,only: unit_cm
-        use studio_viewport_camera,only: frame_workspace_scene,prepare_camera,project_vertex,viewport_camera,look_normal_to_frame
-        use studio_viewport_deformation,only: press_lattice,drag_lattice,close_deformation_controls
-        use, intrinsic :: iso_fortran_env,only: int64
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
         character(*),intent(in) :: directory
@@ -437,6 +763,7 @@ contains
         call refresh_studio_scene(s%document%scene,s%document%patches)
         call select_multipatch_group(s,g,reveal=.false.)
         call check_joined_knot_changes(ut,ti,s,id,other)
+        call check_linked_refinement(ut,ti,s,g,[id,other])
         call check_live_mesh(ut,ti,s,g)
         call check_transform_coordinates(ut,ti,s,g,f,[id,other])
         call check_affine_alignment(ut,ti,s,g,f,[id,other])
@@ -534,20 +861,7 @@ contains
         call s%window%delete()
     end subroutine
 
-    subroutine check_live_viewport_edits(ut,ti,directory)
-        use forcad,only: coordinate_frame,make_coordinate_frame,rk,nurbs_curve
-        use studio_commands,only: primitive_command,undo_patch_command,redo_patch_command,extract_patch_command,extract_section_command, &
-            mirror_command,linear_pattern_command,circular_pattern_command,fillet_command,chamfer_command,deform_command
-        use studio_selection,only: selection_patch,selection_control,selection_target_t,selection_replace
-        use studio_forcad,only: box_shape,circle_shape,rectangle_shape,studio_native_patch
-        use studio_scene,only: refresh_studio_scene
-        use studio_canvas_controls,only: display_control_fields
-        use studio_canvas_construction,only: construction_click,construction_move,construction_release
-        use studio_viewport_camera,only: look_normal_to_frame,frame_workspace_scene,prepare_camera,project_vertex,viewport_camera,set_viewport_orientation
-        use studio_viewport_deformation,only: press_lattice,drag_lattice,finish_lattice_drag,cancel_lattice_drag
-        use studio_knot_interaction,only: domain_knot_anchor
-        use studio_units,only: unit_cm
-        use,intrinsic :: iso_fortran_env,only:int64
+    subroutine viewport(ut,ti,directory)
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
         character(*),intent(in) :: directory
@@ -565,30 +879,171 @@ contains
         call QApplication_processEvents()
         w%document%model_unit=unit_cm
         w%document%display_unit=unit_mm
+        call inline_units()
         call make_coordinate_frame([3,4,5]*1.0_rk,[1,0,1]*1.0_rk,[-1,0,1]*1.0_rk,f,valid_frame)
         if(.not.valid_frame.or..not.w%document%frames%append('Tilted',f))error stop 'Viewport working frame'
         w%document%frames%active=w%document%frames%index_of('Tilted')
         call look_normal_to_frame(w)
         w%snap_enabled=.false.
         call quality_controls()
+        call inline_grid_spacing()
+        call compact_tool_row()
+        call linked_dimensions()
         call inline_rectangle()
         call inline_sections()
         call exact_box()
+        call camera_controls()
+        call edit_material()
+        call ribbon_copies()
+        call inline_scene_rename()
         call measure_and_isolate()
         call compact_workspace()
+        call exact_patch_inputs()
+        call patch_refinement()
         call ruler_sections()
         call lattice_drags()
         call circle_weight()
         call pattern_copies()
         call profile_corners()
         call project_loading()
+        call viewport_actions()
+        call compact_status()
+        call reset_controls()
         call w%window%delete()
     contains
+        subroutine reset_controls()
+            type(c_ptr) :: ribbon,header
+
+            ribbon=w%widgets%ribbon_tabs%ptr
+            header=w%inspector%headers(1)%ptr
+            w%zoom=2.0_rk
+            call invoke_command(w,reset_controls_command)
+            call check('Reset restores the view and retains the native controls',abs(w%zoom-1.0_rk)<tol.and. &
+                c_associated(ribbon,w%widgets%ribbon_tabs%ptr).and.c_associated(header,w%inspector%headers(1)%ptr))
+        end subroutine
+
+        subroutine inline_units()
+            integer(int64) :: before
+            logical :: ok
+
+            before=document_undo_stamp(w%document)
+            call w%status%unit_button%click()
+            associate(u=>w%unit_tool,d=>w%document)
+                ok=u%bar%isVisible().and.u%model%currentIndex()==unit_cm.and.u%display%currentIndex()==unit_mm
+                call u%model%setCurrentIndex(unitless)
+                ok=ok.and..not.u%display%isEnabled().and.u%display%currentIndex()==unitless
+                call u%set%click()
+                ok=ok.and..not.u%active.and.d%model_unit==unitless.and.d%display_unit==unitless.and.document_undo_stamp(d)/=before
+                call invoke_command(w,undo_patch_command)
+                ok=ok.and.d%model_unit==unit_cm.and.d%display_unit==unit_mm.and.document_undo_stamp(d)==before
+                call invoke_command(w,units_command)
+                ok=ok.and.u%active.and.u%display%isEnabled()
+                call w%strip%dismiss_editor()
+                call check('Status and ribbon share one unit edit and one Undo',ok.and..not.u%active.and.document_undo_stamp(d)==before)
+            end associate
+        end subroutine
+        subroutine viewport_actions()
+            integer,parameter :: shared(*)=[select_tool_command,clear_selection_command,fit_scene_command, &
+                fit_around_panels_command,project_show_all_command]
+            integer :: i
+            type(QAction) :: fit,other
+            type(QToolButton) :: ribbon_fit
+            logical :: ok
+
+            ok=.true.
+            do i=1,size(shared)
+                if(count(w%action_bindings(:w%action_count)%command==shared(i))/=1)ok=.false.
+            end do
+            call check('Viewport, ribbon and Scene register each shared action once',ok)
+            call w%command_ribbon%findChild('studioViewFitSceneButton',ribbon_fit)
+            fit=w%widgets%viewport_fit%defaultAction()
+            other=ribbon_fit%defaultAction()
+            call check('Both Fit all buttons use the same shortcut and action',fit%serial==other%serial.and. &
+                fit%shortcut()=='F'.and.w%widgets%ribbon%view_fit_action%shortcut()=='Shift+F')
+            call w%widgets%area_selection_actions(1)%trigger()
+            ok=w%area_selection_tool==area_box.and..not.w%widgets%ribbon%select_action%isChecked()
+            ok=ok.and.index(status_hint_text(w%widgets%viewport_pick),'Box')>0
+            call w%widgets%ribbon%select_action%trigger()
+            call check('Selection mode and viewport hint follow the ribbon',ok.and.w%widgets%ribbon%select_action%isChecked().and. &
+                .not.w%widgets%area_selection_actions(1)%isChecked().and.index(status_hint_text(w%widgets%viewport_pick),'Click')>0)
+            call w%widgets%snap_mode_actions(grid_snap)%trigger()
+            call w%widgets%control_drag_actions(3)%trigger()
+            ok=w%widgets%viewport_snap%isChecked().and.w%widgets%snap_mode_actions(grid_snap)%isChecked().and. &
+                w%widgets%control_drag_actions(3)%isChecked().and..not.w%widgets%control_drag_actions(0)%isChecked()
+            call w%widgets%viewport_snap%click()
+            ok=ok.and..not.w%snap_enabled.and.w%widgets%snap_mode_actions(1)%isChecked()
+            call w%widgets%viewport_snap%click()
+            call check('The snap button restores the target without changing the drag constraint',ok.and.w%snap_enabled.and. &
+                w%snap_target==grid_snap.and.w%control_constraint==3.and.w%widgets%snap_mode_actions(grid_snap)%isChecked())
+        end subroutine
+
+        subroutine compact_status()
+            type(QLabel) :: guidance,summary
+            type(QPlainTextEdit) :: history
+            type(QScrollBar) :: scroll
+            type(studio_status_log) :: saved
+            integer :: i,anchor
+            logical :: ok
+            character(*),parameter :: warning='Choose two matching faces before creating a join.'
+
+            call w%window%resize(640,620)
+            call QApplication_processEvents()
+            call QApplication_processEvents()
+            call w%window%findChild('studioStatusGuidance',guidance)
+            call w%window%findChild('studioStatusScene',summary)
+            call w%window%findChild('studioMessagesList',history)
+            associate(s=>w%status)
+                call s%takeLog(saved)
+                call s%setHint('')
+                call s%setContext('','mm','Ready')
+                call s%setSceneSummary('3 patches visible')
+                if(.not.summary%isVisible())write(*,*) 'Status widths (bar, guidance, scene, units, metrics, messages):', &
+                    s%widget%width(),guidance%width(),summary%textWidth(summary%text()),s%unit_button%width(), &
+                    s%performance%width(),s%messages%width()
+                call check('Scene counts are read-only when nothing is selected',summary%isVisible().and..not.s%context%isVisible())
+                call s%setSelection('Control point 12 · XYZ (0, 1, 2) · Weight 0.75 · Upper housing','Control point 12')
+                call s%setAssistantActivity('Assistant · Editing the project','1:32',.false.)
+                call check('Compact activity and selection both keep useful captions',s%context%isVisible().and. &
+                    index(s%context%text(),'12')>0.and.s%assistant%isVisible().and.index(s%assistant%text(),'1:32')>0)
+                call s%setAssistantActivity('Assistant · Waiting for approval','1:32',.true.)
+                call s%showMessage(warning,warning=.true.)
+                call QApplication_processEvents()
+                anchor=s%performance%x()
+                ok=index(guidance%text(),'Choose two matching')==1.and.guidance%accessibleDescription()==warning
+                ok=ok.and.guidance%textWidth(guidance%text())<=guidance%width()
+                ok=ok.and.s%assistant%isVisible().and.index(s%assistant%text(),'Review')>0
+                if(s%context%isVisible())ok=ok.and.len_trim(s%context%text())>0.and.s%context%text()/='…'
+                call check('Warnings take priority without a blank selection button',ok.and.s%messages%x()+s%messages%width()<=s%widget%width())
+                call s%setProgress('Reading project geometry and connected meshes',42)
+                call QApplication_processEvents()
+                call check('A compact progress update preserves the percentage and performance position', &
+                    index(guidance%text(),'42%')>0.and.guidance%textWidth(guidance%text())<=guidance%width().and.s%performance%x()==anchor)
+                call s%setProgress('')
+                call s%setAssistantActivity('','',.false.)
+                do i=1,36
+                    call s%showMessage('Completed step '//integer_text(i))
+                end do
+                call s%messages%click()
+                call QApplication_processEvents()
+                scroll=history%verticalScrollBar()
+                call check('Messages opens on the latest entry and marks warnings read',history%isVisible().and. &
+                    scroll%maximum()>0.and.scroll%value()==scroll%maximum().and.index(history%toPlainText(),'Completed step 36')>0.and. &
+                    index(s%messages%text(),'1')==0)
+                call scroll%setValue(2)
+                call s%showMessage('Another entry')
+                call QApplication_processEvents()
+                ok=scroll%value()==2
+                call s%close_drawer%click()
+                call s%messages%click()
+                call QApplication_processEvents()
+                call check('Reading position survives updates and reopening returns to the latest message', &
+                    ok.and.scroll%value()==scroll%maximum().and.index(history%toPlainText(),'Another entry')>0)
+                call s%close_drawer%click()
+                call s%restoreLog(saved)
+            end associate
+        end subroutine
+
         subroutine project_loading()
-            use studio_commands,only: home_command,resume_project_command
-            use studio_forcad,only: stage_studio_primitive
-            use studio_project_file,only: reset_project_document,save_project_document
-            use studio_scene,only: studio_scene_set_visible
             integer,parameter :: n=143
             type(QProgressBar) :: progress
             type(QLabel) :: performance
@@ -652,7 +1107,7 @@ contains
             call open_project_tab(w,path,error)
             call check('A late read error keeps the active project and releases the window',len(error)>0.and. &
                 w%project_tabs%active==tab.and.w%document%document_revision==before.and.w%window%isEnabled().and. &
-                .not.w%opening_project.and..not.progress%isVisible())
+                .not.w%project_io_busy.and..not.progress%isVisible())
             call invoke_command(w,home_command)
             call QApplication_processEvents()
             call check('Home keeps Messages and hides viewport performance',w%home_active.and. &
@@ -663,16 +1118,92 @@ contains
                 performance%x()>w%status%unit_button%x().and.performance%x()+performance%width()<=messages%x())
         end subroutine project_loading
 
+        subroutine compact_tool_row()
+            integer :: top,edge
+            integer(int64) :: before
+            logical :: ok
+
+            before=document_undo_stamp(w%document)
+            call w%window%resize(960,740)
+            call QApplication_processEvents()
+            call QApplication_processEvents()
+            top=w%columns%y()
+            call invoke_command(w,primitive_command+line_shape)
+            associate(t=>w%tool,close_tool=>w%strip%dismiss(exit_construction),scroll=>w%strip%scroll)
+                call QApplication_processEvents()
+                call QApplication_processEvents()
+                ok=close_tool%isVisible().and.scroll%maximum()==0.and.w%columns%y()==top
+                if(.not.ok)write(*,*) 'Tool strip width, scroll range and vertical shift:', &
+                    w%tool_strip%width(),scroll%maximum(),w%columns%y()-top
+                edge=close_tool%x()
+                ! Exercise overflow even when compact fields fit the platform font.
+                call t%bar%setMinimumWidth(1320)
+                call QApplication_processEvents()
+                call QApplication_processEvents()
+                call scroll%setValue(scroll%maximum())
+                ok=ok.and.scroll%value()>0.and.close_tool%x()==edge.and.edge+close_tool%width()<=w%tool_strip%width()
+                call t%shape%setCurrentIndex(box_shape-1)
+                call QApplication_processEvents()
+                ok=ok.and.scroll%value()==0.and.t%command==primitive_command+box_shape
+                call scroll%setValue(scroll%maximum())
+                call invoke_command(w,primitive_command+rectangle_shape)
+                call QApplication_processEvents()
+                ok=ok.and.scroll%value()==0.and.w%columns%y()==top
+                call t%bar%setMinimumWidth(0)
+                call close_tool%click()
+                call QApplication_processEvents()
+                ok=ok.and.w%frame_row%isVisible().and..not.close_tool%isVisible().and.w%columns%y()==top
+            end associate
+            call check('Compact tools keep the exit fixed and reset scrolling when switching shapes', &
+                ok.and.document_undo_stamp(w%document)==before)
+            call w%window%resize(1200,800)
+            call QApplication_processEvents()
+            call QApplication_processEvents()
+        end subroutine
+
+        subroutine inline_grid_spacing()
+            real(rk) :: initial
+            integer(int64) :: before
+            integer :: top
+            logical :: ok
+
+            initial=w%grid_spacing
+            before=document_undo_stamp(w%document)
+            top=w%columns%y()
+            call invoke_command(w,grid_spacing_command)
+            associate(field=>w%widgets%grid_input)
+                call QApplication_processEvents()
+                ok=field%isVisible().and.w%columns%y()==top
+                call field%setText('0')
+                call key(field,Qt_Key_Return)
+                call check('Spacing rejects zero without dismissing the inline editor',ok.and.field%isVisible().and.w%grid_spacing==initial)
+                call field%setText('1.25')
+                call key(field,Qt_Key_Return)
+                ok=.not.field%isVisible().and.abs(w%grid_spacing-0.125_rk)<tol
+                call invoke_command(w,grid_spacing_command)
+                call field%setText('20')
+                call key(field,Qt_Key_Escape)
+                call check('Grid spacing uses display units and Esc leaves the previous setting',ok.and..not.field%isVisible().and. &
+                    abs(w%grid_spacing-0.125_rk)<tol.and.document_undo_stamp(w%document)==before.and.w%columns%y()==top)
+            end associate
+            call set_workspace_grid_spacing(w,initial)
+        end subroutine
+
         subroutine quality_controls()
-            use studio_commands,only: view_ribbon_tab,project_ribbon_tab,quality_balanced
-            use studio_viewport_camera,only: viewport_sample_count
-            use studio_mcp_view,only: set_workspace
+            type(view_options_t) :: previous_options
+            type(QJsonObject) :: settings
+            type(quality_settings_t) :: previous
+            logical :: render
             type(QJsonObject) :: args,result,workspace
             character(:),allocatable :: error
             integer(int64) :: before
             integer :: top,height
             logical :: ok
 
+            previous=w%viewport_quality
+            previous_options=w%options
+            render=w%display%render
+            w%display%render=.false.
             before=document_undo_stamp(w%document)
             call w%widgets%ribbon_tabs%setCurrentIndex(view_ribbon_tab)
             call QApplication_processEvents()
@@ -680,56 +1211,383 @@ contains
             height=w%columns%height()
             associate(c=>w%widgets%ribbon)
                 call c%quality_button%click()
-                call c%quality_slider%setValue(quality_presentation)
                 call QApplication_processEvents()
                 call check('Viewport settings use the existing row without shifting panels', &
                     c%quality_bar%isVisible().and..not.w%frame_row%isVisible().and.w%columns%y()==top.and.w%columns%height()==height)
                 call c%spacing%setText('2.25')
                 call c%tolerance%setText('0.075')
                 call c%antialiasing%setCurrentIndex(3)
-                call check('Editing quality switches to Custom and applies numeric values', &
-                    w%viewport_quality==quality_custom.and.c%quality_slider%value()==quality_custom.and. &
-                    w%custom_quality%spacing==2.25_rk.and.w%custom_quality%tolerance==0.075_rk.and.viewport_sample_count(w)==8)
+                call check('Numeric sampling settings apply to the viewport', &
+                    w%viewport_quality%spacing==2.25_rk.and.w%viewport_quality%tolerance==0.075_rk.and.viewport_sample_count(w)==8)
                 call c%adaptive%click()
-                call c%quality_slider%setValue(quality_balanced)
-                ok=c%adaptive%isChecked().and.viewport_sample_count(w)==4
-                call c%quality_slider%setValue(quality_custom)
-                call check('Custom survives preset changes and respects Adaptive', &
+                call c%render_aa%setCurrentIndex(4)
+                w%display%render=.true.
+                ok=viewport_sample_count(w)==16
+                w%display%render=.false.
+                call check('Model and Render keep independent antialiasing and preserve disabled tolerance', &
                     ok.and..not.c%adaptive%isChecked().and..not.c%tolerance%isEnabled().and.viewport_sample_count(w)==8.and.c%tolerance%text()=='0.075')
                 call c%spacing%setText('0')
-                call check('Invalid spacing leaves the previous quality intact',w%custom_quality%spacing==2.25_rk)
+                call check('Invalid spacing leaves the previous quality intact',w%viewport_quality%spacing==2.25_rk)
                 args=QJsonObject()
                 result=QJsonObject()
                 call args%insert('spacing_px',3.5_rk)
                 call args%insert('samples_per_pixel',3)
                 call set_workspace(w,args,result,error)
                 call check('Unsupported antialiasing rejects the entire workspace edit', &
-                    len(error)>0.and.w%custom_quality%spacing==2.25_rk.and.viewport_sample_count(w)==8)
-                call args%insert('samples_per_pixel',16)
+                    len(error)>0.and.w%viewport_quality%spacing==2.25_rk.and.viewport_sample_count(w)==8)
+                call args%insert('samples_per_pixel',64)
+                call args%insert('target_fps',0.0_rk)
+                call set_workspace(w,args,result,error)
+                call check('Invalid FPS rejects the entire edit',len(error)>0.and.viewport_sample_count(w)==8)
+                call args%insert('target_fps',48.0_rk)
+                call args%insert('auto_fps',.true.)
                 call args%insert('adaptive',.true.)
                 call set_workspace(w,args,result,error)
                 workspace=result%objectValue('workspace')
-                call check('Assistant returns the same custom quality as the ribbon',len(error)==0.and. &
-                    workspace%stringValue('viewport_quality')=='custom'.and.workspace%intValue('samples_per_pixel')==16.and. &
-                    c%tolerance%isEnabled().and.c%spacing%text()=='3.5'.and.viewport_sample_count(w)==16)
+                call check('Assistant and ribbon share numeric settings',len(error)==0.and. &
+                    workspace%boolValue('auto_fps').and.c%auto_fps%isChecked().and. &
+                    w%viewport_quality%target_fps==48.0_rk.and.workspace%intValue('samples_per_pixel')==64.and. &
+                    c%tolerance%isEnabled().and.c%spacing%text()=='3.5'.and.viewport_sample_count(w)==64)
                 call workspace%delete()
                 call result%delete()
                 call args%delete()
-                if(.not.w%interactive_quality)call c%navigation_detail%click()
-                w%control_dragging=.true.
+                call w%zoom_quality_timer%start(60000)
+                w%navigation_scale=2.0_rk
                 ok=viewport_sample_count(w)==1
+                call w%zoom_quality_timer%stop()
+                w%control_dragging=.true.
+                call check('Auto FPS affects only navigation and restores exact editing',ok.and.viewport_sample_count(w)==64)
                 w%control_dragging=.false.
-                call check('Fast navigation restores the selected antialiasing',ok.and.viewport_sample_count(w)==16)
-                call c%quality_slider%setValue(quality_balanced)
+                call c%auto_fps%click()
+                call check('Disabling Auto FPS clears feedback',.not.w%viewport_quality%auto_fps.and.w%navigation_scale==1.0_rk)
+                w%display%render=render
+                call set_viewport_quality(w,previous)
                 call w%widgets%ribbon_tabs%setCurrentIndex(project_ribbon_tab)
                 call QApplication_processEvents()
                 call check('Leaving View restores the working frame without an Undo step', &
                     w%frame_row%isVisible().and..not.c%quality_bar%isVisible().and.document_undo_stamp(w%document)==before)
+                call invoke_command(w,interaction_options_command)
+                call QApplication_processEvents()
+                call c%option_input(2)%setText('1.25')
+                call c%option_input(4)%setText('55')
+                call check('Navigation options share the contextual row',c%options_bar%isVisible().and. &
+                    w%options%value(opt_zoom)==1.25_rk.and.w%options%value(opt_minimum)==55.and. &
+                    w%columns%y()==top.and.w%columns%height()==height)
+                call c%option_input(2)%setText('0')
+                call check('Invalid zoom retains the last valid value',w%options%value(opt_zoom)==1.25_rk.and. &
+                    c%options_bar%boolProperty('invalidInput'))
+                call invoke_command(w,snap_options_command)
+                call c%option_input(1)%setText('7.5')
+                call c%option_input(2)%setText('0.025')
+                call check('Snap settings edit both transform increments',w%options%value(opt_rotate)==7.5_rk.and. &
+                    w%options%value(opt_scale)==0.025_rk.and..not.c%option_input(4)%isVisible())
+                call invoke_command(w,appearance_options_command)
+                call c%option_input(3)%setText('35')
+                call c%options_group%setCurrentIndex(4)
+                call c%option_input(1)%setText('#A0C0D0')
+                call check('Edge controls change independently',w%options%value(opt_edge_alpha)==35.and. &
+                    w%options%value(opt_mesh_color)==int(z'A0C0D0'))
+                call c%option_input(1)%setText('auto')
+                args=QJsonObject()
+                result=QJsonObject()
+                settings=QJsonObject()
+                call settings%insert('background_top','#112233')
+                call settings%insert('grid_divisions',0)
+                call args%insert('view_options',settings)
+                call set_workspace(w,args,result,error)
+                call check('Invalid viewport edits are atomic',len(error)>0.and.w%options%value(opt_top)==previous_options%value(opt_top))
+                call settings%insert('grid_divisions',9)
+                call args%insert('view_options',settings)
+                call settings%delete()
+                call set_workspace(w,args,result,error)
+                workspace=result%objectValue('workspace')
+                settings=workspace%objectValue('view_options')
+                call check('Assistant returns the active viewport style',len(error)==0.and. &
+                    settings%stringValue('background_top')=='#112233'.and.settings%stringValue('mesh_color')=='auto'.and. &
+                    w%options%value(opt_grid_count)==9.and.document_undo_stamp(w%document)==before)
+                call settings%delete()
+                call workspace%delete()
+                call result%delete()
+                call args%delete()
+                call c%options_group%setCurrentIndex(c%options_group%count()-1)
+                call c%axis_labels%click()
+                call check('Axes label switch is independent of axis size',c%axis_labels%isVisible().and. &
+                    w%options%value(opt_labels)==0.and.document_undo_stamp(w%document)==before)
+                call set_view_options(w,previous_options)
+                call w%widgets%ribbon_tabs%setCurrentIndex(view_ribbon_tab)
+                call c%quality_button%click()
+                call invoke_command(w,canvas_command)
+                call invoke_command(w,frame_choice_command)
+                call QApplication_processEvents()
+                associate(selector=>w%widgets%viewport_frame)
+                    ok=.not.w%canvas_only.and.selector%isVisible().and..not.c%quality_bar%isVisible()
+                    call selector%setCurrentIndex(0)
+                    ok=ok.and.w%document%frames%active==0.and.selector%currentText()=='World'
+                    call selector%setCurrentIndex(1)
+                    call check('Choose working frame restores the inline selector from canvas and a hidden frame row', &
+                        ok.and.w%document%frames%active==1.and.selector%currentText()=='Tilted')
+                end associate
+                call w%widgets%ribbon_tabs%setCurrentIndex(project_ribbon_tab)
             end associate
         end subroutine
 
+        subroutine linked_dimensions()
+            type(single_patch_controls) :: controls
+            integer(int64) :: before,created,edited,unrelated,prior
+            type(QHeaderView) :: rows
+            type(QTableWidgetItem) :: cell
+            type(QLineEdit) :: field
+            type(QRect) :: rect
+            type(QPoint) :: center
+            real(rk) :: pos(2)
+            integer :: i,row
+            real(rk) :: xyz(3)
+            integer :: profile,solid,width,length,circle
+            logical :: ok
+
+            before=document_undo_stamp(w%document)
+            call invoke_command(w,primitive_command+circle_shape)
+            call w%tool%dimension_input(1)%setText('Radius = 1 mm + 2 mm')
+            call finish_canvas_construction(w)
+            circle=w%live_scene%variant
+            unrelated=w%document%patches%patch_revision(1,circle)
+            call invoke_command(w,primitive_command+rectangle_shape)
+            associate(t=>w%tool)
+                call t%dimension_input(1)%setText('Radius = 20 mm')
+                call check('A duplicate parameter does not overwrite the first feature',.not.t%ready.and.unrelated>0)
+                call t%dimension_input(1)%setText('Width = 20 mm')
+                call t%dimension_input(2)%setText('Length = 2*Width')
+                ok=t%ready
+                call key(t%dimension_input(2),Qt_Key_Return)
+            end associate
+            profile=w%live_scene%variant
+            associate(c=>w%document%patches,v=>w%parameters)
+                if(c%linked_feature(2,profile)==0)error stop 'Expected a linked rectangle'
+                width=c%design%model%id('Width')
+                length=c%design%model%id('Length')
+                call w%inspector%edit_parameters%click()
+                call QApplication_processEvents()
+                rows=v%table%verticalHeader()
+                call check('Live expressions create a tilted rectangle in display units', &
+                    ok.and.width>0.and.length>0.and.v%feature==c%linked_feature(2,profile))
+                call check('Edit parameters filters unrelated drivers and keeps the table editable', &
+                    v%page%isVisible().and.rows%isSectionHidden(0).and..not.rows%isSectionHidden(1).and..not.v%quantity%isVisible())
+                row=findloc(v%ids,length,dim=1)-1
+                call v%table%setCurrentCell(row,1)
+                cell=v%table%item(row,1)
+                ok=cell%text()=='2*Width'
+                cell=v%table%item(row,2)
+                call check('The shared editor distinguishes references and shows their drivers', &
+                    ok.and.index(v%caption%text(),'Derived')>0.and.cell%text()=='40 mm'.and. &
+                    index(v%detail%text(),'Uses Width')>0)
+                call v%search%setText('Len')
+                call v%scope%setCurrentIndex(2)
+                call v%parameters%click()
+                call v%inspect%click()
+                call v%parameters%click()
+                call check('Inspector tabs preserve the search, role, linked feature and selection', &
+                    v%search%text()=='Len'.and.v%scope%currentIndex()==2.and.v%feature==c%linked_feature(2,profile).and. &
+                    v%selected==length.and.v%parameters%isChecked().and.rows%isSectionHidden(1))
+                call v%show_all%click()
+                call check('Clearing the feature filter keeps the other parameter filters',v%feature==0.and. &
+                    v%search%text()=='Len'.and.v%scope%currentIndex()==2.and.rows%isSectionHidden(0).and..not.rows%isSectionHidden(row))
+                call v%search%clear()
+                call v%scope%setCurrentIndex(0)
+                call check('The project table includes unrelated parameters after clearing the filters',.not.rows%isSectionHidden(0))
+                call v%inspect%click()
+                call select_patch(profile,2)
+                call invoke_command(w,construction_command+extrude_operation-1)
+                prior=document_undo_stamp(w%document)
+                call w%tool%value%setText('0')
+                call check('A zero live extrusion shows the core message without changing the model', &
+                    .not.w%tool%ready.and.w%diagnostic%cause%get_code()==1206.and. &
+                    w%status%currentMessage()==w%diagnostic%cause%get_message().and.document_undo_stamp(w%document)==prior)
+                call w%tool%value%setText('Depth = 5')
+                call check('Correcting a live extrusion clears its diagnostic before publication', &
+                    w%tool%ready.and.w%diagnostic%cause%ok.and.document_undo_stamp(w%document)==prior)
+                call finish_canvas_construction(w)
+                solid=w%live_scene%variant
+                created=document_undo_stamp(w%document)
+                if(c%linked_feature(3,solid)==0)error stop 'Expected a linked extrusion'
+                call select_patch(solid,3)
+                associate(tree=>w%widgets%project_browser)
+                    do i=1,size(tree%rows)
+                        if(tree%rows(i)%branch/=scene_feature_row.or.tree%rows(i)%rank/=3.or.tree%rows(i)%id/=solid)cycle
+                        call check('Selecting geometry leaves the linked feature unhighlighted',.not.tree%rows(i)%item%isSelected())
+                        call tree%tree%scrollToItem(tree%rows(i)%item)
+                        call QApplication_processEvents()
+                        rect=tree%tree%visualItemRect(tree%rows(i)%item)
+                        center=rect%center()
+                        pos=real([center%x,center%y],rk)
+                        call mouse(QEvent_MouseButtonPress,pos,Qt_LeftButton,Qt_LeftButton,tree%viewport)
+                        call mouse(QEvent_MouseButtonRelease,pos,Qt_LeftButton,Qt_NoButton,tree%viewport)
+                        call check('Picking a feature keeps the highlight on its Scene row',tree%rows(i)%item%isSelected())
+                        call mouse(QEvent_MouseButtonDblClick,pos,Qt_LeftButton,Qt_LeftButton,tree%viewport)
+                        call mouse(QEvent_MouseButtonRelease,pos,Qt_LeftButton,Qt_NoButton,tree%viewport)
+                        exit
+                    end do
+                end associate
+                call check('Opening the extrusion in Scene shows inherited dimensions in the same editor', &
+                    v%feature==c%linked_feature(3,solid).and.v%page%isVisible().and.abs(volume_of(solid)-4)<tol)
+                call invoke_command(w,inspect_design_command)
+                call check('Model Parameters clears the feature filter',v%feature==0.and..not.rows%isSectionHidden(0))
+                call v%inspect%click()
+                call w%inspector%edit_parameters%click()
+                call check('An extrusion inherits both rectangle dimensions and its own depth', &
+                    rows%isSectionHidden(0).and.all(v%inputs([width,length,c%design%model%id('Depth')])))
+                row=findloc(v%ids,width,dim=1)-1
+                call v%table%setCurrentCell(row,1)
+                ok=index(v%detail%text(),'Length')>0
+                call v%table%setFocus()
+                call QApplication_processEvents()
+                call v%table%edit(row,1)
+                call QApplication_processEvents()
+                call v%table%findChild('studioExpression',field)
+                if(field%isNull())error stop 'Expected an inline expression editor'
+                call field%setText('2*')
+                call v%fx%setCurrentIndex(1)
+                call check('Functions go into the active table cell without committing it',field%text()=='2*sin()'.and. &
+                    field%intProperty('cursorPosition')==6.and.document_undo_stamp(w%document)==created)
+                call field%setText('30')
+                call key(field,Qt_Key_Return)
+                call QApplication_processEvents()
+                cell=v%table%item(row,1)
+                edited=document_undo_stamp(w%document)
+                call check('Editing a driver rebuilds the linked profile and volume together', &
+                    ok.and.edited/=created.and.abs(volume_of(solid)-9)<tol)
+                call read_single_patch_controls(3,controls,solid,c)
+                lo=huge(1.0_rk)
+                hi=-lo
+                do i=1,size(controls%points,2)
+                    xyz=f%point_to_local(controls%points(:,i))
+                    lo=min(lo,xyz)
+                    hi=max(hi,xyz)
+                end do
+                call check('The edited solid spans 30 by 60 by 5 mm on the original tilted axes', &
+                    norm2(hi-lo-[3.0_rk,6.0_rk,0.5_rk])<tol)
+                call check('An unrelated circle keeps its native revision',c%patch_revision(1,circle)==unrelated)
+                call cell%setText('10 deg')
+                call check('An angle cannot replace a length',document_undo_stamp(w%document)==edited.and.abs(volume_of(solid)-9)<tol)
+                call cell%setText('Length')
+                call check('A cycle preserves geometry and history', &
+                    document_undo_stamp(w%document)==edited.and.abs(volume_of(solid)-9)<tol)
+                call cell%setText('30 mm')
+                call check('An unchanged driver creates no history',document_undo_stamp(w%document)==edited)
+                call invoke_command(w,undo_patch_command)
+                call check('One Undo restores both linked patches and their dimensions', &
+                    document_undo_stamp(w%document)==created.and.abs(volume_of(solid)-4)<tol.and.c%linked_feature(3,solid)>0)
+                call invoke_command(w,redo_patch_command)
+                call check('Redo replays the dimension and both native results', &
+                    abs(volume_of(solid)-9)<tol.and.c%linked_feature(3,solid)>0)
+                call select_patch(solid,3)
+                cell=v%table%item(findloc(v%ids,length,dim=1)-1,1)
+                call cell%setText('3*Width')
+                call check('Explicitly editing a reference changes its relation',abs(volume_of(solid)-13.5_rk)<tol)
+                call invoke_command(w,undo_patch_command)
+                call check('Undo restores the linked expression',abs(volume_of(solid)-9)<tol)
+                call select_patch(solid,3)
+                call v%inspect%click()
+                call w%inspector%detach_feature%click()
+                call check('Inspector detaches a solid without changing its volume', &
+                    c%linked_feature(3,solid)==0.and..not.w%inspector%dimension_card%isVisible().and.abs(volume_of(solid)-9)<tol)
+                call invoke_command(w,undo_patch_command)
+                call check('Undo restores the selected solid and its Inspector drivers', &
+                    c%linked_feature(3,solid)>0.and.w%inspector%dimension_card%isVisible())
+                call linked_lattice(solid)
+                call invoke_command(w,undo_patch_command)
+                call invoke_command(w,undo_patch_command)
+                call invoke_command(w,undo_patch_command)
+                call invoke_command(w,undo_patch_command)
+                call check('Undoing creation releases the parameter names', &
+                    document_undo_stamp(w%document)==before.and.c%design%model%definition_count()==0)
+            end associate
+        end subroutine
+
+        subroutine linked_lattice(solid)
+            use studio_viewport_deformation, only: linked_lattice_page
+            use studio_units, only: model_length
+            use studio_project_file, only: open_project_document
+            use studio_fortran_export, only: export_project_fortran
+            use studio_document, only: clear_document_history
+            use studio_parametric, only: edit_dimension
+            use studio_operations, only: execute_operation
+            integer,intent(in) :: solid
+            type(studio_document_t) :: loaded
+            type(single_patch_controls) :: source,original,copy
+            type(QJsonDocument) :: json
+            type(QJsonObject) :: args,result
+            integer(int64) :: before
+            character(:),allocatable :: error
+            logical :: changed
+            integer :: id,lift
+
+            call select_patch(solid,3)
+            call read_single_patch_controls(3,original,solid,w%document%patches)
+            before=document_undo_stamp(w%document)
+            call invoke_command(w,deform_command)
+            associate(e=>w%deformation)
+                call e%page%setCurrentIndex(linked_lattice_page)
+                call e%index%setValue(1)
+                call e%mode%setCurrentIndex(1)
+                call e%field(3)%setText('Lift = 1 mm')
+                call e%field(4)%setText('2 mm')
+                call e%linked_copy%click()
+                call check('A lattice weight rejects length units without an edit',allocated(e%draft).and. &
+                    document_undo_stamp(w%document)==before.and.w%document%patches%design%model%id('Lift')==0)
+                call e%field(4)%setText('Tension = 1.5')
+                call e%linked_copy%click()
+            end associate
+            id=solid+1
+            if(w%document%patches%linked_feature(3,id)==0)error stop 'Expected a linked lattice output'
+            call read_single_patch_controls(3,source,solid,w%document%patches)
+            call read_single_patch_controls(3,copy,id,w%document%patches)
+            call check('A linked U row changes only the new copy',all(source%points==original%points).and. &
+                count(any(abs(copy%points-source%points)>1.0e-10_rk,dim=1))==2)
+            call invoke_command(w,undo_patch_command)
+            call check('One Undo removes a linked deformation and its drivers',document_undo_stamp(w%document)==before.and. &
+                w%document%patches%patch_count(3)==solid.and.w%document%patches%design%model%id('Lift')==0)
+            call invoke_command(w,redo_patch_command)
+            call check('Redo restores a linked deformation',w%document%patches%linked_feature(3,id)>0)
+            call save_project_document(w%document,directory//'linked-lattice.fcad',error)
+            if(len(error)>0)error stop error
+            call open_project_document(loaded,directory//'linked-lattice.fcad',error)
+            if(len(error)>0)error stop error
+            call export_project_fortran(loaded,directory//'linked-lattice.f90',error)
+            if(len(error)>0)error stop error
+            lift=loaded%patches%design%model%id('Lift')
+            call check('Reopening preserves a lattice driver and dimensionless weight',lift>0.and. &
+                loaded%patches%design%links(loaded%patches%design%model%id('Tension'))%number)
+            call edit_dimension(loaded,lift,'2 mm',unit_mm,changed,error)
+            if(len(error)>0)error stop error
+            call read_single_patch_controls(3,copy,id,loaded%patches)
+            call check('Editing a lattice driver regenerates the offset',changed.and. &
+                abs(norm2(copy%points(:,1)-source%points(:,1))-model_length(2.0_rk,loaded%model_unit,unit_mm))<1.0e-9_rk)
+            call clear_document_history(loaded)
+            call invoke_command(w,undo_patch_command)
+            call select_patch(solid,3)
+            json=QJsonDocument_fromJson('{"linked_copy":{"handle":1,"offset":[0,0,"Width/30"],"weight":1.5}}')
+            args=json%object()
+            call execute_operation(w,'deform_selection',args,result)
+            call check('The Assistant can create a driven single-handle copy',result%boolValue('ok').and. &
+                result%intValue('linked_copy')==id.and.w%document%patches%linked_feature(3,id)>0)
+            call result%delete()
+            call args%delete()
+            call json%delete()
+            call invoke_command(w,undo_patch_command)
+        end subroutine
+
+        real(rk) function volume_of(id)
+            integer,intent(in) :: id
+            class(*),allocatable :: geometry
+            call copy_single_patch_geometry(3,id,geometry,w%document%patches)
+            volume_of=-1
+            select type(geometry)
+            type is(nurbs_volume)
+                call geometry%cmp_volume(volume_of)
+            end select
+        end function
+
         subroutine inline_rectangle()
-            use studio_commands,only: fit_scene_command
             type(single_patch_controls) :: c
             integer(int64) :: before
             real(rk) :: pos(3)
@@ -777,7 +1635,6 @@ contains
         end subroutine
 
         subroutine inline_sections()
-            use studio_commands,only: loft_command
             integer(int64) :: before
             integer :: first,last
             logical :: ok
@@ -863,8 +1720,1221 @@ contains
             call invoke_command(w,redo_patch_command)
         end subroutine
 
+        subroutine camera_controls()
+            use studio_progressive, only: output_active,output_state,save_output
+            type(viewport_camera) :: fitted
+            logical :: ready
+            type(QToolButton) :: button
+            integer(int64) :: stamp
+            integer :: top,attempt
+            logical :: render
+            stamp=document_undo_stamp(w%document)
+            call w%widgets%ribbon_tabs%setCurrentIndex(view_ribbon_tab)
+            call w%window%resize(800,620)
+            call QApplication_processEvents()
+            top=w%columns%y()
+            call w%command_ribbon%findChild('studioLensButton',button)
+            call button%click()
+            call QApplication_processEvents()
+            associate(c=>w%widgets%ribbon)
+                call check('Camera settings fit the compact strip and start in orthographic mode', &
+                    c%lens_bar%isVisible().and.w%columns%y()==top.and.c%projection%currentText()=='Orthographic'.and. &
+                    .not.c%lens_field(1)%isEnabled().and.c%lens_field(3)%x()+c%lens_field(3)%width()<=c%lens_bar%width())
+                call c%projection%setCurrentText('Perspective')
+                call c%lens_field(1)%setText('36')
+                call key(c%lens_field(1),Qt_Key_Return)
+                call c%lens_field(3)%setText('90')
+                call key(c%lens_field(3),Qt_Key_Return)
+                call check('A 90 degree horizontal field of view updates the focal length', &
+                    w%lens%perspective.and.abs(w%lens%focal-18)<tol.and.c%lens_field(2)%text()=='18')
+                call c%lens_field(3)%setText('180')
+                call key(c%lens_field(3),Qt_Key_Return)
+                call check('Invalid camera angles restore the last valid lens', &
+                    abs(w%lens%focal-18)<tol.and.c%lens_field(3)%text()=='90')
+                call c%lens_page%setCurrentText('Target')
+                call c%lens_field(1)%setText('12')
+                call key(c%lens_field(1),Qt_Key_Return)
+                call check('Camera target edits use World coordinates on a tilted working plane', &
+                    c%lens_unit%isVisible().and.c%lens_label(1)%text()=='X'.and.abs(w%lens%target(1)-12)<tol)
+                call invoke_command(w,fit_scene_command)
+                ready=prepare_camera(w,fitted)
+                call check('Fit all restores the scene target and retains the perspective lens',ready.and.fitted%distance>0.and. &
+                    norm2(fitted%center-w%document%scene%center)<tol.and.abs(w%lens%focal-18)<tol)
+                call c%projection%setCurrentText('Orthographic')
+                render=w%display%render
+                w%display%render=.true.
+                call c%lens_page%setCurrentText('Output')
+                call c%lens_field(1)%setText('1')
+                call key(c%lens_field(1),Qt_Key_Return)
+                call c%lens_field(2)%setText('0')
+                call key(c%lens_field(2),Qt_Key_Return)
+                call c%lens_field(3)%setText('0')
+                call key(c%lens_field(3),Qt_Key_Return)
+                call QApplication_processEvents()
+                call check('Compact output settings reject invalid scale',w%output_settings%samples==1.and. &
+                    w%output_settings%bounces==0.and.w%output_settings%scale==1.and. &
+                    c%trace_button%x()+c%trace_button%width()<=c%lens_bar%width())
+                call c%trace_button%click()
+                do attempt=1,2000
+                    call QApplication_processEvents()
+                    if(.not.output_active(w).or.output_state(w)=='finished')exit
+                    call QThread_msleep(5)
+                end do
+                ready=output_state(w)=='finished'
+                if(ready)ready=save_output(w,directory//'still.png',128)
+                if(ready)ready=save_output(w,directory//'still.hdr',linear=.true.)
+                call check('Trace produces a still without editing the model',ready.and.document_undo_stamp(w%document)==stamp)
+                call w%surface%update_display()
+                call QApplication_processEvents()
+                call check('Display changes retain the accumulated linear output',output_state(w)=='finished')
+                call w%surface%update()
+                call QApplication_processEvents()
+                call check('A scene repaint discards stale output',.not.output_active(w))
+                call c%trace_button%click()
+                ready=output_active(w)
+                call c%trace_button%click()
+                call check('Stop releases a pending render and its timer',ready.and..not.output_active(w).and..not.w%output_timer%isActive())
+                w%display%render=render
+                call c%lens_page%setCurrentIndex(0)
+                call c%quality_button%click()
+                call QApplication_processEvents()
+                call check('Quality replaces the camera strip without a document edit', &
+                    .not.w%lens%perspective.and..not.c%lens_bar%isVisible().and.c%quality_bar%isVisible().and. &
+                    document_undo_stamp(w%document)==stamp)
+                call c%quality_button%click()
+            end associate
+        end subroutine
+
+        subroutine edit_material()
+            type(QToolButton) :: button
+            integer :: rgb(3),opacity,metallic,roughness,top
+            integer(int64) :: stamp,revision,first
+            logical :: ok
+
+            call select_patch(box,3)
+            call w%widgets%ribbon_tabs%setCurrentIndex(view_ribbon_tab)
+            call w%window%resize(800,620)
+            call QApplication_processEvents()
+            call w%widgets%viewport_switch(3)%click()
+            call edit_sources()
+            top=w%columns%y()
+            stamp=document_undo_stamp(w%document)
+            revision=w%document%scene%catalog(3)%entries(box)%revision
+            call w%command_ribbon%findChild('studioObjectColorButton',button)
+            call button%click()
+            call QApplication_processEvents()
+            associate(m=>w%material)
+                call check('Material editor fits the compact strip without moving the scene',m%active.and.m%bar%isVisible().and. &
+                    m%bar%height()<=w%tool_strip%height().and.w%columns%y()==top)
+                call m%field(3)%setText('71')
+                call key(m%field(3),Qt_Key_Return)
+                first=document_undo_stamp(w%document)
+                call m%field(4)%setText('101')
+                call key(m%field(4),Qt_Key_Return)
+                call check('Invalid roughness creates no Undo and keeps the editor open',first/=stamp.and.m%active.and. &
+                    m%field(4)%text()==''.and.document_undo_stamp(w%document)==first)
+                call m%field(4)%setText('0')
+                call key(m%field(4),Qt_Key_Return)
+                call m%field(1)%setText('#2266DD')
+                call key(m%field(1),Qt_Key_Return)
+                call m%field(2)%setText('60')
+                call key(m%field(2),Qt_Key_Return)
+                call get_studio_material(w%document%scene,3,box,rgb,opacity,metallic,roughness)
+                ok=all(rgb==[34,102,221]).and.opacity==153.and.metallic==71.and.roughness==0
+                call check('Finish changes retain the sampled patch',ok.and.w%document%scene%catalog(3)%entries(box)%revision==revision)
+                call edit_lighting()
+                first=document_undo_stamp(w%document)
+                call m%reset%click()
+                call get_studio_material(w%document%scene,3,box,rgb,opacity,metallic,roughness)
+                ok=opacity==255.and.metallic==-1.and.roughness==-1
+                call invoke_command(w,undo_patch_command)
+                call get_studio_material(w%document%scene,3,box,rgb,opacity,metallic,roughness)
+                call check('Reset is a single appearance edit',ok.and.document_undo_stamp(w%document)==first.and. &
+                    all(rgb==[34,102,221]).and.opacity==153.and.metallic==71.and.roughness==0)
+            end associate
+            call invoke_command(w,redo_patch_command)
+            call get_studio_material(w%document%scene,3,box,rgb,opacity,metallic,roughness)
+            call check('Redo clears the finish and restores opaque display',metallic==-1.and.roughness==-1.and.opacity==255)
+            call shared_material(button)
+            call w%window%resize(1200,800)
+            call w%widgets%ribbon_tabs%setCurrentIndex(model_ribbon_tab)
+            call QApplication_processEvents()
+        end subroutine
+
+        subroutine edit_sources()
+            use forcad_lights, only: light_spot,light_rectangle,light_disk
+            use studio_lights, only: light_count,light_id
+            type(QToolButton) :: button
+            integer(int64) :: before,revision
+            integer :: id
+            logical :: ok
+
+            call invoke_command(w,clear_selection_command)
+            before=document_undo_stamp(w%document)
+            revision=w%document%scene%catalog(3)%entries(box)%revision
+            call w%command_ribbon%findChild('studioLightingButton',button)
+            call button%click()
+            call QApplication_processEvents()
+            associate(m=>w%material,lights=>w%document%scene%lights)
+                call check('View lighting opens an empty source list without a selection or edit',m%lighting.and.m%pages(7)%isVisible().and. &
+                    m%source_add%isEnabled().and.light_count(lights)==0.and.document_undo_stamp(w%document)==before)
+                call m%source_kind%setCurrentText('Spot')
+                call m%source_add%click()
+                call QApplication_processEvents()
+                id=m%source_id
+                if(id<=0)error stop 'No light created'
+                call check('The source row fits 800 px and inserts one spot',w%window%width()==800.and. &
+                    m%source_name%x()+m%source_name%width()<=m%pages(7)%width().and.light_count(lights)==1.and. &
+                    lights%items(id)%value%kind==light_spot.and.document_undo_stamp(w%document)/=before)
+                call m%source_name%setText('Back light')
+                call key(m%source_name,Qt_Key_Return)
+                call m%source_group%setCurrentText('Frame')
+                call m%source_frame%setCurrentText('Camera')
+                call m%source_group%setCurrentText('Position')
+                call m%source_field(3)%setText('15')
+                call key(m%source_field(3),Qt_Key_Return)
+                call QApplication_processEvents()
+                call check('Source position follows the selected frame',light_id(lights,'Back light')==id.and. &
+                    lights%items(id)%frame==-1.and.lights%items(id)%value%position(3)==15.and. &
+                    m%source_field(3)%x()+m%source_field(3)%width()<=m%pages(7)%width())
+                call m%source_group%setCurrentText('Cone')
+                before=document_undo_stamp(w%document)
+                call m%source_field(2)%setText('91')
+                call key(m%source_field(2),Qt_Key_Return)
+                call check('Invalid spot cone restores the angle without an Undo',m%source_field(2)%text()=='30'.and. &
+                    document_undo_stamp(w%document)==before)
+                call m%source_group%setCurrentText('Intensity')
+                call m%source_field(1)%setText('=2*3')
+                call key(m%source_field(1),Qt_Key_Return)
+                call check('Spot intensity keeps the expression and candela unit',m%source_label(1)%text()=='cd'.and. &
+                    lights%items(id)%expression(14)=='2*3'.and.lights%items(id)%value%intensity==6)
+                call invoke_command(w,undo_patch_command)
+                ok=document_undo_stamp(w%document)==before.and.lights%items(id)%expression(14)==''
+                call invoke_command(w,redo_patch_command)
+                call check('Source expressions restore with one Undo and Redo',ok.and.m%source_field(1)%text()=='=2*3')
+                call m%source_group%setCurrentText('Kelvin')
+                call m%source_field(1)%setText('=3000+200')
+                call key(m%source_field(1),Qt_Key_Return)
+                before=document_undo_stamp(w%document)
+                call m%source_group%setCurrentText('Linear RGB')
+                call m%source_field(2)%setText('0.5')
+                call key(m%source_field(2),Qt_Key_Return)
+                ok=lights%items(id)%value%temperature==0.and.lights%items(id)%expression(13)==''.and. &
+                    lights%items(id)%value%color(2)==0.5_rk
+                call invoke_command(w,undo_patch_command)
+                call check('Editing RGB switches from Kelvin and Undo restores the formula',ok.and. &
+                    document_undo_stamp(w%document)==before.and.lights%items(id)%value%temperature==3200.and. &
+                    lights%items(id)%expression(13)=='3000+200'.and.lights%items(id)%value%color(2)==1)
+                call m%source_visible%click()
+                call m%source_add%click()
+                call m%source_kind%setCurrentText('Rectangle')
+                call m%source_group%setCurrentText('Size')
+                call m%source_field(1)%setText('4')
+                call key(m%source_field(1),Qt_Key_Return)
+                call check('A rectangle changes independently of a hidden spot',light_count(lights)==2.and. &
+                    .not.lights%items(id)%value%visible.and.lights%items(m%source_id)%value%kind==light_rectangle.and. &
+                    lights%items(m%source_id)%value%width==4.and.m%source_field(2)%isVisible())
+                call m%source_group%setCurrentText('Shadows')
+                call m%source_shadows%click()
+                call QApplication_processEvents()
+                ok=allocated(w%display_cache%lights)
+                if(ok)ok=allocated(w%display_cache%lights%shadows)
+                if(ok)ok=w%display_cache%lights%shadows%index%bytes()>0
+                call check('Enabling shadows builds the shared index for the visible model',ok)
+                if(.not.ok)error stop 'Missing shadow index'
+                call check_shadow_worker()
+                call check_light_navigation()
+                call w%widgets%viewport_switch(3)%click()
+                call QApplication_processEvents()
+                ok=.not.w%display%render.and..not.allocated(w%display_cache%lights).and..not.allocated(w%radiance)
+                call w%widgets%viewport_switch(3)%click()
+                call QApplication_processEvents()
+                call check('Render releases the lighting cache and restores the active lighting editor', &
+                    ok.and.w%display%render.and.allocated(w%display_cache%lights).and.m%bar%isVisible())
+                call check_viewport_capture()
+                call m%source_shadows%click()
+                call QApplication_processEvents()
+                ok=allocated(w%display_cache%lights)
+                if(ok)ok=.not.allocated(w%display_cache%lights%shadows)
+                call check('Disabling shadows releases the index while keeping the light',ok)
+                call m%source_shadows%click()
+                call check('Area light shadows and sample count fit the compact row',m%source_samples%isVisible().and. &
+                    m%source_samples%x()+m%source_samples%width()<=m%pages(7)%width().and.lights%items(m%source_id)%value%shadows)
+                before=document_undo_stamp(w%document)
+                call m%source_samples%setText('2.5')
+                call key(m%source_samples,Qt_Key_Return)
+                call check('Fractional shadow samples restore the last count without an edit', &
+                    document_undo_stamp(w%document)==before.and.m%source_samples%text()=='4')
+                call m%source_samples%setText('12')
+                call key(m%source_samples,Qt_Key_Return)
+                ok=lights%items(m%source_id)%value%samples==12
+                call invoke_command(w,undo_patch_command)
+                call check('One Undo restores the previous sample count',ok.and.document_undo_stamp(w%document)==before.and. &
+                    m%source_samples%text()=='4'.and.m%source_shadows%isChecked())
+                call m%source_group%setCurrentText('Cast by')
+                call m%source_mask%setCurrentText('Surfaces + volumes')
+                call m%source_group%setCurrentText('Receive on')
+                call m%source_mask%setCurrentText('Meshes')
+                call check('Cast and receive filters are independent',lights%items(m%source_id)%value%casters==3.and. &
+                    lights%items(m%source_id)%value%receivers==4)
+                call m%source_group%setCurrentText('Tolerance')
+                call m%source_field(1)%setText('=1/10')
+                call key(m%source_field(1),Qt_Key_Return)
+                call check('Shadow tolerance accepts a live expression',lights%items(m%source_id)%expression(20)=='1/10'.and. &
+                    abs(lights%items(m%source_id)%value%tolerance-0.1_rk)<1e-10_rk)
+                call m%source_group%setCurrentText('Source')
+                call m%source_kind%setCurrentText('Disk')
+                call m%source_group%setCurrentText('Size')
+                call check('Disk uses diameter without a second extent',lights%items(m%source_id)%value%kind==light_disk.and. &
+                    m%source_field(1)%text()=='4'.and..not.m%source_field(2)%isVisible())
+                call m%source%setCurrentText('Back light')
+                call m%source_remove%click()
+                before=document_undo_stamp(w%document)
+                ok=light_count(lights)==1.and.light_id(lights,'Back light')==0
+                call m%source_remove%click()
+                ok=ok.and.light_count(lights)==0
+                call invoke_command(w,undo_patch_command)
+                call check('Removing the last light is reversible without resampling the solid',ok.and.light_count(lights)==1.and. &
+                    document_undo_stamp(w%document)==before.and.w%document%scene%catalog(3)%entries(box)%revision==revision)
+                call invoke_command(w,redo_patch_command)
+                before=document_undo_stamp(w%document)
+                call m%mode%setCurrentText('Environment')
+                call QApplication_processEvents()
+                call check('Environment controls fit the compact row and open without edits',m%pages(10)%isVisible().and. &
+                    m%sky_flags(4)%isVisible().and.m%sky_flags(4)%x()+m%sky_flags(4)%width()<=m%pages(10)%width().and. &
+                    document_undo_stamp(w%document)==before)
+                call m%sky_group%setCurrentText('Zenith')
+                call m%sky_field(3)%setText('=1/2')
+                call key(m%sky_field(3),Qt_Key_Return)
+                call check('Linear sky blue accepts a parameter expression',lights%environment%expression(6)=='1/2'.and. &
+                    abs(lights%environment%value%zenith(3)-0.5_rk)<1e-10_rk.and.m%sky_field(3)%text()=='=1/2')
+                call m%sky_group%setCurrentText('Sun disc')
+                call m%sky_field(1)%setText('181')
+                call key(m%sky_field(1),Qt_Key_Return)
+                call check('An invalid solar diameter restores its prior value',m%sky_field(1)%text()=='0'.and. &
+                    lights%environment%value%diameter==0)
+                call m%sky_group%setCurrentText('Contributions')
+                call m%sky_flags(3)%click()
+                call m%sky_flags(1)%click()
+                ok=lights%environment%value%enabled.and.lights%environment%value%diffuse.and. &
+                    .not.lights%environment%value%background.and..not.lights%environment%value%specular
+                call invoke_command(w,undo_patch_command)
+                ok=ok.and..not.m%sky_flags(1)%isChecked().and.m%sky_flags(3)%isChecked()
+                call invoke_command(w,undo_patch_command)
+                call invoke_command(w,undo_patch_command)
+                call check('Independent contributions undo one change at a time',ok.and. &
+                    document_undo_stamp(w%document)==before.and.lights%environment%expression(6)=='')
+            end associate
+            call select_patch(box,3)
+        end subroutine
+
+        subroutine check_shadow_worker()
+            use studio_display_refinement, only: schedule_visibility,display_refinement_pending
+            integer :: i,count
+            logical :: pending,ok
+
+            ! Dispatch the same detached refit as a large scene, with a tiny
+            ! model so the test has no dependence on timing or machine RAM.
+            associate(cache=>w%display_cache%lights%shadows)
+                count=cache%index%count()
+                call cache%index%take_faces(cache%pending)
+                cache%sources%document=-1
+                cache%pending(1)%kind=0
+            end associate
+            call schedule_visibility(w)
+            pending=display_refinement_pending(w).and..not.allocated(w%display_cache%lights%shadows)
+            do i=1,500
+                call QApplication_processEvents()
+                if(.not.associated(w%display_cache%rays).and..not.w%display_cache%redraw_requested)exit
+                call QThread_msleep(5)
+            end do
+            ok=allocated(w%display_cache%lights%shadows).and..not.associated(w%display_cache%rays)
+            if(ok)then
+                associate(cache=>w%display_cache%lights%shadows)
+                    ok=cache%index%count()==count.and.cache%sources%document==w%document%document_revision.and. &
+                        .not.allocated(cache%error).and.w%display_cache%ray_bytes==0
+                end associate
+            end if
+            call check('A detached shadow build never publishes an outdated scene or its diagnostic',pending.and.ok)
+        end subroutine
+
+        subroutine check_light_navigation()
+            use studio_display_refinement, only: display_refinement_pending,prepare_viewport_capture
+            use studio_viewport_camera, only: settle_camera_frame
+            integer :: faces
+            logical :: original,ok
+
+            call prepare_viewport_capture(w)
+            original=w%viewport_quality%auto_fps
+            w%viewport_quality%auto_fps=.true.
+            faces=w%display_cache%lights%shadows%index%count()
+            call w%zoom_quality_timer%start(60000)
+            call w%surface%update()
+            call w%surface%repaint()
+            ok=w%viewport_frame_is_preview.and.w%display_cache%lights%prepared%receivers==0
+            if(ok)ok=allocated(w%display_cache%lights%shadows)
+            if(ok)ok=w%display_cache%lights%shadows%index%count()==faces
+            call check('Auto FPS keeps the ray index and skips shadow rays during motion',ok)
+            call w%zoom_quality_timer%stop()
+            call settle_camera_frame(w)
+            call prepare_viewport_capture(w)
+            call check('Settling restores all shadow receivers without editing the project light', &
+                .not.w%viewport_frame_is_preview.and.w%display_cache%lights%prepared%receivers/=0.and. &
+                w%document%scene%lights%items(w%material%source_id)%value%shadows)
+            w%viewport_quality%auto_fps=original
+
+            ! Stand in for a paused frame without relying on the speed of this CPU.
+            allocate(w%display_cache%pass)
+            w%display_cache%pass%layer=QImage(2,2)
+            ok=display_refinement_pending(w)
+            call w%surface%update()
+            call prepare_viewport_capture(w)
+            call check('A scene edit discards incomplete pixels before a viewport capture', &
+                ok.and..not.allocated(w%display_cache%pass).and..not.w%surface%boolProperty('studioSceneNeedsPaint'))
+        end subroutine
+
+        subroutine check_viewport_capture()
+            use studio_live_viewport, only: save_viewport_image
+            type(QImage) :: image
+            type(QColor) :: pixel
+            character(:),allocatable :: path
+            logical :: ok
+
+            call wait_for_paint()
+            path=directory//'viewport-cache.png'
+            call w%viewport_frame%fill(QColor(241,2,239))
+            ok=save_viewport_image(w,path,240)
+            if(ok)then
+                image=QImage(path)
+                pixel=image%pixelColor(image%width()/2,image%height()/2)
+                ok=max(image%width(),image%height())==240.and.pixel%r==241.and.pixel%g==2.and.pixel%b==239
+                call image%delete()
+            end if
+            call check('The Assistant can scale a settled viewport without rendering the scene again',ok)
+            call w%surface%update()
+            ok=save_viewport_image(w,path,240)
+            if(ok)then
+                image=QImage(path)
+                pixel=image%pixelColor(image%width()/2,image%height()/2)
+                ok=pixel%r/=241.or.pixel%g/=2.or.pixel%b/=239
+                call image%delete()
+            end if
+            call check('A queued scene edit invalidates the Assistant capture before the next paint',ok)
+            call QApplication_processEvents()
+        end subroutine
+
+        subroutine edit_lighting()
+            use forcad_raster, only: raster_light
+            use studio_materials, only: same_light
+            integer(int64) :: before,first,revision
+            logical :: original
+
+            before=document_undo_stamp(w%document)
+            revision=w%document%scene%catalog(3)%entries(box)%revision
+            associate(m=>w%material,light=>w%document%scene%light)
+                call invoke_command(w,lighting_command)
+                call m%mode%setCurrentText('Key light')
+                call QApplication_processEvents()
+                call check('Project lighting uses the same compact strip',m%light(1)%isVisible().and.m%reset_light%isVisible().and. &
+                    m%bar%height()<=w%tool_strip%height().and.m%bar%width()<=w%window%width())
+                call m%light(1)%setText('-1.5')
+                call key(m%light(1),Qt_Key_Return)
+                first=document_undo_stamp(w%document)
+                call check('Changing exposure commits one appearance edit',first/=before.and.abs(light%exposure+1.5_rk)<1e-10_rk)
+                call m%light(1)%setText('-1.50')
+                call key(m%light(1),Qt_Key_Return)
+                call m%light(2)%setText('9')
+                call key(m%light(2),Qt_Key_Return)
+                call check('Unchanged exposure and invalid intensity leave history alone',document_undo_stamp(w%document)==first.and. &
+                    m%light(2)%text()=='1')
+                call invoke_command(w,undo_patch_command)
+                call check('Undo restores default lighting and the visible fields',same_light(light,raster_light()).and. &
+                    document_undo_stamp(w%document)==before.and.m%light(1)%text()=='0')
+                call invoke_command(w,redo_patch_command)
+                call check('Redo restores exposure without resampling the solid',m%light(1)%text()=='-1.5'.and. &
+                    w%document%scene%catalog(3)%entries(box)%revision==revision)
+                call m%light(3)%setText('90')
+                call key(m%light(3),Qt_Key_Return)
+                call m%light(4)%setText('0')
+                call key(m%light(4),Qt_Key_Return)
+                call check('Azimuth and elevation aim the key to camera right',norm2(light%direction-[1,0,0])<1e-10_rk)
+                first=document_undo_stamp(w%document)
+                call m%light(4)%setText('91')
+                call key(m%light(4),Qt_Key_Return)
+                call check('Invalid elevation restores the input',m%light(4)%text()=='0'.and.document_undo_stamp(w%document)==first)
+                call edit_point_light()
+                call edit_display_output()
+                call m%reset_light%click()
+                call QApplication_processEvents()
+                call QApplication_processEvents()
+                call check('Returning to CAD releases the linear frame',.not.allocated(w%radiance))
+                original=same_light(light,raster_light())
+                call invoke_command(w,color_command)
+                call check('Lighting reset leaves the assigned finish intact',original.and.m%field(3)%text()=='71')
+            end associate
+        end subroutine
+
+        subroutine wait_for_paint()
+            integer :: i
+            do i=1,500
+                call QApplication_processEvents()
+                if(.not.allocated(w%display_cache%pass).and..not.w%surface%boolProperty('studioSceneNeedsPaint'))return
+                call QThread_msleep(1)
+            end do
+            error stop 'Viewport did not finish painting'
+        end subroutine
+
+        subroutine edit_display_output()
+            use forcad_raster, only: transfer_linear,transfer_srgb
+            integer(int64) :: before,revision
+            logical :: reused
+
+            before=document_undo_stamp(w%document)
+            revision=w%document%scene%catalog(3)%entries(box)%revision
+            associate(m=>w%material,light=>w%document%scene%light)
+                call m%mode%setCurrentText('Output')
+                call wait_for_paint()
+                call check('Compact output controls start in CAD mode',m%display_output%isVisible().and. &
+                    m%display_output%currentText()=='CAD'.and..not.m%light(9)%isEnabled().and.w%window%width()==800.and. &
+                    m%light(12)%x()+m%light(12)%width()<=m%pages(9)%width())
+                call m%display_output%setCurrentText('HDR linear')
+                call check('HDR output is opt-in and keeps the point light',light%hdr.and.light%transfer==transfer_linear.and. &
+                    light%point.and.light%range==20.and.m%light(9)%isEnabled().and.document_undo_stamp(w%document)/=before)
+                call wait_for_paint()
+                call check('An HDR frame is retained for output edits',allocated(w%radiance))
+                call m%light(9)%setText('1.5')
+                call key(m%light(9),Qt_Key_Return)
+                call wait_for_paint()
+                reused=.false.
+                if(allocated(w%radiance))reused=w%radiance%reused
+                call check('White balance reuses the visible linear frame',reused)
+                call m%mode%setCurrentText('Sources')
+                call m%source_kind%setCurrentText('Directional')
+                call m%source_add%click()
+                call wait_for_paint()
+                reused=.true.
+                if(allocated(w%radiance))reused=w%radiance%reused
+                call check('Adding a project light invalidates cached HDR lighting',m%source_id>0.and..not.reused)
+                call m%source_remove%click()
+                call m%mode%setCurrentText('Output')
+                before=document_undo_stamp(w%document)
+                call m%light(12)%setText('0.45')
+                call key(m%light(12),Qt_Key_Return)
+                call check('White balance and compression edit independently',all(light%white_balance==[1.5_rk,1.0_rk,1.0_rk]).and. &
+                    abs(light%compression-0.45_rk)<tol.and.abs(light%exposure+1.5_rk)<tol)
+                call invoke_command(w,undo_patch_command)
+                call m%light(12)%setText('2')
+                call key(m%light(12),Qt_Key_Return)
+                call check('Undo and rejected compression preserve the last valid output',document_undo_stamp(w%document)==before.and. &
+                    m%light(12)%text()=='0'.and.light%white_balance(1)==1.5_rk)
+                call m%display_output%setCurrentText('CAD')
+                call m%display_output%setCurrentText('HDR sRGB')
+                call m%mode%setCurrentText('Key light')
+                call m%light(1)%setText('-2')
+                call key(m%light(1),Qt_Key_Return)
+                call check('Exposure keeps HDR settings without touching geometry',light%hdr.and.light%transfer==transfer_srgb.and. &
+                    light%white_balance(1)==1.5_rk.and.light%exposure==-2.and.w%document%scene%catalog(3)%entries(box)%revision==revision)
+                call wait_for_paint()
+                call m%light(2)%setText('2')
+                call key(m%light(2),Qt_Key_Return)
+                call wait_for_paint()
+                reused=.true.
+                if(allocated(w%radiance))reused=w%radiance%reused
+                call check('Changing the light intensity reshades the visible faces',light%intensity==2.and..not.reused)
+            end associate
+        end subroutine
+
+        subroutine edit_point_light()
+            use studio_ui, only: set_workspace_lighting
+            integer(int64) :: before,revision
+            real(rk) :: xyz(3)
+            logical :: changed
+            character(:),allocatable :: error
+
+            before=document_undo_stamp(w%document)
+            revision=w%document%scene%catalog(3)%entries(box)%revision
+            associate(m=>w%material,light=>w%document%scene%light)
+                call m%light_type%setCurrentText('Point')
+                call QApplication_processEvents()
+                call QApplication_processEvents()
+                call check('Point light fits the same compact row with XYZ and range',light%point.and.w%window%width()==800.and. &
+                    m%light(5)%isVisible().and.m%light(8)%isVisible().and..not.m%light(3)%isVisible().and. &
+                    m%light(5)%intProperty('cursorPosition')==0.and.m%light(7)%intProperty('cursorPosition')==0.and. &
+                    m%reset_light%x()+m%reset_light%width()<=m%pages(8)%width().and.m%light(1)%text()=='-1.5')
+                call invoke_command(w,undo_patch_command)
+                call check('One Undo restores camera lighting and angles',document_undo_stamp(w%document)==before.and. &
+                    .not.light%point.and.m%light_type%currentText()=='Camera'.and.m%light(3)%text()=='90')
+                call invoke_command(w,redo_patch_command)
+                before=document_undo_stamp(w%document)
+                xyz=f%point_to_local(light%position)
+                xyz(3)=5
+                call m%light(7)%setText('5')
+                call key(m%light(7),Qt_Key_Return)
+                call check('A point light uses the working frame and model unit',norm2(light%position-f%point_to_world(xyz))<tol.and. &
+                    m%light(7)%text()=='5'.and.index(status_hint_text(m%light(7)),'Tilted')>0.and. &
+                    index(status_hint_text(m%light(8)),'(cm)')>0)
+                call invoke_command(w,undo_patch_command)
+                call check('Point position is one edit',document_undo_stamp(w%document)==before.and.norm2(light%position)<tol)
+                call invoke_command(w,redo_patch_command)
+                call m%light(8)%setText('20')
+                call key(m%light(8),Qt_Key_Return)
+                before=document_undo_stamp(w%document)
+                call m%light(8)%setText('0')
+                call key(m%light(8),Qt_Key_Return)
+                call check('Invalid range restores the previous value without a new edit',light%range==20.and. &
+                    m%light(8)%text()=='20'.and.document_undo_stamp(w%document)==before)
+                call set_workspace_lighting(w,changed,error,direction=[1,0,0]*1.0_rk,position=xyz)
+                call check('A mixed point and camera edit keeps the old light',len(error)>0.and..not.changed.and. &
+                    document_undo_stamp(w%document)==before.and.light%point.and.w%document%scene%catalog(3)%entries(box)%revision==revision)
+            end associate
+        end subroutine
+
+        subroutine edit_texture(slot)
+            use forcad_raster, only: projection_planar,projection_uv
+            use studio_ui, only: import_workspace_texture
+            use studio_textures, only: texture_count,texture_storage
+            integer,intent(in) :: slot
+            type(QImage) :: image
+            character(:),allocatable :: path
+            integer(int64) :: before,revision,raster,backup
+            integer :: top
+            logical :: ok
+
+            path=directory//'material.png'
+            ! Exercise the actual two-stage decode and backup worker on a large image.
+            image=QImage(768,512)
+            call image%fill(QColor(48,126,185))
+            if(.not.image%save(path))error stop 'Cannot prepare material image'
+            call image%delete()
+            top=w%columns%y()
+            before=document_undo_stamp(w%document)
+            associate(m=>w%material,scene=>w%document%scene)
+                revision=scene%catalog(3)%entries(box)%revision
+                call m%mode%setCurrentText('Texture')
+                call QApplication_processEvents()
+                call check('Texture controls fit the compact strip',m%pages(4)%isVisible().and.m%bar%width()<=800.and. &
+                    w%window%width()==800.and.w%columns%y()==top.and..not.m%projection%isEnabled())
+                call import_workspace_texture(w,path)
+                if(associated(m%job))call m%import_image%click()
+                call settle_texture()
+                call check('Cancelling image import leaves the library and Undo unchanged',texture_count(scene%textures)==0.and. &
+                    document_undo_stamp(w%document)==before)
+                call import_workspace_texture(w,path)
+                call m%mode%setCurrentIndex(1)
+                call m%face%setCurrentIndex(0)
+                call m%face%setCurrentIndex(5)
+                call settle_texture()
+                call check('Changing the face and back invalidates pending image import',texture_count(scene%textures)==0.and. &
+                    document_undo_stamp(w%document)==before)
+                call m%mode%setCurrentText('Texture')
+                image=QImage(2,2)
+                call image%fill(QColor(192,96,60))
+                if(.not.image%save(directory//'pending.png'))error stop 'Cannot prepare pending image'
+                call image%delete()
+                call import_workspace_texture(w,path)
+                call save_pending_texture(slot)
+                call check('A decoded image reaches the shared face material',texture_count(scene%textures)==1.and. &
+                    m%texture%currentIndex()==1.and.scene%library%items(slot)%texture==1.and.m%projection%isEnabled().and. &
+                    m%texture%x()+m%texture%width()<m%import_image%x().and.m%wrap%x()+m%wrap%width()<=m%pages(4)%width())
+                call texture_storage(scene%textures,raster,backup)
+                call check('Large imports finish the background backup without disabling future imports', &
+                    m%import_image%isEnabled().and.raster>0.and.backup>0)
+                call import_workspace_texture(w,directory//'pending.png')
+                call invoke_command(w,undo_patch_command)
+                ok=document_undo_stamp(w%document)==before.and.scene%library%items(slot)%texture==0.and.m%texture%currentIndex()==0
+                call invoke_command(w,redo_patch_command)
+                call settle_texture()
+                call check('One Undo and Redo restore the texture and discard pending imports',ok.and. &
+                    scene%library%items(slot)%texture==1.and.texture_count(scene%textures)==1)
+                before=document_undo_stamp(w%document)
+                call import_workspace_texture(w,path)
+                call settle_texture()
+                call check('Repeating an import reuses pixels without a new edit',document_undo_stamp(w%document)==before.and. &
+                    texture_count(scene%textures)==1.and.m%texture%currentIndex()==1)
+                call check('Surface UV needs no projection frame',m%projection%currentText()=='Surface UV'.and. &
+                    .not.m%texture_frame%isEnabled().and.scene%library%items(slot)%mapping%projection==projection_uv)
+                call m%projection%setCurrentText('Planar')
+                call QApplication_processEvents()
+                call check('Projection and frame share the compact texture row and start in World', &
+                    m%texture_frame%isVisible().and.m%texture_frame%isEnabled().and.m%texture_frame%currentText()=='World'.and. &
+                    m%projection%x()+m%projection%width()<m%texture_frame%x().and.m%texture_frame%x()+m%texture_frame%width()<m%wrap%x().and. &
+                    m%wrap%x()+m%wrap%width()<=m%pages(4)%width().and.m%bar%width()<=800.and.w%window%width()==800)
+                call m%texture_frame%setCurrentText('Tilted')
+                call m%wrap%setCurrentText('Clamp')
+                associate(mapping=>scene%library%items(slot)%mapping)
+                    call check('Planar projection captures the tilted working plane and clamp mode',mapping%projection==projection_planar.and. &
+                        all(mapping%origin==f%origin).and.all(mapping%x==f%axes(:,1)).and.all(mapping%y==f%axes(:,2)).and..not.mapping%repeat)
+                end associate
+                call m%mode%setCurrentText('Mapping')
+                call QApplication_processEvents()
+                call check('Mapping fits a single compact strip',m%pages(5)%isVisible().and.m%bar%width()<=800.and. &
+                    w%window%width()==800.and.w%columns%y()==top.and.m%mapping_label(1)%text()=='U (cm)'.and. &
+                    m%mapping_label(2)%text()=='V (cm)')
+                before=document_undo_stamp(w%document)
+                call m%mapping(1)%setText('0')
+                call key(m%mapping(1),Qt_Key_Return)
+                call check('Zero tile width restores the input without history',document_undo_stamp(w%document)==before.and. &
+                    m%mapping(1)%text()=='1')
+                call m%mapping(1)%setText('2.5')
+                call key(m%mapping(1),Qt_Key_Return)
+                call m%mapping(4)%setText('-0.25')
+                call key(m%mapping(4),Qt_Key_Return)
+                before=document_undo_stamp(w%document)
+                call m%mapping(5)%setText('45')
+                call key(m%mapping(5),Qt_Key_Return)
+                associate(mapping=>scene%library%items(slot)%mapping)
+                    ok=all(mapping%scale==[2.5_rk,1.0_rk]).and.all(mapping%offset==[0.0_rk,-0.25_rk]).and.mapping%rotation==45
+                end associate
+                call invoke_command(w,undo_patch_command)
+                call check('Mapping edits are independent and preserve geometry samples',ok.and.document_undo_stamp(w%document)==before.and. &
+                    m%mapping(5)%text()=='0'.and.m%mapping(1)%text()=='2.5'.and.scene%catalog(3)%entries(box)%revision==revision)
+                call m%mode%setCurrentText('Texture')
+                call edit_projections(slot)
+                call edit_surface_detail(slot)
+                call m%texture%setCurrentIndex(0)
+                call check('Removing an image disables its maps while retaining optics and strengths', &
+                    all(scene%library%items(slot)%detail%channel==0).and.scene%library%items(slot)%detail%albedo.and. &
+                    scene%library%items(slot)%detail%clearcoat==0.25_rk.and.scene%library%items(slot)%detail%strength(1)==0.5_rk)
+                call m%texture%setCurrentIndex(1)
+                call check('Cleared images remain reusable with default UV projection',scene%library%items(slot)%texture==1.and. &
+                    m%projection%currentIndex()==0.and.m%wrap%currentText()=='Repeat'.and.texture_count(scene%textures)==1)
+                call m%texture%setCurrentIndex(0)
+                call m%mode%setCurrentIndex(1)
+            end associate
+        end subroutine
+
+        subroutine edit_surface_detail(slot)
+            integer,intent(in) :: slot
+            integer(int64) :: before
+            integer :: top
+            logical :: restored
+
+            top=w%columns%y()
+            associate(m=>w%material,scene=>w%document%scene)
+                call m%mode%setCurrentText('Detail')
+                call m%detail_property%setCurrentText('Clearcoat')
+                call m%detail_value%setText('25')
+                call key(m%detail_value,Qt_Key_Return)
+                call check('Optical properties use percent without a channel selector',m%detail_label%text()=='Amount %'.and. &
+                    .not.m%detail_channel%isVisible().and.scene%library%items(slot)%detail%clearcoat==0.25_rk)
+                call m%detail_property%setCurrentText('Roughness map')
+                call QApplication_processEvents()
+                call check('The map controls fit one compact row',m%pages(11)%isVisible().and.m%bar%width()<=800.and. &
+                    w%window%width()==800.and.w%columns%y()==top.and.m%detail_channel%count()==5.and. &
+                    m%albedo%x()+m%albedo%width()<=m%pages(11)%width())
+                call m%detail_channel%setCurrentText('Green')
+                call m%albedo%click()
+                before=document_undo_stamp(w%document)
+                call m%detail_value%setText('-1')
+                call key(m%detail_value,Qt_Key_Return)
+                call check('An invalid scale restores the displayed value without history', &
+                    m%detail_value%text()=='1'.and.document_undo_stamp(w%document)==before)
+                call m%detail_value%setText('0.5')
+                call key(m%detail_value,Qt_Key_Return)
+                call invoke_command(w,undo_patch_command)
+                restored=m%detail_value%text()=='1'.and.document_undo_stamp(w%document)==before
+                call invoke_command(w,redo_patch_command)
+                call check('Undo and Redo preserve the selected channel and texture color switch',restored.and. &
+                    m%detail_value%text()=='0.5'.and.m%detail_channel%currentText()=='Green'.and..not.m%albedo%isChecked().and. &
+                    scene%library%items(slot)%detail%channel(1)==2.and..not.scene%library%items(slot)%detail%albedo)
+                call m%detail_property%setCurrentText('Normal map')
+                call m%detail_channel%setCurrentText('RGB')
+                call check('Normal accepts only Off and RGB',m%detail_channel%count()==2.and. &
+                    scene%library%items(slot)%detail%channel(6)==5)
+                call m%mode%setCurrentText('Links')
+                call m%channel%setCurrentText('Normal scale')
+                call m%parameter%setCurrentText('SurfaceFinish')
+                call m%link%click()
+                call m%mode%setCurrentText('Detail')
+                call check('Linked map scale displays its evaluated value and locks only the number', &
+                    .not.m%detail_value%isEnabled().and.m%detail_value%text()=='35'.and.m%detail_channel%isEnabled().and. &
+                    scene%library%items(slot)%detail%strength(6)==35)
+                call m%mode%setCurrentText('Links')
+                call m%parameter%setCurrentIndex(0)
+                call m%link%click()
+                call m%mode%setCurrentText('Texture')
+            end associate
+        end subroutine
+
+        subroutine edit_texture_field(slot)
+            use forcad_raster, only: projection_uvw
+            integer,intent(in) :: slot
+            integer(int64) :: before,revision
+            integer :: id
+            character(*),parameter :: formula='(u + v) / 2'
+
+            before=document_undo_stamp(w%document)
+            associate(m=>w%material,scene=>w%document%scene)
+                revision=scene%catalog(3)%entries(box)%revision
+                call m%mode%setCurrentText('Field')
+                call QApplication_processEvents()
+                call QApplication_processEvents()
+                call check('A named material accepts a field without a prior image',scene%library%items(slot)%texture==0.and. &
+                    m%formula%isVisible().and.m%formula%text()==''.and.w%window%width()==800.and. &
+                    m%formula%x()+m%formula%width()<=m%pages(6)%width())
+                call m%field_pixels%setText('64')
+                call m%formula%setText(formula)
+                call key(m%formula,Qt_Key_Return)
+                id=scene%library%items(slot)%texture
+                call check('Creating a field keeps the formula visible when mapping becomes available',id>0.and. &
+                    scene%library%items(slot)%field==formula.and.m%mode%currentText()=='Field'.and.m%formula%text()==formula.and. &
+                    m%field_pixels%text()=='64'.and.all(shape(scene%textures%items(id)%pixels)==[64,64]))
+                call invoke_command(w,undo_patch_command)
+                call check('One Undo removes a field and keeps the editor open',document_undo_stamp(w%document)==before.and. &
+                    m%mode%currentText()=='Field'.and.m%formula%text()==''.and.scene%library%items(slot)%texture==0)
+                call invoke_command(w,redo_patch_command)
+                before=document_undo_stamp(w%document)
+                call m%formula%setText('u / 0')
+                call key(m%formula,Qt_Key_Return)
+                call check('Invalid formulas preserve the previous field and image',m%formula%text()==formula.and. &
+                    scene%library%items(slot)%texture==id.and.document_undo_stamp(w%document)==before)
+                call m%mode%setCurrentText('Mapping')
+                call m%mapping(1)%setText('0.25')
+                call key(m%mapping(1),Qt_Key_Return)
+                call m%mode%setCurrentText('Field')
+                call m%formula%setText('u * v')
+                call key(m%formula,Qt_Key_Return)
+                call check('Editing a field preserves placement and geometry samples',scene%library%items(slot)%field=='u * v'.and. &
+                    scene%library%items(slot)%mapping%scale(1)==0.25_rk.and.scene%catalog(3)%entries(box)%revision==revision)
+                call m%formula%clear()
+                call key(m%formula,Qt_Key_Return)
+                call check('Clearing a field removes its texture and keeps the same page',m%mode%currentText()=='Field'.and. &
+                    scene%library%items(slot)%texture==0.and.scene%library%items(slot)%field=='')
+
+                before=document_undo_stamp(w%document)
+                call m%field_space%setCurrentText('Volume UVW')
+                call check('Choosing coordinates for an empty field does not change the document', &
+                    document_undo_stamp(w%document)==before.and.m%field_space%currentIndex()==1)
+                call m%field_pixels%setText('32')
+                call m%formula%setText('(u+v+w)/3')
+                call key(m%formula,Qt_Key_Return)
+                call QApplication_processEvents()
+                id=scene%library%items(slot)%texture
+                call check('The compact editor assigns a volume field directly to a shared material',id>0.and. &
+                    scene%library%items(slot)%mapping%projection==projection_uvw.and.m%mode%currentText()=='Field'.and. &
+                    m%formula%text()=='(u+v+w)/3'.and.m%bar%width()<=800.and.w%window%width()==800.and. &
+                    all(shape(scene%textures%items(id)%pixels)==[192,32]).and. &
+                    m%formula%x()+m%formula%width()<=m%pages(6)%width())
+                call m%mode%setCurrentText('Texture')
+                call check('UVW has no tile placement, wrapping or frame controls',m%mode%count()==6.and. &
+                    m%projection%currentText()=='Volume UVW'.and..not.m%projection%isEnabled().and. &
+                    .not.m%texture_frame%isVisible().and..not.m%wrap%isVisible())
+                call m%mode%setCurrentText('Field')
+                call invoke_command(w,undo_patch_command)
+                call check('One Undo clears the volume field and restores tile entry',document_undo_stamp(w%document)==before.and. &
+                    m%field_space%currentIndex()==0.and.m%formula%text()=='')
+                call invoke_command(w,redo_patch_command)
+                before=document_undo_stamp(w%document)
+                call m%field_space%setCurrentIndex(0)
+                call check('A missing tile input keeps the volume expression and selection intact', &
+                    document_undo_stamp(w%document)==before.and.m%field_space%currentIndex()==1.and. &
+                    m%formula%text()=='(u+v+w)/3'.and.scene%library%items(slot)%texture==id)
+                call m%formula%setText(formula)
+                call key(m%formula,Qt_Key_Return)
+                call m%field_space%setCurrentIndex(0)
+                call m%mode%setCurrentText('Texture')
+                call check('Returning to a tile restores the existing projection editor without resampling geometry', &
+                    m%mode%count()==7.and.m%projection%currentText()=='Surface UV'.and.m%projection%isEnabled().and. &
+                    m%wrap%isVisible().and.scene%catalog(3)%entries(box)%revision==revision)
+                call m%texture%setCurrentIndex(0)
+                call m%mode%setCurrentIndex(1)
+            end associate
+        end subroutine
+
+        subroutine edit_projections(slot)
+            use forcad_raster, only: projection_cylindrical,projection_spherical,projection_box,projection_triplanar
+            use studio_coordinate_frames, only: frame_collection
+            integer,intent(in) :: slot
+            type(frame_collection) :: saved
+            type(coordinate_frame) :: named
+            integer(int64) :: before
+            logical :: ok
+
+            associate(m=>w%material,scene=>w%document%scene)
+                before=document_undo_stamp(w%document)
+                call m%projection%setCurrentText('Cylindrical')
+                associate(mapping=>scene%library%items(slot)%mapping)
+                    ok=mapping%projection==projection_cylindrical.and.all(mapping%origin==f%origin).and. &
+                        all(mapping%scale==[2.5_rk,1.0_rk]).and.mapping%offset(2)==-0.25_rk.and..not.mapping%repeat
+                end associate
+                call invoke_command(w,undo_patch_command)
+                call check('One Undo restores planar placement after changing projection',ok.and.document_undo_stamp(w%document)==before.and. &
+                    m%projection%currentText()=='Planar'.and.m%texture_frame%currentText()=='Tilted')
+                call invoke_command(w,redo_patch_command)
+                call m%mode%setCurrentText('Mapping')
+                call check('Cylindrical tiles use turns and model lengths',m%mapping_label(1)%text()=='U turns'.and. &
+                    m%mapping_label(2)%text()=='V (cm)'.and. &
+                    index(status_hint_text(m%mapping(1)),'turns')>0.and.index(status_hint_text(m%mapping(2)),'(cm)')>0)
+                call m%mode%setCurrentText('Texture')
+                call m%projection%setCurrentText('Spherical')
+                call m%mode%setCurrentText('Mapping')
+                ! Deliver the page change and the resulting parent layout request.
+                call QApplication_processEvents()
+                call QApplication_processEvents()
+                call check('Spherical tiles span turns and pole-to-pole fractions in one row', &
+                    scene%library%items(slot)%mapping%projection==projection_spherical.and.m%mapping_label(1)%text()=='U turns'.and. &
+                    index(status_hint_text(m%mapping(2)),'pole to pole')>0.and.w%window%width()==800.and. &
+                    m%mapping(5)%x()+m%mapping(5)%width()<=m%pages(5)%width())
+                saved=w%document%frames
+                named=f
+                named%origin(1)=12
+                if(.not.w%document%frames%append('Patch local',named))error stop 'Texture frame name fixture'
+                call m%mode%setCurrentText('Texture')
+                before=document_undo_stamp(w%document)
+                call m%texture_frame%setCurrentText('Patch local')
+                associate(mapping=>scene%library%items(slot)%mapping)
+                    call check('Patch local preserves tile settings and clears the captured frame',mapping%patch_local.and. &
+                        all(mapping%origin==0).and.mapping%scale(1)==2.5_rk.and.mapping%offset(2)==-0.25_rk.and. &
+                        m%texture_frame%currentText()=='Patch local'.and.w%window%width()==800)
+                end associate
+                call invoke_command(w,undo_patch_command)
+                call check('Undo restores the tilted texture frame in one edit',document_undo_stamp(w%document)==before.and. &
+                    .not.scene%library%items(slot)%mapping%patch_local.and.m%texture_frame%currentText()=='Tilted')
+                call invoke_command(w,redo_patch_command)
+                call m%texture_frame%setCurrentIndex(w%document%frames%count())
+                call check('A user frame named Patch local remains distinct from patch attachment', &
+                    .not.scene%library%items(slot)%mapping%patch_local.and.m%texture_frame%currentText()/='Patch local'.and. &
+                    all(scene%library%items(slot)%mapping%origin==named%origin))
+                call m%texture_frame%setCurrentText('Tilted')
+                call m%mode%setCurrentText('Mapping')
+                w%document%frames=frame_collection()
+                call m%mode%setCurrentText('Texture')
+                call m%projection%setCurrentText('Box')
+                call m%wrap%setCurrentText('Repeat')
+                associate(mapping=>scene%library%items(slot)%mapping)
+                    call check('Box projection and wrapping preserve a deleted frame',mapping%projection==projection_box.and. &
+                        mapping%repeat.and.m%texture_frame%currentText()=='Stored'.and.all(mapping%origin==f%origin).and. &
+                        all(mapping%x==f%axes(:,1)).and.all(mapping%y==f%axes(:,2)))
+                end associate
+                call m%projection%setCurrentText('Triplanar')
+                before=document_undo_stamp(w%document)
+                call m%texture_frame%setCurrentText('World')
+                associate(mapping=>scene%library%items(slot)%mapping)
+                    ok=mapping%projection==projection_triplanar.and.all(mapping%origin==0).and.m%texture_frame%currentText()=='World'
+                end associate
+                call invoke_command(w,undo_patch_command)
+                call check('One Undo restores the stored triplanar frame',ok.and.document_undo_stamp(w%document)==before.and. &
+                    all(scene%library%items(slot)%mapping%origin==f%origin).and.m%texture_frame%currentText()=='Stored')
+                call m%texture_frame%setCurrentText('Patch local')
+                w%document%frames=saved
+                call m%projection%setCurrentText('Surface UV')
+                call check('Returning to Surface UV disables frame selection',.not.m%texture_frame%isEnabled().and. &
+                    .not.scene%library%items(slot)%mapping%patch_local.and. &
+                    m%texture_frame%currentText()=='World'.and.all(scene%library%items(slot)%mapping%origin==0))
+            end associate
+        end subroutine
+
+        subroutine save_pending_texture(slot)
+            use studio_ui, only: save_workspace_project,import_workspace_texture
+            use studio_project_file, only: open_project_document
+            use studio_textures, only: texture_count, texture_dimensions
+            integer,intent(in) :: slot
+            type(studio_document_t) :: saved
+            character(:),allocatable :: path,error
+            integer(int64) :: before
+            logical :: ok
+
+            path=directory//'saving-texture.fcad'
+            before=document_undo_stamp(w%document)
+            ! No event delivery yet. The initial import still belongs to the worker.
+            call save_workspace_project(w,path,error)
+            if(len(error)==0)call open_project_document(saved,path,error)
+            call check('Save leaves unpublished imports with the worker',len(error)==0.and.associated(w%material%job).and. &
+                texture_count(saved%scene%textures)==0.and.document_undo_stamp(w%document)==before)
+            call settle_texture(stop_at_backup=.true.)
+            if(.not.associated(w%material%job))error stop 'Expected pending texture compression'
+            before=document_undo_stamp(w%document)
+            call save_workspace_project(w,path,error)
+            ok=len(error)==0.and..not.associated(w%material%job).and..not.w%project_io_busy.and.w%window%isEnabled()
+            call check('Save collects the referenced backup without changing history or leaving the window busy', &
+                ok.and.document_undo_stamp(w%document)==before)
+            if(len(error)==0)call open_project_document(saved,path,error)
+            ok=len(error)==0.and.texture_count(saved%scene%textures)==1
+            if(ok)ok=saved%scene%library%items(slot)%texture==1.and.all(texture_dimensions(saved%scene%textures,1)==[768,512])
+            if(ok)ok=all(saved%scene%textures%items(1)%pixels==w%document%scene%textures%items(1)%pixels)
+            call check('The saved project restores the published texture and its material link exactly',ok)
+
+            call import_workspace_texture(w,directory//'pending.png')
+            if(.not.associated(w%material%job))error stop 'Expected a cancellable import'
+            call w%material%import_image%click()
+            call save_workspace_project(w,path,error)
+            call settle_texture()
+            if(len(error)==0)call open_project_document(saved,path,error)
+            ok=len(error)==0.and.texture_count(saved%scene%textures)==1.and.texture_count(w%document%scene%textures)==1
+            if(ok)ok=saved%scene%library%items(slot)%texture==1.and.document_undo_stamp(w%document)==before
+            call check('Cancelling a replacement before immediate save keeps the earlier link without creating history',ok)
+        end subroutine
+
+        subroutine settle_texture(stop_at_backup)
+            logical,optional,intent(in) :: stop_at_backup
+            integer :: i
+            do i=1,400
+                call QApplication_processEvents()
+                if(.not.associated(w%material%job))return
+                if(present(stop_at_backup))then
+                    if(stop_at_backup.and.w%material%job%compressing)return
+                end if
+                call QThread_msleep(5)
+            end do
+            error stop 'Texture import did not finish'
+        end subroutine
+
+        subroutine edit_ray_detail(slot)
+            integer,intent(in) :: slot
+            integer(int64) :: before
+            integer :: top
+            logical :: filtered
+
+            top=w%columns%y()
+            associate(m=>w%material,scene=>w%document%scene)
+                call m%mode%setCurrentText('Detail')
+                call m%detail_property%setCurrentText('Boundary')
+                call m%detail_channel%setCurrentText('Closed volume')
+                call QApplication_processEvents()
+                call check('A whole volume accepts a closed boundary without a texture', &
+                    scene%library%items(slot)%detail%boundary==1.and..not.m%detail_value%isVisible().and. &
+                    m%detail_channel%isEnabled().and.w%columns%y()==top.and.w%window%width()==800)
+                call m%detail_property%setCurrentText('Ray depth')
+                call m%detail_channel%setCurrentText('8')
+                call invoke_command(w,undo_patch_command)
+                call check('Ray depth supports eight hits with independent Undo',m%detail_channel%count()==8.and. &
+                    m%detail_channel%currentText()=='2'.and.scene%library%items(slot)%detail%boundary==1)
+                call m%detail_property%setCurrentText('IOR')
+                before=document_undo_stamp(w%document)
+                call m%detail_value%setText('4.1')
+                call key(m%detail_value,Qt_Key_Return)
+                call check('An invalid refractive index restores the previous value',m%detail_label%text()=='Index'.and. &
+                    m%detail_value%text()=='1.5'.and.document_undo_stamp(w%document)==before)
+                call m%detail_property%setCurrentText('Absorption')
+                call m%mode%setCurrentText('Links')
+                call m%channel%setCurrentText('Absorption')
+                call m%parameter%setCurrentText('SurfaceFinish')
+                filtered=m%parameter%currentText()=='Literal'
+                call m%parameter%setCurrentText('TintPath')
+                call m%link%click()
+                call m%mode%setCurrentText('Detail')
+                call check('Absorption lists Lengths and shows a 25 mm link in model centimetres',filtered.and. &
+                    m%detail_label%text()=='Distance (cm)'.and..not.m%detail_value%isEnabled().and.m%detail_value%text()=='2.5')
+                call invoke_command(w,undo_patch_command)
+                call m%detail_property%setCurrentText('Transmission')
+                call m%detail_value%setText('75')
+                call key(m%detail_value,Qt_Key_Return)
+                call check('Transmission uses percentage and leaves the opacity alone',m%detail_label%text()=='Amount %'.and. &
+                    scene%library%items(slot)%detail%transmission==0.75_rk.and.scene%library%items(slot)%value%opacity==255)
+                call invoke_command(w,undo_patch_command)
+                call invoke_command(w,undo_patch_command)
+            end associate
+        end subroutine
+
+        subroutine shared_material(button)
+            use studio_ui, only: apply_parameter_edit
+            use studio_materials, only: material_count
+            type(QToolButton),intent(inout) :: button
+            character(:),allocatable :: error
+            integer :: id,driver,rgb(3),opacity,roughness,slot,image,updated
+            integer(int64) :: before
+            logical :: changed
+
+            driver=0
+            call apply_parameter_edit(w,'create',driver,'FinishInput','17.5','number',unit_mm,changed,error)
+            id=0
+            call apply_parameter_edit(w,'create',id,'TintPath','25 mm','length',unit_mm,changed,error)
+            id=0
+            call apply_parameter_edit(w,'create',id,'SurfaceFinish','2 * FinishInput','number',unit_mm,changed,error)
+            call select_patch(box,3)
+            call button%click()
+            before=document_undo_stamp(w%document)
+            associate(m=>w%material,scene=>w%document%scene)
+                call m%mode%setCurrentIndex(1)
+                call QApplication_processEvents()
+                call check('Library fits one compact strip',m%pages(2)%isVisible().and.m%bar%width()<=800.and.w%window%width()==800)
+                call m%name%setText('Panel')
+                call m%create%click()
+                call check('New material assigns one shared definition',m%linked>0.and.material_count(scene%library)==1)
+                call invoke_command(w,undo_patch_command)
+                call check('Undo removes both assignment and definition',material_count(scene%library)==0.and. &
+                    document_undo_stamp(w%document)==before)
+                call invoke_command(w,redo_patch_command)
+                call check('Material Redo keeps the selected object and editor active',m%active.and.m%linked>0.and.m%bar%isVisible())
+                slot=m%linked
+                call edit_ray_detail(slot)
+                call m%mode%setCurrentIndex(1)
+                call m%face%setCurrentIndex(5)
+                call m%attach%click()
+                call m%field(3)%setText('64')
+                call key(m%field(3),Qt_Key_Return)
+                call check('A face and its volume can share one finish',m%linked>0.and. &
+                    scene%catalog(3)%entries(box)%face_ids(5)==m%linked.and.m%field(3)%text()=='64')
+                call m%mode%setCurrentIndex(1)
+                slot=m%linked
+                before=document_undo_stamp(w%document)
+                call m%name%setText('Panel')
+                call m%rename%click()
+                call check('Renaming to the current material name adds no Undo',document_undo_stamp(w%document)==before)
+                call m%name%setText('panel')
+                call m%rename%click()
+                call check('A case-sensitive rename preserves volume and face links',m%choice%currentText()=='panel'.and. &
+                    scene%catalog(3)%entries(box)%material_id==slot.and.scene%catalog(3)%entries(box)%face_ids(5)==slot.and. &
+                    scene%library%items(slot)%name=='panel')
+                call invoke_command(w,undo_patch_command)
+                call check('One Undo restores the previous material name',document_undo_stamp(w%document)==before.and. &
+                    scene%library%items(slot)%name=='Panel'.and.m%choice%currentText()=='Panel')
+                call edit_texture(slot)
+                call edit_texture_field(slot)
+                call m%name%setText('Inset')
+                call m%create%click()
+                call m%mode%setCurrentText('Links')
+                call m%channel%setCurrentIndex(2)
+                call m%parameter%setCurrentText('SurfaceFinish')
+                call m%link%click()
+                call get_studio_material(scene,3,box,rgb,opacity,roughness=roughness,face=5)
+                call check('Face roughness follows the project Number',roughness==35.and..not.m%field(4)%isEnabled())
+                call get_studio_material(scene,3,box,rgb,opacity,roughness=roughness,face=6)
+                call check('A copied finish is independent on the opposite face',roughness==-1.and.material_count(scene%library)==2)
+                call m%mode%setCurrentText('Field')
+                call m%formula%setText('frac(SurfaceFinish*u)')
+                call key(m%formula,Qt_Key_Return)
+                slot=m%linked
+                image=scene%library%items(slot)%texture
+                call apply_parameter_edit(w,'rename',id,'Sheen','','number',unit_mm,changed,error)
+                call check('A linked material parameter can be renamed',changed.and.len(error)==0)
+                call check('Rename updates the field editor without regenerating the image',image>0.and. &
+                    m%formula%text()=='frac(Sheen*u)'.and.scene%library%items(slot)%texture==image)
+                call apply_parameter_edit(w,'set',driver,'','33.5','number',unit_mm,changed,error)
+                call get_studio_material(scene,3,box,rgb,opacity,roughness=roughness,face=5)
+                updated=scene%library%items(slot)%texture
+                call check('Dependent expressions update the linked face',changed.and.roughness==67)
+                call check('A changed driver also updates the field through its dependent Number',updated>0.and.updated/=image)
+                before=document_undo_stamp(w%document)
+                call apply_parameter_edit(w,'set',driver,'','50.5','number',unit_mm,changed,error)
+                call check('Out-of-range values are rejected atomically',.not.changed.and.len(error)>0.and. &
+                    document_undo_stamp(w%document)==before)
+                call apply_parameter_edit(w,'delete',id,'','','number',unit_mm,changed,error)
+                call check('Used material parameters cannot be deleted',.not.changed.and.len(error)>0.and. &
+                    document_undo_stamp(w%document)==before)
+                call invoke_command(w,undo_patch_command)
+                call get_studio_material(scene,3,box,rgb,opacity,roughness=roughness,face=5)
+                call check('Parameter Undo also restores the face finish',roughness==35)
+                call check('The same Undo restores the field on the selected face',scene%library%items(slot)%texture==image)
+                call invoke_command(w,redo_patch_command)
+                call get_studio_material(scene,3,box,rgb,opacity,roughness=roughness,face=5)
+                call check('Parameter Redo refreshes exactly the linked values',roughness==67)
+                call check('One Redo restores the linked image and formula',scene%library%items(slot)%texture==updated.and. &
+                    m%formula%text()=='frac(Sheen*u)')
+                call m%mode%setCurrentText('Links')
+                call m%parameter%setCurrentIndex(0)
+                call m%link%click()
+                call check('Unlink preserves the current literal',m%field(4)%text()=='67'.and.m%field(4)%isEnabled())
+                call m%mode%setCurrentIndex(1)
+                call m%detach%click()
+                call get_studio_material(scene,3,box,rgb,opacity,roughness=roughness,face=5)
+                call check('Clearing a face restores its inherited value',roughness==-1)
+                call m%mode%setCurrentIndex(1)
+                call m%face%setCurrentIndex(0)
+                call m%detach%click()
+                call check('Detached material keeps its local finish',m%linked==0.and.m%field(3)%text()=='64')
+                call m%reset%click()
+            end associate
+        end subroutine
+
+        subroutine inline_scene_rename()
+            character(:),allocatable :: original
+            integer(int64) :: before
+            logical :: ok
+
+            call select_patch(box,3)
+            original=single_patch_name(3,box,catalog=w%document%patches)
+            before=document_undo_stamp(w%document)
+            associate(view=>w%widgets%project_browser)
+                call view%search%setText(original)
+                call invoke_command(w,project_rename_command)
+                ok=view%rename%isVisible().and.view%rename%text()==original.and..not.view%search%isVisible()
+                call view%rename%setText(' ')
+                call key(view%rename,Qt_Key_Return)
+                ok=ok.and.view%rename%isVisible().and.document_undo_stamp(w%document)==before
+                call key(view%rename,Qt_Key_Escape)
+                ok=ok.and.view%search%isVisible().and.view%search%text()==original
+                call invoke_command(w,project_rename_command)
+                call view%rename%setText('Outdated')
+                call rebuild_project_tree(w)
+                call key(view%rename,Qt_Key_Return)
+                call check('Inline rename rejects empty or stale edits and preserves Scene filters', &
+                    ok.and.view%search%isVisible().and.view%search%text()==original.and.document_undo_stamp(w%document)==before)
+                call invoke_command(w,project_rename_command)
+                call view%rename%setText(original//' edited')
+                call key(view%rename,Qt_Key_Return)
+                ok=view%search%isVisible().and.view%search%text()==original.and. &
+                    single_patch_name(3,box,catalog=w%document%patches)==original//' edited'
+                if(document_undo_stamp(w%document)/=before)call invoke_command(w,undo_patch_command)
+                call check('Renaming a filtered Scene row takes one Undo',ok.and.document_undo_stamp(w%document)==before.and. &
+                    single_patch_name(3,box,catalog=w%document%patches)==original)
+                call view%search%clear()
+            end associate
+        end subroutine
+
+        subroutine ribbon_copies()
+            type(QToolButton) :: duplicate,offset
+            type(single_patch_controls) :: source,placed
+            real(rk),parameter :: dz=3.012345678901_rk
+            real(rk) :: delta(3)
+            integer :: panel_top
+            integer :: copy,rgb(3),opacity,metallic,roughness
+            character(:),allocatable :: problem
+            integer(int64) :: before
+            logical :: ok
+
+            call w%widgets%ribbon_tabs%setCurrentIndex(model_ribbon_tab)
+            call w%command_ribbon%findChild('studioModelDuplicateButton',duplicate)
+            call w%command_ribbon%findChild('studioCopyPatchButton',offset)
+            call select_patch(box,3)
+            call set_workspace_material(w,ok,problem,[10,20,30],140,metallic=100,roughness=28)
+            before=document_undo_stamp(w%document)
+            call duplicate%click()
+            copy=active_patch_id(3,w%document%patches)
+            call get_studio_material(w%document%scene,3,copy,rgb,opacity,metallic,roughness)
+            ok=copy/=box.and.all(rgb==[10,20,30]).and.opacity==140.and.metallic==100.and.roughness==28
+            call invoke_command(w,undo_patch_command)
+            call check('Duplicate preserves the source appearance in one edit',ok.and.document_undo_stamp(w%document)==before)
+            call select_patch(box,3)
+            if(.not.offset%isEnabled())error stop 'No offset copy for the selected box'
+            call w%window%resize(800,620)
+            call QApplication_processEvents()
+            panel_top=w%columns%y()
+            call offset%click()
+            call QApplication_processEvents()
+            associate(t=>w%copy_tool)
+                ok=t%active.and.t%bar%isVisible().and.t%kind==3.and.t%source%currentText()==single_patch_name(3,box,w%document%patches)
+                ok=ok.and.w%columns%y()==panel_top.and.t%bar%height()<=w%tool_strip%height()
+                call t%name%setText(' ')
+                ok=ok.and..not.t%copy%isEnabled()
+                call t%name%setText(t%source%currentText())
+                call t%copy%click()
+                ok=ok.and.t%active.and.document_undo_stamp(w%document)==before
+                call key(t%name,Qt_Key_Escape)
+                call check('Compact offset copy rejects invalid names and exits without an edit', &
+                    ok.and..not.t%active.and.document_undo_stamp(w%document)==before)
+                call offset%click()
+                call read_single_patch_controls(3,source,box,w%document%patches)
+                call t%name%setText('Offset box')
+                call t%offset(3)%setValue(dz)
+                call key(t%name,Qt_Key_Return)
+                copy=active_patch_id(3,w%document%patches)
+                call read_single_patch_controls(3,placed,copy,w%document%patches)
+                delta=f%vector_to_local(placed%points(:,1)-source%points(:,1))
+                call check('Enter copies along tilted local Z with display units and full precision', &
+                    .not.t%active.and.single_patch_name(3,copy,w%document%patches)=='Offset box'.and. &
+                    norm2(delta-[0.0_rk,0.0_rk,dz/10])<1.0e-12_rk)
+            end associate
+            call w%window%resize(1200,800)
+            call QApplication_processEvents()
+            call get_studio_material(w%document%scene,3,copy,rgb,opacity,metallic,roughness)
+            ok=copy/=box.and.all(rgb==[10,20,30]).and.opacity==140.and.metallic==100.and.roughness==28
+            call invoke_command(w,undo_patch_command)
+            call check('Offset copy preserves the source appearance in one edit',ok.and.document_undo_stamp(w%document)==before)
+            call invoke_command(w,undo_patch_command)
+        end subroutine
+
         subroutine measure_and_isolate()
-            use studio_commands,only: measure_geometry_command
             type(qt_string),target :: result
             type(QToolButton) :: patch_pick,group_pick
             integer(int64) :: before
@@ -899,14 +2969,36 @@ contains
             call check('Patch and Multipatch share a temporary point picking mode',ok.and.before==document_undo_stamp(w%document))
         end subroutine
 
+        subroutine check_ribbon_width()
+            type(QWidget) :: strip,page
+            type(QSize) :: hint
+            integer :: tab
+            logical :: fits
+
+            fits=.true.
+            do tab=0,w%widgets%ribbon_tabs%count()-1
+                call w%widgets%ribbon_tabs%setCurrentIndex(tab)
+                call QApplication_processEvents()
+                call QApplication_processEvents()
+                strip=w%widgets%ribbon_tabs%widget(tab)
+                call strip%findChild('studioRibbonPage',page)
+                hint=page%minimumSizeHint()
+                if(hint%width>w%command_ribbon%width())then
+                    write(*,*) 'Ribbon tab, minimum and available widths:',tab,hint%width,w%command_ribbon%width()
+                    fits=.false.
+                end if
+            end do
+            call check('All ribbon pages fit at compact desktop width',fits)
+        end subroutine
+
         subroutine compact_workspace()
-            use studio_commands,only: open_mesh_dialog_command,toggle_patch_inspection_command,model_ribbon_tab,mesh_ribbon_tab
-            use studio_viewport_camera,only: workspace_view_hit,clear_fit_bounds,fit_around_panels
             type(QPoint) :: origin
             type(QPushButton) :: dismiss
             type(QTabBar) :: tabs
-            type(QLabel) :: performance
-            type(QWidget) :: quick
+            type(QLabel) :: performance,caption
+            type(QToolButton) :: parameters,measure
+            type(QObject) :: group
+            type(QWidget) :: quick,control
             type(QRect) :: last_tab
             real(rk) :: initial(3),bounds(4)
             type(viewport_camera) :: camera
@@ -914,12 +3006,32 @@ contains
             integer :: scene_width,mode_x,panel_top
 
             call w%window%resize(1180,740)
+            call check_ribbon_width()
             call w%widgets%ribbon_tabs%setCurrentIndex(model_ribbon_tab)
             call select_patch(box,3)
             call set_panel_visibility(w,5,.false.)
             call set_panel_visibility(w,6,.false.)
             call set_panel_visibility(w,8,.false.)
             call QApplication_processEvents()
+            call w%command_ribbon%findChild('studioQualitySpacing',control)
+            ok=control%isNull()
+            call w%command_ribbon%findChild('studioVolumeMeshLayer',control)
+            ok=ok.and.control%isNull()
+            call w%tool_strip%findChild('studioQualitySpacing',control)
+            ok=ok.and..not.control%isNull()
+            call w%tool_strip%findChild('studioVolumeMeshLayer',control)
+            call check('Quality and cell layer inputs belong only to the tool row',ok.and..not.control%isNull())
+            call w%command_ribbon%findChild('studioDesignParametersButton',parameters)
+            call w%command_ribbon%findChild('studioMeasureButton',measure)
+            group=parameters%parent()
+            call group%findChild('ribbonCaption',caption)
+            call check('Design has a full-size Parameters tile',caption%text()=='Design'.and.parameters%text()=='Parameters'.and. &
+                .not.parameters%boolProperty('ribbonStacked').and.parameters%width()>=parameters%textWidth('Parameters'))
+            group=measure%parent()
+            call group%findChild('ribbonCaption',caption)
+            origin=measure%mapTo(w%command_ribbon,QPoint(0,0))
+            call check('Analysis keeps Measure in view at compact width',caption%text()=='Analysis'.and.measure%isVisible().and. &
+                origin%x+measure%width()<=w%command_ribbon%width())
             call fit_around_panels(w)
             if(.not.prepare_camera(w,camera))error stop 'No camera to inspect box'
             initial=project_vertex(camera,f%point_to_world((lo+hi)/2))
@@ -931,7 +3043,27 @@ contains
             call w%probe_u%setValue(0.625_rk)
             call check('Moving the probe updates the overlay without invalidating the shaded frame', &
                 abs(w%u-0.625_rk)<tol.and..not.w%surface%boolProperty('studioSceneNeedsPaint'))
-            call invoke_command(w,open_mesh_dialog_command)
+            w%canvas_gesture%viewport_shared_hover=1
+            call clear_viewport_hover(w)
+            call check('Clearing a shared control hover preserves the shaded frame', &
+                w%canvas_gesture%viewport_shared_hover==0.and..not.w%surface%boolProperty('studioSceneNeedsPaint'))
+            w%canvas_gesture%viewport_hover=[3,box,1,1]
+            call clear_viewport_hover(w)
+            call check('Clearing a depth-tested hover still restores its surface',w%surface%boolProperty('studioSceneNeedsPaint'))
+            call QApplication_processEvents()
+            ok=.not.w%inspector%derivative_label%isVisible().and.index(w%probe_label%text(),'Patch')==0
+            call w%inspector%derivative_toggle%click()
+            call check('Probe shows the point once and expands to all volume derivatives on demand',ok.and. &
+                w%inspector%derivative_label%isVisible().and.index(w%inspector%derivative_label%text(),'∂P/∂w')>0)
+            call w%inspector%derivative_toggle%click()
+            call w%widgets%interval_lower%setText('2')
+            call w%widgets%interval_upper%setText('6')
+            call invoke_command(w,apply_interval_command)
+            ok=index(w%probe_label%text(),'Patch')>0.and.w%live_probe%parameters(w%knot_axis)>=2
+            call invoke_command(w,undo_patch_command)
+            call check('A nonunit patch shows its mapped probe parameter until Undo restores the unit interval', &
+                ok.and.index(w%probe_label%text(),'Patch')==0.and..not.w%inspector%derivative_label%isVisible())
+            call invoke_command(w,mesh_sizing_command)
             call QApplication_processEvents()
             if(.not.w%mesh_tool%bar%isVisible())error stop 'No live mesh toolbar'
             origin=w%mesh_tool%bar%mapTo(w%surface,QPoint(0,0))
@@ -965,13 +3097,13 @@ contains
             ok=w%panels(8)%isVisible().and.w%panel_actions(8)%isChecked().and..not.w%panels(5)%isVisible()
             ok=ok.and.norm2(initial-[w%zoom,w%pan_x,w%pan_y])<tol
             call check('Closing parameter tools restores the Inspector and camera',ok)
-            call w%mesh_tool%bar%findChild('studioMeshSizingClose',dismiss)
+            call w%tool_strip%findChild('studioMeshSizingClose',dismiss)
             call dismiss%click()
             call w%widgets%ribbon_tabs%setCurrentIndex(mesh_ribbon_tab)
             call QApplication_processEvents()
             ok=w%frame_row%isVisible().and.w%widgets%canvas_mesh%panel%isVisible()
             panel_top=w%columns%y()
-            call invoke_command(w,open_mesh_dialog_command)
+            call invoke_command(w,mesh_sizing_command)
             call QApplication_processEvents()
             ok=ok.and.w%mesh_tool%bar%isVisible().and..not.w%widgets%canvas_mesh%panel%isVisible()
             ok=ok.and.panel_top==w%columns%y()
@@ -994,6 +3126,10 @@ contains
             ok=ok.and.w%window%width()==640.and.w%viewport_aperture%width()>=230
             ok=ok.and.w%panels(8)%isVisible().and..not.w%panels(1)%isVisible()
             call check('Half-screen workspace makes room for the Inspector',ok.and.w%widgets%ribbon_tabs%tabText(model_ribbon_tab)=='')
+            call check('The viewport controls fit on one row beside the Inspector', &
+                w%viewport_controls%width()<=w%viewport_aperture%width().and.w%widgets%viewport_pick%y()==w%widgets%viewport_visibility%y().and. &
+                w%widgets%viewport_visibility%isVisible().and.w%viewport_controls%height()<=36.and. &
+                w%widgets%viewport_switch(3)%isVisible().and.w%widgets%viewport_switch(3)%y()==w%widgets%viewport_pick%y())
             call w%window%findChild('studioViewportPerformance',performance)
             call w%status%setPerformance(65,15.4_c_double,123.5_c_double)
             call check('The narrowest window keeps all three viewport metrics',performance%isVisible().and. &
@@ -1004,6 +3140,13 @@ contains
             last_tab=tabs%tabRect(tabs%count()-1)
             origin=tabs%mapTo(w%command_ribbon,QPoint(last_tab%x+last_tab%width,0))
             call check('All ribbon tabs fit before the quick actions',origin%x<=quick%x())
+            origin=parameters%mapTo(w%command_ribbon,QPoint(0,0))
+            call parameters%click()
+            call QApplication_processEvents()
+            call check('The compact Design tile opens the shared project editor without scrolling', &
+                origin%x>=0.and.origin%x+parameters%width()<=w%command_ribbon%width().and. &
+                w%parameters%page%isVisible().and.w%parameters%feature==0)
+            call w%parameters%inspect%click()
             w%pan_x=w%pan_x+30.0_rk
             initial=[w%zoom,w%pan_x,w%pan_y]
             call w%window%resize(1200,800)
@@ -1015,9 +3158,6 @@ contains
         end subroutine
 
         subroutine precise_knot()
-            use studio_commands,only: show_knots_command,domain_probe_command,domain_split_command
-            use studio_operations,only: execute_operation
-            use studio_multipatch_refinement,only: edit_document_knots
             type(QJsonObject) :: args,result,workspace
             integer(int64) :: before,inserted
             integer :: accepted
@@ -1047,6 +3187,8 @@ contains
                 ok.and.result%boolValue('ok').and.w%domain_knot_tool==0.and.document_undo_stamp(w%document)==inserted)
             call args%delete()
             call result%delete()
+            ! The ruler grows when the Split row closes. Resolve its anchor after Qt lays it out.
+            call QApplication_processEvents()
             if(.not.domain_knot_anchor(w,w%knot_axis,0.5_rk,p(1),p(2)))error stop 'Missing editable knot'
             call mouse(QEvent_MouseButtonDblClick,p,Qt_LeftButton,Qt_LeftButton)
             ok=w%knot_exact%isVisible().and.w%knot_exact%text()=='0.5'
@@ -1067,6 +3209,124 @@ contains
             call invoke_command(w,undo_patch_command)
             call check('Exact knot input rejects a boundary collision and saves a valid move as one edit',ok.and.document_undo_stamp(w%document)==before)
             call invoke_command(w,domain_probe_command)
+        end subroutine
+
+        subroutine exact_patch_inputs()
+            integer(int64) :: before,inserted
+            integer :: volumes
+            logical :: ok
+
+            call select_patch(box,3)
+            before=document_undo_stamp(w%document)
+            call invoke_command(w,edit_interval_axis_base+3)
+            call QApplication_processEvents()
+            ok=w%panels(5)%isVisible().and.w%knot_axis==3.and.w%widgets%interval_lower%isVisible()
+            call w%widgets%interval_lower%setText('2')
+            call w%widgets%interval_upper%setText('6')
+            call key(w%widgets%interval_upper,Qt_Key_Return)
+            ok=ok.and.all(w%live_scene%bounds(:,3)==[2.0_rk,6.0_rk])
+            call invoke_command(w,undo_patch_command)
+            call check('Set domain edits the W bounds in Parameter Space with one Undo',ok.and.document_undo_stamp(w%document)==before)
+
+            call select_patch(box,3)
+            call invoke_command(w,insert_knot_command)
+            call w%knot_buttons(2)%click()
+            call QApplication_processEvents()
+            associate(e=>w%widgets%knot_inputs)
+                call e%value%setText('1')
+                call key(e%value,Qt_Key_Return)
+                ok=e%value%isVisible().and..not.e%action%isEnabled().and.document_undo_stamp(w%document)==before
+                call e%value%setText('0.375')
+                ok=ok.and.e%copies%maximum()==w%live_scene%degree(2)+1
+                call key(e%value,Qt_Key_Return)
+                inserted=document_undo_stamp(w%document)
+                call check('Insert rejects endpoints and accepts an exact V knot on the ruler', &
+                    ok.and.w%knot_axis==2.and.count(w%live_knots==0.375_rk)==1.and.inserted/=before)
+
+                call w%knot_buttons(1)%click()
+                call invoke_command(w,remove_knot_command)
+                call QApplication_processEvents()
+                ok=e%groups%isVisible().and.e%groups%currentText()=='0.375'.and.e%copies%maximum()==1.and.w%knot_axis==2
+                call e%action%click()
+                ok=ok.and..not.any(w%live_knots==0.375_rk)
+                call invoke_command(w,undo_patch_command)
+                ok=ok.and.document_undo_stamp(w%document)==inserted
+                call invoke_command(w,undo_patch_command)
+                call check('Remove finds the populated direction, limits copies and leaves one edit per action', &
+                    ok.and.document_undo_stamp(w%document)==before)
+
+                call select_patch(box,3)
+                volumes=single_patch_count(3,w%document%patches)
+                call invoke_command(w,split_patch_command)
+                call QApplication_processEvents()
+                ok=e%value%isVisible().and..not.e%copies%isVisible().and.e%action%text()=='Split'
+                call e%value%setText('0.25')
+                call key(e%value,Qt_Key_Return)
+                ok=ok.and.single_patch_count(3,w%document%patches)==volumes+1
+                call invoke_command(w,undo_patch_command)
+                call check('Split accepts the exact ruler value and undoes both pieces together',ok.and.document_undo_stamp(w%document)==before)
+            end associate
+            call select_patch(box,3)
+            call invoke_command(w,domain_probe_command)
+        end subroutine
+
+        subroutine patch_refinement()
+            integer(int64) :: before,elevated
+            integer :: degree(3),controls(3),panel_top
+            logical :: ok
+
+            call select_patch(box,3)
+            before=document_undo_stamp(w%document)
+            degree=w%live_scene%degree
+            controls=w%live_scene%control_counts
+            panel_top=w%columns%y()
+            associate(r=>w%refinement)
+                call invoke_command(w,elevate_degree_command)
+                call QApplication_processEvents()
+                call r%direction(2)%click()
+                ok=r%bar%isVisible().and.r%axis==2.and..not.r%divisions%isVisible().and..not.r%value%isVisible()
+                call r%action%click()
+                elevated=document_undo_stamp(w%document)
+                call check('Elevate adjusts the selected degree without shifting the workspace',ok.and.elevated/=before.and. &
+                    all(w%live_scene%degree==degree+[0,1,0]).and.w%columns%y()==panel_top.and..not.r%active)
+
+                call select_patch(box,3)
+                call invoke_command(w,reduce_degree_command)
+                call r%direction(2)%click()
+                call r%value%setText('-1')
+                call key(r%value,Qt_Key_Return)
+                ok=r%active.and.r%value%isVisible().and.document_undo_stamp(w%document)==elevated
+                call r%value%setText('1e-8')
+                call key(r%value,Qt_Key_Return)
+                call check('Reduce keeps invalid tolerance editable and accepts a corrected value',ok.and..not.r%active.and. &
+                    all(w%live_scene%degree==degree).and.document_undo_stamp(w%document)/=elevated)
+                call invoke_command(w,undo_patch_command)
+                ok=document_undo_stamp(w%document)==elevated.and.all(w%live_scene%degree==degree+[0,1,0])
+                call invoke_command(w,undo_patch_command)
+                call check('Elevation and reduction have distinct Undo steps',ok.and.document_undo_stamp(w%document)==before.and. &
+                    all(w%live_scene%degree==degree))
+
+                call select_patch(box,3)
+                call invoke_command(w,refine_command)
+                call QApplication_processEvents()
+                call r%direction(0)%click()
+                call r%divisions%setValue(1)
+                call r%action%click()
+                ok=r%active.and.r%axis==0.and.r%divisions%isVisible().and.document_undo_stamp(w%document)==before
+                call r%divisions%setValue(2)
+                call r%steps%setValue(1)
+                call r%action%click()
+                ok=ok.and..not.r%active.and.all(w%live_scene%degree==degree+1).and.all(w%live_scene%control_counts>controls)
+                call invoke_command(w,undo_patch_command)
+                call check('Refine All combines elevation and subdivision in one Undo after a no-op',ok.and. &
+                    document_undo_stamp(w%document)==before.and.all(w%live_scene%control_counts==controls))
+
+                call select_patch(box,3)
+                call invoke_command(w,reduce_degree_command)
+                call r%value%setText('0')
+                call key(r%value,Qt_Key_Escape)
+                call check('Escape closes refinement without editing the patch',.not.r%active.and.document_undo_stamp(w%document)==before)
+            end associate
         end subroutine
 
         subroutine ruler_sections()
@@ -1185,6 +3445,14 @@ contains
             call key(w%control_fields%field(4),Qt_Key_Escape)
             ok=ok.and..not.w%control_fields%editing.and.document_undo_stamp(w%document)==before
             ok=ok.and..not.w%control_fields%ready
+            call w%control_fields%field(4)%setText('1.25')
+            call w%strip%dismiss(exit_control)%click()
+            call display_control_fields(w,point,c%points(:,point),c%weights(point),unit_mm)
+            call check('Closing the point editor keeps the selection and discards an unfinished weight', &
+                w%selected_control==point.and..not.w%control_fields%bar%isVisible().and.document_undo_stamp(w%document)==before)
+            call apply_workspace_selection(w,selection_target_t(selection_control,circle,1,item=point),selection_replace)
+            call QApplication_processEvents()
+            call check('Picking the same point reopens its fields',w%control_fields%bar%isVisible())
             call w%control_fields%field(4)%setText('1.5')
             call key(w%control_fields%field(4),Qt_Key_Return)
             call read_single_patch_controls(1,c,circle,w%document%patches)
@@ -1231,12 +3499,38 @@ contains
                     call w%tool%axis%setCurrentIndex(3)
                     call w%tool%axis_vector(1)%setText('0')
                     call w%tool%value%setText('10')
-                    call check('Custom pattern direction rejects a zero vector',.not.w%tool%ready)
+                    call check('Custom pattern direction rejects a zero vector', &
+                        .not.w%tool%ready.and.w%diagnostic%cause%get_code()==1287.and.document_undo_stamp(w%document)==before)
                     call w%tool%axis_vector(2)%setText('1')
+                    call check('Correcting the direction clears the pattern error',w%tool%ready.and.w%diagnostic%cause%ok)
                 end if
                 call w%tool%value%setText('15')
                 ok=w%tool%ready.and.document_undo_stamp(w%document)==before
                 if(op==circular_pattern_command)then
+                    call w%tool%value%setText('-180')
+                    call check('The live bar identifies the copy returning to the source', &
+                        .not.w%tool%ready.and..not.allocated(w%tool%feature_draft).and.w%diagnostic%cause%get_code()==1291.and. &
+                        index(w%status%currentMessage(),'Copy 2.')==1.and.document_undo_stamp(w%document)==before)
+                    call w%tool%value%setText('15')
+                    call w%window%resize(960,740)
+                    call w%tool%axis%setCurrentIndex(3)
+                    call w%tool%axis_vector(3)%setText('1.000000001')
+                    call w%tool%coordinate_mode%setCurrentIndex(1)
+                    call w%tool%axis_origin(2)%setText('0.125')
+                    call QApplication_processEvents()
+                    call QApplication_processEvents()
+                    ok=ok.and.w%tool%origin_row%isVisible().and..not.w%tool%vector_row%isVisible()
+                    call w%tool%coordinate_mode%setCurrentIndex(0)
+                    ok=ok.and.w%tool%vector_row%isVisible().and..not.w%tool%origin_row%isVisible()
+                    call w%window%resize(1200,800)
+                    call QApplication_processEvents()
+                    call QApplication_processEvents()
+                    call check('Compact pattern inputs keep the custom direction and point when widened', &
+                        ok.and.w%tool%origin_row%isVisible().and.w%tool%vector_row%isVisible().and.w%tool%ready.and. &
+                        w%tool%axis_vector(3)%text()=='1.000000001'.and.w%tool%axis_origin(2)%text()=='0.125'.and. &
+                        document_undo_stamp(w%document)==before)
+                    call w%tool%axis_origin(2)%setText('0')
+                    call w%tool%axis%setCurrentIndex(2)
                     call w%tool%spacing%setCurrentIndex(2)
                     call w%tool%reverse%setChecked(.true.)
                     call check('Full circle works without a step angle',w%tool%ready.and..not.w%tool%value%isEnabled())
@@ -1259,24 +3553,13 @@ contains
         end subroutine
 
         subroutine profile_corners()
-            type(nurbs_curve) :: profile
-            type(studio_native_patch) :: source(1)
             type(viewport_camera) :: camera
             integer(int64) :: before
-            real(rk) :: xyz(4,3),pos(3)
-            integer :: op,kind,poly,old_count
-            character(:),allocatable :: error
+            real(rk) :: pos(3)
+            integer :: op,poly,old_count
             logical :: ok
 
-            xyz(1,:)=[0,0,0]
-            xyz(2,:)=[5,0,0]
-            xyz(3,:)=[5,5,0]
-            xyz(4,:)=[5,5,5]
-            call profile%set([0.0_rk,0.0_rk,0.3_rk,0.7_rk,1.0_rk,1.0_rk],xyz,degree=1)
-            allocate(source(1)%geometry,source=profile)
-            call publish_native_patches(source,['Bent profile'],kind,poly,error,catalog=w%document%patches)
-            if(len(error)>0)error stop error
-            call refresh_studio_scene(w%document%scene,w%document%patches)
+            call add_corner_profile(w,poly)
             do op=fillet_command,chamfer_command
                 call select_patch(poly,1)
                 call frame_workspace_scene(w)
@@ -1339,8 +3622,6 @@ contains
     end subroutine
 
     subroutine check_direct_assembly(s)
-        use studio_mcp_construction,only: build_model
-        use,intrinsic :: iso_fortran_env,only: int64
         type(studio_t),intent(inout),target :: s
         type(QJsonDocument) :: json
         type(QJsonObject) :: args,result
@@ -1366,8 +3647,6 @@ contains
     end subroutine
 
     subroutine check_joined_knot_changes(ut,ti,s,first,second)
-        use studio_multipatch_refinement,only: edit_document_knots,move_document_knots
-        use,intrinsic :: iso_fortran_env,only:int64
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
         type(studio_t),intent(inout) :: s
@@ -1400,9 +3679,80 @@ contains
         ti=ti+1
     end subroutine
 
+    subroutine check_linked_refinement(ut,ti,s,group,ids)
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        integer,intent(in) :: group,ids(2)
+        type(studio_t),intent(inout),target :: s
+        type(single_patch_scene) :: shape
+        type(document_undo_result_t) :: undone
+        integer(int64) :: before
+        logical :: ok
+        integer :: member,degree
+
+        before=document_undo_stamp(s%document)
+        call select_multipatch_group(s,group,reveal=.false.)
+        call read_single_patch_scene(3,shape,ids(1),s%document%patches)
+        degree=shape%degree(2)
+        call invoke_command(s,insert_assembly_knot_command)
+        associate(r=>s%refinement)
+            ok=r%active.and.r%assembly==group.and.r%member%count()==2
+            call r%member%setCurrentIndex(1)
+            call r%direction(2)%click()
+            call r%value%setText('1.5')
+            call settle()
+            call check('An invalid joined knot changes no patch and shows no affected members',ok.and.r%patch==ids(2).and. &
+                .not.r%action%isEnabled().and.r%affected%count()==0.and.document_undo_stamp(s%document)==before)
+            call r%value%setText('0.625')
+            call settle()
+            ok=r%affected%count()==3.and.allocated(s%refinement_preview_patches)
+            if(ok)ok=all(s%refinement_preview_patches(ids)).and.index(r%affected%itemText(1),'V = 0.625')>0
+            call check('The refinement bar lists both joined V directions before editing',ok.and.document_undo_stamp(s%document)==before)
+            call r%action%click()
+            ok=.not.r%active.and..not.allocated(s%refinement_preview_patches)
+            do member=1,2
+                call read_single_patch_scene(3,shape,ids(member),s%document%patches)
+                ok=ok.and.count(shape%axes(2)%knots==0.625_c_double)==1
+            end do
+            call undo_document_edit(s%document,undone)
+            call check('A single Undo restores the connected knot edit',ok.and.undone%changed.and.document_undo_stamp(s%document)==before)
+            call select_multipatch_group(s,group,reveal=.false.)
+            call invoke_command(s,elevate_assembly_degree_command)
+            call r%direction(2)%click()
+            call r%action%click()
+            ok=.not.r%active.and..not.r%update_timer%isActive()
+            do member=1,2
+                call read_single_patch_scene(3,shape,ids(member),s%document%patches)
+                ok=ok.and.shape%degree(2)==degree+1
+            end do
+            call undo_document_edit(s%document,undone)
+            call check('Elevate works before the highlight timer fires and creates one edit',ok.and.undone%changed.and. &
+                document_undo_stamp(s%document)==before)
+            call select_multipatch_group(s,group,reveal=.false.)
+            call invoke_command(s,insert_assembly_knot_command)
+            call s%strip%dismiss_editor()
+            call check('Leaving refinement cancels the queued highlight',.not.r%active.and..not.r%update_timer%isActive().and. &
+                .not.allocated(s%refinement_preview_patches).and.document_undo_stamp(s%document)==before)
+        end associate
+    contains
+        subroutine settle()
+            integer :: i
+            do i=1,200
+                call QApplication_processEvents()
+                if(.not.s%refinement%update_timer%isActive())return
+                call QThread_msleep(5)
+            end do
+            error stop 'Refinement timer did not finish'
+        end subroutine
+        subroutine check(name,result)
+            character(*),intent(in) :: name
+            logical,intent(in) :: result
+            call ut%test(ti)%check(name=name,group='studio_widgets',res=result,expected=.true.)
+            ti=ti+1
+        end subroutine
+    end subroutine
+
     subroutine check_live_mesh(ut,ti,s,group)
-        use studio_commands,only: open_mesh_dialog_command,mesh_edges_command
-        use,intrinsic :: iso_fortran_env,only: int64
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
         integer,intent(in) :: group
@@ -1413,7 +3763,7 @@ contains
         integer :: i
         initial=document_undo_stamp(s%document)
         call select_multipatch_group(s,group,reveal=.false.)
-        call invoke_command(s,open_mesh_dialog_command)
+        call invoke_command(s,mesh_sizing_command)
         if(.not.s%mesh_tool%active)error stop 'Mesh ribbon did not open the viewport controls'
         do i=1,3
             call s%mesh_tool%counts(i)%setValue(2)
@@ -1464,7 +3814,7 @@ contains
         call ut%test(ti)%check(name='Coarser rounds up with separate Undo for each remesh and visibility change',group='studio_widgets',res=ok,expected=.true.)
         ti=ti+1
         call select_multipatch_group(s,group,reveal=.false.)
-        call invoke_command(s,open_mesh_dialog_command)
+        call invoke_command(s,mesh_sizing_command)
         do i=1,3
             call s%mesh_tool%counts(i)%setValue(2)
         end do
@@ -1483,7 +3833,7 @@ contains
         call undo_document_edit(s%document,undone)
         ok=ok.and.undone%changed.and.document_undo_stamp(s%document)==initial
         call select_multipatch_group(s,group,reveal=.false.)
-        call invoke_command(s,open_mesh_dialog_command)
+        call invoke_command(s,mesh_sizing_command)
         do i=1,3
             call s%mesh_tool%counts(i)%setValue(2)
         end do
@@ -1537,13 +3887,6 @@ contains
     end subroutine
 
     subroutine check_canvas_primitives(ut,ti,s)
-        use studio_commands,only: primitive_command,undo_patch_command,construction_command
-        use studio_forcad,only: rk,point_shape,line_shape,circle_shape,arc_shape,rectangle_shape,box_shape,cylinder_shape,tube_shape, &
-            extrude_operation,revolve_operation
-        use studio_canvas_construction,only: construction_click,construction_move
-        use studio_selection,only: selection_patch,selection_target_t,selection_replace
-        use studio_viewport_camera,only: look_normal_to_frame
-        use,intrinsic :: iso_fortran_env,only:int64
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
         type(studio_t),intent(inout),target :: s
@@ -1605,12 +3948,6 @@ contains
     end subroutine
 
     subroutine check_canvas_construction(ut,ti,s)
-        use forcad,only: rk,plane_yz,coordinate_frame
-        use studio_commands,only: primitive_command
-        use studio_forcad,only: rectangle_shape,box_shape
-        use studio_canvas_construction,only: construction_click,construction_move,cancel_canvas_construction
-        use studio_viewport_camera,only: look_normal_to_frame
-        use,intrinsic :: iso_fortran_env,only: int64
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
         type(studio_t),intent(inout),target :: s
@@ -1652,14 +3989,8 @@ contains
     end subroutine
 
     subroutine check_transform_coordinates(ut,ti,s,group,frame,ids)
-        use forcad,only: coordinate_frame,rk
-        use studio_commands,only: translate_geometry_command,transform_exact_base,transform_apply_command,transform_done_command
-        use studio_mcp_transforms,only: transform_selection,transform_scene
-        use studio_scene,only: refresh_studio_scene,geometry_center
-        use studio_viewport_camera,only: set_camera_reference,set_viewport_orientation,frame_workspace_scene, &
-            viewport_camera,prepare_camera,gizmo_screen_axes
-        use studio_viewport_transform,only: transform_gizmo_point,transform_gizmo_pivot
-        use, intrinsic :: iso_fortran_env,only: int64
+        type(nurbs_volume) :: solid
+        logical :: matched
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
         type(studio_t),intent(inout),target :: s
@@ -1669,8 +4000,8 @@ contains
         type(document_undo_result_t) :: undone
         type(viewport_camera) :: camera
         real(rk) :: center(3),expected(3),delta(3),axes(2,3),start(2),finish(2),values(3)
+        real(rk) :: anchor(3),moved(3)
         integer :: op,route,member,i,axis
-        integer,target :: dialog_mode
         integer(int64) :: stamp
         logical :: ok,pass
         character(:),allocatable :: error
@@ -1688,21 +4019,40 @@ contains
         stamp=document_undo_stamp(s%document)
         do op=1,3
             pass=.true.
-            do route=1,4
+            do route=1,merge(5,4,op==1)
+                s%lens%perspective=route==5
                 call select_multipatch_group(s,group,reveal=.false.)
-                call set_viewport_orientation(s,merge(2,6,op==1))
+                if(route==5)then
+                    ! An oblique view gives the local Z handle both depth and a visible screen direction.
+                    call set_viewport_orientation(s,1)
+                else
+                    call set_viewport_orientation(s,merge(2,6,op==1))
+                end if
                 call frame_workspace_scene(s)
                 if(s%transform_mode/=op)call invoke_command(s,translate_geometry_command+op-1)
                 if(.not.prepare_camera(s,camera))error stop 'No camera for transform test'
                 axis=merge(1,3,op==3)
                 select case(route)
-                case(1)
+                case(1,5)
+                    if(op==1)then
+                        anchor=project_vertex(camera,before(1)%points(:,1))
+                        call zoom_live_viewport(s,1.0_rk,anchor(1),anchor(2))
+                        ok=prepare_camera(s,camera)
+                        moved=project_vertex(camera,before(1)%points(:,1))
+                        call check('Cursor zoom holds a tilted control at the pointer in '// &
+                            merge('perspective ','orthographic',route==5),ok.and.norm2(moved-anchor)<tolerance)
+                        call zoom_live_viewport(s,-1.0_rk,anchor(1),anchor(2))
+                        if(.not.prepare_camera(s,camera))error stop 'No camera after cursor zoom'
+                    end if
                     ok=transform_gizmo_point(s,axis,0.15_rk,start(1),start(2))
                     if(op/=2)ok=transform_gizmo_point(s,axis,0.8_rk,start(1),start(2))
                     if(.not.ok)error stop 'Tilted transform handle is outside the viewport'
                     axes=gizmo_screen_axes(camera,frame)
                     select case(op)
-                    case(1); finish=start+0.5_rk*camera%scale*axes(:,axis)
+                    case(1)
+                        anchor=project_vertex(camera,center)
+                        moved=project_vertex(camera,center+0.5_rk*frame%axes(:,axis))
+                        finish=start+(moved(:2)-anchor(:2))
                     case(2); ok=transform_gizmo_point(s,axis,0.4_rk,finish(1),finish(2))
                     case default; finish=start+67.0_rk*axes(:,axis)/norm2(axes(:,axis))
                     end select
@@ -1711,8 +4061,17 @@ contains
                     call mouse(QEvent_MouseMove,finish,Qt_NoButton,Qt_LeftButton)
                     if(document_undo_stamp(s%document)/=stamp)error stop 'Mouse preview recorded Undo'
                     call mouse(QEvent_MouseButtonRelease,finish,Qt_LeftButton,Qt_NoButton)
-                case(2)
+                case(2,3)
+                    ! The numeric command and Ctrl+T must focus the same bar.
+                    call invoke_command(s,merge(transform_exact_base+op,transform_command,route==2))
+                    if(s%transform_mode/=op)error stop 'Exact command closed the live transform'
                     values=0.0_rk
+                    if(op==1.and.route==2)then
+                        call s%widgets%transform_inputs(3)%setValue(5.123456789_rk)
+                        call ut%test(ti)%check(name='Compact transform inputs retain nine decimal places',group='studio_widgets', &
+                            res=abs(s%widgets%transform_inputs(3)%value()-5.123456789_rk)<1.0e-11_rk,expected=.true.)
+                        ti=ti+1
+                    end if
                     if(op==1)values(3)=5.0_rk
                     if(op==2)values(3)=90.0_rk
                     if(op==3)values=[2,1,1]
@@ -1721,10 +4080,6 @@ contains
                     end do
                     if(.not.s%transform_drag%numeric.or.document_undo_stamp(s%document)/=stamp)error stop 'Exact transform did not update live'
                     call invoke_command(s,transform_apply_command)
-                case(3)
-                    dialog_mode=op
-                    call QTimer_singleShot(0,fill_exact_transform,dialog_mode)
-                    call invoke_command(s,transform_exact_base+op)
                 case default
                     select case(op)
                     case(1); call request('{"op":"move","offset":[0,0,5],"unit":"mm","working_frame":true}')
@@ -1755,7 +4110,7 @@ contains
                 end do
                 call refresh_studio_scene(s%document%scene,s%document%patches)
             end do
-            call check(trim(names(op))//' agrees for Qt drag, quick inputs, exact dialog and Assistant with one assembly Undo',pass)
+            call check(trim(names(op))//' agrees for Qt drag, live inputs, Ctrl+T and Assistant with one assembly Undo',pass)
         end do
         call request('{"op":"rotate","angles":[0,0,360],"working_frame":true}')
         call check('A full turn in a tilted frame preserves the Undo history',len(error)==0.and.document_undo_stamp(s%document)==stamp)
@@ -1782,13 +4137,41 @@ contains
         pass=pass.and.norm2(transform_gizmo_pivot(s)-frame%origin)<tolerance
         call check('The handles use the chosen custom pivot in display units or the frame origin',pass)
         call s%widgets%transform_pivot%setCurrentIndex(0)
-        call request('{"op":"scale","factors":[1,0,1]}')
-        call check('A singular scale is rejected without changing Undo',len(error)>0.and.document_undo_stamp(s%document)==stamp)
+        call solid%set_hexahedron([1.0_rk,1.0_rk,1.0_rk],[2,2,2])
+        call solid%transform(reshape(real([1,0,0,0,0,0,0,0,1],rk),[3,3]),invertible=.true.)
+        if(.not.prepare_camera(s,camera))error stop 'No camera for scale rejection'
+        axes=gizmo_screen_axes(camera,frame)
+        ok=transform_gizmo_point(s,1,0.8_rk,start(1),start(2))
+        if(.not.ok)error stop 'Missing tilted scale handle'
+        finish=start-67.0_rk*axes(:,1)/norm2(axes(:,1))
+        call mouse(QEvent_MouseButtonPress,start,Qt_LeftButton,Qt_LeftButton)
+        call mouse(QEvent_MouseMove,finish,Qt_NoButton,Qt_LeftButton)
+        call mouse(QEvent_MouseButtonRelease,finish,Qt_LeftButton,Qt_NoButton)
+        call check('A snapped zero scale reports the core cause on mouse release', &
+            s%diagnostic%cause%get_code()==1024.and.document_undo_stamp(s%document)==stamp)
+        call s%diagnostic%cause%reset()
+        call s%widgets%transform_inputs(2)%setValue(0.0_rk)
+        call invoke_command(s,transform_apply_command)
+        call check('An exact zero scale reports the core cause and keeps Undo',solid%err%get_code()==1024.and. &
+            s%diagnostic%cause%get_code()==solid%err%get_code().and.s%diagnostic%cause%get_message()==solid%err%get_message().and. &
+            document_undo_stamp(s%document)==stamp)
+        call s%widgets%transform_inputs(2)%setValue(1.0_rk)
+        call request('{"op":"scale","factors":[1,0,1]}',same_cause=matched)
+        call check('A singular Assistant scale returns all six core fields without changing Undo',matched.and. &
+            error==solid%err%get_message().and.document_undo_stamp(s%document)==stamp)
+        call request('{"steps":[{"op":"move","axis":"Z","value":5},{"op":"scale","axis":"X","value":0}],'// &
+            '"unit":"mm","working_frame":true}',scene=.true.,same_cause=matched)
+        pass=matched.and.index(error,'Step 2')==1.and.document_undo_stamp(s%document)==stamp.and.s%diagnostic%cause%get_code()==1024
+        do member=1,2
+            call read_single_patch_controls(3,current,ids(member),s%document%patches)
+            pass=pass.and.all(current%points==before(member)%points)
+        end do
+        call check('A failed second step keeps both original members and returns the core cause',pass)
         call request('{"steps":[{"op":"scale","axis":"X","value":2},{"op":"move","axis":"Z","value":5}],'// &
             '"unit":"mm","working_frame":true,"pivot":[10,-20,30]}',scene=.true.)
         if(len(error)>0)error stop error
         center=frame%point_to_world([1,-2,3]*1.0_rk)
-        pass=.true.
+        pass=s%diagnostic%cause%ok
         do member=1,2
             call read_single_patch_controls(3,current,ids(member),s%document%patches)
             do i=1,size(current%weights)
@@ -1818,18 +4201,29 @@ contains
             delivered=QCoreApplication_sendEvent(s%surface,event)
             call event%delete()
         end subroutine
-        subroutine request(json,scene)
+        subroutine request(json,scene,same_cause)
             character(*),intent(in) :: json
             logical,optional,intent(in) :: scene
+            logical,optional,intent(out) :: same_cause
             type(QJsonDocument) :: doc
-            type(QJsonObject) :: args,result
+            type(QJsonObject) :: args,result,reported
             doc=QJsonDocument_fromJson(json)
             args=doc%object()
-            result=QJsonObject()
             if(present(scene))then
-                call transform_scene(s,args,result,error)
+                call execute_operation(s,'transform_scene',args,result)
             else
-                call transform_selection(s,args,result,error)
+                call execute_operation(s,'transform_selection',args,result)
+            end if
+            error=result%stringValue('error')
+            if(present(same_cause))then
+                reported=result%objectValue('diagnostic')
+                same_cause=.not.result%boolValue('ok').and.reported%intValue('code')==solid%err%get_code().and. &
+                    reported%stringValue('category')==solid%err%get_category().and. &
+                    reported%stringValue('location')==solid%err%get_location().and. &
+                    reported%stringValue('message')==solid%err%get_message().and. &
+                    reported%stringValue('suggestion')==solid%err%get_suggestion().and. &
+                    reported%stringValue('severity')=='error'
+                call reported%delete()
             end if
             call args%delete()
             call result%delete()
@@ -1844,13 +4238,6 @@ contains
     end subroutine
 
     subroutine check_affine_alignment(ut,ti,s,group,frame,ids)
-        use forcad,only: coordinate_frame,rk
-        use studio_commands,only: affine_geometry_command,frame_align_command
-        use studio_selection,only: selection_target_t,selection_patch,selection_replace
-        use studio_mcp_transforms,only: transform_selection
-        use studio_mcp_view,only: inspect_view
-        use studio_scene,only: refresh_studio_scene
-        use, intrinsic :: iso_fortran_env,only: int64
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
         type(studio_t),intent(inout),target :: s
@@ -1864,7 +4251,6 @@ contains
         integer(int64) :: stamp
         real(rk) :: expected(3),local(3)
         integer :: member,i,route,mode
-        integer,target :: dialog_mode
         logical :: ok
         character(:),allocatable :: error
         character(*),parameter :: requests(*)=[character(150):: &
@@ -1872,8 +4258,8 @@ contains
             '{"op":"align","destination":"World"}','{"op":"align","destination":"Flange"}', &
             '{"op":"align","source":"World","destination":"Flange"}']
         character(*),parameter :: labels(*)=[character(78):: &
-            'Shear and move 5 mm about a local pivot in the exact dialog and Assistant', &
-            'Align the tilted multipatch to World in the dialog and Assistant', &
+            'Shear and move 5 mm about a local pivot in the bar and Assistant', &
+            'Align the tilted multipatch to World in the bar and Assistant', &
             'Self-alignment preserves all controls and records no Undo in either route', &
             'Explicit source overrides the working frame in both routes']
         do member=1,2
@@ -1885,10 +4271,22 @@ contains
             do route=1,2
                 call select_multipatch_group(s,group,reveal=.false.)
                 if(route==1)then
-                    dialog_mode=mode
-                    call QTimer_singleShot(0,fill_affine_alignment,dialog_mode)
-                    call invoke_command(s,merge(affine_geometry_command,frame_align_command,mode==1))
                     if(mode==1)then
+                        call invoke_command(s,affine_geometry_command)
+                        associate(c=>s%coordinates)
+                            ok=ok.and.c%active
+                            call c%field(2,1)%setText('0.5')
+                            call c%selector%setCurrentIndex(3)
+                            call c%field(3,4)%setText('5')
+                            call c%pivot%setCurrentIndex(2)
+                            call c%field(1,5)%setText('10')
+                            call c%field(2,5)%setText('-20')
+                            call c%field(3,5)%setText('30')
+                            call c%selector%setCurrentIndex(0)
+                            ok=ok.and.c%field(2,1)%text()=='0.5'
+                            call c%apply%click()
+                            ok=ok.and..not.c%active
+                        end associate
                         args=QJsonObject()
                         result=QJsonObject()
                         call inspect_view(s,args,result,error)
@@ -1901,6 +4299,16 @@ contains
                         call item%delete()
                         call result%delete()
                         call args%delete()
+                    else
+                        call invoke_command(s,frame_align_command)
+                        associate(a=>s%alignment)
+                            ok=ok.and.a%active.and.a%source%currentText()=='Flange'.and.a%destination%currentText()=='World'
+                            if(mode==4)call a%source%setCurrentIndex(0)
+                            if(mode/=2)call a%destination%setCurrentIndex(1)
+                            ok=ok.and.document_undo_stamp(s%document)==stamp
+                            call a%align%click()
+                            ok=ok.and..not.a%active
+                        end associate
                     end if
                 else
                     doc=QJsonDocument_fromJson(trim(requests(mode)))
@@ -1951,15 +4359,18 @@ contains
             ti=ti+1
         end do
         call select_multipatch_group(s,group,reveal=.false.)
-        call QTimer_singleShot(0,change_alignment_destination,s)
         call invoke_command(s,frame_align_command)
+        call s%alignment%source%setCurrentIndex(0)
+        call s%alignment%destination%setCurrentIndex(1)
+        s%document%frames%entries(1)%placement%origin(1)=s%document%frames%entries(1)%placement%origin(1)+1
+        call s%alignment%align%click()
         s%document%frames%entries(1)%placement=frame
-        ok=document_undo_stamp(s%document)==stamp
+        ok=.not.s%alignment%active.and.document_undo_stamp(s%document)==stamp
         do member=1,2
             call read_single_patch_controls(3,current,ids(member),s%document%patches)
             ok=ok.and.all(current%points==before(member)%points)
         end do
-        call ut%test(ti)%check(name='Redefining an alignment frame while the dialog is open cancels the edit', &
+        call ut%test(ti)%check(name='Redefining an alignment frame while the bar is open cancels the edit', &
             group='studio_widgets',res=ok,expected=.true.)
         ti=ti+1
         call apply_workspace_selection_batch(s,[selection_target_t(selection_patch,ids(1),3), &
@@ -1977,76 +4388,7 @@ contains
         call select_multipatch_group(s,group,reveal=.false.)
     end subroutine check_affine_alignment
 
-    subroutine change_alignment_destination(data)
-        class(*),optional,intent(inout) :: data
-        type(QWidget) :: dialog
-        type(QComboBox) :: options
-        type(QPushButton) :: apply
-        select type(s=>data)
-        type is(studio_t)
-            dialog=QApplication_activeModalWidget()
-            call dialog%findChild('studioAlignFrom',options)
-            call options%setCurrentIndex(0)
-            call dialog%findChild('studioAlignTo',options)
-            call options%setCurrentIndex(1)
-            s%document%frames%entries(1)%placement%origin(1)=s%document%frames%entries(1)%placement%origin(1)+1
-            call dialog%findChild('studioFrameApply',apply)
-            call apply%click()
-        end select
-    end subroutine change_alignment_destination
-
-    subroutine fill_affine_alignment(data)
-        class(*),optional,intent(inout) :: data
-        type(QWidget) :: dialog
-        type(QComboBox) :: options
-        type(QDoubleSpinBox) :: field
-        type(QPushButton) :: apply
-        character(*),parameter :: keys(*)=[character(8)::'MatrixXY','OffsetZ','PivotX','PivotY','PivotZ']
-        real(c_double),parameter :: values(*)=[0.5_c_double,5.0_c_double,10.0_c_double,-20.0_c_double,30.0_c_double]
-        integer :: i
-        dialog=QApplication_activeModalWidget()
-        select type(mode=>data)
-        type is(integer)
-            if(mode==1)then
-                call dialog%findChild('studioTransformPivotMode',options)
-                call options%setCurrentIndex(2)
-                do i=1,size(keys)
-                    call dialog%findChild('studioTransform'//trim(keys(i)),field)
-                    call field%setValue(values(i))
-                end do
-                call dialog%findChild('studioTransformApply',apply)
-            else
-                call dialog%findChild('studioAlignFrom',options)
-                if(options%currentText()/='Flange')error stop 'Expected the active source frame'
-                if(mode==4)call options%setCurrentIndex(0)
-                call dialog%findChild('studioAlignTo',options)
-                call options%setCurrentIndex(merge(0,1,mode==2))
-                call dialog%findChild('studioFrameApply',apply)
-            end if
-            call apply%click()
-        end select
-    end subroutine fill_affine_alignment
-
-    subroutine fill_exact_transform(data)
-        class(*),optional,intent(inout) :: data
-        type(QWidget) :: dialog
-        type(QDoubleSpinBox) :: field
-        type(QPushButton) :: apply
-        dialog=QApplication_activeModalWidget()
-        select type(op=>data)
-        type is(integer)
-            select case(op)
-            case(1); call dialog%findChild('studioTransformOffsetZ',field); call field%setValue(5.0_c_double)
-            case(2); call dialog%findChild('studioTransformAngleZ',field); call field%setValue(90.0_c_double)
-            case default; call dialog%findChild('studioTransformScaleX',field); call field%setValue(2.0_c_double)
-            end select
-            call dialog%findChild('studioTransformApply',apply)
-            call apply%click()
-        end select
-    end subroutine
-
     subroutine check_quality_finding(ut,ti)
-        use studio_assistant_transcript, only: assistant_transcript_t
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
         type(assistant_transcript_t),target :: chat
@@ -2083,9 +4425,6 @@ contains
     end subroutine
 
     subroutine check_assistant_timeline(ut,ti)
-        use studio_assistant_transcript, only: assistant_transcript_t
-        use studio_assistant_markup, only: assistant_html
-        use qt, only: QTextEdit
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
         type(assistant_transcript_t),target :: chat
@@ -2166,7 +4505,6 @@ contains
     end subroutine
 
     subroutine check_edge_preferences(ut, ti, path)
-        use studio_workspace_preferences, only: apply_viewport_preferences
         type(unit_tests), intent(inout) :: ut
         integer, intent(inout) :: ti
         character(*), intent(in) :: path
@@ -2175,6 +4513,7 @@ contains
         type(QSettings) :: settings
         logical :: restored
 
+        call initialize_state(reopened)
         settings = QSettings(path)
         call settings%beginGroup('workspace-v1')
         call settings%setValue('version', 1)
@@ -2187,21 +4526,27 @@ contains
 
         prefs%viewport_style = viewport_wireframe
         prefs%geometry_edges = .false.
-        prefs%viewport_quality = quality_custom
-        prefs%custom_quality%spacing = 2.25_c_double
-        prefs%custom_quality%tolerance = 0.075_c_double
-        prefs%custom_quality%samples = 8
-        prefs%custom_quality%adaptive = .false.
+        prefs%options%value(opt_orbit) = 0.125_c_double
+        prefs%options%value(opt_top) = int(z'112233')
+        prefs%viewport_quality%spacing = 2.25_c_double
+        prefs%viewport_quality%tolerance = 0.075_c_double
+        prefs%viewport_quality%samples = 8
+        prefs%viewport_quality%render_samples = 16
+        prefs%viewport_quality%target_fps = 45.0_c_double
+        prefs%viewport_quality%auto_fps = .true.
+        prefs%viewport_quality%adaptive = .false.
         call write_preferences(prefs, path)
         call read_preferences(loaded, restored, path)
         call ut%test(ti)%check(name="Wireframe retains the shaded edge preference when reopened", group="studio_widgets", &
             res=restored .and. loaded%viewport_style==viewport_wireframe .and. .not.loaded%geometry_edges, expected=.true.)
         ti = ti + 1
         call apply_viewport_preferences(reopened,loaded)
-        call ut%test(ti)%check(name="Custom viewport values survive a settings round trip", group="studio_widgets", &
-            res=reopened%viewport_quality==quality_custom .and. reopened%custom_quality%spacing==2.25_c_double .and. &
-            reopened%custom_quality%tolerance==0.075_c_double .and. reopened%custom_quality%samples==8 .and. &
-            .not.reopened%custom_quality%adaptive, expected=.true.)
+        call ut%test(ti)%check(name="Numeric viewport values survive a settings round trip", group="studio_widgets", &
+            res=reopened%viewport_quality%spacing==2.25_c_double .and. &
+            reopened%options%value(opt_orbit)==0.125_c_double.and.reopened%options%value(opt_top)==int(z'112233').and. &
+            reopened%viewport_quality%tolerance==0.075_c_double .and. reopened%viewport_quality%samples==8 .and. &
+            reopened%viewport_quality%render_samples==16.and.reopened%viewport_quality%target_fps==45.0_c_double.and. &
+            reopened%viewport_quality%auto_fps.and..not.reopened%viewport_quality%adaptive, expected=.true.)
         ti = ti + 1
     end subroutine check_edge_preferences
 
@@ -2251,12 +4596,134 @@ contains
             res=all(edge_alpha==[0,64]), expected=.true.)
         ti = ti + 1
         call check_sample_bounds(ut,ti)
+        call check_mapped_opacity(ut,ti)
     end subroutine check_viewport_pixels
 
+    subroutine check_mapped_opacity(ut,ti)
+        use studio_viewport_geometry, only: paint_viewport_geometry
+        use studio_viewport_scene, only: projected_patch
+        use studio_viewport_mesh, only: projected_mesh_part
+        use studio_textures, only: intern_texture
+        use forcad_texture, only: raster_texture
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(studio_t) :: s
+        type(projected_patch) :: face(1),layers(3)
+        type(projected_mesh_part) :: parts(0)
+        type(viewport_camera) :: camera
+        type(raster_texture) :: tile
+        type(QPainter) :: painter
+        type(QImage) :: image
+        type(QColor) :: pixel
+        character(:),allocatable :: error
+        integer :: i,alpha(0:2),reflection(2),layer_alpha(3)
+        integer(int64) :: quads,layer_quads
+
+        call initialize_state(s)
+        s%viewport_style=viewport_shaded
+        s%geometry_edges=.false.
+        associate(scene=>s%document%scene,p=>face(1))
+            if(allocated(scene%catalog(2)%entries))deallocate(scene%catalog(2)%entries)
+            allocate(scene%catalog(2)%entries(3),scene%library%items(1))
+            scene%catalog(2)%entries(1)%material_id=1
+            associate(finish=>scene%library%items(1))
+                finish%name='Layer'
+                finish%value%rgb=255
+                allocate(tile%pixels(1,1),source=int(z'800000'))
+                call intern_texture(scene%textures,tile,finish%texture,error)
+                if(len(error)>0)error stop error
+                finish%detail%channel(3)=1
+                finish%detail%albedo=.false.
+                p%material=finish%value
+            end associate
+            ! A fully opaque base must still route mapped alpha through the sorted pass.
+            p%kind=2
+            p%variant=1
+            p%counts=[2,2,1]
+            p%source_counts=p%counts
+            p%selected=.false.
+            p%selection_marked=.false.
+            p%group_member=.false.
+            p%feature=0
+            p%feature_number=0
+            p%is_point=.false.
+            allocate(p%points(3,4))
+            p%points(1,:)=[2,14,2,14]
+            p%points(2,:)=[2,2,14,14]
+            p%points(3,:)=1
+            image=QImage(16,16)
+            do i=0,2
+                s%display%render=i>0
+                scene%light%hdr=i==2
+                call image%fill(QColor(0,0,0,0))
+                painter=QPainter(image)
+                call paint_viewport_geometry(painter,s,camera,face,parts,16,16,display_quads=quads)
+                call painter%end()
+                pixel=image%pixelColor(8,8)
+                alpha(i)=pixel%a
+            end do
+            ! A live surface in front of the mirror is absent from the primary
+            ! draw list. Moving it outside the reflected path leaves a dark sky.
+            scene%library%items(1)%texture=0
+            scene%library%items(1)%detail%channel=0
+            scene%library%items(1)%detail%albedo=.true.
+            scene%library%items(1)%detail%reflection=1
+            s%tool%kind=2
+            s%tool%grid%counts=[2,2,1]
+            s%tool%grid%points=p%points
+            s%tool%grid%points(2,:)=-p%points(2,:)
+            s%tool%grid%points(3,:)=3
+            do i=1,2
+                call image%fill(QColor(0,0,0,0))
+                painter=QPainter(image)
+                call paint_viewport_geometry(painter,s,camera,face,parts,16,16,display_quads=quads)
+                call painter%end()
+                pixel=image%pixelColor(8,8)
+                reflection(i)=pixel%r+pixel%g+pixel%b
+                s%tool%grid%points(1,:)=s%tool%grid%points(1,:)+30
+            end do
+            call image%delete()
+
+            ! The opaque grid between translucent faces has no vertex color slot.
+            s%viewport_quality=quality_settings_t(samples=1,render_samples=1,adaptive=.false.)
+            scene%library%items(1)%detail%reflection=0
+            do i=1,3
+                layers(i)=p
+                layers(i)%variant=i
+                layers(i)%points(1,:)=p%points(1,:)+16*(i-1)
+                layers(i)%opaque=i==2
+                layers(i)%material%opacity=merge(255,64*i,i==2)
+            end do
+            image=QImage(48,16)
+            call image%fill(QColor(0,0,0,0))
+            painter=QPainter(image)
+            call paint_viewport_geometry(painter,s,camera,layers,parts,48,16,display_quads=layer_quads)
+            call painter%end()
+            do i=1,3
+                pixel=image%pixelColor(8+16*(i-1),8)
+                layer_alpha(i)=pixel%a
+            end do
+            call image%delete()
+        end associate
+        call ut%test(ti)%check(name='Navigation keeps the opacity of sparse translucent faces around an opaque grid', &
+            group='studio_widgets',res=all(layer_alpha==[64,255,192]).and.layer_quads==3,expected=.true.)
+        ti=ti+1
+        call ut%test(ti)%check(name='Render enables the mapped opacity once in both standard and HDR lighting', &
+            group='studio_widgets',res=alpha(0)==255.and.all(alpha(1:)==128).and.quads==1,expected=.true.)
+        ti=ti+1
+        call ut%test(ti)%check(name='A live surface appears in a mirror without a shadow light and moves out of the ray', &
+            group='studio_widgets',res=reflection(1)>0.and.reflection(2)==0,expected=.true.)
+        ti=ti+1
+    end subroutine check_mapped_opacity
+
     subroutine check_sample_bounds(ut,ti)
+        use studio_viewport_camera,only: viewport_quad_intersects
+        use forcad_camera,only: project_view
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
         type(viewport_depth_t) :: buffer
+        type(viewport_camera) :: camera
+        real(c_double),parameter :: clip(4)=[0,0,320,240]
         real(c_double) :: quad(3,4),offset,x,y
         integer :: samples,step,i
         logical :: ok
@@ -2285,12 +4752,25 @@ contains
         call ut%test(ti)%check(name='Subpixel faces retain sample boundaries on shifted and scaled raster grids', &
             group='studio_widgets',res=ok,expected=.true.)
         ti=ti+1
+
+        camera%screen=[160,120]
+        camera%distance=10
+        camera%near=2
+        do i=1,2
+            x=merge(240,10,i==1)
+            quad(:,1)=project_view(camera,[x,-5.0_c_double,0.0_c_double])
+            quad(:,2)=project_view(camera,[x, 5.0_c_double,0.0_c_double])
+            quad(:,3)=project_view(camera,[x, 5.0_c_double,12.0_c_double])
+            quad(:,4)=project_view(camera,[x,-5.0_c_double,12.0_c_double])
+            if(i==1)ok=.not.viewport_quad_intersects(camera,quad,[1,2,3,4],clip)
+            if(i==2)ok=ok.and.viewport_quad_intersects(camera,quad,[1,2,3,4],clip)
+        end do
+        call ut%test(ti)%check(name='Near clipping rejects offscreen mesh and CAD faces but keeps visible crossings', &
+            group='studio_widgets',res=ok,expected=.true.)
+        ti=ti+1
     end subroutine check_sample_bounds
 
     subroutine check_camera_settle(ut, ti, studio)
-        use studio_live_viewport,only: paint_live_viewport
-        use studio_state,only: viewport_workload_t
-        use studio_viewport_camera,only: viewport_camera,prepare_camera
         type(unit_tests), intent(inout) :: ut
         integer, intent(inout) :: ti
         type(studio_t), intent(inout) :: studio
@@ -2365,8 +4845,9 @@ contains
         type(QScrollBar) :: bar
         logical :: deferred
 
+        call initialize_state(studio)
         panel = QScrollArea()
-        studio%viewport_quality = quality_presentation
+        studio%viewport_quality = quality_settings_t(spacing=1.5_rk,tolerance=0.021875_rk,samples=4)
         studio%display_cache%panel_scroll_timer = QTimer(panel)
         studio%display_cache%redraw_requested = .true.
         call watch_panel_scroll(studio, panel)
@@ -2375,20 +4856,18 @@ contains
         call bar%setValue(12)
         deferred = .not.refined_frame_ready(studio)
         call studio%display_cache%panel_scroll_timer%stop()
-        call ut%test(ti)%check(name="Panel scrolling defers a pending Presentation frame until idle", &
+        call ut%test(ti)%check(name="Panel scrolling defers a pending refined frame until idle", &
             group="studio_widgets", res=deferred.and.refined_frame_ready(studio), expected=.true.)
         ti = ti + 1
         call panel%delete()
     end subroutine check_panel_scroll
 
     subroutine check_refinement_batches(ut, ti)
-        use forcad, only: nurbs_curve, rk
-        use studio_display_refinement, only: connect_display_refinement, request_display_refinement, finish_display_refinement, display_grid_current
-        use studio_scene, only: refresh_studio_scene
-        use, intrinsic :: iso_fortran_env, only: int64
+        use studio_viewport_scene,only: prepare_display_index,project_scene,projected_patch
         type(unit_tests), intent(inout) :: ut
         integer, intent(inout) :: ti
-        integer, parameter :: n = 41
+        ! Cover multiple assessment ranges as well as asynchronous sampling batches.
+        integer, parameter :: n = 137
         type(studio_t), target :: studio
         type(studio_native_patch) :: members(n)
         type(nurbs_curve) :: curve
@@ -2397,7 +4876,10 @@ contains
         integer :: i, kind, last, hidden, resolutions(3,n), rank, side
         integer(int64) :: started, now, rate, bytes
         logical :: complete, replaced
+        type(viewport_camera) :: camera
+        type(projected_patch),allocatable :: indexed(:),reference(:)
 
+        call initialize_state(studio)
         call curve%set(knot=[0,0,0,1,1,1]*1.0_rk, Xc=reshape([0,1,2,0,2,0]*1.0_rk,[3,2]), degree=2)
         do i=1,n
             write(names(i),'(a,i0)') 'Curve ',i
@@ -2412,7 +4894,7 @@ contains
         studio%widgets%ribbon_tabs=QTabWidget(studio%window)
         studio%surface%QtfWidget=QtfWidget(studio%window)
         call studio%surface%resize(640,480)
-        studio%viewport_quality=quality_presentation
+        studio%viewport_quality=quality_settings_t(spacing=1.5_rk,tolerance=0.021875_rk,samples=4)
         call connect_display_refinement(studio)
         call request_display_refinement(studio)
         hidden=last-n+1
@@ -2426,7 +4908,9 @@ contains
                 call request_display_refinement(studio)
                 replaced=.true.
             end if
-            if(studio%display_cache%redraw_requested)exit
+            ! A fast frame can be displayed between batches. Wait for the final grid.
+            if(studio%display_cache%redraw_requested.and..not.associated(studio%display_cache%batch).and. &
+                .not.studio%display_cache%timer%isActive())exit
             call system_clock(now)
             if(now-started>=10*rate)exit
             call QThread_msleep(1)
@@ -2441,7 +4925,7 @@ contains
                 complete=complete.and.entry%base(1)==2.and.entry%counts(1)>2.and.entry%error(1)>0.0_c_double
             end associate
         end do
-        call ut%test(ti)%check(name="Presentation refines every visible coarse curve after replacing an in-flight batch", &
+        call ut%test(ti)%check(name="Adaptive sampling refines every visible coarse curve after replacing an in-flight batch", &
             group="studio_widgets",res=complete,expected=.true.)
         ti=ti+1
         bytes=0
@@ -2458,6 +4942,15 @@ contains
         end do
         call ut%test(ti)%check(name="Viewport memory counts only installed refinement grids", &
             group="studio_widgets",res=bytes>0.and.studio%display_cache%grid_bytes==bytes,expected=.true.)
+        ti=ti+1
+        call prepare_display_index(studio)
+        if(.not.prepare_camera(studio,camera))error stop 'Curve display camera'
+        call project_scene(studio,camera,reference,clip=[0,0,640,480]*1.0_rk,display=.true.)
+        call project_scene(studio,camera,indexed,clip=[0,0,640,480]*1.0_rk,display=.true.,indexed=.true.)
+        complete=size(indexed)==size(reference).and.size(reference)>0
+        if(complete)complete=all(indexed%variant==reference%variant)
+        call ut%test(ti)%check(name='Display groups preserve visible patch order across a partial last group', &
+            group='studio_widgets',res=complete,expected=.true.)
         ti=ti+1
         call finish_display_refinement(studio)
         call studio%window%delete()
@@ -2540,340 +5033,319 @@ contains
         end select
     end subroutine count_changes
 
-    subroutine check_boundary_dialogs(ut,ti,parent,directory)
-        use forcad,only: nurbs_curve,rk
-        use studio_project_file,only: reset_project_document
-        use studio_construction_draft,only: construction_draft
-        use studio_forcad,only: studio_native_patch,rectangle_shape
-        use studio_boundary_dialog,only: edit_boundary_feature
-        use studio_selection,only: selection_set_t,selection_target_t,selection_add,selection_patch,selection_control,pick_edge
-        use, intrinsic :: iso_fortran_env,only: int64
+    subroutine check_fill_bars(ut,ti,directory)
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
-        type(QWidget),intent(in) :: parent
         character(*),intent(in) :: directory
-        type(studio_document_t),target :: project
-        type(selection_set_t) :: selection
+        type(studio_t),target :: s
         type(construction_draft),allocatable :: draft
-        type(studio_native_patch) :: source(1)
-        type(nurbs_curve) :: curve
-        type(qt_string),target :: mode
-        real(rk) :: xyz(4,3)
-        integer :: i,id,kind,before
-        integer,parameter :: order(4)=[1,4,2,3]
+        integer :: i,id,kind,mode,n,before
+        integer,parameter :: order(6)=[1,4,2,3,6,5],sources(6)=[1,3,4,2,6,5]
         integer(int64) :: stamp
         character(:),allocatable :: error
-        logical :: ready
+        logical :: ready,committed,rejected
 
-        call reset_project_document(project,.false.)
-        call set_document_project_directory(project,directory)
+        call initialize_state(s)
+        call build_ui(s,empty_document=.true.)
+        call set_document_project_directory(s%document,directory)
+        call s%window%resize(800,620)
+        call s%window%show()
+        call QApplication_processEvents()
+        ready=.true.
+        committed=.true.
+        rejected=.true.
+        do mode=1,2
+            call construct_studio_primitive(merge(rectangle_shape,box_shape,mode==1),merge('Face','Body',mode==1), &
+                [0,0,0]*1.0_rk,[3,2,1]*1.0_rk,kind,id,error,s%document%patches)
+            if(len(error)>0)error stop error
+            call rebuild_project_tree(s)
+            call s%selection%clear()
+            n=2*kind
+            do i=1,n
+                call s%selection%change(selection_target_t(selection_patch,id,kind,item=order(i), &
+                    feature=merge(pick_edge,pick_face,mode==1)),selection_add)
+            end do
+            stamp=document_undo_stamp(s%document)
+            before=single_patch_count(kind,s%document%patches)
+            ready=ready.and.command_enabled(fill_surface_command+mode-1,workspace_command_context(s))
+            call invoke_command(s,fill_surface_command+mode-1)
+            call QApplication_processEvents()
+            associate(t=>s%fill_tool)
+                ready=ready.and.t%active.and.t%bar%isVisible().and.t%automatic%isChecked().and.t%source%accessibleName()=='U min'
+                call t%automatic%setChecked(.false.)
+                call t%create%click()
+                rejected=rejected.and.t%active.and.s%diagnostic%cause%get_code()==1280.and. &
+                    s%status%currentMessage()==s%diagnostic%cause%get_message().and.document_undo_stamp(s%document)==stamp
+                call t%side%setCurrentIndex(n-1)
+                ready=ready.and.t%source%currentIndex()==n-1.and.t%source%accessibleName()==merge('V max','W max',n==4)
+                call t%automatic%setChecked(.true.)
+                call t%side%setCurrentIndex(1)
+                call t%source%setCurrentIndex(0)
+                call t%create%click()
+                ready=ready.and.t%active.and..not.t%create%isEnabled()
+                call t%source%setCurrentIndex(1)
+                call t%side%setCurrentIndex(0)
+                ready=ready.and.t%source%currentIndex()==0.and.t%create%isEnabled()
+                call prepare_boundary_fill(s,draft,error)
+                if(len(error)>0)error stop error
+                if(.not.allocated(draft))error stop 'No fill result'
+                ready=ready.and.draft%ready.and.all(draft%outlines(1)%side_sources(:n)==sources(:n)).and.document_undo_stamp(s%document)==stamp
+                call t%create%click()
+                committed=committed.and..not.t%active.and.s%diagnostic%cause%ok.and.single_patch_count(kind,s%document%patches)==before+1
+                call invoke_command(s,undo_patch_command)
+                committed=committed.and.document_undo_stamp(s%document)==stamp.and.single_patch_count(kind,s%document%patches)==before
+            end associate
+        end do
+        call ut%test(ti)%check(name='Surface and volume fills map unordered edges and faces before publishing',group='studio_widgets',res=ready,expected=.true.)
+        ti=ti+1
+        call ut%test(ti)%check(name='Ordered fills retain the core mismatch and the source geometry',group='studio_widgets',res=rejected,expected=.true.)
+        ti=ti+1
+        call ut%test(ti)%check(name='Boundary fill bar creates one patch in one Undo',group='studio_widgets',res=committed,expected=.true.)
+        ti=ti+1
+        call s%window%delete()
+    end subroutine check_fill_bars
+
+    subroutine add_corner_profile(w,id)
+        type(studio_t),intent(inout) :: w
+        integer,intent(out) :: id
+        type(studio_native_patch) :: source(1)
+        type(nurbs_curve) :: curve
+        integer :: kind
+        character(:),allocatable :: error
+        real(rk) :: xyz(4,3)
+
         xyz(1,:)=[0,0,0]
         xyz(2,:)=[5,0,0]
         xyz(3,:)=[5,5,0]
         xyz(4,:)=[5,5,5]
         call curve%set([0.0_rk,0.0_rk,0.3_rk,0.7_rk,1.0_rk,1.0_rk],xyz,degree=1)
         allocate(source(1)%geometry,source=curve)
-        call publish_native_patches(source,['Bent profile'],kind,id,error,catalog=project%patches)
+        call publish_native_patches(source,['Bent profile'],kind,id,error,catalog=w%document%patches)
         if(len(error)>0)error stop error
-        do i=2,3
-            call selection%change(selection_target_t(selection_control,id,1,item=i),selection_add)
-        end do
-        stamp=document_undo_stamp(project)
-        before=single_patch_count(1,project%patches)
-        mode%s='corners'
-        call QTimer_singleShot(0,preview_boundaries,mode)
-        call edit_boundary_feature(parent,project%patches,4,3,id,unit_mm,unit_mm,selection,draft,error)
-        ready=allocated(draft)
-        if(ready)ready=allocated(draft%outlines(1)%trim_points)
-        if(ready)ready=size(draft%outlines(1)%trim_points,3)==2.and.draft%ready
-        if(ready)ready=abs(draft%outlines(1)%trim_points(1,1,1)-4.5_rk)<1.0e-14_rk.and. &
-            abs(draft%outlines(1)%trim_points(2,2,1)-2.5e-9_rk)<1.0e-20_rk
-        call ut%test(ti)%check(name='Native corner preview uses both selected controls without editing the project',group='studio_widgets', &
-            res=ready.and.single_patch_count(1,project%patches)==before.and.document_undo_stamp(project)==stamp,expected=.true.)
-        ti=ti+1
-
-        call construct_studio_primitive(rectangle_shape,'Face',[0.0_rk,0.0_rk,0.0_rk],[3.0_rk,2.0_rk,0.0_rk],kind,id,error,project%patches)
-        if(len(error)>0)error stop error
-        call selection%clear()
-        do i=1,4
-            call selection%change(selection_target_t(selection_patch,id,2,item=order(i),feature=pick_edge),selection_add)
-        end do
-        mode%s='fill'
-        call QTimer_singleShot(0,preview_boundaries,mode)
-        call edit_boundary_feature(parent,project%patches,1,3,0,unit_mm,unit_mm,selection,draft,error)
-        ready=allocated(draft)
-        if(ready)ready=all(draft%outlines(1)%side_sources(:4)==[1,3,4,2]).and.draft%ready
-        call ut%test(ti)%check(name='Native fill preview maps picked edges in arbitrary order',group='studio_widgets',res=ready,expected=.true.)
-        ti=ti+1
+        call refresh_studio_scene(w%document%scene,w%document%patches)
     end subroutine
 
-    subroutine preview_boundaries(data)
-        class(*),optional,intent(inout) :: data
-        type(QWidget) :: dialog
-        type(QPushButton) :: button
-        type(QComboBox) :: order
-        type(QCheckBox) :: asymmetric
-        type(QLineEdit) :: incoming,outgoing
-        dialog=QApplication_activeModalWidget()
-        select type(data)
-        type is(qt_string)
-            if(data%s=='fill')then
-                call dialog%findChild('studioFillOrder',order)
-                if(order%isNull())error stop 'Missing automatic boundary order control'
-                if(order%currentIndex()/=0)error stop 'Automatic ordering should be the default'
-            else
-                call dialog%findChild('studioCornerSize',incoming)
-                call dialog%findChild('studioOutgoingSetback',outgoing)
-                call dialog%findChild('studioAsymmetricSetback',asymmetric)
-                if(incoming%isNull().or.outgoing%isNull().or.asymmetric%isNull())error stop 'Missing chamfer setback fields'
-                call asymmetric%setChecked(.true.)
-                call incoming%setText('0.5')
-                call outgoing%setText('2.5e-9')
-            end if
-        end select
-        call dialog%findChild('studioBoundaryPreview',button)
-        if(button%isNull())error stop 'Missing boundary preview button'
-        call button%click()
-    end subroutine
-
-    subroutine check_pattern_dialogs(ut,ti,parent,directory)
-        use forcad,only: rk,coordinate_frame,make_coordinate_frame,mirror_copy,linear_pattern,circular_pattern,nurbs_curve
-        use studio_project_file,only: reset_project_document
-        use studio_forcad,only: line_shape,box_shape,point_shape
-        use studio_construction_draft,only: construction_draft
-        use studio_pattern_dialog,only: edit_geometry_pattern
-        use studio_selection,only: selection_set_t,selection_target_t,selection_add,selection_patch,pick_face
-        use, intrinsic :: iso_fortran_env,only: int64
+    subroutine check_construction_inputs(ut,ti,directory)
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
-        type(QWidget),intent(in) :: parent
         character(*),intent(in) :: directory
-        type(studio_document_t),target :: project
-        type(selection_set_t) :: selected
-        type(construction_draft),allocatable :: draft
+        type(studio_t),target :: w
         type(coordinate_frame) :: f
-        integer,target :: operation
-        integer :: kind,line,other,face,point1,point2,i,before
+        integer :: kind,id,first,second,line,other,box,i,before
         integer(int64) :: stamp
         character(:),allocatable :: error
         real(rk),parameter :: zero(3)=0.0_rk
-        real(rk) :: xyz(3)
+        real(rk),allocatable :: a(:),b(:)
         logical :: ready
 
-        call reset_project_document(project,.false.)
-        call set_document_project_directory(project,directory)
-        project%model_unit=unit_mm
-        before=project%patches%patch_count(1)
-        call construct_studio_primitive(line_shape,'First',[2.0_rk,0.0_rk,0.0_rk],[2.0_rk,0.0_rk,1.0_rk],kind,line,error,project%patches)
-        if(len(error)>0)error stop error
-        call make_coordinate_frame([1.0_rk,0.0_rk,0.0_rk],[0.0_rk,0.0_rk,1.0_rk],[1.0_rk,1.0_rk,0.0_rk],f,ready)
-        if(.not.ready)error stop 'Tilted mirror fixture'
-        call construct_studio_primitive(box_shape,'Tilted block',zero,[2.0_rk,2.0_rk,2.0_rk],kind,face,error,project%patches,frame=f)
-        if(len(error)>0)error stop error
-        call selected%change(selection_target_t(selection_patch,line,1),selection_add)
-        call selected%change(selection_target_t(selection_patch,face,3,item=5,feature=pick_face),selection_add)
-        stamp=document_undo_stamp(project)
-        operation=mirror_copy
-        call QTimer_singleShot(0,preview_pattern,operation)
-        call edit_geometry_pattern(parent,project,selected,operation,unit_mm,draft,error)
-        ready=allocated(draft)
-        if(ready)ready=draft%ready.and.size(draft%patches)==1
-        if(ready)then
-            select type(g=>draft%patches(1)%geometry)
-            type is(nurbs_curve)
-                ready=norm2(g%cmp_Xg(0.0_rk)-[1.0_rk,-1.0_rk,0.0_rk])<1.0e-12_rk
-            class default
-                ready=.false.
-            end select
-        end if
-        operation=0
-        call QTimer_singleShot(0,preview_pattern,operation)
-        call edit_geometry_pattern(parent,project,selected,mirror_copy,unit_mm,draft,error)
-        ready=ready.and..not.allocated(draft).and.len(error)==0
-        call ut%test(ti)%check(name='Native Mirror previews the selected line about a tilted face without editing either',group='studio_widgets', &
-            res=ready.and.document_undo_stamp(project)==stamp.and.project%patches%patch_count(1)==before+1,expected=.true.)
-        ti=ti+1
+        call initialize_state(w)
+        call build_ui(w,empty_document=.true.)
+        call set_document_project_directory(w%document,directory)
+        call w%window%resize(1200,800)
+        call w%window%show()
+        call QApplication_processEvents()
+        w%document%model_unit=unit_mm
+        w%document%display_unit=unit_mm
+        w%snap_enabled=.false.
 
-        call construct_studio_primitive(line_shape,'Second',[4.0_rk,0.0_rk,0.0_rk],[4.0_rk,0.0_rk,1.0_rk],kind,other,error,project%patches)
-        if(len(error)>0)error stop error
-        call selected%clear()
-        call selected%change(selection_target_t(selection_patch,line,1),selection_add)
-        call selected%change(selection_target_t(selection_patch,other,1),selection_add)
-        operation=circular_pattern
-        call QTimer_singleShot(0,preview_pattern,operation)
-        call edit_geometry_pattern(parent,project,selected,operation,unit_mm,draft,error)
-        ready=allocated(draft)
-        if(ready)ready=draft%ready.and.size(draft%patches)==6
+        call add_line('First section',[0,1,0],[1,1,0],first)
+        call add_line('Second section',[1,2,0],[0,2,0],second)
+        call add_line('Axis',[0,0,0],[1,0,0],id)
+        call add_line('Direction',[0,-4,0],[0,-1,4],id)
+        call add_line('First source',[2,0,0],[2,0,1],line)
+        call add_line('Second source',[4,0,0],[4,0,1],other)
+        call refresh_studio_scene(w%document%scene,w%document%patches)
+        call set_viewport_orientation(w,6)
+        call frame_workspace_scene(w)
+        stamp=document_undo_stamp(w%document)
+        call apply_workspace_selection(w,selection_target_t(selection_patch,first,1),selection_replace)
+        call invoke_command(w,revolve_command)
+        call w%tool%pick_points%click()
+        call pick(zero)
+        call pick([1,0,0]*1.0_rk)
+        ready=w%tool%ready.and..not.w%tool%picking_reference
         if(ready)then
-            do i=1,size(draft%patches)
-                select type(g=>draft%patches(i)%geometry)
-                type is(nurbs_curve)
-                    xyz=g%cmp_Xg(0.0_rk)
-                    ready=ready.and.(xyz(1)<-1.0_rk.or.abs(xyz(2))>1.0_rk)
-                class default
-                    ready=.false.
-                end select
+            a=evaluate_patch(w%tool%candidate%geometry,[0,1,0]*1.0_rk,[0,0,0])
+            ready=norm2(a-[0,0,1])<1.0e-10_rk
+        end if
+        call check_live('Revolve resolves two picked vertices as its axis',ready)
+
+        call select_pair(first,second)
+        call invoke_command(w,loft_command)
+        call w%tool%custom_spacing%setChecked(.true.)
+        call w%tool%section_value%setText('3.5')
+        call w%tool%orientation%setCurrentIndex(1)
+        ready=w%tool%ready
+        if(ready)then
+            a=evaluate_patch(w%tool%candidate%geometry,[0.0_rk,3.5_rk,0.0_rk],[0,0,0])
+            ready=norm2(a-[0,2,0])<1.0e-10_rk
+        end if
+        call check_live('Loft honors a reversed section and a custom parameter',ready)
+        call invoke_command(w,sweep_command)
+        associate(t=>w%tool)
+            ready=.not.t%axis%isVisible().and.t%sweep_mode%currentIndex()==0
+            call t%sweep_mode%setCurrentIndex(1)
+            ready=ready.and..not.t%axis%isVisible().and.t%tolerance%isVisible()
+            call t%sweep_mode%setCurrentIndex(2)
+            ready=ready.and.t%axis%isVisible().and..not.t%vector_row%isVisible()
+            call t%axis%setCurrentIndex(t%axis%count()-1)
+            ready=ready.and.t%vector_row%isVisible()
+        end associate
+        call check_live('Sweep exposes the applicable settings for each orientation',ready)
+
+        call apply_workspace_selection(w,selection_target_t(selection_patch,line,1),selection_replace)
+        call invoke_command(w,linear_pattern_command)
+        call w%tool%pick_points%click()
+        call pick([0,-4,0]*1.0_rk)
+        call pick([0,-1,4]*1.0_rk)
+        call w%tool%spacing%setCurrentIndex(1)
+        call w%tool%copies%setValue(2)
+        call w%tool%value%setText('-2e-6')
+        ready=w%tool%ready.and..not.w%tool%picking_reference
+        if(ready)then
+            a=evaluate_patch(w%tool%feature_draft%patches(2)%geometry,zero,[0,0,0])
+            ready=norm2(a-[2.0_rk,-1.2e-6_rk,-1.6e-6_rk])<1.0e-14_rk
+        end if
+        call check_live('Linear pattern uses two picked points and a signed extent in scientific notation',ready)
+
+        call select_pair(line,other)
+        call invoke_command(w,circular_pattern_command)
+        call w%tool%spacing%setCurrentIndex(2)
+        call w%tool%copies%setValue(3)
+        ready=w%tool%ready
+        if(ready)then
+            ready=size(w%tool%feature_draft%patches)==6
+            do i=1,size(w%tool%feature_draft%patches)
+                a=evaluate_patch(w%tool%feature_draft%patches(i)%geometry,zero,[0,0,0])
+                ready=ready.and.(a(1)<-1.0_rk.or.abs(a(2))>1.0_rk)
             end do
         end if
-        call ut%test(ti)%check(name='Native Full circle previews three extra stations per source and leaves the seam open',group='studio_widgets', &
-            res=ready.and.project%patches%patch_count(1)==before+2,expected=.true.)
-        ti=ti+1
+        call check_live('Full circle gives three new stations per source without duplicating the seam',ready)
 
-        call construct_studio_primitive(point_shape,'Start',zero,zero,kind,point1,error,project%patches)
+        call make_coordinate_frame([1,0,5]*1.0_rk,[0,0,1]*1.0_rk,[1,1,0]*1.0_rk,f,ready)
+        if(.not.ready)error stop 'Tilted mirror fixture'
+        call construct_studio_primitive(box_shape,'Tilted block',zero,[2,2,2]*1.0_rk,kind,box,error,w%document%patches,frame=f)
         if(len(error)>0)error stop error
-        call construct_studio_primitive(point_shape,'End',[0.0_rk,3.0_rk,4.0_rk],zero,kind,point2,error,project%patches)
-        if(len(error)>0)error stop error
-        call selected%clear()
-        call selected%change(selection_target_t(selection_patch,line,1),selection_add)
-        call selected%change(selection_target_t(selection_patch,point1,1),selection_add)
-        call selected%change(selection_target_t(selection_patch,point2,1),selection_add)
-        operation=linear_pattern
-        call QTimer_singleShot(0,preview_pattern,operation)
-        call edit_geometry_pattern(parent,project,selected,operation,unit_mm,draft,error)
-        ready=allocated(draft)
-        if(ready)ready=draft%ready.and.size(draft%patches)==2
+        call refresh_studio_scene(w%document%scene,w%document%patches)
+        call set_viewport_orientation(w,7)
+        w%camera_frame=f
+        call frame_workspace_scene(w)
+        stamp=document_undo_stamp(w%document)
+        call apply_workspace_selection(w,selection_target_t(selection_patch,line,1),selection_replace)
+        call invoke_command(w,mirror_command)
+        call w%tool%reference%click()
+        call pick(f%point_to_world([1,1,0]*1.0_rk))
+        ready=w%tool%ready.and..not.w%tool%picking_reference
         if(ready)then
-            select type(g=>draft%patches(2)%geometry)
-            type is(nurbs_curve)
-                ready=norm2(g%cmp_Xg(0.0_rk)-[2.0_rk,-1.2e-6_rk,-1.6e-6_rk])<1.0e-14_rk
-            class default
-                ready=.false.
-            end select
+            a=evaluate_patch(w%tool%feature_draft%patches(1)%geometry,zero,[0,0,0])
+            ready=norm2(a-[1,-1,0])<1.0e-12_rk
         end if
-        call ut%test(ti)%check(name='Native Linear pattern resolves two reference points and a signed extent in scientific notation', &
-            group='studio_widgets',res=ready.and.project%patches%patch_count(1)==before+4,expected=.true.)
-        ti=ti+1
-    end subroutine
+        call check_live('Mirror reflects a line about the picked tilted face',ready)
 
-    subroutine preview_pattern(data)
-        use forcad,only: mirror_copy,linear_pattern,circular_pattern
-        class(*),optional,intent(inout) :: data
-        type(QWidget) :: dialog
-        type(QComboBox) :: reference,spacing
-        type(QSpinBox) :: copies
-        type(QLineEdit) :: distance
-        type(QPushButton) :: preview
-        dialog=QApplication_activeModalWidget()
-        call dialog%findChild('studioPatternReference',reference)
-        call dialog%findChild('studioPatternPreview',preview)
-        if(reference%isNull().or.preview%isNull())error stop 'Missing pattern placement or preview control'
-        select type(data)
-        type is(integer)
-            if(data==0)then
-                call dialog%close()
-                return
-            end if
-            if(data/=mirror_copy)then
-                call dialog%findChild('studioPatternSpacing',spacing)
-                call dialog%findChild('studioPatternCopies',copies)
-                if(spacing%isNull().or.copies%isNull())error stop 'Missing pattern spacing or copies control'
-            end if
-            select case(data)
-            case(mirror_copy)
-                call reference%setCurrentIndex(4)
-            case(circular_pattern)
-                call reference%setCurrentIndex(3)
-                call spacing%setCurrentIndex(2)
-                call copies%setValue(3)
-            case(linear_pattern)
-                call reference%setCurrentIndex(reference%count()-1)
-                call spacing%setCurrentIndex(1)
-                call copies%setValue(2)
-                call dialog%findChild('studioPatternDistance',distance)
-                if(distance%isNull())error stop 'Missing pattern distance'
-                call distance%setText('-2e-6')
-            case default
-                error stop 'Unknown pattern dialog fixture'
-            end select
-        end select
-        call preview%click()
-        if(dialog%isVisible())call dialog%close()
-    end subroutine
+        call apply_workspace_selection(w,selection_target_t(selection_patch,box,3,item=6,feature=pick_face),selection_replace)
+        before=single_patch_count(3,w%document%patches)
+        call invoke_command(w,extrude_command)
+        ready=w%tool%ready.and.w%tool%kind==3.and.document_undo_stamp(w%document)==stamp
+        if(ready)ready=w%tool%sources(1)%item==6.and.single_patch_count(3,w%document%patches)==before
+        call check('Extrude uses a selected face without changing the model while editing',ready)
+        call finish_canvas_construction(w)
+        ready=single_patch_count(3,w%document%patches)==before+1
+        call invoke_command(w,undo_patch_command)
+        call check('Face extrusion creates one undoable volume',ready.and.document_undo_stamp(w%document)==stamp)
 
-    subroutine check_face_extrusion_dialog(ut,ti,parent,directory)
-        use studio_project_file,only: reset_project_document
-        use studio_construction_draft,only: construction_draft
-        use, intrinsic :: iso_fortran_env,only: int64
-        use studio_construction_dialog,only: create_studio_construction
-        use studio_forcad,only: box_shape,rectangle_shape,extrude_operation,evaluate_patch,rk
-        use studio_primitive_dialog,only: create_studio_primitive
-        use studio_selection,only: selection_set_t,selection_target_t,selection_patch,selection_replace,pick_face
+        call apply_workspace_selection(w,selection_target_t(selection_patch,box,3,item=2,feature=pick_face),selection_replace)
+        call invoke_command(w,primitive_command+rectangle_shape)
+        call w%tool%plane%setCurrentIndex(w%tool%plane%count()-1)
+        call w%tool%dimension_input(1)%setText('2')
+        call w%tool%dimension_input(2)%setText('3')
+        ready=w%tool%ready.and.w%tool%plane%currentText()=='Selection'
+        if(ready)then
+            a=f%point_to_local(evaluate_patch(w%tool%candidate%geometry,zero,[0,0,0]))
+            b=f%point_to_local(evaluate_patch(w%tool%candidate%geometry,[1,1,0]*1.0_rk,[0,0,0]))
+            ready=norm2(a-[2,1,1])<1.0e-12_rk.and.abs(b(1)-2)<1.0e-12_rk
+        end if
+        call check_live('A rectangle follows the selected face of a tilted volume',ready)
+
+        call add_corner_profile(w,id)
+        stamp=document_undo_stamp(w%document)
+        call apply_workspace_selection_batch(w,[selection_target_t(selection_control,id,1,item=2), &
+            selection_target_t(selection_control,id,1,item=3)],selection_replace)
+        call invoke_command(w,chamfer_command)
+        call w%tool%asymmetric%setChecked(.true.)
+        call w%tool%value%setText('0.5')
+        call w%tool%outgoing%setText('4.75')
+        call check('Overlapping chamfers report the shared span without a publication', &
+            .not.w%tool%ready.and..not.allocated(w%tool%feature_draft).and.w%diagnostic%cause%get_code()==1252.and. &
+            w%status%currentMessage()==w%diagnostic%cause%get_message().and.document_undo_stamp(w%document)==stamp)
+        call w%tool%outgoing%setText('2.5e-9')
+        ready=w%tool%ready.and.w%diagnostic%cause%ok
+        if(ready)then
+            associate(points=>w%tool%feature_draft%outlines(1)%trim_points)
+                ready=size(points,3)==2.and.abs(points(1,1,1)-4.5_rk)<1.0e-14_rk.and.abs(points(2,2,1)-2.5e-9_rk)<1.0e-20_rk
+            end associate
+        end if
+        call check('Chamfer uses both selected controls with independent setbacks',ready.and.document_undo_stamp(w%document)==stamp)
+        before=single_patch_count(1,w%document%patches)
+        call finish_canvas_construction(w)
+        ready=single_patch_count(1,w%document%patches)==before+1
+        call invoke_command(w,undo_patch_command)
+        call check('One Undo restores the original profile after correcting the chamfer',ready.and. &
+            single_patch_count(1,w%document%patches)==before.and.document_undo_stamp(w%document)==stamp)
+        call w%window%delete()
+    contains
+        subroutine add_line(label,start,finish,patch)
+            character(*),intent(in) :: label
+            integer,intent(in) :: start(3),finish(3)
+            integer,intent(out) :: patch
+            call construct_studio_primitive(line_shape,label,start*1.0_rk,finish*1.0_rk,kind,patch,error,w%document%patches)
+            if(len(error)>0)error stop error
+        end subroutine
+        subroutine select_pair(left,right)
+            integer,intent(in) :: left,right
+            call apply_workspace_selection_batch(w,[selection_target_t(selection_patch,left,1),selection_target_t(selection_patch,right,1)],selection_replace)
+        end subroutine
+        subroutine pick(point)
+            real(rk),intent(in) :: point(3)
+            real(rk) :: x,y
+            call live_viewport_point(w,point,x,y)
+            call construction_click(w,x,y)
+        end subroutine
+        subroutine check_live(label,ok)
+            character(*),intent(in) :: label
+            logical,intent(in) :: ok
+            call cancel_canvas_construction(w)
+            call check(label,ok.and.document_undo_stamp(w%document)==stamp)
+        end subroutine
+        subroutine check(label,ok)
+            character(*),intent(in) :: label
+            logical,intent(in) :: ok
+            call ut%test(ti)%check(name=label,group='studio_widgets',res=ok,expected=.true.)
+            ti=ti+1
+        end subroutine
+    end subroutine check_construction_inputs
+
+    subroutine check_tilted_mesh_cut(ut,ti,directory)
+        use studio_viewport_mesh,only: prepare_mesh_display,project_visible_meshes,projected_mesh_part
+        use studio_state,only: mesh_exterior,mesh_lattice
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
-        type(QWidget),intent(in) :: parent
-        character(*),intent(in) :: directory
-        type(studio_document_t),target :: project
-        type(selection_set_t) :: selection
-        character(:),allocatable :: error
-        type(qt_string),target :: picked
-        type(construction_draft),allocatable :: draft
-        integer(int64) :: before
-        class(*),allocatable :: rectangle
-        real(rk),allocatable :: corner(:),opposite(:)
-        logical :: ready
-        integer :: kind,id,original
-        call reset_project_document(project,.false.)
-        call set_document_project_directory(project,directory)
-        call construct_studio_primitive(box_shape,'Picked box',[0.0_rk,0.0_rk,0.0_rk],[1.0_rk,2.0_rk,3.0_rk],kind,id,error,project%patches)
-        if(len(error)>0)error stop error
-        original=single_patch_count(3,project%patches)
-        call selection%change(selection_target_t(selection_patch,id,3,item=6,feature=pick_face),selection_replace)
-        picked%s=''
-        call QTimer_singleShot(0,apply_face_extrusion,picked)
-        kind=create_studio_construction(parent,extrude_operation,3,id,first_variant=3,document=project,selection=selection)
-        call ut%test(ti)%check(name='Extrude uses the picked volume face directly in the native dialog',group='studio_widgets', &
-            res=kind==3.and.index(picked%s,'Face 6')>0.and.single_patch_count(3,project%patches)==original+1,expected=.true.)
-        ti=ti+1
-
-        picked%s='preview'
-        before=document_undo_stamp(project)
-        call QTimer_singleShot(0,apply_face_extrusion,picked)
-        kind=create_studio_construction(parent,extrude_operation,3,id,first_variant=3,document=project,selection=selection,preview=draft)
-        ready=allocated(draft).and.kind==0.and.document_undo_stamp(project)==before
-        if(ready)ready=draft%ready.and.size(draft%patches)==1.and.size(draft%outlines)==1
-        call ut%test(ti)%check(name='Preview a selected face in the native dialog without committing',group='studio_widgets', &
-            res=ready,expected=.true.)
-        ti=ti+1
-        call selection%change(selection_target_t(selection_patch,id,3,item=2,feature=pick_face),selection_replace)
-        call QTimer_singleShot(0,apply_selected_placement,picked)
-        kind=create_studio_primitive(parent,rectangle_shape,catalog=project%patches,selection=selection)
-        ready=kind==2
-        if(ready)then
-            call copy_single_patch_geometry(kind,active_patch_id(kind,catalog=project%patches),rectangle,project%patches)
-            corner=evaluate_patch(rectangle,[0.0_rk,0.0_rk,0.0_rk],[0,0,0])
-            opposite=evaluate_patch(rectangle,[1.0_rk,1.0_rk,0.0_rk],[0,0,0])
-            ready=maxval(abs(corner-[1.0_rk,1.0_rk,1.5_rk]))<1.0e-12_rk.and.abs(opposite(1)-1.0_rk)<1.0e-12_rk
-        end if
-        call ut%test(ti)%check(name='Create rectangle on picked volume face in native dialog',group='studio_widgets', &
-            res=ready,expected=.true.)
-        ti=ti+1
-    end subroutine
-
-    subroutine check_tilted_mesh_cut(ut,ti,parent,directory)
-        use forcad,only: coordinate_frame,make_coordinate_frame,rk,nurbs_volume
-        use studio_project_file,only: reset_project_document
-        use studio_forcad,only: box_shape
-        use studio_create_patch,only: create_studio_patch
-        use studio_mesh_operations,only: read_document_mesh_source,generate_document_mesh,mesh_source_t,mesh_publication_t
-        use studio_viewport_camera,only: look_normal_to_frame,live_viewport_point,set_grid_plane,orbit_live_viewport
-        use studio_viewport_scene,only: pick_scene_patch
-        use studio_scene,only: studio_scene_set_visible
-        use studio_viewport_mesh,only: pick_mesh_cell
-        use studio_units,only: unitless
-        type(unit_tests),intent(inout) :: ut
-        integer,intent(inout) :: ti
-        type(QWidget),intent(in) :: parent
         character(*),intent(in) :: directory
         type(studio_t),target :: state
         type(mesh_source_t) :: source
         type(mesh_publication_t) :: published
         type(coordinate_frame) :: f
-        class(*),allocatable :: geom
         character(:),allocatable :: error
         real(rk) :: x,y,point(3)
         integer :: kind,id,copy,mesh,part,cell,face
         logical :: ok
-        type(qt_string),target :: input
+        type(QImage) :: image
+        type(QPainter) :: painter
+        type(QColor) :: fill(3),edge(3)
+        type(projected_mesh_part),allocatable :: parts(:)
+        type(viewport_camera) :: camera
+        real(rk) :: u,v
+        integer :: mode
+        call initialize_state(state)
         call reset_project_document(state%document,.false.)
         call set_document_project_directory(state%document,directory)
         call make_coordinate_frame([3.0_rk,4.0_rk,5.0_rk],[1.0_rk,0.0_rk,1.0_rk],[-1.0_rk,0.0_rk,1.0_rk],f,ok)
@@ -2881,25 +5353,15 @@ contains
         if(.not.ok)error stop 'Tilted fixture frame'
         call construct_studio_primitive(box_shape,'Fixture',[0.0_rk,0.0_rk,0.0_rk],[2.0_rk,2.0_rk,2.0_rk],kind,id,error,state%document%patches,frame=f)
         if(len(error)>0)error stop error
-        input%s='copy'
-        call QTimer_singleShot(0,apply_frame_copy,input)
-        kind=create_studio_patch(parent,3,unitless,unitless,state%document%patches,f,'Fixture')
-        copy=active_patch_id(3,state%document%patches)
-        call copy_single_patch_geometry(3,copy,geom,state%document%patches)
-        ok=.false.
-        select type(geom)
-        type is(nurbs_volume)
-            point=f%point_to_local(geom%cmp_Xg([0.0_rk,0.0_rk,0.0_rk]))
-            ok=kind==3.and.copy/=id.and.norm2(point-[0,0,3])<1.0e-9_rk
-        end select
-        call ut%test(ti)%check(name='Copy patch dialog displaces along local Z',group='studio_widgets',res=ok,expected=.true.)
-        ti=ti+1
+        call construct_studio_primitive(box_shape,'Offset fixture',[0,0,3]*1.0_rk,[2,2,2]*1.0_rk,kind,copy,error,state%document%patches,frame=f)
+        if(len(error)>0)error stop error
 
         source=read_document_mesh_source(state%document,3,id,0,0)
-        call generate_document_mesh(state%document,source,[2,2,2],.false.,0,.false.,published,error)
+        call generate_document_mesh(state%document,source,[2,2,2],.false.,0,published,error)
         if(len(error)>0)error stop error
         state%surface%QtfWidget=QtfWidget()
         call state%surface%resize(800,600)
+        state%display%meshes=.true.
         state%section%mode=3
         state%section%exact=.true.
         state%section%distance=0.75_rk
@@ -2929,22 +5391,60 @@ contains
         ok=ok.and.kind==3.and.copy==id
         call ut%test(ti)%check(name='An orbited local XZ view picks the original patch and exact hex',group='studio_widgets',res=ok,expected=.true.)
         ti=ti+1
+        state%viewport_quality=quality_settings_t(spacing=1.5_rk,tolerance=0.021875_rk,samples=4)
+        state%mesh_view=mesh_exterior
+        state%mesh_shaded=.true.
+        call prepare_mesh_display(state)
+        if(.not.prepare_camera(state,camera))error stop 'Tilted mesh camera'
+        call project_visible_meshes(state,camera,.false.,parts,display=.true.)
+        ok=size(parts)==1
+        if(ok)ok=parts(1)%exterior.and.size(parts(1)%points,2)==26
+        call pick_mesh_cell(state,x,y,mesh,part,cell,face)
+        call ut%test(ti)%check(name='Exterior skips the interior vertex and retains the tilted hex pick', &
+            group='studio_widgets',res=ok.and.mesh==published%id.and.cell==1.and.face>0,expected=.true.)
+        ti=ti+1
+        state%mesh_view=mesh_lattice
+        call project_visible_meshes(state,camera,.false.,parts,display=.true.)
+        ok=.not.parts(1)%exterior.and.size(parts(1)%points,2)==27
+        state%mesh_view=mesh_exterior
+        state%section%mode=3
+        call project_visible_meshes(state,camera,.false.,parts,display=.true.)
+        call ut%test(ti)%check(name='Sections and full lattice bypass compact exterior nodes', &
+            group='studio_widgets',res=ok.and..not.parts(1)%exterior.and.allocated(parts(1)%section_faces),expected=.true.)
+        ti=ti+1
+        state%section%mode=0
+        associate(piece=>state%document%meshes(published%id))
+            piece%content_revision=piece%content_revision+1
+            call prepare_mesh_display(state)
+            ok=state%display_cache%meshes(published%id)%revision==piece%content_revision
+        end associate
+        call ut%test(ti)%check(name='Mesh content changes replace the cached exterior', &
+            group='studio_widgets',res=ok.and.state%display_cache%mesh_bytes>0,expected=.true.)
+        ti=ti+1
+        ! Compare a cell interior and its shared edge in all three views.
+        call live_viewport_point(state,f%point_to_world([1.0_rk,0.0_rk,0.5_rk]),u,v)
+        image=QImage(800,600)
+        do mode=1,3
+            state%display%geometry=btest(mode,0)
+            state%display%meshes=btest(mode,1)
+            call image%fill(QColor(0,0,0))
+            painter=QPainter(image)
+            call paint_live_viewport(painter,state,800.0_rk,600.0_rk,indexed=.true.)
+            call painter%end()
+            fill(mode)=image%pixelColor(floor(x),floor(y))
+            edge(mode)=image%pixelColor(floor(u),floor(v))
+        end do
+        call image%delete()
+        ok=all([fill(3)%r,fill(3)%g,fill(3)%b]==[fill(1)%r,fill(1)%g,fill(1)%b]).and. &
+            any([fill(3)%r,fill(3)%g,fill(3)%b]/=[fill(2)%r,fill(2)%g,fill(2)%b]).and. &
+            any([edge(3)%r,edge(3)%g,edge(3)%b]/=[edge(1)%r,edge(1)%g,edge(1)%b])
+        call ut%test(ti)%check(name='Mesh edges overlay the original shaded volume without replacing its faces', &
+            group='studio_widgets',res=ok,expected=.true.)
+        ti=ti+1
         call state%surface%delete()
     end subroutine check_tilted_mesh_cut
 
     subroutine check_multipatch_sections(ut,ti,directory)
-        use forcad,only: coordinate_frame,make_coordinate_frame,rk
-        use studio_forcad,only: box_shape
-        use studio_multipatch,only: multipatch_draft,multipatch_join
-        use studio_multipatch_collection,only: save_multipatch
-        use studio_mesh_operations,only: read_document_mesh_source,generate_document_mesh,mesh_source_t,mesh_publication_t
-        use studio_viewport_camera,only: set_viewport_orientation,set_camera_reference,frame_workspace_scene,live_viewport_point,set_grid_plane
-        use studio_viewport_mesh,only: pick_mesh_cell,mesh_section_position
-        use studio_viewport_selection,only: collect_viewport_region
-        use studio_selection,only: selection_target_t,selection_patch,pick_face,selection_replace
-        use studio_mcp_view,only: set_mesh_view
-        use studio_units,only: unit_cm
-        use, intrinsic :: iso_fortran_env,only: int64
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
         character(*),intent(in) :: directory
@@ -2953,7 +5453,7 @@ contains
         type(multipatch_draft) :: group
         type(mesh_source_t) :: source
         type(mesh_publication_t) :: mesh
-        type(QJsonObject) :: result,camera
+        type(QJsonObject) :: result,camera,args,display
         type(QJsonArray) :: values
         type(selection_target_t),allocatable :: targets(:)
         character(:),allocatable :: error
@@ -2980,9 +5480,31 @@ contains
         call save_multipatch(s%document%multipatches,g,group,error,s%document%patches)
         if(len(error)>0)error stop error
         source=read_document_mesh_source(s%document,kind,id,g,0)
-        call generate_document_mesh(s%document,source,[2,2,2],.true.,0,.false.,mesh,error)
+        call generate_document_mesh(s%document,source,[2,2,2],.true.,0,mesh,error)
         if(len(error)>0)error stop error
-        s%mesh_only=.true.
+        stamp=document_undo_stamp(s%document)
+        associate(button=>s%widgets%viewport_switch)
+            call check('A new viewport starts with geometry and simple shading', &
+                button(1)%isChecked().and..not.button(2)%isChecked().and..not.button(3)%isChecked())
+            args=QJsonObject()
+            display=QJsonObject()
+            result=QJsonObject()
+            call display%insert('meshes',.true.)
+            call display%insert('render',.true.)
+            call args%insert('display',display)
+            call set_workspace(s,args,result,error)
+            call check('Assistant layer controls match all three viewport buttons',len(error)==0.and. &
+                s%display%geometry.and.s%display%meshes.and.s%display%render.and. &
+                button(1)%isChecked().and.button(2)%isChecked().and.button(3)%isChecked())
+            call result%delete()
+            call display%delete()
+            call args%delete()
+            call button(1)%click()
+            call button(3)%click()
+            call check('Mesh inspection preserves the mesh eye and edit history', &
+                .not.s%display%geometry.and.s%display%meshes.and..not.s%display%render.and. &
+                s%document%meshes(mesh%id)%visible.and.document_undo_stamp(s%document)==stamp)
+        end associate
         call s%surface%resize(960,720)
         call set_camera_reference(s,.true.)
         call frame_workspace_scene(s)
@@ -3071,6 +5593,15 @@ contains
             exact=exact.and.len(error)==0.and.picked==mesh%id.and.part==1+side.and.cell==2-side.and.face==2-side
         end do
         call check('A cut on the common face picks only the retained member and its native face',exact)
+        call s%widgets%viewport_switch(2)%click()
+        call pick_mesh_cell(s,x,y,picked,part,cell,face)
+        call collect_viewport_region(s,box,area_box,targets)
+        ok=picked==0.and.size(targets)==0.and.s%document%meshes(mesh%id)%visible
+        call s%widgets%viewport_switch(2)%click()
+        call s%widgets%viewport_switch(3)%click()
+        call pick_mesh_cell(s,x,y,picked,part,cell,face)
+        call check('Hidden layers cannot be picked and Render restores the exact cell and face', &
+            ok.and.picked==mesh%id.and.part==2.and.cell==1.and.face==1)
         s%document%meshes(mesh%id)%visible=.false.
         call request('{"section_axis":"off"}')
         call check('Clear a hidden mesh cut without adding an Undo step',len(error)==0.and.s%section%mode==0.and.document_undo_stamp(s%document)==stamp)
@@ -3097,232 +5628,48 @@ contains
         end subroutine
     end subroutine check_multipatch_sections
 
-    subroutine apply_frame_copy(data)
-        class(*),intent(inout),optional :: data
-        type(QWidget) :: dialog
-        type(QDoubleSpinBox) :: offset
-        type(QPushButton) :: apply
-        dialog=QApplication_activeModalWidget()
-        call dialog%findChild('studioCreatePatchOffsetZ',offset)
-        call dialog%findChild('studioCreatePatchApply',apply)
-        if(present(data).and..not.offset%isNull().and..not.apply%isNull())then
-            call offset%setValue(3.0_c_double)
-            call apply%click()
-        end if
-        if(dialog%isVisible())call dialog%close()
-    end subroutine apply_frame_copy
-
-    subroutine check_frame_dialog(ut,ti,parent,directory)
-        use studio_frame_dialog,only: define_frame,choose_frame
-        use studio_selection,only: selection_set_t
-        use studio_project_file,only: reset_project_document
-        use studio_units,only: unitless
-        use forcad,only: coordinate_frame,rk
+    subroutine check_frame_bar(ut,ti,directory)
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
-        type(QWidget),intent(in) :: parent
         character(*),intent(in) :: directory
-        type(studio_document_t) :: project
-        type(selection_set_t) :: selection
-        type(coordinate_frame) :: f
-        type(qt_string),target :: choice
-        logical :: changed
-        integer :: index
-        call reset_project_document(project,.false.)
-        call set_document_project_directory(project,directory)
-        call selection%clear()
-        choice%s='create'
-        call QTimer_singleShot(0,apply_frame_dialog,choice)
-        call define_frame(parent,project,selection,unitless,changed)
-        f=project%frames%current()
-        call ut%test(ti)%check(name='Native coordinate frame editor creates tilted axes at the entered origin',group='studio_widgets', &
-            res=changed.and.project%frames%index_of('Flange')==1.and.abs(f%origin(1)-3.0_rk)<epsilon(1.0_rk) &
-            .and.abs(f%axes(1,3)+sqrt(0.5_rk))<64*epsilon(1.0_rk),expected=.true.)
-        ti=ti+1
-        choice%s='choose'
-        call QTimer_singleShot(0,apply_frame_dialog,choice)
-        call choose_frame(parent,project%frames,index)
-        call ut%test(ti)%check(name='Native frame selector offers World',group='studio_widgets',res=index,expected=0)
-        ti=ti+1
-    end subroutine check_frame_dialog
-
-    subroutine apply_frame_dialog(data)
-        class(*),intent(inout),optional :: data
-        type(QWidget) :: dialog
-        type(QComboBox) :: options
-        type(QPushButton) :: apply
-        type(QLineEdit) :: field
-        dialog=QApplication_activeModalWidget()
-        select type(data)
-        type is(qt_string)
-            if(data%s=='create')then
-                call dialog%findChild('studioFrameName',field)
-                if(.not.field%isNull())call field%setText('Flange')
-                call dialog%findChild('studioFrameRow1X',field)
-                if(.not.field%isNull())call field%setText('3')
-                call dialog%findChild('studioFrameRow3X',field)
-                if(.not.field%isNull())call field%setText('-1')
-            else
-                call dialog%findChild('studioFrameChoice',options)
-                if(.not.options%isNull())call options%setCurrentIndex(0)
-            end if
-            call dialog%findChild('studioFrameApply',apply)
-            if(.not.apply%isNull())call apply%click()
-        end select
-        if(dialog%isVisible())call dialog%close()
-    end subroutine apply_frame_dialog
-
-    subroutine apply_selected_placement(data)
-        class(*),intent(inout),optional :: data
-        type(QWidget) :: dialog
-        type(QComboBox) :: plane
-        type(QPushButton) :: apply
-        dialog=QApplication_activeModalWidget()
-        call dialog%findChild('studioPrimitivePlacement',plane)
-        call dialog%findChild('studioPrimitiveApply',apply)
-        if(present(data).and..not.plane%isNull().and..not.apply%isNull())then
-            call plane%setCurrentIndex(3)
-            call apply%click()
-        end if
-        if(dialog%isVisible())call dialog%close()
-    end subroutine
-
-    subroutine apply_face_extrusion(data)
-        class(*),intent(inout),optional :: data
-        type(QWidget) :: dialog
-        type(QComboBox) :: source
-        type(QPushButton) :: apply
-        dialog=QApplication_activeModalWidget()
-        call dialog%findChild('studioConstructionSource',source)
-        call dialog%findChild('studioConstructionApply',apply)
-        select type(data)
-        type is(qt_string)
-            if(data%s=='preview')call dialog%findChild('studioConstructionPreview',apply)
-            if(.not.source%isNull())data%s=source%currentText()
-        end select
-        if(.not.apply%isNull())call apply%click()
-        if(dialog%isVisible())call dialog%close()
-    end subroutine
-
-    subroutine check_section_directions(ut,ti,parent,directory)
-        use studio_project_file,only: reset_project_document
-        use studio_construction_dialog,only: create_studio_construction
-        use studio_forcad,only: line_shape,point_shape,revolve_operation,loft_operation,sweep_operation,evaluate_patch,rk
-        use studio_selection,only: selection_set_t,selection_target_t,selection_patch,selection_replace,selection_add
-        type(unit_tests),intent(inout) :: ut
-        integer,intent(inout) :: ti
-        type(QWidget),intent(in) :: parent
-        character(*),intent(in) :: directory
-        type(studio_document_t),target :: project
-        type(selection_set_t) :: selection
-        type(qt_string),target :: choice
-        character(:),allocatable :: error
-        class(*),allocatable :: result
-        real(rk),allocatable :: xyz(:)
-        real(rk),parameter :: origin(3)=0.0_rk
-        integer :: kind,source,other,id
-        logical :: ready
-
-        call reset_project_document(project,.false.)
-        call set_document_project_directory(project,directory)
-        call construct_studio_primitive(line_shape,'First section',[0.0_rk,1.0_rk,0.0_rk],[1.0_rk,1.0_rk,0.0_rk],kind,source,error,project%patches)
-        if(len(error)>0)error stop error
-        call selection%change(selection_target_t(selection_patch,source,1),selection_replace)
-        call construct_studio_primitive(point_shape,'Axis start',origin,origin,kind,id,error,project%patches)
-        if(len(error)>0)error stop error
-        call selection%change(selection_target_t(selection_patch,id,1),selection_add)
-        call construct_studio_primitive(point_shape,'Axis end',[1.0_rk,0.0_rk,0.0_rk],origin,kind,id,error,project%patches)
-        if(len(error)>0)error stop error
-        call selection%change(selection_target_t(selection_patch,id,1),selection_add)
-        choice%s='axis'
-        call QTimer_singleShot(0,apply_section_direction,choice)
-        kind=create_studio_construction(parent,revolve_operation,1,id,first_variant=3,document=project,selection=selection)
-        ready=kind==2.and.index(choice%s,'Two points')>0
-        if(ready)then
-            call copy_single_patch_geometry(2,single_patch_count(2,project%patches),result,project%patches)
-            xyz=evaluate_patch(result,[0.0_rk,1.0_rk,0.0_rk],[0,0,0])
-            ready=norm2(xyz-[0.0_rk,0.0_rk,1.0_rk])<1.0e-10_rk
-        end if
-        call ut%test(ti)%check(name='Revolve uses a two-point axis selected in the native dialog',group='studio_widgets',res=ready,expected=.true.)
-        ti=ti+1
-
-        call construct_studio_primitive(line_shape,'Second section',[1.0_rk,2.0_rk,0.0_rk],[0.0_rk,2.0_rk,0.0_rk],kind,other,error,project%patches)
-        if(len(error)>0)error stop error
-        call selection%change(selection_target_t(selection_patch,source,1),selection_replace)
-        call selection%change(selection_target_t(selection_patch,other,1),selection_add)
-        choice%s='loft'
-        call QTimer_singleShot(0,apply_section_direction,choice)
-        kind=create_studio_construction(parent,loft_operation,1,other,first_variant=3,document=project,selection=selection)
-        ready=kind==2.and.choice%s=='Reverse'
-        if(ready)then
-            call copy_single_patch_geometry(2,single_patch_count(2,project%patches),result,project%patches)
-            xyz=evaluate_patch(result,[0.0_rk,3.5_rk,0.0_rk],[0,0,0])
-            ready=norm2(xyz-[0.0_rk,2.0_rk,0.0_rk])<1.0e-10_rk
-        end if
-        call ut%test(ti)%check(name='Native loft respects section reversal and custom parameters',group='studio_widgets',res=ready,expected=.true.)
-        ti=ti+1
-        choice%s='sweep'
-        call QTimer_singleShot(0,inspect_sweep_modes,choice)
-        kind=create_studio_construction(parent,sweep_operation,1,source,first_variant=3,document=project,selection=selection)
-        call ut%test(ti)%check(name='Native sweep presents controls for the selected orientation',group='studio_widgets', &
-            res=kind==0.and.choice%s=='ok',expected=.true.)
-        ti=ti+1
-    end subroutine check_section_directions
-
-    subroutine inspect_sweep_modes(data)
-        class(*),intent(inout),optional :: data
-        type(QWidget) :: dialog
-        type(QComboBox) :: mode,picker
-        type(QLineEdit) :: field
-        logical :: ready
-        dialog=QApplication_activeModalWidget()
-        call dialog%findChild('studioConstructionSweepMode',mode)
-        call dialog%findChild('studioConstructionAxisMode',picker)
-        call dialog%findChild('studioConstructionFrameX',field)
-        ready=.not.picker%isVisible().and.mode%currentIndex()==0
-        call mode%setCurrentIndex(1)
-        ready=ready.and..not.picker%isVisible().and..not.field%isVisible()
-        call mode%setCurrentIndex(2)
-        ready=ready.and.picker%isVisible().and.field%isVisible()
-        call picker%setCurrentIndex(picker%count()-1)
-        ready=ready.and..not.field%isVisible()
-        select type(data)
-        type is(qt_string)
-            if(ready)data%s='ok'
-        end select
-        call dialog%close()
-    end subroutine
-
-    subroutine apply_section_direction(data)
-        class(*),intent(inout),optional :: data
-        type(QWidget) :: dialog
-        type(QComboBox) :: options
-        type(QTableWidget) :: sections
-        type(QTableWidgetItem) :: cell
-        type(QPushButton) :: apply
-        dialog=QApplication_activeModalWidget()
-        select type(data)
-        type is(qt_string)
-            if(data%s=='axis')then
-                call dialog%findChild('studioConstructionAxisMode',options)
-            else
-                call dialog%findChild('studioConstructionSpacing',options)
-                call options%setCurrentIndex(1)
-                call dialog%findChild('studioConstructionSections',sections)
-                cell=sections%item(1,1)
-                call cell%setText('3.5')
-                if(.not.sections%isNull())call sections%setCurrentCell(1,0)
-                call dialog%findChild('studioConstructionOrientation',options)
-            end if
-            if(.not.options%isNull())then
-                call options%setCurrentIndex(1)
-                data%s=options%currentText()
-                call dialog%findChild('studioConstructionApply',apply)
-                if(.not.apply%isNull())call apply%click()
-            end if
-        end select
-        if(dialog%isVisible())call dialog%close()
-    end subroutine apply_section_direction
+        type(studio_t),target :: w
+        type(coordinate_frame) :: f,after
+        integer(int64) :: before
+        logical :: ok
+        call initialize_state(w)
+        call build_ui(w,empty_document=.true.)
+        call set_document_project_directory(w%document,directory)
+        call w%window%resize(640,600)
+        call w%window%show()
+        call QApplication_processEvents()
+        call invoke_command(w,frame_create_command)
+        associate(c=>w%coordinates)
+            call ut%test(ti)%check(name='Frame bar starts with compact unit vectors',group='studio_widgets', &
+                res=c%active.and.c%field(1,2)%text()=='1'.and.c%field(3,3)%text()=='1',expected=.true.)
+            ti=ti+1
+            call c%title%setText('Flange')
+            call c%field(1,1)%setText('3')
+            call c%selector%setCurrentIndex(2)
+            call c%field(1,3)%setText('-1')
+            call c%selector%setCurrentIndex(0)
+            ok=c%field(1,1)%text()=='3'
+            call c%apply%click()
+            f=w%document%frames%current()
+            call ut%test(ti)%check(name='Switching rows preserves the tilted axes and origin',group='studio_widgets', &
+                res=ok.and..not.c%active.and.w%document%frames%index_of('Flange')==1.and.abs(f%origin(1)-3.0_rk)<epsilon(1.0_rk) &
+                .and.abs(f%axes(1,3)+sqrt(0.5_rk))<64*epsilon(1.0_rk),expected=.true.)
+            ti=ti+1
+            before=document_undo_stamp(w%document)
+            call w%widgets%edit_frame%click()
+            ok=c%active.and.c%editing
+            call c%apply%click()
+            after=w%document%frames%current()
+            call ut%test(ti)%check(name='Reopening the tilted frame keeps the exact axes without another edit',group='studio_widgets', &
+                res=ok.and.document_undo_stamp(w%document)==before.and.all(after%axes==f%axes),expected=.true.)
+            ti=ti+1
+        end associate
+        call w%window%delete()
+    end subroutine check_frame_bar
 
     subroutine read_about(data)
         class(*), intent(inout), optional :: data
@@ -3356,14 +5703,6 @@ contains
     end subroutine read_measurement
 
     subroutine check_shared_control_table(ut,ti,directory)
-        use forcad,only: rk,coordinate_frame,make_coordinate_frame
-        use, intrinsic :: iso_fortran_env,only: int64
-        use studio_control_editor,only: edit_multipatch_controls
-        use studio_multipatch,only: multipatch_draft,multipatch_join
-        use studio_multipatch_collection,only: save_multipatch
-        use studio_multipatch_controls,only: multipatch_controls_t,read_document_multipatch_controls,assembly_control_id
-        use studio_forcad,only: box_shape
-        use studio_units,only: unit_cm
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
         character(*),intent(in) :: directory
@@ -3426,7 +5765,6 @@ contains
     end subroutine check_shared_control_table
 
     subroutine raise_table_control(data)
-        use studio_presentation_text,only: number_text
         class(*),optional,intent(inout) :: data
         type(QWidget) :: dialog
         type(QTableWidget) :: table

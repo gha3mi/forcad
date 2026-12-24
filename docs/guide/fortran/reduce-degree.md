@@ -6,8 +6,10 @@ Find out how far a cubic curve can be simplified within a given distance in mode
 ```fortran
 program reduce_curve_degree
     use forcad, only: rk, nurbs_curve
+    use fordebug, only: debug
     implicit none
     type(nurbs_curve) :: arch
+    type(debug) :: issue
     real(rk) :: controls(4, 2), bound
     real(rk), parameter :: tolerance = sqrt(epsilon(1._rk))
     integer :: reduced
@@ -17,8 +19,9 @@ program reduce_curve_degree
     call arch%set(Xc=controls)
     if (.not. arch%err%ok) error stop "Could not create the arch"
 
-    call arch%reduce_degree(t=2, tol=tolerance, reduced=reduced, error_bound=bound)
+    call arch%reduce_degree(t=2, tol=tolerance, reduced=reduced, error_bound=bound, diagnostic=issue)
     if (.not. arch%err%ok) error stop "Invalid degree reduction"
+    if (.not. issue%ok) print *, issue%format()
     print '(a,i0)', "Degrees removed: ", reduced
     print '(a,i0)', "Final degree: ", arch%get_degree()
     print '(a,es10.2)', "Error bound: ", bound
@@ -27,6 +30,6 @@ program reduce_curve_degree
 end program
 ```
 
-ForCAD accepts one of the two requested steps. The final degree is 2, and the midpoint is `(1.500, 1.500)`. The returned `error_bound` bounds the physical change from the original curve across the whole call. Check `err%ok`, then read `reduced` to distinguish zero, partial, and full acceptance.
+ForCAD accepts one of the two requested steps. Warning 1136 explains why the second step would exceed the tolerance. The final degree is 2, and the midpoint is `(1.500, 1.500)`. The returned `error_bound` bounds the physical change from the original curve across the whole call. Check `err%ok`, then read `reduced` to distinguish zero, partial, and full acceptance.
 
-**Studio equivalent.** [Reduce the degree of a patch](../how-to/reduce-degree.html) uses **Degrees to remove** and **Error tolerance** for the same two inputs.
+**Studio equivalent.** [Reduce the degree of a patch](../how-to/reduce-degree.html) uses **Degree** and **Tolerance** for the same two inputs.

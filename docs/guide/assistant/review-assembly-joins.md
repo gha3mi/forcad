@@ -1,6 +1,6 @@
 title: Review assembly joins before applying them
 
-Select the patches or name an existing assembly. Enable **Tools: Live** in the Assistant. For a new assembly made from existing patches, choose members of the same dimension.
+Select the patches or name an existing assembly. Enable **Studio tools** in the Assistant. For a new assembly made from existing patches, choose members of the same dimension.
 
 > Preview the joins on this assembly. Show the proposed join count, any missing or ambiguous matches, and the face orientation. Wait for me to review them.
 

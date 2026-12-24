@@ -389,6 +389,9 @@ contains
         call build_assistant_panel(s%surface,s%assistant_overlay,assistant%panel,dock_host,content)
         call watch_panel_scroll(s,assistant%panel%transcript)
         call watch_panel_scroll(s,assistant%panel%prompt)
+        call watch_panel_scroll(s,assistant%panel%attachment_list)
+        call watch_panel_scroll(s,assistant%panel%suggestions)
+        call watch_panel_scroll(s,assistant%panel%permission_summary)
         call register_status_window(s%window,assistant%panel%dock)
         assistant%selected_model=''
         call assistant%conversation%clear()
@@ -472,14 +475,11 @@ contains
         call state%panel%studio_tools%setChecked(active.and.available)
         call state%panel%studio_tools%setEnabled(available.and..not.state%busy.and..not.state%listing_models)
         if(.not.available)then
-            call state%panel%studio_tools%setText('Tools: Setup')
             call set_status_hint(state%panel%studio_tools,'Choose an agent and model to use ForCAD Studio tools.')
         else if(active)then
-            call state%panel%studio_tools%setText('Tools: Live')
             call set_status_hint(state%panel%studio_tools,'The agent can inspect and edit the open design. '// &
                 'Turn off to chat without live ForCAD Studio access.')
         else
-            call state%panel%studio_tools%setText('Tools: Off')
             call set_status_hint(state%panel%studio_tools,'The ForCAD Studio connection is off. The agent still uses its own tools and permissions.')
         end if
     end subroutine sync_studio_tools_control
@@ -980,7 +980,6 @@ contains
         type(studio_tool_effect) :: effect
         logical :: locate
 
-        details=''
         locate=.false.
         summary=pending_studio_mcp_approval(ticket)
         if(ticket/=0_int64)then
@@ -1003,6 +1002,7 @@ contains
             if(id==state%permission_id)return
             state%permission_id=id
             title='Agent permission'
+            details=''
             if(len(summary)==0)summary='The agent is requesting permission to use a tool.'
         end if
         call state%panel%suggestions%hide()

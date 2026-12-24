@@ -1,4 +1,5 @@
 module studio_forcad_construction
+    use fordebug, only: debug
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use forcad, only: rk, nurbs_curve, nurbs_surface, nurbs_volume, extrude, revolve, sweep
     use forcad, only: coordinate_frame,place_profile,loft_checked,loft_matched_checked,sweep_follow_checked
@@ -15,7 +16,8 @@ module studio_forcad_construction
     real(rk), parameter :: radians_per_degree=acos(-1.0_rk)/180.0_rk
 contains
     subroutine stage_studio_construction(operation,profiles,object,error,vector,axis_point,angle_degrees,spine,degree, &
-        attachment,follow_tolerance,match_sections,reference,orientations,parameters,profile_frame)
+        attachment,follow_tolerance,match_sections,reference,orientations,parameters,profile_frame,diagnostic)
+        type(debug),optional,intent(out) :: diagnostic
         integer, intent(in) :: operation
         type(studio_native_patch), intent(in) :: profiles(:)
         type(studio_native_patch), intent(out) :: object
@@ -52,57 +54,38 @@ contains
             error='Give one signed parameter-axis map per matched loft section.'
             if(.not.matched.or.operation/=loft_operation.or.size(orientations,1)/=kind.or.size(orientations,2)/=size(profiles))return
         end if
-        if(operation==loft_operation)then
-            error='Choose at least two sections for Loft.'
-            if(size(profiles)<2)return
-            if(present(parameters))then
-                error='Supply one finite loft parameter per section, in strictly increasing order.'
-                if(size(parameters)/=size(profiles).or..not.all(ieee_is_finite(parameters)))return
-                if(any(parameters(2:)<=parameters(:size(parameters)-1)))return
-            end if
-            if(present(degree))then
-                error='Choose a loft degree lower than the section count.'
-                if(degree<1.or.degree>=size(profiles))return
-            end if
-        else
+        if(operation/=loft_operation.and.size(profiles)/=1)then
             error='Choose one profile for '//trim(construction_names(operation))//'.'
-            if(size(profiles)/=1)return
+            return
         end if
 
+        dimension=3
         origin=0.0_rk
         direction=0.0_rk
         angle=0.0_rk
         select case(operation)
         case(extrude_operation,revolve_operation)
-            error='Enter a finite, nonzero '//merge('displacement.','axis vector. ',operation==extrude_operation)
+            error='Enter a displacement or an axis direction.'
             if(.not.present(vector))return
-            if(.not.all(ieee_is_finite(vector)).or.all(vector==0.0_rk))return
             direction=vector
             if(operation==revolve_operation)then
-                error='Enter a finite axis point and a signed angle up to 360 degrees.'
+                error='Enter an axis point and a signed angle in degrees.'
                 if(.not.present(axis_point).or..not.present(angle_degrees))return
-                if(.not.all(ieee_is_finite(axis_point)).or..not.ieee_is_finite(angle_degrees))return
-                if(angle_degrees==0.0_rk.or.abs(angle_degrees)>360.0_rk)return
                 origin=axis_point
                 angle=angle_degrees*radians_per_degree
-                if(angle==0.0_rk)return
             end if
         case(sweep_operation)
-            error='Choose a valid curve as the sweep path.'
+            error='Choose a curve as the sweep path.'
             if(.not.present(spine))return
             if(.not.load_curve(spine,path))return
-            path_start=path%cmp_Xg(Xt=[path%get_knot(path%get_degree()+1)])
-            if(size(path_start,1)/=1.or.size(path_start,2)>3)return
-            if(.not.all(ieee_is_finite(path_start)))return
-            origin(:size(path_start,2))=path_start(1,:)
-            dimension=size(path_start,2)
             if(present(attachment))then
                 origin=attachment
-                dimension=size(attachment)
-            end if
-            error='Choose a positive follow-path tolerance in model units.'
-            if(present(follow_tolerance))then
-                if(.not.ieee_is_finite(follow_tolerance).or.follow_tolerance<=0.0_rk)return
+            else if(.not.present(follow_tolerance).and.path%get_nc()>0)then
+                ! Only a translation sweep needs an explicit start offset.
+                path_start=path%cmp_Xg(Xt=[path%get_knot(path%get_degree()+1)])
+                dimension=size(path_start,2)
+                if(size(path_start,1)/=1.or.dimension>3.or..not.all(ieee_is_finite(path_start)))return
+                origin(:dimension)=path_start(1,:)
             end if
         case default
         end select
@@ -113,6 +96,10 @@ contains
             allocate(curves(size(profiles)))
             do i=1,size(profiles)
                 if(.not.load_curve(profiles(i),curves(i)))return
+                if(.not.curves(i)%err%ok)then
+                    call rejected(curves(i)%err)
+                    return
+                end if
                 if(present(profile_frame))then
                     if(.not.curves(i)%in_xy_plane())cycle
                     curves(i)=place_profile(curves(i),profile_frame)
@@ -120,17 +107,20 @@ contains
                 end if
             end do
             if(present(profile_frame).and..not.placed)then
-                error='Profile placement requires a profile in the XY plane.'
+                ! No section qualified for placement. Ask the same core operation for its cause.
+                curves(1)=place_profile(curves(1),profile_frame)
+                call rejected(curves(1)%err)
                 return
             end if
             select case(operation)
             case(extrude_operation)
                 surface=extrude(curves(1),direction)
             case(revolve_operation)
-                surface=revolve(curves(1),origin,direction,angle)
+                surface=revolve(curves(1),origin,direction,angle,single_turn=.true.)
             case(sweep_operation)
                 if(present(follow_tolerance))then
-                    call sweep_follow_checked(curves(1),path,follow_tolerance,origin=origin,reference=reference,surface=surface,detail=error)
+                    call sweep_follow_checked(curves(1),path,follow_tolerance,origin=attachment,reference=reference, &
+                        surface=surface,detail=error)
                 else
                     surface=sweep(curves(1),path,origin=origin(:dimension))
                 end if
@@ -147,16 +137,22 @@ contains
             case default
                 return
             end select
-            if((present(follow_tolerance).or.operation==loft_operation).and..not.surface%err%ok.and.len(error)>0)return
-            if(surface%is_valid())allocate(object%geometry,source=surface)
+            if(.not.surface%err%ok)then
+                call rejected(surface%err)
+                return
+            end if
+            allocate(object%geometry,source=surface)
         case(2)
             allocate(surfaces(size(profiles)))
             do i=1,size(profiles)
                 if(.not.allocated(profiles(i)%geometry))return
                 select type(profile=>profiles(i)%geometry)
                 type is(nurbs_surface)
-                    if(.not.profile%is_valid())return
                     surfaces(i)=profile
+                    if(.not.surfaces(i)%err%ok)then
+                        call rejected(surfaces(i)%err)
+                        return
+                    end if
                     if(present(profile_frame))then
                         if(.not.profile%in_xy_plane())cycle
                         surfaces(i)=place_profile(profile,profile_frame)
@@ -167,17 +163,20 @@ contains
                 end select
             end do
             if(present(profile_frame).and..not.placed)then
-                error='Profile placement requires a profile in the XY plane.'
+                ! No section qualified for placement. Ask the same core operation for its cause.
+                surfaces(1)=place_profile(surfaces(1),profile_frame)
+                call rejected(surfaces(1)%err)
                 return
             end if
             select case(operation)
             case(extrude_operation)
                 volume=extrude(surfaces(1),direction)
             case(revolve_operation)
-                volume=revolve(surfaces(1),origin,direction,angle)
+                volume=revolve(surfaces(1),origin,direction,angle,single_turn=.true.)
             case(sweep_operation)
                 if(present(follow_tolerance))then
-                    call sweep_follow_checked(surfaces(1),path,follow_tolerance,origin=origin,reference=reference,volume=volume,detail=error)
+                    call sweep_follow_checked(surfaces(1),path,follow_tolerance,origin=attachment,reference=reference, &
+                        volume=volume,detail=error)
                 else
                     volume=sweep(surfaces(1),path,origin=origin(:dimension))
                 end if
@@ -190,19 +189,22 @@ contains
             case default
                 return
             end select
-            if((present(follow_tolerance).or.operation==loft_operation).and..not.volume%err%ok.and.len(error)>0)return
-            if(volume%is_valid())allocate(object%geometry,source=volume)
+            if(.not.volume%err%ok)then
+                call rejected(volume%err)
+                return
+            end if
+            allocate(object%geometry,source=volume)
         case default
             return
         end select
 
         error=''
-        if(.not.allocated(object%geometry))then
-            error='ForCAD could not construct the '//trim(construction_names(operation))//' result.'
-            if(operation==loft_operation)then
-                error='ForCAD rejected the loft. Check the section degrees, control counts, knot vectors, and order.'
-            end if
-        end if
+    contains
+        subroutine rejected(cause)
+            type(debug),intent(in) :: cause
+            error=trim(cause%get_message())
+            if(present(diagnostic))diagnostic=cause
+        end subroutine
     end subroutine stage_studio_construction
 
     logical function load_curve(source,curve) result(valid)
@@ -213,7 +215,6 @@ contains
         if(.not.allocated(source%geometry))return
         select type(geometry=>source%geometry)
         type is(nurbs_curve)
-            if(.not.geometry%is_valid())return
             curve=geometry
             valid=.true.
         end select

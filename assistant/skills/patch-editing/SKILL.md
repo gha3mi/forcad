@@ -5,6 +5,10 @@ description: Inspect and edit native control coordinates, weights, knots, degree
 
 # Edit native patches
 
+For a linked feature, inspect the target with `inspect_design` and `scope: "parameters"` first. Use `edit_patch` with `op: "dimension"`, the driving `parameter` name or design ID, `design_revision`, and an `input` such as `{"value":30}`, `{"parameter":"Width"}` or `{"expression":"2*Width"}`. Include the patch `target` to verify membership. Never set `replace_expression` unless the user explicitly requests a new formula or asks to break the link. Review `updated_count` and the returned patch IDs. A stale revision requires a fresh inspection.
+
+For project parameters, use the same operation and revision without a patch target. Use `action: "create"` with `name`, `quantity` (`length`, `angle` or `number`) and `input`. Use `action: "rename"` or `"duplicate"` with the existing `parameter` and new `name`. Before `action: "delete"`, inspect the parameter's users. Only unused parameters can be deleted.
+
 1. Read the degrees, domains and counts with `inspect_patch`. Request `detail: "knots"` for knot values or `detail: "controls"` for exact coordinates and weights. For local control 5, use `offset: 4, limit: 1`. For a shared control, use `inspect_assembly` with `detail: "controls"` and the relevant control page. Use the IDs returned for the intended target and keep patch-local control IDs distinct from assembly-wide control IDs.
 2. Use `edit_patch` with the appropriate operation and active parameter direction. Control positions default to World and model units. Knot and domain values use the patch’s native parameter coordinates. Use `set_probe` to evaluate a parameter position when a physical point needs confirmation.
 3. Batch related control edits when they should share an Undo step. Use `preview_controls` to inspect dependent control or weight changes and `preview_refinement` to check propagation across an assembly when needed. Use the same target, starting member and inputs for the edit.

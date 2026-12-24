@@ -1,4 +1,5 @@
 module studio_canvas_input
+    use studio_view_options, only: opt_zoom
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use studio_state, only: callback_workspace,studio_t, dp, repaint_all, area_click, area_box, area_lasso, clear_control_dependency_preview
     use studio_canvas_construction, only: cancel_canvas_construction,construction_click,construction_move,construction_release, &
@@ -36,13 +37,13 @@ module studio_canvas_input
     private
     public :: select_control_at_pointer,finish_live_control_drag
 
-    public :: connect_canvas_input, zoom_domain_view, reset_domain_view, cancel_area_drag
+    public :: connect_canvas_input, zoom_domain_view, reset_domain_view, cancel_area_drag,clear_viewport_hover
     public :: min_domain_zoom, max_domain_zoom, domain_pitch_limit
     public :: control_move_handler, control_selection_handler, selection_handler, transform_handler, viewport_context_handler
     public :: region_selection_handler, change_shared_selection, picking_shared_controls
 
     integer, parameter :: volume_orbit=-1, domain_pan=-2, domain_interior=4
-    real(dp), parameter :: min_domain_zoom=0.65_dp, max_domain_zoom=24.0_dp, domain_zoom_step=1.16_dp
+    real(dp), parameter :: min_domain_zoom=0.65_dp, max_domain_zoom=24.0_dp
     real(dp), parameter :: orbit_drag_threshold=4.0_dp
     real(dp), parameter :: domain_pitch_limit=1.30_dp
 
@@ -187,19 +188,19 @@ contains
             if(hit)call commit_transform(s,linear,offset,pivot)
             return
         end if
-        if(s%mesh_tool%active.and.event%button()==Qt_LeftButton)then
+        if(s%display%meshes.and.s%mesh_tool%active.and.event%button()==Qt_LeftButton)then
             if(press_mesh_sizing_handle(s,event%x(),event%y()))return
         end if
         if(event%button()==Qt_LeftButton.and.join_interaction(s).and.pointer_selection_mode(event%modifiers())==selection_replace)then
             if(click_interface(s,event%x(),event%y()))return
         end if
         call clear_viewport_hover(s)
-        if(s%tool%command/=0.and.event%button()==Qt_LeftButton)then
+        if(s%display%geometry.and.s%tool%command/=0.and.event%button()==Qt_LeftButton)then
             call s%surface%setFocus()
             call construction_click(s,event%x(),event%y())
             return
         end if
-        if(allocated(s%deformation%draft).and.event%button()==Qt_LeftButton)then
+        if(s%display%geometry.and.allocated(s%deformation%draft).and.event%button()==Qt_LeftButton)then
             call s%surface%setFocus()
             call press_lattice(s,event%x(),event%y())
             return
@@ -217,7 +218,7 @@ contains
             call begin_area_drag(s,event%x(),event%y())
             return
         end if
-        if((s%mesh_pick.or.s%mesh_only).and.s%canvas_gesture%pointer_button==Qt_LeftButton)return
+        if(.not.picking_geometry(s).and.s%canvas_gesture%pointer_button==Qt_LeftButton)return
         if(s%transform_mode>0.and.s%canvas_gesture%pointer_button==Qt_LeftButton)then
             if(associated(commit_transform))then
                 hit=begin_transform_drag(s,event%x(),event%y())
@@ -233,7 +234,7 @@ contains
                 s%canvas_gesture%probe_dragging=kind==s%entity_kind.and.variant==s%live_scene%variant
                 if(s%canvas_gesture%probe_dragging)call pick_live_viewport(s,event%x(),event%y())
             end if
-            call s%surface%update()
+            call s%surface%QWidget%update()
         end if
     end subroutine surface_press
 
@@ -244,11 +245,11 @@ contains
         real(dp) :: dx,dy
         s=>callback_workspace(data)
         if(.not.associated(s))return
-        if(s%tool%command/=0.and..not.s%dragging)then
+        if(s%display%geometry.and.s%tool%command/=0.and..not.s%dragging)then
             call construction_move(s,event%x(),event%y())
             return
         end if
-        if(allocated(s%deformation%draft).and..not.s%dragging)then
+        if(s%display%geometry.and.allocated(s%deformation%draft).and..not.s%dragging)then
             if(s%deformation%drag)call drag_lattice(s,event%x(),event%y())
             return
         end if
@@ -282,6 +283,10 @@ contains
         s%canvas_gesture%pointer_displaced=.true.
         if(s%canvas_gesture%probe_dragging)then
             call pick_live_viewport(s,event%x(),event%y())
+            s%last_x=event%x()
+            s%last_y=event%y()
+            call s%surface%QWidget%update()
+            return
         else if(s%canvas_gesture%pointer_button==Qt_MiddleButton.and..not.s%canvas_gesture%middle_orbit)then
             s%pan_x=s%pan_x+dx; s%pan_y=s%pan_y+dy
         else if(s%canvas_gesture%middle_orbit.or.s%canvas_gesture%pointer_button==Qt_RightButton.or. &
@@ -360,7 +365,7 @@ contains
         type(studio_t),intent(in) :: s
 
         enabled=s%join_view%mode/=0.and.s%join_view%group>0.and.s%join_view%group==s%selected_multipatch.and. &
-            .not.(s%mesh_pick.or.s%mesh_only.or.s%mesh_tool%active.or.allocated(s%deformation%draft)).and. &
+            picking_geometry(s).and..not.s%mesh_tool%active.and..not.allocated(s%deformation%draft).and. &
             s%area_selection_tool==area_click.and.s%tool%command==0.and.s%transform_mode==0.and. &
             any(s%feature_pick_mode==[pick_automatic,pick_multipatch])
     end function
@@ -383,18 +388,31 @@ contains
 
     subroutine clear_viewport_hover(s)
         type(studio_t),intent(inout),target :: s
-        logical :: had_shared_hover
+        logical :: had_shared_hover,scene_changed
 
         if(.not.s%viewport_hover_timer%isNull())call s%viewport_hover_timer%stop()
         call set_join_hover(s,0)
         had_shared_hover=s%canvas_gesture%viewport_shared_hover>0
-        if(.not.had_shared_hover.and.all(s%canvas_gesture%viewport_hover==0).and.all(s%canvas_gesture%viewport_mesh_hover==0))return
+        scene_changed=any(s%canvas_gesture%viewport_hover/=0).or.any(s%canvas_gesture%viewport_mesh_hover/=0)
+        if(.not.had_shared_hover.and..not.scene_changed)return
         s%canvas_gesture%viewport_hover=0
         s%canvas_gesture%viewport_mesh_hover=0
         s%canvas_gesture%viewport_shared_hover=0
         if(had_shared_hover.and.associated(notify_control_selection))call notify_control_selection(s)
-        call s%surface%update()
+        call refresh_hover(s,scene_changed)
     end subroutine clear_viewport_hover
+
+    subroutine refresh_hover(s,scene_changed)
+        type(studio_t),intent(inout) :: s
+        logical,intent(in) :: scene_changed
+
+        ! Face and cell tints use depth and must still follow the opaque pass.
+        if(scene_changed)then
+            call s%surface%update()
+        else
+            call s%surface%QWidget%update()
+        end if
+    end subroutine
 
     subroutine settle_viewport_hover(data)
         class(*),intent(inout),optional :: data
@@ -412,7 +430,7 @@ contains
         type(studio_t),intent(inout),target :: s
         real(dp),intent(in) :: x,y
         integer :: target(4),mesh_target(3),face,shared_point,join_hit
-        logical :: shared_changed
+        logical :: shared_changed,scene_changed
 
         target=0
         mesh_target=0
@@ -422,7 +440,7 @@ contains
             if(join_interaction(s))join_hit=interface_hit(s,x,y)
             if(join_hit/=0)then
                 target=0
-            else if(s%mesh_pick.or.s%mesh_only)then
+            else if(.not.picking_geometry(s))then
                 call pick_mesh_cell(s,x,y,mesh_target(1),mesh_target(2),mesh_target(3),face)
             else if(s%transform_mode==0.and.picking_controls(s).and.multipatch_control_scope(s))then
                 shared_point=pick_shared_control(s,x,y)
@@ -432,13 +450,13 @@ contains
         end if
         call set_join_hover(s,join_hit)
         shared_changed=shared_point/=s%canvas_gesture%viewport_shared_hover
-        if(.not.shared_changed.and.all(target==s%canvas_gesture%viewport_hover).and. &
-            all(mesh_target==s%canvas_gesture%viewport_mesh_hover))return
+        scene_changed=any(target/=s%canvas_gesture%viewport_hover).or.any(mesh_target/=s%canvas_gesture%viewport_mesh_hover)
+        if(.not.shared_changed.and..not.scene_changed)return
         s%canvas_gesture%viewport_hover=target
         s%canvas_gesture%viewport_mesh_hover=mesh_target
         s%canvas_gesture%viewport_shared_hover=shared_point
         if(shared_changed.and.associated(notify_control_selection))call notify_control_selection(s)
-        call s%surface%update()
+        call refresh_hover(s,scene_changed)
     end subroutine update_viewport_hover
 
     subroutine surface_release(event,data)
@@ -449,13 +467,14 @@ contains
         real(dp) :: position(3),linear(3,3),pivot(3)
         logical :: changed,camera_drag
         type(selection_target_t) :: item
+        character(:),allocatable :: selection,compact
         s=>callback_workspace(data)
         if(.not.associated(s))return
-        if(s%tool%command/=0.and.event%button()==Qt_LeftButton)then
+        if(s%display%geometry.and.s%tool%command/=0.and.event%button()==Qt_LeftButton)then
             call construction_release(s,event%x(),event%y())
             return
         end if
-        if(allocated(s%deformation%draft).and.event%button()==Qt_LeftButton)then
+        if(s%display%geometry.and.allocated(s%deformation%draft).and.event%button()==Qt_LeftButton)then
             call finish_lattice_drag(s,event%x(),event%y())
             return
         end if
@@ -472,6 +491,10 @@ contains
             call settle_camera_frame(s)
             return
         end if
+        if(s%canvas_gesture%probe_dragging.and.s%canvas_gesture%pointer_displaced)then
+            call s%surface%QWidget%update()
+            return
+        end if
         call s%surface%update()
         if(transform_dragging(s))then
             axis=s%transform_drag%axis
@@ -484,7 +507,7 @@ contains
             end if
             return
         end if
-        if(allocated(s%deformation%draft))return
+        if(s%display%geometry.and.allocated(s%deformation%draft))return
         if(event%button()==Qt_RightButton.and..not.s%canvas_gesture%pointer_displaced.and.associated(open_viewport_context))then
             if(hypot(event%x()-s%last_x,event%y()-s%last_y)<orbit_drag_threshold)then
                 if(workspace_view_hit(s,event%x(),event%y()))call open_viewport_context(s,event%x(),event%y())
@@ -498,7 +521,7 @@ contains
             if(picking_controls(s))then
                 if(select_control_at_pointer(s,event%x(),event%y(),mode))return
             end if
-            if(s%feature_pick_mode==pick_control_points.and..not.(s%mesh_pick.or.s%mesh_only))then
+            if(s%feature_pick_mode==pick_control_points.and.picking_geometry(s))then
                 if(mode==selection_replace)then
                     if(multipatch_control_scope(s))then
                         call change_shared_selection(s,[integer ::],selection_replace)
@@ -516,7 +539,8 @@ contains
                     call pick_live_viewport(s,event%x(),event%y())
                 end if
                 s%viewport_feature=feature
-                call s%status%setSelection(selection_status_text(s),compact=selection_status_text(s,compact=.true.))
+                call selection_status_text(s,selection,compact)
+                call s%status%setSelection(selection,compact)
             end if
             call s%surface%update()
             return
@@ -567,7 +591,7 @@ contains
 
         item=selection_target_t()
         if(present(feature))feature=0
-        if(s%mesh_pick.or.s%mesh_only)then
+        if(.not.picking_geometry(s))then
             call pick_mesh_cell(s,x,y,mesh,part,cell,face)
             if(mesh<=0)return
             item=selection_target_t(selection_mesh,mesh)
@@ -590,9 +614,9 @@ contains
         type(selection_target_t) :: item
         s=>callback_workspace(data)
         if(.not.associated(s))return
-        if(allocated(s%deformation%draft))return
+        if(s%display%geometry.and.allocated(s%deformation%draft))return
         if(event%button()==Qt_RightButton)return
-        if(event%button()==Qt_LeftButton.and.s%tool%command/=0)return
+        if(s%display%geometry.and.event%button()==Qt_LeftButton.and.s%tool%command/=0)return
         if(shifted_middle_button(event))then
             call surface_press(event,data)
             return
@@ -603,7 +627,7 @@ contains
             return
         end if
         if(.not.workspace_view_hit(s,event%x(),event%y()))return
-        if(s%mesh_tool%active.and.event%button()==Qt_LeftButton)then
+        if(s%display%meshes.and.s%mesh_tool%active.and.event%button()==Qt_LeftButton)then
             if(press_mesh_sizing_handle(s,event%x(),event%y()))return
         end if
         if(picking_controls(s).and.event%button()==Qt_LeftButton)then
@@ -618,7 +642,7 @@ contains
         end if
         if(event%button()==Qt_LeftButton.and.associated(open_inspector))then
             if(pointer_selection_mode(event%modifiers())/=selection_replace)return
-            if(s%feature_pick_mode/=pick_control_points.or.s%mesh_pick.or.s%mesh_only)then
+            if(s%feature_pick_mode/=pick_control_points.or..not.picking_geometry(s))then
                 call pick_viewport_item(s,event%x(),event%y(),item)
                 if(item%id>0)then
                     if(.not.s%selection%contains(item).and.associated(notify_selection))call notify_selection(s,item,selection_replace)
@@ -657,6 +681,11 @@ contains
             return
         end if
         if(event%key()/=Qt_Key_Escape)return
+        if(s%strip%editing())then
+            call s%strip%dismiss_editor()
+            call event%accept()
+            return
+        end if
         if(s%mesh_tool%active.and.associated(s%mesh_tool%leave))then
             call s%mesh_tool%leave(s)
             call event%accept()
@@ -803,17 +832,23 @@ contains
         call s%workspace%update()
     end subroutine cancel_area_drag
 
+    logical function picking_geometry(s) result(enabled)
+        type(studio_t),intent(in) :: s
+
+        enabled=s%display%geometry.and..not.s%mesh_pick
+    end function picking_geometry
+
     logical function picking_controls(s) result(enabled)
         type(studio_t), intent(in) :: s
 
-        enabled=s%layers(4).and..not.(s%mesh_only.or.s%mesh_pick).and. &
+        enabled=s%layers(4).and.picking_geometry(s).and. &
             ((s%surface_tool==1.and.s%feature_pick_mode==pick_automatic).or.s%feature_pick_mode==pick_control_points)
     end function picking_controls
 
     logical function picking_shared_controls(s) result(enabled)
         type(studio_t),intent(in) :: s
 
-        enabled=s%feature_pick_mode==pick_control_points.and.multipatch_control_scope(s).and..not.(s%mesh_pick.or.s%mesh_only)
+        enabled=s%feature_pick_mode==pick_control_points.and.multipatch_control_scope(s).and.picking_geometry(s)
     end function picking_shared_controls
 
     logical function select_control_at_pointer(s,x,y,mode,drag) result(hit)
@@ -835,6 +870,7 @@ contains
             if(allocated(s%selected_shared_controls))already_selected=any(s%selected_shared_controls==point)
             if(start_drag.and.already_selected)then
                 s%selected_control=point
+                s%control_fields%dismissed=0
                 if(associated(notify_control_selection))call notify_control_selection(s)
             else
                 call change_shared_selection(s,[point],mode)
@@ -845,10 +881,12 @@ contains
         call pick_selected_control(s,x,y,kind,id,point)
         hit=point>0
         if(.not.hit)return
+        s%control_fields%dismissed=0
         if(start_drag.and.kind==s%entity_kind.and.id==s%live_scene%variant)then
             selected=selected_patch_controls(s,kind,id,point)
             if(size(selected)>1)then
                 s%selected_control=point
+                if(associated(notify_control_selection))call notify_control_selection(s)
                 hit=begin_live_control_drag(s,x,y,point)
                 return
             end if
@@ -898,6 +936,7 @@ contains
             end if
         end do
         s%selected_shared_controls=pack([(i,i=1,size(selected))],selected)
+        s%control_fields%dismissed=0
         s%selected_control=0
         if(size(s%selected_shared_controls)>0)then
             s%selected_control=s%selected_shared_controls(size(s%selected_shared_controls))
@@ -910,7 +949,7 @@ contains
             end do
         end if
         if(associated(notify_control_selection))call notify_control_selection(s)
-        call s%surface%update()
+        call s%surface%QWidget%update()
     end subroutine change_shared_selection
 
     subroutine surface_wheel(event,data)
@@ -982,7 +1021,7 @@ contains
             steps=real(delta%y,dp)/40.0_dp
         end if
         if(steps==0.0_dp)return
-        call zoom_domain_view(s,domain_zoom_step**max(-64.0_dp,min(64.0_dp,steps)),event%x(),event%y())
+        call zoom_domain_view(s,s%options%value(opt_zoom)**max(-64.0_dp,min(64.0_dp,steps)),event%x(),event%y())
         call event%accept()
     end subroutine domain_wheel
 

@@ -8,13 +8,14 @@ module studio_mcp_bridge
     use studio_ai_cursor, only: set_studio_ai_tool_cursor, hide_studio_ai_cursor
     use studio_state, only: studio_t,studio_callback_t
     use studio_storage_paths, only: studio_work_directory
-    use studio_mcp_refinement, only: refinement_approval_summary
+    use studio_mcp_refinement, only: patch_approval_summary
     use studio_presentation_text, only: integer_text
-    use studio_mcp_interfaces, only: reviewed_assembly
-    use studio_multipatch, only: multipatch_draft
+    use studio_mcp_interfaces, only: assembly_approval_summary
     use studio_mcp_effects, only: studio_tool_effect,studio_tool_result_effect,review_studio_change
     use studio_mcp_paths, only: checked_export_path
     use studio_mcp_mesh, only: mesh_approval_summary,mesh_finding_revision
+    use studio_mcp_dimension_inputs, only: read_dimension_change
+    use fordebug, only: debug
     use studio_mcp_controls, only: control_approval_summary
     use studio_mcp_mailbox, only: max_mcp_request_bytes
     use studio_edit_history, only: document_undo_stamp
@@ -22,7 +23,7 @@ module studio_mcp_bridge
     use studio_live_viewport, only: transform_dragging
     use studio_selection, only: selection_set_t
     use studio_exchange, only: studio_exchange_suffix
-    use studio_operations, only: execute_operation,prepare_operation,dispatch_operation,requires_approval
+    use studio_operations, only: execute_operation,prepare_operation,dispatch_operation,requires_approval,reject_request
     use studio_platform_files, only: file_metadata,current_directory,open_directory,open_regular,close_file, &
         inspect_file,inspect_entry,inspect_path,is_regular_file,same_file,create_private_file,rename_child,remove_child, &
         read_file,write_file,temporary_private_directory
@@ -296,7 +297,7 @@ contains
         type(QWidget) :: modal
 
         if(dispatching.or..not.associated(workspace))return
-        if(workspace%opening_project)return
+        if(workspace%project_io_busy)return
         if(assistant_session%root_fd>=0)then
             if(.not.assistant_session_current())call stop_studio_mcp(.true.)
         end if
@@ -323,6 +324,7 @@ contains
         type(file_metadata) :: metadata
         integer :: i,count
         logical :: require_approval
+        type(debug) :: diagnostic
         character(:),allocatable :: name,payload,rejection
 
         if(.not.session_path_current(session))return
@@ -342,12 +344,15 @@ contains
                 end if
                 if(require_approval)then
                     payload=read_request(fd,request_file)
-                    if(queue_approval(fd,payload,rejection))return
+                    if(queue_approval(fd,payload,rejection,diagnostic))return
+                else if(wait_for_capture(fd))then
+                    status=close_file(fd)
+                    return
                 end if
                 status=rename_child(fd,request_file,fd,running_file,0_c_int)
                 if(status==0)then
                     if(require_approval)then
-                        call deliver_request(fd,from_assistant,payload,rejection)
+                        call deliver_request(fd,from_assistant,payload,rejection,diagnostic=diagnostic)
                     else
                         call deliver_request(fd,from_assistant)
                     end if
@@ -358,6 +363,36 @@ contains
             if(count>=calls_per_tick.or.session%root_fd<0)exit
         end do
     end subroutine poll_session
+
+    logical function wait_for_capture(directory) result(waiting)
+        use studio_display_refinement, only: display_refinement_pending
+        use studio_command_registry, only: commands,command_index
+        integer(c_int),intent(in) :: directory
+        type(QJsonObject) :: args
+        character(:),allocatable :: name
+        integer :: i
+
+        ! Leave a PNG request unclaimed until the normal paint loop settles.
+        ! Polling continues to check project identity, approval and cancellation.
+        waiting=.false.
+        if(workspace%surface%isNull().or.workspace%home_active)return
+        if(.not.workspace%surface%isVisible().or.workspace%window%isMinimized())return
+        if(.not.display_refinement_pending(workspace).and..not.workspace%surface%boolProperty('studioSceneNeedsPaint'))return
+        ! Inspect the envelope only. Validation and dispatch still happen
+        ! on the claimed payload, without rebuilding the schema on every tick.
+        call read_envelope(read_request(directory,request_file),name,args)
+        if(len(name)==0)return
+        select case(name)
+        case('export_file')
+            waiting=studio_exchange_suffix(args%stringValue('path'))=='.png'
+        case('execute')
+            i=command_index(args%stringValue('command'))
+            if(i>0)waiting=commands(i)%extension=='.png'
+        case default
+            waiting=.false.
+        end select
+        call args%delete()
+    end function wait_for_capture
 
     function pending_studio_mcp_approval(ticket,details,effect) result(summary)
         character(:),allocatable,intent(out),optional :: details
@@ -386,15 +421,16 @@ contains
         pending%decision=merge(approval_allowed,approval_denied,allowed)
     end subroutine decide_studio_mcp_approval
 
-    logical function queue_approval(directory,payload,rejection) result(queued)
+    logical function queue_approval(directory,payload,rejection,diagnostic) result(queued)
+        use studio_operations,only: validate_light_change
+        type(debug),intent(out) :: diagnostic
         integer(c_int),intent(in) :: directory
         character(*),intent(in) :: payload
         character(:),allocatable,intent(out) :: rejection
         type(QJsonObject) :: args
-        character(:),allocatable :: name,summary
+        character(:),allocatable :: name,summary,formula
         integer(c_int) :: marker,status
         integer :: id
-        type(multipatch_draft) :: draft
 
         queued=.false.
         rejection=''
@@ -408,9 +444,11 @@ contains
         summary=''
         if(name=='edit_patch')then
             if(args%stringValue('op')=='control')then
-                call control_approval_summary(workspace,args,summary,rejection)
+                call control_approval_summary(workspace,args,summary,rejection,diagnostic)
+            else if(args%stringValue('op')=='dimension')then
+                call read_dimension_change(workspace,args,id,formula,rejection,summary)
             else
-                call refinement_approval_summary(workspace,args,summary,rejection)
+                call patch_approval_summary(workspace,args,summary,rejection,diagnostic)
             end if
         end if
         if(name=='build_model'.and.args%contains('preview_revision'))then
@@ -427,12 +465,9 @@ contains
                 end associate
             end if
         end if
-        if(name=='assemble'.and.args%contains('preview_revision'))then
-            call reviewed_assembly(workspace,args,id,draft,rejection)
-            if(len(rejection)==0)summary='Apply reviewed multipatch '//draft%name//' with '//integer_text(size(draft%members))// &
-                ' members and '//integer_text(size(draft%joins))//' joins?'
-        end if
-        if(name=='mesh')call mesh_approval_summary(workspace,args,summary,rejection)
+        if(name=='assemble')call assembly_approval_summary(workspace,args,summary,rejection,diagnostic)
+        if(name=='set_light_source')call validate_light_change(workspace,args,rejection)
+        if(name=='mesh')call mesh_approval_summary(workspace,args,summary,rejection,diagnostic)
         if(len(rejection)>0)then
             call args%delete()
             return
@@ -466,14 +501,16 @@ contains
         select case(name)
         case('pattern_selection')
             dependent=.not.args%contains('targets')
-        case('transform_selection','set_material','deform_selection','inspect_lattice')
+        case('set_material')
+            dependent=args%stringValue('action')/='lighting'.and.args%stringValue('action')/='texture'
+        case('transform_selection','deform_selection','inspect_lattice')
             dependent=.true.
         case('delete')
             dependent=args%boolValue('selection').or.args%stringValue('kind')=='assembly'
         case('execute')
             dependent=args%stringValue('command')/='display.show-all'
         case('edit_patch','mesh')
-            dependent=.not.args%contains('target')
+            dependent=.not.args%contains('target').and.args%stringValue('op')/='dimension'
         case('export_file')
             suffix=studio_exchange_suffix(args%stringValue('path'))
             dependent=suffix=='.iges'.or.suffix=='.igs'.or.suffix=='.vtk'
@@ -535,6 +572,9 @@ contains
         else if(pending%selection_dependent)then
             if(.not.selection_current())rejection='The selection changed while waiting for approval. Inspect the selection and ask again.'
         end if
+        if(len(rejection)==0)then
+            if(wait_for_capture(directory))return
+        end if
         status=rename_child(directory,request_file,directory,running_file,0_c_int)
         if(status==0)then
             call deliver_request(directory,.true.,pending%payload,rejection,denied=pending%decision==approval_denied.and..not.expired)
@@ -562,7 +602,8 @@ contains
         valid=verify(name(5:),allowed)==0
     end function mailbox_name
 
-    subroutine deliver_request(directory,from_assistant,reviewed_payload,rejection,denied)
+    subroutine deliver_request(directory,from_assistant,reviewed_payload,rejection,denied,diagnostic)
+        type(debug),optional,intent(in) :: diagnostic
         integer(c_int),intent(in) :: directory
         logical,intent(in) :: from_assistant
         character(*),intent(in),optional :: reviewed_payload,rejection
@@ -570,7 +611,7 @@ contains
         type(QJsonObject) :: args,result
         character(:),allocatable :: payload,name,problem
         integer(int64) :: before
-        logical :: committed
+        logical :: committed,changed,refused
 
         payload=read_request(directory,running_file)
         committed=.false.
@@ -582,18 +623,19 @@ contains
             if(.not.external_project_current())problem='This MCP session does not have access to the active project.'// &
                 ' Start ForCAD Studio with --project and --mcp for the project you want to use.'
         end if
+        changed=.false.
+        refused=.false.
         if(present(reviewed_payload))then
-            if(payload/=reviewed_payload)problem='The ForCAD Studio request changed while waiting.'
+            changed=payload/=reviewed_payload
+            if(changed)problem='The ForCAD Studio request changed while waiting.'
+            if(present(denied))then
+                refused=denied.and..not.changed
+                if(.not.refused.and.len(problem)>0)changed=.true.
+            end if
         end if
         if(len(problem)>0)then
-            result=failed(problem)
-            if(present(denied).and.present(reviewed_payload))then
-                if(denied.and.payload==reviewed_payload)then
-                    call result%insert('denied',.true.)
-                else
-                    call result%insert('approval_invalidated',.true.)
-                end if
-            end if
+            result=QJsonObject()
+            call reject_request(result,problem,diagnostic,refused,changed)
         else if(len(name)==0)then
             result=failed('Invalid ForCAD Studio tool request.')
         else
@@ -614,11 +656,20 @@ contains
         character(:),allocatable,intent(out) :: problem
         character(:),allocatable,intent(out) :: name
         type(QJsonObject),intent(out) :: args
+
+        problem=''
+        call read_envelope(payload,name,args)
+        if(len(name)>0)call prepare_operation(workspace,name,args,problem)
+    end subroutine decode_request
+
+    subroutine read_envelope(payload,name,args)
+        character(*),intent(in) :: payload
+        character(:),allocatable,intent(out) :: name
+        type(QJsonObject),intent(out) :: args
         type(QJsonDocument) :: document
         type(QJsonObject) :: request
 
         name=''
-        problem=''
         document=QJsonDocument_fromJson(payload)
         if(document%isObject())then
             request=document%object()
@@ -630,8 +681,7 @@ contains
             call request%delete()
         end if
         call document%delete()
-        if(len(name)>0)call prepare_operation(workspace,name,args,problem)
-    end subroutine decode_request
+    end subroutine read_envelope
 
     function read_request(directory,file) result(payload)
         integer(c_int),intent(in) :: directory
@@ -685,7 +735,6 @@ contains
         type(QJsonObject) :: result
 
         result=QJsonObject()
-        call result%insert('ok',.false.)
-        call result%insert('error',message)
+        call reject_request(result,message)
     end function failed
 end module studio_mcp_bridge

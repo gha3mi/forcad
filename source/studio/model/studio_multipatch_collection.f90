@@ -1,6 +1,6 @@
 ! Scene links, native validation snapshots, and Undo for multipatch definitions.
 module studio_multipatch_collection
-    use fordebug, only: debug
+    use fordebug, only: debug, debug_error
     use forcad, only: rk,nurbs_multipatch_volume,multipatch_connection,nurbs_volume
     use, intrinsic :: iso_fortran_env, only: int64
     use studio_multipatch, only: multipatch_draft, multipatch_join, multipatch_result, inspect_multipatch
@@ -9,6 +9,7 @@ module studio_multipatch_collection
         studio_patch_replay,redo_single_patch,release_patch_replay,commit_native_patch_edits,patch_history_project
     use studio_presentation_text, only: integer_text
     use studio_forcad, only: joined_cells_match,native_patch_kind
+    use studio_forcad_assembly, only: stored_join_matches
     use studio_mesh, only: studio_mesh_t, build_planned_volume_mesh
     use studio_history_storage, only: empty_history_blob,history_blob,release_history_blob
     use studio_multipatch_stream, only: save_group_history,load_group_history
@@ -42,7 +43,7 @@ module studio_multipatch_collection
 
     public :: append_staged_groups
     public :: extend_assembly_face,publish_assembly_extension,attach_multipatch_revision,split_assembly_member
-    public :: count_multipatches, save_multipatch, remove_multipatch, refresh_multipatch
+    public :: count_multipatches, save_multipatch, remove_multipatch, refresh_multipatch, refresh_mesh_links
     public :: multipatch_undo_stamp, undo_multipatch, multipatch_contains
     public :: publish_multipatch_volume
     interface publish_multipatch_volume
@@ -54,7 +55,8 @@ module studio_multipatch_collection
     public :: erase_multipatch_definitions,insert_multipatch_definitions
     public :: commit_multipatch_patch_edits, validate_multipatch_patch_edits
 contains
-    subroutine commit_multipatch_patch_edits(collection,id,kind,targets,candidates,operation,catalog,changed,error,preserve_mesh)
+    subroutine commit_multipatch_patch_edits(collection,id,kind,targets,candidates,operation,catalog,changed,error,preserve_mesh,diagnostic)
+        type(debug), optional, intent(out) :: diagnostic
         type(multipatch_collection), intent(inout) :: collection
         integer, intent(in) :: id,kind,targets(:)
         type(studio_native_patch), intent(inout) :: candidates(:)
@@ -63,10 +65,11 @@ contains
         logical, intent(out) :: changed
         character(:), allocatable, intent(out) :: error
         logical, intent(in), optional :: preserve_mesh
+        type(multipatch_entry), allocatable :: staged(:)
         integer :: group,i
 
         changed=.false.
-        call validate_multipatch_patch_edits(collection,id,kind,targets,candidates,catalog,error)
+        call validate_multipatch_patch_edits(collection,id,kind,targets,candidates,catalog,error,staged,diagnostic)
         if(len(error)>0)return
         call commit_native_patch_edits(kind,targets,candidates,id,changed,error,catalog,operation,preserve_mesh)
         if(.not.changed)return
@@ -75,19 +78,26 @@ contains
                 if(definition%kind/=kind)cycle
                 if(.not.any([(any(definition%members==targets(i)),i=1,size(targets))]))cycle
             end associate
-            call refresh_multipatch(collection,group,.false.,catalog=catalog)
+            call update_entry(collection%groups(group),.false.,catalog,staged(group))
         end do
     end subroutine commit_multipatch_patch_edits
 
-    subroutine validate_multipatch_patch_edits(collection,id,kind,targets,candidates,catalog,error)
+    subroutine validate_multipatch_patch_edits(collection,id,kind,targets,candidates,catalog,error,staged,diagnostic)
+        type(debug), optional, intent(out) :: diagnostic
         type(multipatch_collection), intent(in) :: collection
         integer, intent(in) :: id,kind,targets(:)
         type(studio_native_patch), intent(in) :: candidates(:)
         type(studio_patch_catalog), intent(in) :: catalog
         character(:), allocatable, intent(out) :: error
+        type(multipatch_entry), allocatable, optional, intent(out) :: staged(:)
         type(multipatch_result) :: checked
+        class(*), allocatable :: native
         integer :: group,join
+        logical, allocatable :: recheck(:)
+        integer(int64), allocatable :: revisions(:)
+        integer :: i
 
+        if(present(staged))allocate(staged(count_multipatches(collection)))
         do group=1,count_multipatches(collection)
             associate(definition=>collection%groups(group)%definition)
                 if(definition%kind/=kind)cycle
@@ -95,8 +105,12 @@ contains
                     if(.not.allocated(definition%joins))cycle
                     if(.not.any([(touches_join(definition%joins(join),targets),join=1,size(definition%joins))]))cycle
                 end if
-                call inspect_multipatch(definition,checked,patches=candidates,catalog=catalog,patch_ids=targets)
+                revisions=[(single_patch_revision(kind,definition%members(i),catalog),i=1,size(definition%members))]
+                call affected_joins(collection%groups(group),revisions,recheck,targets)
+                call inspect_multipatch(definition,checked,native,candidates,catalog,targets,recheck, &
+                    collection%groups(group)%validation%rational)
                 if(.not.checked%valid)then
+                    if(present(diagnostic))diagnostic=checked%diagnostic
                     error='The edit would violate a join in '//definition%name//'.'
                     do join=1,size(checked%joins)
                         if(checked%joins(join)%valid)cycle
@@ -105,11 +119,58 @@ contains
                     end do
                     return
                 end if
+                ! Reuse only within this synchronous commit. A later edit must validate its own candidates.
+                if(present(staged))then
+                    staged(group)%validation=checked
+                    call move_alloc(native,staged(group)%native)
+                end if
             end associate
         end do
 
         error=''
     end subroutine validate_multipatch_patch_edits
+
+    ! An absent mask requests a complete validation. Never reuse a previous failure.
+    subroutine affected_joins(entry,revisions,recheck,targets)
+        type(multipatch_entry), intent(in) :: entry
+        integer(int64), intent(in) :: revisions(:)
+        logical, allocatable, intent(out) :: recheck(:)
+        integer, optional, intent(in) :: targets(:)
+        logical, allocatable :: changed(:)
+        integer :: i,a,b
+
+        if(.not.entry%validation%valid.or..not.allocated(entry%native))return
+        if(.not.allocated(entry%revisions).or..not.allocated(entry%validation%members))return
+        if(size(revisions)/=size(entry%revisions).or.any(revisions<0_int64))return
+        associate(definition=>entry%definition)
+            if(definition%kind/=entry%validation%kind.or.size(revisions)==0)return
+            if(allocated(definition%joins))then
+                if(size(definition%joins)/=entry%validation%connections)return
+            else if(entry%validation%connections/=0)then
+                return
+            end if
+            if(size(definition%members)/=size(entry%validation%members))return
+            if(any(definition%members/=entry%validation%members))return
+            changed=revisions/=entry%revisions
+            if(present(targets))then
+                do i=1,size(changed)
+                    if(any(targets==definition%members(i)))changed(i)=.true.
+                end do
+            end if
+            ! All combined equations share the first member's physical origin.
+            if(changed(1))return
+            allocate(recheck(entry%validation%connections))
+            do i=1,size(recheck)
+                associate(join=>definition%joins(i))
+                    if(.not.stored_join_matches(entry%native,i,join,definition%members,a,b))then
+                        deallocate(recheck)
+                        return
+                    end if
+                    recheck(i)=changed(a).or.changed(b)
+                end associate
+            end do
+        end associate
+    end subroutine
 
     logical function touches_join(join,targets) result(touches)
         type(multipatch_join), intent(in) :: join
@@ -157,22 +218,33 @@ contains
         end associate
     end function multipatch_contains
 
-    subroutine update_entry(entry,force,catalog)
+    subroutine update_entry(entry,force,catalog,staged)
         type(multipatch_entry), intent(inout) :: entry
+        type(multipatch_entry), intent(inout), optional :: staged
         logical, intent(in) :: force
         type(studio_patch_catalog), intent(in), optional :: catalog
         integer(int64), allocatable :: revisions(:)
         integer :: i
+        logical, allocatable :: recheck(:)
+        logical :: rational
 
         associate(definition=>entry%definition)
             revisions=[(single_patch_revision(definition%kind,definition%members(i),catalog=catalog),i=1,size(definition%members))]
-            if(allocated(entry%revisions).and..not.force)then
-                if(size(entry%revisions)==size(revisions))then
-                    if(all(entry%revisions==revisions))return
+            if(present(staged))then
+                if(allocated(staged%native))then
+                    call move_alloc(revisions,entry%revisions)
+                    entry%validation=staged%validation
+                    call move_alloc(staged%native,entry%native)
+                    return
                 end if
             end if
-            call inspect_multipatch(definition,entry%validation,entry%native,catalog=catalog)
+            if(.not.force)call affected_joins(entry,revisions,recheck)
+            if(allocated(recheck))then
+                if(all(entry%revisions==revisions))return
+            end if
+            rational=entry%validation%rational
             call move_alloc(revisions,entry%revisions)
+            call inspect_multipatch(definition,entry%validation,entry%native,catalog=catalog,recheck=recheck,previous_rational=rational)
         end associate
     end subroutine update_entry
 
@@ -193,7 +265,8 @@ contains
         collection%history=[collection%history,edit]
     end subroutine remember
 
-    subroutine save_multipatch(collection,id,definition,error,catalog,meshes)
+    subroutine save_multipatch(collection,id,definition,error,catalog,meshes,diagnostic)
+        type(debug), optional, intent(out) :: diagnostic
         type(multipatch_collection), intent(inout) :: collection
         type(studio_mesh_t), intent(inout), optional :: meshes(:)
         integer, intent(inout) :: id
@@ -221,12 +294,14 @@ contains
         call update_entry(entry,.true.,catalog)
         if(.not.entry%validation%valid)then
             error=entry%validation%message
+            if(present(diagnostic))diagnostic=entry%validation%diagnostic
             return
         end if
         call store_entry(collection,id,entry,edit,error,catalog,meshes)
     end subroutine save_multipatch
 
-    subroutine publish_constructed_assembly(collection,name,patches,names,joins,id,error,mesh_samples,mesh,catalog)
+    subroutine publish_constructed_assembly(collection,name,patches,names,joins,id,error,mesh_samples,mesh,catalog,diagnostic)
+        type(debug), optional, intent(out) :: diagnostic
         type(multipatch_collection), intent(inout) :: collection
         character(*), intent(in) :: name,names(:)
         type(studio_native_patch), intent(in) :: patches(:)
@@ -275,13 +350,14 @@ contains
         call inspect_multipatch(entry%definition,entry%validation,entry%native,patches)
         if(.not.entry%validation%valid)then
             error=entry%validation%message
+            if(present(diagnostic))diagnostic=entry%validation%diagnostic
             return
         end if
 
         ! Sample the approved mesh before either object enters the project.
         resolution=4
         if(present(mesh_samples).and.present(mesh))then
-            call build_planned_volume_mesh(mesh_samples,joins,entry%native,mesh,error)
+            call build_planned_volume_mesh(mesh_samples,joins,entry%native,mesh,error,diagnostic)
             if(len(error)>0)return
             resolution=7
         end if
@@ -290,6 +366,7 @@ contains
         if(len(error)>0)return
         first=last-size(patches)+1
         entry%definition%members=entry%definition%members+first-1
+        entry%validation%members=entry%definition%members
         entry%definition%joins%patch_a=entry%definition%joins%patch_a+first-1
         entry%definition%joins%patch_b=entry%definition%joins%patch_b+first-1
         entry%revisions=[(single_patch_revision(kind,i,catalog=catalog),i=first,last)]
@@ -306,9 +383,10 @@ contains
         end if
     end subroutine publish_constructed_assembly
 
-    subroutine split_assembly_member(collection,group,source,axis,value,created,error,catalog,meshes,children)
+    subroutine split_assembly_member(collection,group,source,axis,value,created,error,catalog,meshes,children,diagnostic,cut_axes)
         use forcad, only: nurbs_multipatch_curve,nurbs_multipatch_surface,nurbs_curve,nurbs_surface
         use studio_single_patch, only: single_patch_name,studio_patch_resolution
+        type(debug), optional, intent(out) :: diagnostic
         type(multipatch_collection),intent(inout) :: collection
         integer,intent(in) :: group,source,axis
         real(rk),intent(in) :: value
@@ -317,12 +395,13 @@ contains
         type(studio_patch_catalog),intent(inout) :: catalog
         type(studio_mesh_t),intent(inout),optional :: meshes(:)
         integer,allocatable,intent(out) :: children(:,:)
+        integer,allocatable,optional,intent(out) :: cut_axes(:)
         class(*),allocatable :: native
         type(multipatch_draft) :: definition
         type(multipatch_connection) :: c
         type(history_blob) :: previous
         type(studio_native_patch),allocatable :: pieces(:)
-        integer,allocatable :: upper(:),ids(:),resolution(:,:)
+        integer,allocatable :: upper(:),dirs(:),ids(:),resolution(:,:)
         character(:),allocatable :: names(:),label
         integer :: member,n,added,njoin,i,j,part,id,other,maxlen,kind,last
         type(nurbs_curve) :: curve
@@ -344,24 +423,36 @@ contains
                 allocate(nurbs_multipatch_curve::native)
                 select type(native)
                 type is(nurbs_multipatch_curve)
-                    call original%split_member_copy(member,axis,value,native,upper)
-                    if(.not.native%err%ok)return
+                    call original%split_member_copy(member,axis,value,native,upper,dirs)
+                    if(.not.native%err%ok)then
+                        error=trim(native%err%get_message())
+                        if(present(diagnostic))diagnostic=native%err
+                        return
+                    end if
                     njoin=native%get_nconnection()
                 end select
             type is(nurbs_multipatch_surface)
                 allocate(nurbs_multipatch_surface::native)
                 select type(native)
                 type is(nurbs_multipatch_surface)
-                    call original%split_member_copy(member,axis,value,native,upper)
-                    if(.not.native%err%ok)return
+                    call original%split_member_copy(member,axis,value,native,upper,dirs)
+                    if(.not.native%err%ok)then
+                        error=trim(native%err%get_message())
+                        if(present(diagnostic))diagnostic=native%err
+                        return
+                    end if
                     njoin=native%get_nconnection()
                 end select
             type is(nurbs_multipatch_volume)
                 allocate(nurbs_multipatch_volume::native)
                 select type(native)
                 type is(nurbs_multipatch_volume)
-                    call original%split_member_copy(member,axis,value,native,upper)
-                    if(.not.native%err%ok)return
+                    call original%split_member_copy(member,axis,value,native,upper,dirs)
+                    if(.not.native%err%ok)then
+                        error=trim(native%err%get_message())
+                        if(present(diagnostic))diagnostic=native%err
+                        return
+                    end if
                     njoin=native%get_nconnection()
                 end select
             class default
@@ -372,6 +463,7 @@ contains
         added=count(upper>0)
         kind=definition%kind
         allocate(ids(2*added),resolution(3,2*added),pieces(2*added),children(2,added))
+        if(present(cut_axes))allocate(cut_axes(added))
         maxlen=1
         do i=1,n
             if(upper(i)==0)cycle
@@ -392,6 +484,7 @@ contains
             j=upper(i)-n
             id=definition%members(i)
             children(:,j)=[id,catalog%patch_count(kind)+j]
+            if(present(cut_axes))cut_axes(j)=dirs(i)
             ids(j)=id
             ids(added+j)=0
             names(j)=single_patch_name(kind,id,catalog)
@@ -450,18 +543,17 @@ contains
         created=children(2,upper(member)-n)
     end subroutine split_assembly_member
 
-    subroutine extend_assembly_face(collection,group,source,side,vector,name,created,error,catalog,meshes,preview,preview_join)
+    subroutine extend_assembly_face(collection,group,source,side,vector,name,created,diagnostic,catalog,meshes,preview,preview_join)
         type(multipatch_collection),intent(inout) :: collection
         integer,intent(in) :: group,source,side
         real(rk),intent(in) :: vector(3)
         character(*),intent(in) :: name
         integer,intent(out) :: created
-        character(:),allocatable,intent(out) :: error
+        type(debug),intent(out) :: diagnostic
         type(studio_patch_catalog),intent(inout) :: catalog
         type(studio_mesh_t),intent(inout),optional :: meshes(:)
         type(studio_native_patch),intent(out),optional :: preview
         type(multipatch_join),intent(out),optional :: preview_join
-        type(debug) :: diagnostic
         type(nurbs_volume) :: addition
         type(multipatch_connection) :: connection
         type(multipatch_join) :: join
@@ -469,21 +561,37 @@ contains
         integer :: member
 
         created=0
-        error='Choose an exterior face of a volume in the target assembly.'
-        if(len_trim(name)==0.or..not.multipatch_contains(collection,group,3,source))return
+        if(len_trim(name)==0)then
+            call diagnostic%set(code=2001,category='workspace',location='extend_face', &
+                message='The new volume needs a name.',suggestion='Enter a name for the extension.',severity=debug_error)
+            return
+        end if
+        member=0
+        if(group>=1.and.group<=count_multipatches(collection))then
+            associate(definition=>collection%groups(group)%definition)
+                if(definition%kind==3)member=findloc(definition%members,source,dim=1)
+            end associate
+        end if
+        if(member==0)then
+            call missing_extension_source(diagnostic)
+            return
+        end if
         call refresh_multipatch(collection,group,.false.,catalog)
         associate(entry=>collection%groups(group))
-            if(.not.entry%validation%valid.or..not.allocated(entry%native))return
+            if(.not.entry%validation%valid.or..not.allocated(entry%native))then
+                call diagnostic%set(code=2003,category='workspace',location='extend_face', &
+                    message='The assembly is unavailable for editing.', &
+                    suggestion='Check the assembly members and interfaces.',severity=debug_error)
+                return
+            end if
             select type(native=>entry%native)
             type is(nurbs_multipatch_volume)
-                member=findloc(entry%definition%members,source,dim=1)
                 call native%prepare_face_extension(member,side,vector,addition,connection,diagnostic)
             class default
-                return
+                call missing_extension_source(diagnostic)
             end select
         end associate
-        error='ForCAD could not extend this face. Choose an unconnected exterior face and a displacement pointing out of the volume.'
-        if(.not.diagnostic%ok)return
+        if(diagnostic%has_error())return
         allocate(patches(1)%geometry,source=addition)
         join%patch_a=source
         join%side_a=connection%get_side_a()
@@ -495,37 +603,59 @@ contains
         if(present(preview))then
             call move_alloc(patches(1)%geometry,preview%geometry)
             if(present(preview_join))preview_join=join
-            error=''
             return
         end if
-        call publish_assembly_extension(collection,group,patches,[trim(name)],join,created,error,catalog,meshes)
+        call publish_assembly_extension(collection,group,patches,[trim(name)],join,created,diagnostic,catalog,meshes)
     end subroutine extend_assembly_face
 
-    subroutine publish_assembly_extension(collection,group,patches,names,new_join,created,error,catalog,meshes)
+    subroutine missing_extension_source(diagnostic)
+        type(debug),intent(out) :: diagnostic
+        call diagnostic%set(code=2002,category='workspace',location='extend_face', &
+            message='The source face is unavailable in the target assembly.', &
+            suggestion='Select a volume face in the target assembly.',severity=debug_error)
+    end subroutine
+
+    subroutine publish_assembly_extension(collection,group,patches,names,new_join,created,diagnostic,catalog,meshes)
         type(multipatch_collection),intent(inout) :: collection
         integer,intent(in) :: group
         type(studio_native_patch),intent(in) :: patches(:)
         character(*),intent(in) :: names(:)
         type(multipatch_join),intent(in) :: new_join
         integer,intent(out) :: created
-        character(:),allocatable,intent(out) :: error
+        type(debug),intent(out) :: diagnostic
         type(studio_patch_catalog),intent(inout) :: catalog
         type(studio_mesh_t),optional,intent(inout) :: meshes(:)
         type(multipatch_draft) :: definition
         type(multipatch_join) :: join
         type(history_blob) :: previous
+        character(:),allocatable :: error
         integer :: kind,id
         created=0
-        error='The target assembly or its source face is no longer available.'
-        if(.not.multipatch_contains(collection,group,3,new_join%patch_a))return
-        if(size(patches)/=1.or.size(names)/=1)return
+        if(.not.multipatch_contains(collection,group,3,new_join%patch_a))then
+            call missing_extension_source(diagnostic)
+            return
+        end if
+        if(size(patches)/=1.or.size(names)/=1)then
+            call diagnostic%set(code=2004,category='workspace',location='extend_face', &
+                message='An extension requires one new volume and one name.', &
+                suggestion='Recreate the extension from the source face.',severity=debug_error)
+            return
+        end if
         definition=collection%groups(group)%definition
         join=new_join
-        error='Could not record the multipatch changes on disk.'
-        if(.not.save_group_history([definition],previous,patch_history_project(catalog)))return
+        if(.not.save_group_history([definition],previous,patch_history_project(catalog)))then
+            call diagnostic%set(code=2005,category='workspace',location='extend_face', &
+                message='Could not save the assembly for Undo.', &
+                suggestion='Check free space and write access in the project folder.',severity=debug_error)
+            return
+        end if
         call publish_native_patches(patches,names,kind,id,error,operation='extend multipatch face',catalog=catalog)
         if(len(error)>0)then
             call release_history_blob(previous)
+            if(len(error)>len(diagnostic%get_message()))error='The new volume could not be validated.'
+            call diagnostic%set(code=2006,category='workspace',location='extend_face', &
+                message=error, &
+                suggestion='Check the source geometry and project storage.',severity=debug_error)
             return
         end if
         join%patch_b=id

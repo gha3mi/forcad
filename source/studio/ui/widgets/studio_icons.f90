@@ -10,8 +10,11 @@ module studio_icons
     private
 
     public :: line_icon, stylesheet_icon
+    integer, parameter, public :: icon_drag_free=9, icon_select=18, icon_orbit=28, icon_assistant=29
+    integer, parameter, public :: icon_snap=39, icon_units=84, icon_snap_closest=93
     integer, parameter, public :: icon_copy=11, icon_screenshot=26, icon_settings=33, icon_check=89
     integer, parameter, public :: icon_close=94, icon_minimize=95, icon_maximize=96, icon_restore=97
+    integer, parameter, public :: icon_insert_knot=65, icon_remove_knot=66, icon_edit=68
     integer, parameter, public :: icon_more=98, icon_send=99, icon_stop=100, icon_history=101, icon_new_chat=102
     integer, parameter, public :: icon_dock=103, icon_float=104, icon_chevron=105, icon_chevron_right=106
 
@@ -24,7 +27,7 @@ module studio_icons
     integer, parameter, public :: icon_camera_front=125, icon_camera_back=126, icon_camera_left=127, icon_camera_right=128
     integer, parameter, public :: icon_camera_top=129, icon_camera_bottom=130
     integer, parameter, public :: icon_bounding_face=131, icon_bounding_edge=132, icon_bounding_vertex=133, icon_generate_mesh=134
-    integer, parameter, public :: icon_scene_filter=135, icon_chevron_up=136, icon_fast_shaded=137
+    integer, parameter, public :: icon_scene_filter=135, icon_chevron_up=136, icon_auto_fps=137
     integer, parameter, public :: icon_fullscreen=138
     integer, parameter, public :: icon_face_grid=141, icon_isolate=142, icon_paste=143
     integer,parameter,public :: icon_mirror=145,icon_linear_pattern=146,icon_circular_pattern=147,icon_fillet=148,icon_chamfer=149
@@ -35,7 +38,25 @@ module studio_icons
     integer, parameter, public :: icon_scene=160, icon_assistant_team=161, icon_clear_selection=162, icon_interfaces=163
     integer, parameter, public :: icon_mesh_coarser=164, icon_mesh_finer=165
     integer, parameter, public :: icon_patch_colors=166, icon_interface_issues=167, icon_attachment=168
+    integer, parameter, public :: icon_design_parameters=169, icon_quality=170
+    integer, parameter, public :: icon_pick_multipatch=171, icon_new_multipatch=172
+    integer, parameter, public :: icon_clean_display=173, icon_control_structure=174
+    integer, parameter, public :: icon_duplicate=175, icon_offset_copy=176, icon_knot_values=177
+    integer, parameter, public :: icon_align_frames=178, icon_frame_normal=179, icon_flip_section=180
+    integer, parameter, public :: icon_domain_panel=181, icon_basis_panel=182
+    integer, parameter, public :: icon_detach=183
+    integer, parameter, public :: icon_warning=184, icon_messages=185, icon_exit_isolation=186, icon_exit_canvas=187
+    integer, parameter, public :: icon_snap_off=188, icon_snap_grid=189, icon_grid_spacing=190
+    integer, parameter, public :: icon_drag_x=191, icon_drag_y=192, icon_drag_z=193, icon_drag_xy=194
+    integer, parameter, public :: icon_pick_auto=195, icon_control_points=196
+    integer, parameter, public :: icon_lens=197, icon_light=198
     integer, parameter, public :: viewport_style_icons(*)=[8,21]
+    integer, parameter, public :: camera_icons(7)=[25,icon_camera_front,icon_camera_back,icon_camera_left, &
+        icon_camera_right,icon_camera_top,icon_camera_bottom]
+    integer, parameter, public :: pick_icons(0:5)=[icon_pick_auto,icon_bounding_face,icon_bounding_edge, &
+        icon_bounding_vertex,icon_control_points,icon_pick_multipatch]
+    integer, parameter, public :: snap_icons(4)=[icon_snap_off,icon_bounding_vertex,icon_snap_closest,icon_snap_grid]
+    integer, parameter, public :: control_drag_icons(0:4)=[icon_drag_free,icon_drag_x,icon_drag_y,icon_drag_z,icon_drag_xy]
     integer, parameter :: face_top=1, face_left=2, face_right=3
 
     character(*), parameter :: paper='#e1edf9', quiet='#9caec1', dark='#152232'
@@ -54,19 +75,23 @@ module studio_icons
 
 contains
 
-    function line_icon(kind,label) result(icon)
+    function line_icon(kind,label,pixels) result(icon)
         integer, intent(in) :: kind
         type(QLabel), intent(inout), optional :: label
+        integer, intent(in), optional :: pixels
+        integer :: side
         type(QIcon) :: icon
         type(QImage) :: image
         type(QPixmap) :: pixmap
         type(QPainter) :: p
 
         ! Render the 32-unit artwork with oversampling for small icons and high-DPI displays.
-        image=QImage(192,192)
+        side=192
+        if(present(pixels))side=pixels
+        image=QImage(side,side)
         call image%fill(Qt_transparent)
         p=QPainter(image)
-        call p%scale(6.0_dp,6.0_dp)
+        call p%scale(side/32.0_dp,side/32.0_dp)
         call paint_icon(p,kind)
         call p%end()
         pixmap=QPixmap_fromImage(image)
@@ -197,9 +222,56 @@ contains
                 call p%drawLine(8,12,17,12)
                 if(kind==7)call p%drawLine(12,8,12,17)
             end if
-        case(8,21,22,74,25,icon_camera_front:icon_bounding_vertex,icon_extract_section)
+        case(8,21,74,25,icon_camera_front:icon_bounding_vertex,icon_extract_section)
             call cube(p,kind)
-        case(icon_fast_shaded)
+        case(22,icon_control_points)
+            call control_net(p,points_only=kind==icon_control_points)
+        case(icon_light)
+            call ink(p,amber,2.1_dp)
+            call p%setBrush(QColor(255,208,148,55))
+            call p%drawEllipse(9,9,14,14)
+            do i=1,8
+                call p%drawLine(16,2,16,5)
+                call p%translate(16,16)
+                call p%rotate(45.0_dp)
+                call p%translate(-16,-16)
+            end do
+        case(icon_lens)
+            call ink(p,blue,2.1_dp)
+            call p%drawPolyline([7,27,27,7],[12,4,28,20])
+            call ink(p,aqua)
+            call p%drawEllipse(3,10,8,12)
+            call p%drawLine(15,16,22,16)
+        case(icon_quality)
+            call ink(p,blue,2.1_dp)
+            call p%setBrush(QColor(68,147,225,96))
+            call p%drawPolygon([3,9,23,29,16],[13,5,5,13,28])
+            call ink(p,aqua)
+            call p%drawLine(4,13,28,13)
+            call p%drawPolyline([10,16,22],[13,5,13])
+            call p%drawPolyline([10,16,22],[13,27,13])
+        case(icon_clean_display)
+            call p%save()
+            call p%translate(0,7)
+            call p%scale(0.8_dp,0.8_dp)
+            call cube(p,8)
+            call p%restore()
+            call solid(p,aqua)
+            call spark(p,24,8,7,2)
+        case(icon_control_structure)
+            call ink(p,blue,1.8_dp)
+            call p%drawPolyline([4,13,28],[25,5,20])
+            call solid(p,blue)
+            call p%drawRect(10,2,6,6)
+            call ink(p,aqua,2.6_dp)
+            path=QPainterPath()
+            call path%moveTo(4,25)
+            call path%quadTo(13,5,28,20)
+            call p%drawPath(path); call path%delete()
+            call solid(p,aqua)
+            call p%drawRect(1,22,6,6)
+            call p%drawRect(25,17,6,6)
+        case(icon_auto_fps)
             call p%save()
             call p%translate(8,1)
             call p%scale(0.76_dp,0.76_dp)
@@ -218,7 +290,7 @@ contains
             call ink(p,aqua)
             call p%setBrush(QColor(73,198,181,139))
             call p%drawPolygon([20,29,29,20],[13,8,23,28])
-        case(9)
+        case(icon_drag_free)
             call ink(p,amber)
             call p%drawLine(16,4,16,28)
             call p%drawLine(4,16,28,16)
@@ -228,6 +300,8 @@ contains
             call p%drawPolyline([24,28,24],[12,16,20])
             call solid(p,paper)
             call p%drawRect(14,14,4,4)
+        case(icon_drag_x:icon_drag_xy)
+            call drag_constraint(p,kind)
         case(10)
             call ink(p,violet)
             call p%drawRect(4,5,24,22)
@@ -235,11 +309,25 @@ contains
             call p%drawLine(15,15,27,15)
             call solid(p,violet)
             call p%drawRect(7,9,4,14)
-        case(11)
+        case(icon_copy,icon_duplicate)
             call p%drawRect(4,5,15,15)
             call ink(p,blue)
             call p%setBrush(QColor(24,38,50))
             call p%drawRect(13,12,15,15)
+            if(kind==icon_duplicate)then
+                call ink(p,aqua,2.4_dp)
+                call p%drawLine(17,19,24,19)
+                call p%drawLine(21,16,21,23)
+            end if
+        case(icon_offset_copy)
+            call ink(p,blue)
+            call p%drawRect(3,18,11,11)
+            call ink(p,aqua)
+            call p%setBrush(QColor(66,206,182,89))
+            call p%drawRect(18,3,11,11)
+            call ink(p,paper,2.2_dp)
+            call p%drawPolyline([8,8,14],[14,8,8])
+            call p%drawPolyline([11,14,11],[5,8,11])
         case(12,64,67)
             call ink(p,blue)
             call p%drawRect(5,5,22,22)
@@ -306,7 +394,12 @@ contains
             call solid(p,aqua)
             call p%drawRect(22,22,3,3)
             call gradient%delete()
-        case(18)
+        case(icon_select,icon_pick_auto)
+            if(kind==icon_pick_auto)then
+                call solid(p,aqua)
+                call spark(p,23,8,6,2)
+                call p%translate(-3,1)
+            end if
             call solid(p,paper)
             call p%drawPolygon([8,8,14,19,23,18,26],[4,25,20,28,26,18,17])
         case(icon_clear_selection)
@@ -382,7 +475,7 @@ contains
             call p%drawPolyline([9,12,20,23],[10,6,6,10])
             call ink(p,blue)
             call p%drawEllipse(12,13,8,8)
-        case(28)
+        case(icon_orbit)
             call ink(p,blue,1.6_dp)
             call p%drawEllipse(8,8,16,16)
             call p%save()
@@ -391,7 +484,7 @@ contains
             call p%drawArc(-14,-6,28,12,35.0_dp,282.0_dp)
             call p%drawPolyline([9,13,16],[1,4,0])
             call p%restore()
-        case(29)
+        case(icon_assistant)
             call solid(p,violet)
             call spark(p,13,14,10,3)
             call solid(p,'#eee3ff')
@@ -415,6 +508,15 @@ contains
                 call p%drawEllipse(12,12,8,8)
             end if
             if(kind==32)call p%drawLine(5,27,27,5)
+        case(icon_detach)
+            call p%translate(16,16)
+            call p%rotate(-39.0_dp)
+            call ink(p,blue)
+            call p%drawRoundedRect(-15,-4,11,8,4,4)
+            call p%drawRoundedRect(4,-4,11,8,4,4)
+            call ink(p,amber)
+            call p%drawLine(0,-5,0,-10)
+            call p%drawLine(0,5,0,10)
         case(icon_scene_reference)
             call p%translate(16,16)
             call p%rotate(-39.0_dp)
@@ -456,6 +558,20 @@ contains
             call p%drawEllipse(13,8,5,5)
             call solid(p,violet)
             call p%drawEllipse(20,10,5,5)
+        case(icon_design_parameters)
+            ! A two-tone function symbol, drawn as paths so it scales without a font.
+            call ink(p,aqua,2.6_dp)
+            path=QPainterPath()
+            call path%moveTo(4,26)
+            call path%cubicTo(9,29,10,25,11,19)
+            call path%lineTo(13,10)
+            call path%cubicTo(14,5,16,3,20,5)
+            call p%drawPath(path)
+            call path%delete()
+            call p%drawLine(7,13,17,13)
+            call ink(p,blue,2.4_dp)
+            call p%drawLine(19,15,26,25)
+            call p%drawLine(28,15,17,25)
         case(icon_measure)
             call ink(p,aqua)
             call p%drawRect(3,10,26,12)
@@ -469,7 +585,7 @@ contains
             call p%drawPolyline([23,27,23],[18,22,26])
             call solid(p,amber)
             call p%drawEllipse(7,19,6,6)
-        case(39)
+        case(icon_snap,icon_snap_off)
             path=QPainterPath()
             call path%moveTo(7,7); call path%lineTo(7,18)
             call path%cubicTo(7,29,25,29,25,18); call path%lineTo(25,7)
@@ -481,6 +597,28 @@ contains
             call p%drawPath(path); call path%delete()
             call ink(p,paper,1.65_dp)
             call p%drawLine(7,12,12,12); call p%drawLine(20,12,25,12)
+            if(kind==icon_snap_off)then
+                call ink(p,dark,5.0_dp)
+                call p%drawLine(5,27,27,5)
+                call ink(p,danger,2.4_dp)
+                call p%drawLine(5,27,27,5)
+            end if
+        case(icon_snap_grid)
+            call ink(p,blue,1.8_dp)
+            do i=6,26,10
+                call p%drawLine(i,4,i,28)
+                call p%drawLine(4,i,28,i)
+            end do
+            call solid(p,aqua)
+            call p%drawEllipse(11,11,10,10)
+        case(icon_grid_spacing)
+            call ink(p,blue)
+            call p%drawLine(4,5,4,27)
+            call p%drawLine(28,5,28,27)
+            call ink(p,aqua,2.2_dp)
+            call p%drawLine(8,16,24,16)
+            call p%drawPolyline([12,8,12],[12,16,20])
+            call p%drawPolyline([20,24,20],[12,16,20])
         case(40,icon_dock)
             call p%drawRect(4,5,24,22)
             call p%drawLine(15,5,15,27)
@@ -521,6 +659,33 @@ contains
                 call p%drawLine(11,10,21,10)
                 if(kind==65)call p%drawLine(16,5,16,15)
             end if
+        case(icon_domain_panel,icon_basis_panel)
+            call ink(p,blue,1.8_dp)
+            call p%drawRect(3,5,26,22)
+            call ink(p,aqua)
+            if(kind==icon_domain_panel)then
+                call p%drawLine(4,17,28,17)
+                call p%drawLine(12,6,12,26)
+                call p%drawLine(22,6,22,26)
+            else
+                path=QPainterPath()
+                call path%moveTo(6,23)
+                call path%cubicTo(13,23,11,10,16,10)
+                call path%cubicTo(21,10,19,23,26,23)
+                call p%drawPath(path)
+                call path%delete()
+            end if
+        case(icon_knot_values)
+            call ink(p,blue)
+            call p%drawLine(3,21,29,21)
+            call p%drawLine(5,16,5,26)
+            call p%drawLine(27,16,27,26)
+            call ink(p,aqua,2.2_dp)
+            call p%drawLine(7,8,25,8)
+            call p%drawPolyline([10,6,10],[4,8,12])
+            call p%drawPolyline([22,26,22],[4,8,12])
+            call solid(p,aqua)
+            call p%drawPolygon([11,16,21,16],[21,15,21,27])
         case(68,88)
             call ink(p,blue)
             call p%drawPolygon([5,7,22,27,12],[26,19,4,9,24])
@@ -594,7 +759,7 @@ contains
             call ink(p,aqua)
             call p%drawLine(16,4,16,19)
             call p%drawPolyline([11,16,21],[14,19,14])
-        case(84)
+        case(icon_units)
             call p%translate(16,16); call p%rotate(-39.0_dp)
             call ink(p,aqua)
             call p%setBrush(QColor(86,187,176,45))
@@ -614,7 +779,12 @@ contains
             call ink(p,aqua)
             call p%drawPolyline([4,16,28],[14,4,14])
             call p%drawPolyline([7,7,13,13,19,19,25,25],[12,27,27,19,19,27,27,12])
-        case(87)
+        case(87,icon_pick_multipatch,icon_new_multipatch)
+            if(kind/=87)then
+                call p%save()
+                call p%translate(-1,0)
+                call p%scale(0.83_dp,0.83_dp)
+            end if
             call ink(p,blue,1.8_dp)
             call p%setBrush(QColor(82,163,231,96))
             call p%drawPolygon([13,4,4,13],[6,10,23,27])
@@ -622,6 +792,18 @@ contains
             call ink(p,aqua,2.3_dp)
             call p%drawLine(13,7,13,26); call p%drawLine(19,7,19,26)
             call p%drawLine(13,16,19,16)
+            if(kind/=87)call p%restore()
+            if(kind==icon_new_multipatch)then
+                call solid(p,dark)
+                call p%drawEllipse(15,15,16,16)
+                call ink(p,aqua,2.8_dp)
+                call p%drawLine(18,23,28,23)
+                call p%drawLine(23,18,23,28)
+            else if(kind==icon_pick_multipatch)then
+                call ink(p,dark,1.6_dp)
+                call p%setBrush(QColor(paper))
+                call p%drawPolygon([17,17,21,25,29,25,31],[12,28,25,31,29,23,22])
+            end if
         case(90)
             call ink(p,blue,1.85_dp)
             call p%drawPolygon([5,12,12,5],[11,7,22,26])
@@ -658,7 +840,7 @@ contains
             call ink(p,aqua)
             call p%drawLine(5,22,27,22)
             call p%drawPolyline([10,5,10],[17,22,27])
-        case(93)
+        case(icon_snap_closest)
             call p%drawEllipse(7,7,18,18)
             call ink(p,aqua)
             call p%drawLine(16,4,16,10); call p%drawLine(16,22,16,28)
@@ -679,6 +861,24 @@ contains
         case(icon_restore)
             call p%drawRect(6,12,14,14)
             call p%drawPolyline([12,12,26,26,21],[10,6,6,20,20])
+        case(icon_exit_canvas)
+            call ink(p,blue,2.6_dp)
+            call p%drawPolyline([4,12,12],[12,12,4])
+            call p%drawPolyline([20,20,28],[4,12,12])
+            call p%drawPolyline([4,12,12],[20,20,28])
+            call p%drawPolyline([20,20,28],[28,20,20])
+        case(icon_warning)
+            call solid(p,amber)
+            call p%drawPolygon([16,31,1],[2,28,28])
+            call solid(p,dark)
+            call p%drawRect(14,11,4,8)
+            call p%drawEllipse(14,21,4,4)
+        case(icon_messages)
+            call ink(p,blue,2.1_dp)
+            call p%drawPolygon([4,28,28,15,8,8,4],[5,5,23,23,28,23,23])
+            call ink(p,aqua,2.4_dp)
+            call p%drawLine(10,11,22,11)
+            call p%drawLine(10,17,18,17)
         case(icon_more)
             call solid(p,paper)
             do i=6,22,8
@@ -807,7 +1007,17 @@ contains
             call p%drawPolyline([21,27,27],[5,5,11])
             call p%drawPolyline([5,5,11],[21,27,27])
             call p%drawPolyline([21,27,27],[27,27,21])
+            call ink(p,aqua)
+            call p%setBrush(QColor(84,205,192,112))
             call p%drawPolygon([16,22,22,16,10,10],[8,12,20,24,20,12])
+        case(icon_exit_isolation)
+            call ink(p,blue)
+            call p%setBrush(QColor(84,157,225,76))
+            call p%drawPolygon([15,23,23,15,7,7],[12,16,24,28,24,16])
+            call ink(p,aqua,2.6_dp)
+            call p%drawArc(15,6,13,14,0.0_dp,90.0_dp)
+            call p%drawLine(6,6,21,6)
+            call p%drawPolyline([10,5,10],[2,6,10])
         case(icon_paste)
             call p%drawPolyline([11,7,7,25,25,21],[7,7,27,27,7,7])
             call p%drawRect(11,4,10,6)
@@ -860,6 +1070,29 @@ contains
                 call p%drawLine(19,11,29,11)
                 call p%drawLine(24,6,24,16)
             end if
+        case(icon_align_frames)
+            call ink(p,blue,2.4_dp)
+            call p%drawPolyline([4,4,15],[17,28,28])
+            call ink(p,aqua,2.4_dp)
+            call p%drawPolyline([19,19,29],[3,13,13])
+            call ink(p,paper,2.2_dp)
+            call p%drawLine(7,25,15,17)
+            call p%drawPolyline([9,15,15],[17,17,23])
+        case(icon_frame_normal)
+            call ink(p,blue)
+            call p%setBrush(QColor(84,157,225,76))
+            call p%drawPolygon([3,16,29,16],[21,15,21,27])
+            call ink(p,aqua,2.5_dp)
+            call p%drawLine(16,21,16,4)
+            call p%drawPolyline([11,16,21],[9,4,9])
+        case(icon_flip_section)
+            call ink(p,blue)
+            call p%setBrush(QColor(84,157,225,76))
+            call p%drawPolygon([13,19,19,13],[8,4,24,28])
+            call ink(p,aqua,2.4_dp)
+            call p%drawLine(4,16,28,16)
+            call p%drawPolyline([8,4,8],[12,16,20])
+            call p%drawPolyline([24,28,24],[12,16,20])
         case(icon_patch_colors)
             call solid(p,blue)
             call p%drawPolygon([3,16,29,16],[9,3,9,15])
@@ -949,16 +1182,41 @@ contains
             [y-size,y-waist,y,y+waist,y+size,y+waist,y,y-waist])
     end subroutine spark
 
+    subroutine drag_constraint(p,kind)
+        type(QPainter), intent(inout) :: p
+        integer, intent(in) :: kind
+        ! Match the working-frame gizmo and distinguish the axes even without color.
+        character(7), parameter :: colors(icon_drag_x:icon_drag_z)=['#f5807d','#74deab','#7fb1f7']
+        real(dp), parameter :: angles(icon_drag_x:icon_drag_z)=[-30.0_dp,30.0_dp,90.0_dp]
+
+        if(kind==icon_drag_xy)then
+            call ink(p,blue)
+            call p%setBrush(QColor(84,157,225,80))
+            call p%drawPolygon([3,16,29,16],[16,8,16,24])
+            call ink(p,colors(icon_drag_x),2.6_dp)
+            call p%drawLine(16,24,29,16)
+            call ink(p,colors(icon_drag_y),2.6_dp)
+            call p%drawLine(16,24,3,16)
+        else
+            call p%save()
+            call p%translate(16,16)
+            call p%rotate(angles(kind))
+            call ink(p,colors(kind),2.6_dp)
+            call p%drawLine(-12,0,12,0)
+            call p%drawPolyline([-8,-12,-8],[-4,0,4])
+            call p%drawPolyline([8,12,8],[-4,0,4])
+            call p%restore()
+        end if
+        call solid(p,paper)
+        call p%drawRect(13,13,6,6)
+    end subroutine drag_constraint
+
     subroutine cube(p,kind)
         type(QPainter), intent(inout) :: p
         integer, intent(in) :: kind
         integer :: highlighted
         logical :: hidden_face
 
-        if(kind==22)then
-            call control_net(p)
-            return
-        end if
         highlighted=0
         hidden_face=.false.
         select case(kind)
@@ -1067,18 +1325,27 @@ contains
         end select
     end subroutine outline_cube_face
 
-    subroutine control_net(p)
+    subroutine control_net(p,points_only)
         type(QPainter), intent(inout) :: p
+        logical, intent(in) :: points_only
         integer, parameter :: x(4)=[5,22,27,10], y(4)=[10,6,21,25]
-        integer :: i
+        integer :: i,radius
 
-        call ink(p,blue,1.7_dp)
-        call p%drawPolygon(x,y)
-        call p%drawLine(13,8,19,23)
-        call p%drawLine(8,18,25,14)
-        call solid(p,aqua)
+        if(points_only)then
+            call solid(p,aqua)
+            call p%drawRect(12,12,8,8)
+            call solid(p,blue)
+            radius=3
+        else
+            call ink(p,blue,1.7_dp)
+            call p%drawPolygon(x,y)
+            call p%drawLine(13,8,19,23)
+            call p%drawLine(8,18,25,14)
+            call solid(p,aqua)
+            radius=2
+        end if
         do i=1,size(x)
-            call p%drawRect(x(i)-2,y(i)-2,4,4)
+            call p%drawRect(x(i)-radius,y(i)-radius,2*radius,2*radius)
         end do
     end subroutine control_net
 

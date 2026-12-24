@@ -25,8 +25,10 @@ module studio_mcp_schema
     character(*), parameter :: tool_inspect = &
         '{"name":"inspect","description":"Read the live ForCAD Studio design, object IDs, selection, mesh summaries and '// &
         'diagnostics. Each collection is paged using the same zero-based offset. Use next_offset while has_more is true. '// &
-        'Use assemblies to find an assembly ID. Use probe to read the current probe in an optional frame and unit without moving it.",'// &
-        '"inputSchema":{"type":"object","properties":{'//coordinate_fields//',"scope":{"type":"string","enum":["all","objects","assemblies","meshes","frames","probe"]},'// &
+        'Use assemblies to find an assembly ID. The materials scope lists definitions by id. Match object material_id to that id. '// &
+        'face_material_ids maps faces 1 to 6, with zero inheriting the base material. '// &
+        'Use probe to read the current probe in an optional frame and unit without moving it.",'// &
+        '"inputSchema":{"type":"object","properties":{'//coordinate_fields//',"scope":{"type":"string","enum":["all","objects","assemblies","meshes","frames","materials","probe"]},'// &
         '"offset":{"type":"integer","minimum":0,"maximum":2147483647},'// &
         '"limit":{"type":"integer","minimum":1,"maximum":128}},"required":[],"additionalProperties":false},'// &
         '"annotations":{"openWorldHint":false,"readOnlyHint":true}}'
@@ -99,11 +101,14 @@ module studio_mcp_schema
 
     character(*), parameter :: tool_inspect_view = &
         '{"name":"inspect_view","description":"Read the exact camera, transform pivot, drawable viewport bounds, ribbon tab, panel '// &
-        'visibility, Scene search and display options. Pixel positions are relative to the canvas.",'// &
-        '"inputSchema":{"type":"object","properties":{},"required":[],"additionalProperties":false},'// &
+        'visibility, Scene search, lighting and display options. Read lighting.sources with zero-based light_offset and '// &
+        'light_limit (default 16). See lighting.environment for sky settings and last_frame_warnings for rendering problems. '// &
+        'Pixel positions are relative to the canvas.",'// &
+        '"inputSchema":{"type":"object","properties":{"light_offset":{"type":"integer","minimum":0,"maximum":2147483647},'// &
+        '"light_limit":{"type":"integer","minimum":1,"maximum":128}},"required":[],"additionalProperties":false},'// &
         '"annotations":{"openWorldHint":false,"readOnlyHint":true}}'
 
-    character(*), parameter :: tool_set_workspace = &
+    character(*), parameter :: workspace_prefix = &
         '{"name":"set_workspace","description":"Set the ribbon tab, panel visibility, Canvas Only, Scene filter or '// &
         'search, parameter axis or tool, display, pick mode, selection, and snap. Read the current settings with '// &
         'inspect_view.","inputSchema":{"type":"object","properties":{"tab":{"type":"string","enum":["project",'// &
@@ -115,19 +120,21 @@ module studio_mcp_schema
         '"pick_mode":{"type":"string","enum":["automatic","face","edge","vertex","control","multipatch"]},'// &
         '"snap":{"type":"string","enum":["off","vertex","closest","grid"]},"grid_plane":{"type":"string","enum":["XY","XZ","YZ"]},"grid_step":{"type":"number","exclusiveMinimum":0,"description":"Grid spacing in model units."},'//control_constraint//','// &
         '"domain_tool":{"type":"string","enum":["probe","select_knot","insert_knot","remove_knot","split"]},'// &
-        '"viewport_quality":{"type":"string","enum":["fast","balanced","fine","presentation","custom"]},'// &
-        '"spacing_px":{"type":"number","exclusiveMinimum":0,"description":"Base grid spacing. Individual settings select custom quality."},'// &
-        '"tolerance_px":{"type":"number","exclusiveMinimum":0,"description":"Display error target for adaptive refinement."},'// &
-        '"samples_per_pixel":{"type":"integer","enum":[1,2,4,8,16]},"adaptive":{"type":"boolean"},'// &
-        '"display_style":{"type":"string","enum":["shaded","shaded_edges","wireframe","fast_shaded"]},"panels":{"type":"object",'// &
+        '"spacing_px":{"type":"number","exclusiveMinimum":0,"description":"Base display grid spacing in pixels."},'// &
+        '"tolerance_px":{"type":"number","exclusiveMinimum":0,"description":"Display error target for adaptive refinement."},'
+    character(*), parameter :: workspace_suffix = &
+        '"auto_fps":{"type":"boolean","description":"Adjust detail only during camera navigation."},'// &
+        '"target_fps":{"type":"number","exclusiveMinimum":0},"render_samples_per_pixel":{"type":"integer","enum":[1,2,4,8,16,32,64]},'// &
+        '"samples_per_pixel":{"type":"integer","enum":[1,2,4,8,16,32,64]},"adaptive":{"type":"boolean"},'// &
+        '"display_style":{"type":"string","enum":["shaded","shaded_edges","wireframe"]},"panels":{"type":"object",'// &
         '"properties":{"scene":{"type":"boolean"},"inspector":{"type":"boolean"},"parameter_space":{"type":"boolean'// &
         '"},"basis_plot":{"type":"boolean"},"assistant":{"type":"boolean"}},"required":[],'// &
         '"additionalProperties":false},"inspector":{"type":"object","properties":{"selection_probe":{"type":"boolea'// &
         'n"},"diagnostics":{"type":"boolean"}},"required":[],"additionalProperties":false},'// &
         '"display":{"type":"object","properties":{"edges":{"type":"boolean","description":"Boundary overlay in Shaded mode"},"shaded":{"type":"boolean"},"wireframe":{"type":"boolean"},'// &
         '"control_net":{"type":"boolean"},"control_points":{"type":"boolean"},"parameter_lines":{"type":"boolean"},'// &
-        '"knot_boundaries":{"type":"boolean"},"ground_grid":{"type":"boolean"},"interactive":{"type":"boolean"},'// &
-        '"mesh_shading":{"type":"boolean"},"mesh_only":{"type":"boolean"},"mesh_picking":{"type":"boolean"}},"required":[],'// &
+        '"knot_boundaries":{"type":"boolean"},"ground_grid":{"type":"boolean"},'// &
+        '"mesh_shading":{"type":"boolean"},"geometry":{"type":"boolean"},"meshes":{"type":"boolean"},"render":{"type":"boolean"},"mesh_picking":{"type":"boolean"}},"required":[],'// &
         '"additionalProperties":false},"domain":{"type":"object","properties":{"grid":{"type":"boolean"},'// &
         '"knots":{"type":"boolean"},"elements":{"type":"boolean"},"basis_support":{"type":"boolean"},'// &
         '"selected_element":{"type":"boolean"}},"required":[],"additionalProperties":false},'// &
@@ -144,11 +151,29 @@ module studio_mcp_schema
 
     character(*), parameter :: tool_set_camera = &
         '{"name":"set_camera","description":"Set one or more exact camera fields. Yaw and pitch are absolute '// &
-        'World angles. Choose a preset with world or working reference, or normal_to_grid. Changing only reference preserves the view. Pan is in pixels. This does not '// &
-        'affect geometry or Undo.","inputSchema":{"type":"object","properties":{"reference":{"type":"string","enum":["world","working"]},'// &
+        'World angles. Choose a preset with world or working reference, or normal_to_grid. Pan is in pixels. '// &
+        'For perspective set sensor width and either focal length or horizontal FOV. Supply eye and target in World model units '// &
+        'with an up direction instead of a preset, reference or angles. Send trace separately with Render on. '// &
+        'Poll inspect_view for trace_state finished before saving a screenshot. No geometry change or Undo.","inputSchema":{"type":"object","properties":{'// &
+        '"trace":{"type":"string","enum":["start","stop"]},'// &
+        '"samples":{"type":"integer","minimum":1,"maximum":1000000},"bounces":{"type":"integer","minimum":0,"maximum":8},'// &
+        '"output_scale":{"type":"integer","minimum":1,"maximum":8},"seed":{"type":"integer","minimum":0},'// &
+        '"seconds":{"type":"number","minimum":0},"tolerance":{"type":"number","minimum":0,"maximum":1},'// &
+        '"aperture":{"type":"number","minimum":0},"focus":{"type":"number","minimum":0},'// &
+        '"occlusion_radius":{"type":"number","minimum":0,"description":"Zero bounces only. Lengths use model units."},'// &
+        '"projection":{"type":"string","enum":["orthographic","perspective"]},'// &
+        '"sensor_width_mm":{"type":"number","exclusiveMinimum":0},"focal_length_mm":{"type":"number","exclusiveMinimum":0},'// &
+        '"fov_degrees":{"type":"number","exclusiveMinimum":0,"exclusiveMaximum":180},'// &
+        '"eye":'//construct_xyz//',"target":'//construct_xyz//',"up":'//construct_xyz//','// &
+        '"reference":{"type":"string","enum":["world","working"]},'// &
         '"preset":{"type":"string","enum":["isometric","front","back","left","right","top","bottom","normal_to_grid"]},"yaw_degrees":{"type":"number"},'// &
         '"pitch_degrees":{"type":"number"},"zoom":{"type":"number","exclusiveMinimum":0},'// &
         '"pan_x":{"type":"number"},"pan_y":{"type":"number"}},"required":[],'// &
+        '"not":{"required":["focal_length_mm","fov_degrees"]},'// &
+        '"dependentRequired":{"target":["eye"],"up":["eye"]},'// &
+        '"allOf":[{"if":{"required":["eye"]},'// &
+        '"then":{"required":["eye","target","up"],"propertyNames":{"enum":["eye","target","up","projection",'// &
+        '"sensor_width_mm","focal_length_mm","fov_degrees","zoom","pan_x","pan_y"]}}}],'// &
         '"additionalProperties":false,"minProperties":1},"annotations":{"openWorldHint":false}}'
 
     character(*), parameter :: tool_set_parameter_view = &
@@ -215,17 +240,36 @@ module studio_mcp_schema
         'Include definition to create and activate a new frame. Frame origins use world model units. One Undo per change.",'// &
         '"inputSchema":{"type":"object","properties":{"name":{"type":"string","minLength":1},"definition":'//frame_schema// &
         '},"required":["name"],"additionalProperties":false},"annotations":{"openWorldHint":false}}'
-    character(*), parameter :: construction_rules = &
+    character(*),parameter :: design_node = &
+        '{"oneOf":[{"type":"string","minLength":1},{"type":"integer","minimum":1,"maximum":2147483647}],"description":"Parameter or feature name or numeric design id from inspect_design."}'
+    character(*),parameter :: design_stamp = '"design_revision":{"type":"string","minLength":1,"description":"Copy from the latest inspect_design."}'
+    character(*),parameter :: input_fields = &
+        '"value":{"type":"number","description":"Model units or degrees."},"expression":{"type":"string","minLength":1},'// &
+        '"parameter":'//design_node//'},"oneOf":[{"required":["value"]},{"required":["expression"]},{"required":["parameter"]}],"additionalProperties":false}'
+    character(*),parameter :: new_dimension = &
+        '{"type":"object","properties":{"name":{"type":"string","minLength":1},'//input_fields
+    character(*),parameter :: tool_inspect_design = &
+        '{"name":"inspect_design","description":"Read linked parameters, features and dependencies without geometry. '// &
+        'Use target plus scope parameters for all drivers of a patch. Use node with inputs or users for direct dependencies beyond the first eight. '// &
+        'Copy design_revision before writing. Follow next_offset for more definitions.",'// &
+        '"inputSchema":{"type":"object","properties":{"scope":{"type":"string","enum":["all","parameters","features","inputs","users"]},'// &
+        '"node":'//design_node//',"target":{"type":"object","properties":{"kind":{"type":"string","enum":["curve","surface","volume"]},'// &
+        '"id":{"type":"integer","minimum":1}},"required":["kind","id"],"additionalProperties":false},'// &
+        '"offset":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":128}},'// &
+        '"not":{"required":["node","target"]},"additionalProperties":false},"annotations":{"openWorldHint":false,"readOnlyHint":true}}'
+
+    character(*), parameter :: primitive_rules = &
         '[{"if":{"required":["op"],"properties":{"op":{"enum":["point"]}}},"then":{"required":["origin"],"propertyNames":{"enum":["op","name","origin","values","frame"]},'// &
         '"description":"Use origin [x,y,z] in model units."}},'// &
         '{"if":{"required":["op"],"properties":{"op":{"enum":["line"]}}},"then":{"required":["origin","values"],"propertyNames":{"enum":["op","name","origin","values","frame"]},'// &
         '"description":"Use origin [x,y,z] and three numbers in values. '//primitive_dimensions//'"}},'// &
         '{"if":{"required":["op"],"properties":{"op":{"enum":["circle","arc","rectangle","box","cylinder","tube"]}}},"then":{"required":["origin","values"],"propertyNames":{"enum":["op","name","origin","values","normal","frame"]},'// &
-        '"description":"Optional normal sets the local positive Z direction. '//primitive_dimensions//'"}},'// &
+        '"description":"Optional normal sets the local positive Z direction. '//primitive_dimensions//'"}},'
+    character(*),parameter :: construction_tail = &
         '{"if":{"required":["op"],"properties":{"op":{"enum":["existing"]}}},"then":{"required":["target"],"propertyNames":{"enum":["op","name","target"]},'// &
         '"description":"Use target with a live kind and id from inspect. For a picked feature provide feature and its one-based index."}},'// &
-        '{"if":{"required":["op"],"properties":{"op":{"enum":["nurbs"]}}},"then":{"required":["degrees","knots","points"],"propertyNames":{"enum":["op","name","degrees","knots","points","weights","wrap","frame"]},'// &
-        '"description":"Provide one degree and full knot vector per axis, and control points in U-fastest order (X, XY or XYZ; omitted trailing coordinates are zero). Each axis has knot count minus degree minus one controls. If supplied, use one positive weight per point and one wrap flag per axis."}},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["nurbs"]}}},"then":{"required":["knots","points"],"propertyNames":{"enum":["op","name","degrees","knots","points","weights","wrap","frame"]},'// &
+        '"description":"Provide a full knot vector per axis and control points in U-fastest order (X, XY or XYZ; omitted trailing coordinates are zero). ForCAD infers degrees when omitted. If ambiguous, supply one degree per axis. Each axis has knot count minus degree minus one controls. If supplied, use one positive weight per point and one wrap flag per axis."}},'// &
         '{"if":{"required":["op"],"properties":{"op":{"enum":["boundary"]}}},"then":{"required":["source","side"],"propertyNames":{"enum":["op","name","source","side"]},'// &
         '"description":"Use an earlier surface or volume step as source. Number sides U min/max, V min/max, W min/max starting at 1."}},'// &
         '{"if":{"required":["op"],"properties":{"op":{"enum":["extrude"]}}},"then":{"required":["source","values"],"propertyNames":{"enum":["op","name","source","values","frame","profile_frame"]},'// &
@@ -244,6 +288,15 @@ module studio_mcp_schema
         corner_choice//',"description":"'//corner_hint//'"}},'// &
         '{"if":{"required":["op"],"properties":{"op":{"enum":["chamfer"]}}},"then":{"required":["source","size"],"propertyNames":{"enum":["op","name","source","corner","corners","size","second_distance"]},'// &
         corner_choice//',"description":"'//corner_hint//' Use second_distance for unequal setbacks."}}]'
+    character(*),parameter :: construction_rules=primitive_rules//construction_tail
+    character(*),parameter :: linked_choice='"oneOf":[{"required":["values"]},{"required":["dimensions","design_revision"]}],'// &
+        '"dependentRequired":{"design_revision":["dimensions"]},'
+    character(*),parameter :: linked_rules= &
+        '[{"if":{"required":["op"],"properties":{"op":{"enum":["point"]}}},"then":{"required":["origin"],"propertyNames":{"enum":["op","name","origin","values","frame"]}}},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["line","circle","arc","rectangle","box","cylinder","tube"]}}},"then":{"required":["origin"],'// &
+        linked_choice//'"propertyNames":{"enum":["op","name","origin","values","normal","frame","dimensions","design_revision"]},'// &
+        '"description":"Use numeric values or dimension objects in the same order, omitting unused entries. A linked line takes endpoint XYZ or length and angle. '//primitive_dimensions//'"}},'//construction_tail
+    character(*),parameter :: linked_fields=design_stamp//',"dimensions":{"type":"array","minItems":1,"maxItems":3,"items":'//new_dimension//'},'
     character(*), parameter :: construction_steps_prefix = &
         '"steps":{"type":"array","description":"Each step needs op and a distinct name. References (source, spine, sections) are one-based indices of earlier steps. Primitives take origin [x,y,z] and values [a,b,c] in model units (point needs only origin). '// &
         primitive_dimensions//' '// &
@@ -258,7 +311,8 @@ module studio_mcp_schema
         '"knots":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"points":{"type":"array",'// &
         '"items":{"type":"array","minItems":1,"maxItems":3,"items":{"type":"number"}}},'// &
         '"weights":{"type":"array","items":{"type":"number","exclusiveMinimum":0}},"wrap":{"type":"array","items":{"type":"boolean"}},'// &
-        '"side":{"type":"integer","minimum":1,"maximum":6},"origin":'//construct_xyz//',"values":'//construct_xyz//','// &
+        '"side":{"type":"integer","minimum":1,"maximum":6},"origin":'//construct_xyz//',"values":'//construct_xyz//','
+    character(*),parameter :: step_references = &
         '"source":{"type":"integer","minimum":1,"description":"Use a one-based earlier step number. For the first step write the JSON number 1, without quotes or its name."},'// &
         '"spine":{"type":"integer","minimum":1,"description":"Use the one-based number of the earlier path curve. For the second step write the JSON number 2."},"angle":{"type":"number","minimum":-360,'// &
         '"maximum":360},"degree":{"type":"integer","minimum":0},"sections":{"type":"array","description":"Use an array of earlier step numbers, for example [1,2].",'// &
@@ -276,7 +330,7 @@ module studio_mcp_schema
 
     character(*), parameter :: tool_preview_model_prefix = &
         '{"name":"preview_model","description":"Preview ordered construction steps in the viewport. After an argument error, correct the indicated field and retry the full steps array. '// &
-        'For nurbs, pass degrees and full knots per axis, X, XY or XYZ points (U fastest), optional positive weights and wrap. Boundary takes source and side. Optional outputs lists step indices to keep. To join same-rank outputs provide assembly name. Expected pairs '// &
+        'For nurbs, pass full knots per axis, optional degrees, X, XY or XYZ points (U fastest), optional positive weights and wrap. Boundary takes source and side. Optional outputs lists step indices to keep. To join same-rank outputs provide assembly name. Expected pairs '// &
         'use one-based output positions and numbered sides. An expected join can request parametric or geometric continuity. Without expected, propose all unique C0 matches. Review the '// &
         'highlighted joins. Page the report with preview_revision, offset and limit. Use build_model with only preview_revision to apply. Cancel with cancel and preview_revision.",'// &
         '"inputSchema":{"type":"object","properties":{'
@@ -288,7 +342,7 @@ module studio_mcp_schema
         '"additionalProperties":false},"annotations":{"openWorldHint":false}}'
 
     character(*), parameter :: tool_build_model_prefix = &
-        '{"name":"build_model","description":"Build ordered steps directly. Optionally select outputs and create a connected assembly with expected joins. '// &
+        '{"name":"build_model","description":"Build ordered steps directly. For one linked primitive use dimensions and design_revision in the step instead of values. Omit outputs and assembly for linked creation. Optionally select outputs and create a connected assembly with expected joins. '// &
         'Native construction references are one-based indices of earlier steps. One Undo restores the previous model.",'// &
         '"inputSchema":{"type":"object","properties":{'
     character(*), parameter :: tool_build_model_suffix = &
@@ -348,7 +402,11 @@ module studio_mcp_schema
         '"additionalProperties":false},"annotations":{"openWorldHint":false,"readOnlyHint":true}}'
 
     character(*), parameter :: patch_edit_rules = &
-        '[{"if":{"required":["op"],"properties":{"op":{"enum":["control"]}}},"then":{"required":[],"propertyNames":{"enum":["op","target","point","position","offset","snap","weight","controls","frame","working_frame","unit","constraint"]},'// &
+        '[{"if":{"required":["op"],"properties":{"op":{"enum":["dimension"]}}},"then":{"required":["design_revision"],'// &
+        '"propertyNames":{"enum":["op","target","parameter","input","design_revision","replace_expression","action","name","quantity"]},'// &
+        '"description":"Default set requires parameter and input. For create supply name, quantity and input. '// &
+        'For rename or duplicate supply parameter and name. For delete supply an unused parameter."}},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["control"]}}},"then":{"required":[],"propertyNames":{"enum":["op","target","point","position","offset","snap","weight","controls","frame","working_frame","unit","constraint"]},'// &
         control_forms//',"not":{"required":["position","offset"]},'// &
         '"description":"Use point with position, offset, snap or weight. For several points send controls rows."}},'// &
         '{"if":{"required":["op"],"properties":{"op":{"enum":["insert_knot"]}}},"then":{"required":["axis","value"],"propertyNames":{"enum":["op","target","axis","value","count","member"]},'// &
@@ -391,12 +449,17 @@ module studio_mcp_schema
         'On an assembly, insert_knot or elevate_degree take the starting member patch ID in member, its axis and optional count. '// &
         'Use preview_refinement to inspect propagation across the assembly when needed. '// &
         'Split returns split_members with the retained lower and new upper patch IDs for every affected member. '// &
+        'Use dimension to edit a named parameter with input and design_revision from inspect_design. '// &
         'Parameter edits use U, V or W. Move a knot group with value and to, or use set_knot_values with the full values array. Extract '// &
         'an exact section from a surface or volume using extract_section, axis and value. Extract a volume '// &
         'boundary using extract_face and face 1–6 in U min, U max, V min, V max, W min, W max order.",'// &
-        '"inputSchema":{"type":"object","properties":{"op":{"type":"string","enum":["control","insert_knot",'// &
+        '"inputSchema":{"type":"object","properties":{"op":{"type":"string","enum":["dimension","control","insert_knot",'// &
         '"remove_knot","move_knot","set_knot_values","elevate_degree","reduce_degree","refine","set_interval",'// &
         '"reverse","split","extract","extract_section","extract_face"]},'//control_target_schema//','// &
+        design_stamp//',"parameter":'//design_node//',"input":{"type":"object","properties":{'//input_fields//','// &
+        '"action":{"type":"string","enum":["set","create","rename","duplicate","delete"]},'// &
+        '"name":{"type":"string","minLength":1},"quantity":{"type":"string","enum":["length","angle","number"]},'// &
+        '"replace_expression":{"type":"boolean","description":"Set true only when explicitly replacing a linked formula."},'// &
         '"member":{"type":"integer","minimum":1,"maximum":2147483647},"axis":{"type":"string","enum":["U","V","W","all"]},'// &
         coordinate_fields//','//control_constraint//','//control_fields//',"offset":'//construct_xyz//','//controls_array_schema//',"value":{"type":"number"},"to":{"type":"number"},'// &
         '"values":{"type":"array","minItems":1,"items":{"type":"number"}},"count":{"type":"integer","minimum":1,'// &
@@ -456,12 +519,13 @@ module studio_mcp_schema
     character(*), parameter :: mesh_properties = &
         '"target":{"type":"object","properties":{"kind":{"type":"string","enum":["curve","surface","volume","assembly","mesh"]},'// &
         '"id":{"type":"integer","minimum":1,"maximum":2147483647}},"required":["kind","id"],'// &
-        '"additionalProperties":false},"cells":{"type":"array","items":{"type":"integer","minimum":1,'// &
-        '"maximum":2147483646},"minItems":1,"maxItems":3},"patch_cells":{"type":"array","minItems":1,'// &
+        '"additionalProperties":false},"cells":{"type":"array","items":{"oneOf":[{"type":"integer","minimum":1,'// &
+        '"maximum":2147483646},{"type":"string","minLength":1,"maxLength":256}]},"minItems":1,"maxItems":3},"patch_cells":{"type":"array","minItems":1,'// &
         '"items":{"type":"object","properties":{"patch_id":{"type":"integer","minimum":1,"maximum":2147483647},'// &
         '"cells":{"type":"array","items":{"type":"integer","minimum":1,"maximum":2147483646},"minItems":1,'// &
         '"maxItems":3}},"required":["patch_id","cells"],"additionalProperties":false}},'// &
-        '"target_size":{"type":"number","exclusiveMinimum":0},"synchronize":{"type":"boolean"},'// &
+        '"target_size":{"oneOf":[{"type":"number","exclusiveMinimum":0},{"type":"string","minLength":1,"maxLength":256}]},'// &
+        '"synchronize":{"type":"boolean"},'// &
         '"conforming":{"type":"boolean"}'
 
     character(*), parameter :: mesh_sizing_choice = &
@@ -469,7 +533,7 @@ module studio_mcp_schema
 
     character(*), parameter :: tool_preview_mesh = &
         '{"name":"preview_mesh","description":"Preview mesh sizing without changing the model. Choose cells (uniform), patch_cells '// &
-        '(per member), or target_size. Synchronization defaults on for target size and off for exact counts. Reports mapped '// &
+        '(per member), or target_size. Cells accept Number expressions and target_size accepts a Length expression referencing project parameters. Synchronization defaults on for target size and off for exact counts. Reports mapped '// &
         'interface conflicts, synchronized counts, final cells and apply eligibility. Use detail=changes or summary for large '// &
         'assemblies. Page rows with next_offset. Wait for this result before calling mesh. Copy its preview_revision exactly and repeat the same target and sizing.",'// &
         '"inputSchema":{"type":"object","properties":{'//mesh_properties//',"detail":{"type":"string","enum":["all","changes","summary"]},'// &
@@ -478,7 +542,7 @@ module studio_mcp_schema
 
     character(*), parameter :: tool_mesh = &
         '{"name":"mesh","description":"Generate or replace a structured mesh for a patch, assembly or existing mesh. Use uniform '// &
-        'cells, per-member patch_cells or physical target_size. Set synchronize to match tangential counts across interfaces. '// &
+        'cells, per-member patch_cells or physical target_size. Link cells to whole Number expressions or target_size to a Length expression using project parameters. Set synchronize to match tangential counts across interfaces. '// &
         'Set conforming for a stitched volume mesh. Call directly for known sizing. Returns validity, conforming status, node and element counts. If sizing was previewed, pass its revision.",'// &
         '"inputSchema":{"type":"object","properties":{'//mesh_properties//',"preview_revision":{"type":"string","minLength":1}},'// &
         mesh_sizing_choice//',"annotations":{"openWorldHint":false}}'
@@ -522,6 +586,12 @@ module studio_mcp_schema
         '"handle_offset":{"type":"integer","minimum":0},"handle_limit":{"type":"integer","minimum":1,"maximum":128}},'// &
         '"not":{"required":["frame","working_frame"]},"additionalProperties":false},"annotations":{"readOnlyHint":true}}'
 
+    character(*),parameter :: linked_offset='{"oneOf":[{"type":"number"},{"type":"string","minLength":1,"maxLength":256}]}'
+    character(*),parameter :: linked_lattice='"linked_copy":{"type":"object","properties":{'// &
+        '"handle":{"type":"integer","minimum":1},"row":'//lattice_axis//','// &
+        '"offset":{"type":"array","minItems":3,"maxItems":3,"items":'//linked_offset//'},'// &
+        '"weight":{"oneOf":[{"type":"number","exclusiveMinimum":0},{"type":"string","minLength":1,"maxLength":256}]}},'// &
+        '"required":["handle","offset"],"additionalProperties":false}'
     character(*), parameter :: tool_deform_selection = &
         '{"name":"deform_selection","description":"Free-form deformation of selected curves, surfaces, volumes or a multipatch. '// &
         'Preview opens or updates the live viewport lattice. Apply (default) commits the open draft or supplied edits in one Undo. '// &
@@ -529,9 +599,12 @@ module studio_mcp_schema
         'handle_position_in_frame uses the returned frame and unit. Row translates the parametric row through the handle '// &
         'and weight sets its weights. Pin/unpin uses patch_id and local geometry control. Insert/remove use value; '// &
         'move takes a stored value and to; domain takes lower value and upper to. Elevate/reduce change one degree. '// &
-        'Inspect after structural edits for current handle IDs.","inputSchema":{"type":"object","properties":{'// &
-        lattice_coordinates//','//lattice_edits_property//',"mode":{"type":"string","enum":["preview","apply","cancel"]}},'// &
-        '"not":{"required":["frame","working_frame"]},"allOf":[{"if":{"required":["mode"],"properties":{"mode":{"enum":["cancel"]}}},"then":{"propertyNames":{"enum":["mode"]}}}],'// &
+        'Inspect after structural edits for current handle IDs. For one linked patch with no open draft, use linked_copy alone '// &
+        'with optional unit to create a driven copy. Supply handle, XYZ offset in the active working frame and optional row and '// &
+        'weight. Offset components and weight accept values or parameter expressions.","inputSchema":{"type":"object","properties":{'// &
+        lattice_coordinates//','//lattice_edits_property//','//linked_lattice//',"mode":{"type":"string","enum":["preview","apply","cancel"]}},'// &
+        '"not":{"required":["frame","working_frame"]},"allOf":[{"if":{"required":["linked_copy"]},"then":{"propertyNames":{"enum":["linked_copy","unit"]}}},'// &
+        '{"if":{"required":["mode"],"properties":{"mode":{"enum":["cancel"]}}},"then":{"propertyNames":{"enum":["mode"]}}}],'// &
         '"additionalProperties":false},"annotations":{"openWorldHint":false}}'
 
     character(*), parameter :: pattern_common = '"op","targets","references","direction","frame","working_frame","unit","preview"'
@@ -549,17 +622,17 @@ module studio_mcp_schema
         '{"if":{"required":["op"],"properties":{"op":{"enum":["circular"]},"spacing":{"enum":["step","extent"]}}},"then":{"required":["copies","angle"],'// &
         '"propertyNames":{"enum":['//pattern_common//',"axis","origin","copies","spacing","angle"]},"description":"Use a signed angle in degrees."}}]'
     character(*), parameter :: tool_pattern_selection = &
-        '{"name":"pattern_selection","description":"Mirror or pattern whole patches and assemblies, preserving joins. Omit targets for the current selection. '// &
+        '{"name":"pattern_selection","description":"Mirror or pattern whole patches and assemblies, preserving joins. Link distance or angle to a Length or Angle parameter by name on linked sources only. Omit targets for the current selection. '// &
         'Set preview:true to review placements and apply with build_model(preview_revision). One Apply creates all copies in one Undo.",'// &
         '"inputSchema":{"type":"object","properties":{"op":{"type":"string","enum":["mirror","linear","circular"]},'// &
         '"targets":'//pattern_sources//',"references":{"type":"array","items":'//construction_target//',"minItems":1,"maxItems":3,'// &
         '"description":"World-space plane from a planar surface or face or three points, or axis from a straight curve or edge or two points, in order."},'// &
         '"direction":'//lattice_xyz//',"origin":'//lattice_xyz//',"plane":{"type":"string","enum":["XY","YZ","ZX"]},"axis":{"type":"string","enum":["X","Y","Z"]},'// &
         '"frame":'//frame_schema//',"working_frame":{"type":"boolean","description":"Use the active frame. Omitting both frame fields uses World."},'// &
-        '"distance":{"type":"number"},"unit":{"type":"string","enum":["mm","cm","m","in","ft"]},'// &
+        '"distance":{"oneOf":[{"type":"number"},{"type":"string","minLength":1}]},"unit":{"type":"string","enum":["mm","cm","m","in","ft"]},'// &
         '"copies":{"type":"integer","minimum":1,"description":"Additional copies per source, excluding the original."},'// &
         '"spacing":{"type":"string","enum":["step","extent","full"],"default":"step","description":"Spacing per copy, total span to last copy, or a full ring."},'// &
-        '"angle":{"type":"number"},"reverse":{"type":"boolean","description":"Reverse full-circle winding."},"preview":{"type":"boolean"}},'// &
+        '"angle":{"oneOf":[{"type":"number"},{"type":"string","minLength":1}]},"reverse":{"type":"boolean","description":"Reverse full-circle winding."},"preview":{"type":"boolean"}},'// &
         '"required":["op"],"oneOf":[{"required":["direction"]},{"required":["references"]},{"required":["plane"]},{"required":["axis"]}],'// &
         '"not":{"required":["frame","working_frame"]},"allOf":'//pattern_rules//',"additionalProperties":false}}'
 
@@ -590,12 +663,12 @@ module studio_mcp_schema
         '"annotations":{"openWorldHint":false}}'
 
     character(*), parameter :: existing_construction_rules = &
-        '[{"if":{"required":["op"],"properties":{"op":{"enum":["extrude"]}}},"then":{"required":[],"propertyNames":{"enum":["op","name","kind","profiles","targets","preview","vector","distance","axis_targets","assembly","frame","profile_frame"]},'// &
+        '[{"if":{"required":["op"],"properties":{"op":{"enum":["extrude"]}}},"then":{"required":[],"propertyNames":{"enum":["op","name","kind","profiles","targets","preview","vector","distance","axis_targets","assembly","frame","profile_frame","design_revision"]},'// &
         '"properties":{"profiles":{"minItems":1,"maxItems":1},"targets":{"minItems":1,"maxItems":1}},'// &
         '"oneOf":[{"required":["vector"]},{"required":["distance"]}],'// &
         '"dependentRequired":{"axis_targets":["distance"],"assembly":["targets"]},'// &
         '"description":"Extrude one profile with an XYZ vector or a signed normal distance. With a picked axis supply distance."}},'// &
-        '{"if":{"required":["op"],"properties":{"op":{"enum":["revolve"]}}},"then":{"required":["angle_degrees"],"propertyNames":{"enum":["op","name","kind","profiles","targets","preview","angle_degrees","axis_point","vector","axis_targets","frame","profile_frame"]},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["revolve"]}}},"then":{"required":["angle_degrees"],"propertyNames":{"enum":["op","name","kind","profiles","targets","preview","angle_degrees","axis_point","vector","axis_targets","frame","profile_frame","design_revision"]},'// &
         '"properties":{"profiles":{"minItems":1,"maxItems":1},"targets":{"minItems":1,"maxItems":1}},'// &
         '"oneOf":[{"required":["vector"]},{"required":["axis_targets"]}],'// &
         '"dependentRequired":{"vector":["axis_point"],"axis_point":["vector"]},'// &
@@ -621,7 +694,8 @@ module studio_mcp_schema
     character(*), parameter :: tool_construct_prefix = &
         '{"name":"construct","description":"Construct from whole profiles (kind and profiles) or ordered targets from picking (kind, id, feature, index). '// &
         'Preview any construct operation with preview:true, then apply its preview_revision with build_model. Extrude by vector, by signed distance along a planar normal, or along axis_targets (straight edge/two vertices). assembly extends a member face. Revolve '// &
-        'uses axis_point and vector or axis_targets. Sweep accepts spine ID or a path target, optional attachment in model coordinates and follow_tolerance '// &
+        'uses axis_point and vector or axis_targets. On one linked profile, pass a dimension object for distance or angle_degrees plus design_revision to keep the result linked. '// &
+        'Sweep accepts spine ID or a path target, optional attachment in model coordinates and follow_tolerance '// &
         'for minimum twist or add reference for fixed-reference following. profile_frame places XY profiles on its working plane. Loft accepts optional increasing parameters, degree and match_sections. Fill takes 4 curves/edges or 6 surfaces/faces and matches their orientation. Fillet/chamfer edits one or more corners between straight spans. One Undo removes the edit.",'// &
         '"inputSchema":{"type":"object","properties":{"preview":{"type":"boolean"},"op":{"type":"string","enum":["extrude","revolve","sweep","loft","fill_surface","fill_volume","fillet","chamfer"]},'// &
         '"name":{"type":"string","minLength":1},"kind":{"type":"string","enum":["curve","surface"]},'// &
@@ -629,7 +703,8 @@ module studio_mcp_schema
         '"frame":'//frame_schema//',"axis_targets":{"type":"array","items":'//construction_target//',"minItems":1,"maxItems":2},"vector":'//construct_xyz//',"axis_point":'//construct_xyz//','// &
         '"attachment":'//construct_xyz//',"reference":'//construct_xyz//',"path":'//construction_target//',"assembly":{"type":"integer","minimum":1},'// &
         boundary_options//','// &
-        '"angle_degrees":{"type":"number","minimum":-360,"maximum":360},"distance":{"type":"number"},"follow_tolerance":{"type":"number","exclusiveMinimum":0},'// &
+        design_stamp//',"angle_degrees":{"oneOf":[{"type":"number","minimum":-360,"maximum":360},'//new_dimension//']},'// &
+        '"distance":{"oneOf":[{"type":"number"},'//new_dimension//']},"follow_tolerance":{"type":"number","exclusiveMinimum":0},'// &
         '"spine":{"type":"integer","minimum":1},"degree":{"type":"integer","minimum":0},"match_sections":{"type":"boolean"},'//profile_options//','//loft_axes_schema//'},'// &
         '"required":["op","name"],"allOf":'
     character(*), parameter :: tool_construct_suffix = &
@@ -650,13 +725,147 @@ module studio_mcp_schema
         '{"required":["targets"]},{"required":["selection"]}],"additionalProperties":false},'// &
         '"annotations":{"openWorldHint":false}}'
 
-    character(*), parameter :: tool_set_material = &
-        '{"name":"set_material","description":"Set the selected patch or all members of the selected assembly to '// &
-        'exact RGB color or opacity. Use integers 0–255. Zero opacity is transparent and 255 is opaque. The edit '// &
-        'can be undone.","inputSchema":{"type":"object","properties":{"rgb":{"type":"array",'// &
-        '"items":{"type":"integer","minimum":0,"maximum":255},"minItems":3,"maxItems":3},'// &
-        '"opacity":{"type":"integer","minimum":0,"maximum":255}},"required":[],"additionalProperties":false},'// &
-        '"annotations":{"openWorldHint":false}}'
+    character(*), parameter :: material_fields='"rgb","opacity","metallic","roughness"'
+    character(*), parameter :: optical_fields='"specular","anisotropy","clearcoat","reflection","transmission",'// &
+        '"ior","absorption_distance","tint_red","tint_green","tint_blue"'
+    character(*), parameter :: scale_fields='"roughness_scale","metallic_scale","opacity_scale","emission_scale","height_scale","normal_scale"'
+    character(*), parameter :: named_fields=material_fields//','//optical_fields//','//scale_fields//',"boundary","ray_depth","albedo",'// &
+        '"roughness_channel","metallic_channel","opacity_channel","emission_channel","height_channel","normal_channel"'
+    character(*), parameter :: detail_range='{"type":"number","minimum":0,"maximum":100}'
+    character(*), parameter :: map_channels='"off","red","green","blue","luminance"'
+    character(*), parameter :: scalar_map='{"type":"string","enum":['//map_channels//']}'
+    character(*), parameter :: tool_set_material_prefix = &
+        '{"name":"set_material","description":"Change a finish or project lighting in one Undo step. '// &
+        'Use action lighting without a selection for exposure (stops), intensity (key multiplier) or direction '// &
+        '(nonzero vector toward the key in camera coordinates: +X right, +Y down, +Z toward viewer). '// &
+        'Set light_type to camera or point. A position (XYZ) or positive range switches to point. '// &
+        'Range halves key intensity at that distance. Use frame or working_frame for position, unit for position or range. '// &
+        'Direction switches back to camera. Enable hdr=true for white_balance (RGB gains, 1 neutral), '// &
+        'compression (highlight roll-off) and transfer (srgb or linear). Use hdr=false for standard CAD shading. '// &
+        'Reset lighting and output with reset=true alone. Inspect via inspect_view. '// &
+        'Use action texture with name to map an existing project image. Read texture.id from inspect scope materials. '// &
+        'Set texture_id to that ID, omit to adjust the current mapping or use 0 alone to clear it. No paths or image uploads. '// &
+        'Or supply field instead of texture_id. Map u,v in [0,1] and Numbers to linear intensity [0,1], e.g. frac(Bands*u). '// &
+        'Use projection uvw with a new or existing field for normalized u,v,w on all volume faces (w=0 on surfaces). '// &
+        'Set field_resolution in pixels per side to generate or resize a field. '// &
+        'UVW excludes texture_id, frame and tile settings. Reserve u, v, pi and also w in UVW. '// &
+        'Read linked IDs in texture.parameters. Use arithmetic, frac(x), mix(a,b,t) and noise(x,y). '// &
+        'Scale is tile size. UV uses normalized face coordinates. Planar (XY), box and triplanar use model lengths. '// &
+        'Cylindrical and spherical U use turns from X toward Y. V uses local Z length or south-to-north fraction respectively. '// &
+        'With a spatial projection, use frame or working_frame for one fixed placement across patches, '// &
+        'or patch_local=true to follow each patch independently. Use patch_local=false for World. '// &
+        'For a shared moving frame specify multipatch_id and optionally anchor_patch (a member patch ID from inspect_assembly, '// &
+        'first member if omitted). All users of that named material follow the anchor. Omit frame, working_frame and patch_local. '// &
+        'Offset in tiles, rotation in degrees CCW. Set repeat=false to clamp. '// &
+        'For appearance select one patch or multipatch. '// &
+        'Without action, edit unlinked appearance only. RGB and opacity are bytes (255 opaque). Metallic and roughness '// &
+        'are whole percentages for surfaces and volumes. Omitted values are preserved. For surfaces and volumes, use create '// &
+        'to copy the selection into a named project material and assign it, assign to link an existing name, or detach to keep local values. '// &
+        'Use face (1–6) on a single volume to create, assign or reset an override. Using reset=true alone also clears face links. '// &
+        'Use inspect scope materials to find case-sensitive names. Rename with name and new_name to preserve all links. '// &
+        'Edit and bind affect every use. Setting a literal clears its binding. '// &
+        'Create or edit with specular, anisotropy, clearcoat, reflection, transmission and tint channels in percent. '// &
+        'Reflection traces the scene. Transmission uses the remainder. Thin sheets pass light straight through. '// &
+        'Use closed only for a whole volume. Set ior for refraction and absorption_distance in model units for tint (0 off). '// &
+        'Use ray_depth to limit scene hits. Maps share the assigned image or field and placement. '// &
+        'Set albedo=false for data only. Choose a property channel (off disables it) and scale (multiplier, default 1). '// &
+        'Mapped roughness and metallic replace the base values, opacity multiplies it. Height and normal affect shading only. '// &
+        'Clearing the texture disables maps and restores albedo. Bind absorption_distance to a Length, ior to a Number (1–4), '// &
+        'other finish values to Numbers (0–100, scales are multipliers, others percentages) by inspect_design ID. '// &
+        'For a tile, bind tile_u and tile_v to positive Lengths on spatial length axes and Numbers elsewhere. '// &
+        'Bind offset_u and offset_v to Numbers and rotation to an Angle. Changing projection drops incompatible links. '// &
+        'Use parameter 0 to unlink. Remove unused names only.",'// &
+        '"inputSchema":{"type":"object","minProperties":1,"properties":{'// &
+        '"action":{"type":"string","enum":["create","assign","edit","detach","remove","bind","rename","lighting","texture"]},'// &
+        '"name":{"type":"string","minLength":1,"maxLength":64},"new_name":{"type":"string","minLength":1,"maxLength":64},'// &
+        '"direction":'//construct_xyz//','
+
+    character(*), parameter :: spatial_maps='"planar","cylindrical","spherical","box","triplanar"'
+    character(*), parameter :: ray_properties= &
+        '"reflection":'//detail_range//',"transmission":'//detail_range//','// &
+        '"tint_red":'//detail_range//',"tint_green":'//detail_range//',"tint_blue":'//detail_range//','// &
+        '"ior":{"type":"number","minimum":1,"maximum":4},'// &
+        '"absorption_distance":{"type":"number","minimum":0,"maximum":1e12},'// &
+        '"boundary":{"type":"string","enum":["thin","closed"]},"ray_depth":{"type":"integer","minimum":1,"maximum":8},'
+    character(*), parameter :: tool_set_material_properties = &
+        '"hdr":{"type":"boolean"},"transfer":{"type":"string","enum":["srgb","linear"]},'// &
+        '"white_balance":{"type":"array","items":{"type":"number","minimum":0,"maximum":8},"minItems":3,"maxItems":3},'// &
+        '"compression":{"type":"number","minimum":0,"maximum":1},'// &
+        '"light_type":{"type":"string","enum":["camera","point"]},"position":'//construct_xyz//','// &
+        '"field_resolution":{"type":"integer","minimum":1,"maximum":1024,"description":'// &
+        '"Field pixels per side. UVW requires a power of two from 2 to 1024 per face."},'// &
+        '"range":{"type":"number","exclusiveMinimum":0},"field":{"type":"string","minLength":1,"maxLength":256},'// &
+        '"texture_id":{"type":"integer","minimum":0,"maximum":2147483647},'// &
+        '"projection":{"type":"string","enum":["uv","uvw",'//spatial_maps//']},'// &
+        coordinate_fields//',"patch_local":{"type":"boolean"},"repeat":{"type":"boolean"},"rotation":{"type":"number"},'// &
+        '"multipatch_id":{"type":"integer","minimum":1,"maximum":2147483647},'// &
+        '"anchor_patch":{"type":"integer","minimum":1,"maximum":2147483647},'// &
+        '"scale":{"type":"array","items":{"type":"number","exclusiveMinimum":0},"minItems":2,"maxItems":2},'// &
+        '"offset":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":2},'// &
+        '"face":{"type":"integer","minimum":1,"maximum":6},'// &
+        '"channel":{"type":"string","enum":["opacity","metallic","roughness",'//optical_fields//','//scale_fields// &
+        ',"tile_u","tile_v","offset_u","offset_v","rotation"]},'// &
+        '"albedo":{"type":"boolean"},"specular":'//detail_range//',"anisotropy":'//detail_range//',"clearcoat":'//detail_range//','// &
+        '"roughness_channel":'//scalar_map//',"metallic_channel":'//scalar_map//',"opacity_channel":'//scalar_map//','// &
+        '"height_channel":'//scalar_map//',"emission_channel":{"type":"string","enum":['//map_channels//',"rgb"]},'// &
+        '"normal_channel":{"type":"string","enum":["off","rgb"]},'// &
+        '"roughness_scale":'//detail_range//',"metallic_scale":'//detail_range//',"opacity_scale":'//detail_range//','// &
+        '"emission_scale":'//detail_range//',"height_scale":'//detail_range//',"normal_scale":'//detail_range//','// &
+        '"parameter":{"type":"integer","minimum":0,"maximum":2147483647},'// &
+        '"rgb":{"type":"array","items":{"type":"integer","minimum":0,"maximum":255},"minItems":3,"maxItems":3},'// &
+        '"opacity":{"type":"integer","minimum":0,"maximum":255},'// &
+        '"metallic":{"type":"integer","minimum":0,"maximum":100},"roughness":{"type":"integer","minimum":0,"maximum":100},'// &
+        '"reset":{"type":"boolean","const":true}},"additionalProperties":false,"allOf":['
+    character(*), parameter :: tool_set_material_rules = &
+        '{"if":{"required":["reset"]},"then":{"propertyNames":{"enum":["reset","face","action"]},'// &
+        '"properties":{"action":{"enum":["lighting"]}},"not":{"required":["action","face"]},'// &
+        '"description":"Reset appearance, a face override, or lighting separately."}},'// &
+        '{"if":{"required":["action"],"properties":{"action":{"enum":["texture"]}}},"then":{'// &
+        '"required":["name"],"anyOf":[{"required":["field"]},{"required":["field_resolution"]},{"required":["texture_id"]},{"required":["projection"]},{"required":["scale"]},'// &
+        '{"required":["offset"]},{"required":["rotation"]},{"required":["repeat"]}],'// &
+        '"propertyNames":{"enum":["action","name","field","field_resolution","texture_id","projection",'// &
+        '"scale","offset","rotation","repeat","frame","working_frame","patch_local","multipatch_id","anchor_patch"]},'//exclusive_frame//','// &
+        '"dependentRequired":{"anchor_patch":["multipatch_id"]},'// &
+        '"allOf":[{"not":{"required":["field","texture_id"]}},{"not":{"required":["field_resolution","texture_id"]}},'// &
+        '{"not":{"required":["frame","patch_local"]}},{"not":{"required":["working_frame","patch_local"]}},'// &
+        '{"not":{"required":["frame","multipatch_id"]}},{"not":{"required":["working_frame","multipatch_id"]}},'// &
+        '{"not":{"required":["patch_local","multipatch_id"]}},'// &
+        '{"if":{"required":["projection"],"properties":{"projection":{"type":"string","enum":["uvw"]}}},'// &
+        '"then":{"propertyNames":{"enum":["action","name","projection","field","field_resolution"]}}},'// &
+        '{"if":{"anyOf":[{"required":["frame"]},{"required":["working_frame"]},{"required":["patch_local"]},{"required":["multipatch_id"]}]},'// &
+        '"then":{"required":["projection"],'// &
+        '"properties":{"projection":{"type":"string","enum":['//spatial_maps//']}}}},'// &
+        '{"if":{"required":["texture_id"],"properties":{"texture_id":{"type":"integer","maximum":0}}},'// &
+        '"then":{"maxProperties":3,"description":"Clear a texture using only action, name and texture_id 0."}}]}},'// &
+        '{"if":{"required":["action"],"properties":{"action":{"enum":["lighting"]}}},"then":{'// &
+        '"propertyNames":{"enum":["action","light_type","position","range","direction","exposure","intensity","reset",'// &
+        '"hdr","white_balance","compression","transfer",'// &
+        '"frame","working_frame","unit"]},'//exclusive_frame//','// &
+        '"anyOf":[{"required":["light_type"]},{"required":["position"]},{"required":["range"]},'// &
+        '{"required":["direction"]},{"required":["exposure"]},{"required":["intensity"]},{"required":["reset"]},'// &
+        '{"required":["hdr"]},{"required":["white_balance"]},{"required":["compression"]},{"required":["transfer"]}],'// &
+        '"dependentRequired":{"frame":["position"],"working_frame":["position"]},'// &
+        '"allOf":[{"if":{"required":["unit"]},"then":{"anyOf":[{"required":["position"]},{"required":["range"]}]}},'// &
+        '{"if":{"anyOf":[{"required":["white_balance"]},{"required":["compression"]},{"required":["transfer"]}]},'// &
+        '"then":{"properties":{"hdr":{"type":"boolean","const":true}}}},'// &
+        '{"if":{"required":["direction"]},"then":{"properties":{"light_type":{"type":"string","enum":["camera"]}}}},'// &
+        '{"if":{"anyOf":[{"required":["position"]},{"required":["range"]}]},'// &
+        '"then":{"properties":{"light_type":{"type":"string","enum":["point"]}},"not":{"required":["direction"]}}}]}},'// &
+        '{"if":{"not":{"required":["action"]}},"then":{"propertyNames":{"enum":['//material_fields//',"face","reset"]},'// &
+        '"dependentRequired":{"face":["reset"]},"description":"Choose an action to work with named materials."}},'// &
+        '{"if":{"required":["action"],"properties":{"action":{"enum":["create"]}}},"then":{"required":["name"],'// &
+        '"propertyNames":{"enum":["action","name","face",'//named_fields//']}}},'// &
+        '{"if":{"required":["action"],"properties":{"action":{"enum":["assign"]}}},"then":{"required":["name"],'// &
+        '"propertyNames":{"enum":["action","name","face"]}}},'// &
+        '{"if":{"required":["action"],"properties":{"action":{"enum":["edit"]}}},"then":{"required":["name"],'// &
+        '"propertyNames":{"enum":["action","name",'//named_fields//']},"minProperties":3}},'// &
+        '{"if":{"required":["action"],"properties":{"action":{"enum":["bind"]}}},"then":{"required":["name","channel","parameter"],'// &
+        '"propertyNames":{"enum":["action","name","channel","parameter"]}}},'// &
+        '{"if":{"required":["action"],"properties":{"action":{"enum":["detach"]}}},"then":{"maxProperties":1,"description":"Supply detach alone."}},'// &
+        '{"if":{"required":["action"],"properties":{"action":{"enum":["rename"]}}},"then":{"required":["name","new_name"],'// &
+        '"propertyNames":{"enum":["action","name","new_name"]}}},'// &
+        '{"if":{"required":["action"],"properties":{"action":{"enum":["remove"]}}},"then":{"required":["name"],'// &
+        '"propertyNames":{"enum":["action","name"]}}}]},"annotations":{"openWorldHint":false}}'
 
     character(*), parameter :: tool_set_visibility = &
         '{"name":"set_visibility","description":"Show or hide a patch, all members of an assembly, or a current '// &
@@ -779,11 +988,99 @@ module studio_mcp_schema
 
 contains
 
+    function light_source_schema() result(schema)
+        use studio_lights,only: light_fields,shadow_masks,environment_fields
+        character(:),allocatable :: schema,mask
+        integer :: i
+
+        mask='{"type":"string","enum":["'//trim(shadow_masks(1))//'"'
+        do i=2,size(shadow_masks)
+            mask=mask//',"'//trim(shadow_masks(i))//'"'
+        end do
+        mask=mask//']}'
+        schema='{"name":"set_light_source","description":"Edit one project light or the environment in one Undo. '// &
+            'Inspect IDs with inspect_view. Create needs name and kind. Edit and remove need id. Supply numbers or '// &
+            'parameter expressions. Position x/y/z, width (disk diameter), height and cutoff use model units. '// &
+            'Cutoff 0 keeps inverse-square falloff unbounded. dx/dy/dz is the emitted direction. up_x/up_y/up_z orient '// &
+            'rectangles. Spot inner/outer are half angles in degrees. Use linear r/g/b or temperature in kelvin '// &
+            '(1000 to 40000, 0 selects RGB). Intensity in lux for directional, cd for point and spot, cd/m² for area. '// &
+            'Enable shadows per light. For area lights use samples for quality and size for softness. '// &
+            'Select casters and receivers by object type. Tolerance is a model length (0 for automatic). '// &
+            'Choose frame by name (World or a named frame) or camera_relative=true (right, down, toward viewer). '// &
+            'For action environment omit id. Set enabled, background, diffuse and specular independently. '// &
+            'Use intensity for gain and rotation in degrees around world Z. Choose image 0 for procedural sky or '// &
+            'inspect_view lighting.environment.available_image for the imported panorama. For procedural sky set '// &
+            'horizon_r/g/b, zenith_r/g/b, ground_r/g/b as linear radiance. Sun uses sun=true, dx/dy/dz toward '// &
+            'the sun before rotation, diameter in degrees and sun_intensity. external_sun=true keeps the disc '// &
+            'visible without lighting when a separate source represents it.",'// &
+            '"inputSchema":{"type":"object","required":["action"],"additionalProperties":false,"properties":{'// &
+            '"action":{"type":"string","enum":["create","edit","remove","environment"]},'// &
+            '"enabled":{"type":"boolean"},"background":{"type":"boolean"},"diffuse":{"type":"boolean"},'// &
+            '"specular":{"type":"boolean"},"sun":{"type":"boolean"},"external_sun":{"type":"boolean"},'// &
+            '"image":{"type":"integer","minimum":0,"maximum":2147483647},'// &
+            '"id":{"type":"integer","minimum":1,"maximum":2147483647},'// &
+            '"name":{"type":"string","minLength":1,"maxLength":64},'// &
+            '"kind":{"type":"string","enum":["directional","point","spot","rectangle","disk"]},'// &
+            '"shadows":{"type":"boolean"},"samples":{"type":"integer","minimum":1,"maximum":256},'// &
+            '"casters":'//mask//',"receivers":'//mask//','// &
+            '"frame":{"type":"string","minLength":1},"camera_relative":{"type":"boolean"},"visible":{"type":"boolean"}'
+        do i=1,size(light_fields)
+            schema=schema//',"'//trim(light_fields(i))//'":{"oneOf":[{"type":"number"},'// &
+                '{"type":"string","minLength":1,"maxLength":256}],"description":"Use a number or a parameter expression."}'
+        end do
+        do i=1,size(environment_fields)
+            if(any(environment_fields(i)==light_fields))cycle
+            schema=schema//',"'//trim(environment_fields(i))//'":{"oneOf":[{"type":"number"},'// &
+                '{"type":"string","minLength":1,"maxLength":256}]}'
+        end do
+        schema=schema//'},"not":{"required":["frame","camera_relative"]},"allOf":['// &
+            '{"if":{"properties":{"action":{"enum":["create"]}}},"then":{"required":["name","kind"],"not":{"required":["id"]}}},'// &
+            '{"if":{"properties":{"action":{"enum":["edit","remove"]}}},"then":{"required":["id"]}}]},'// &
+            '"annotations":{"openWorldHint":false}}'
+    end function
+
+    function view_options_schema() result(json)
+        use studio_view_options, only: view_fields,positive_field,integer_field,color_field
+        character(:),allocatable :: json
+        integer :: i
+
+        json='"view_options":{"type":"object","additionalProperties":false,"minProperties":1,"properties":{'
+        do i=1,size(view_fields)
+            if(i>1)json=json//','
+            json=json//'"'//trim(view_fields(i)%key)//'":{'
+            select case(view_fields(i)%kind)
+            case(color_field)
+                json=json//'"type":"string","pattern":"^'
+                if(view_fields(i)%lower<0)json=json//'(auto|'
+                json=json//'#[0-9a-fA-F]{6}'
+                if(view_fields(i)%lower<0)json=json//')'
+                json=json//'$"'
+            case default
+                if(view_fields(i)%kind==integer_field)then
+                    json=json//'"type":"integer",'
+                else
+                    json=json//'"type":"number",'
+                end if
+                if(view_fields(i)%kind==positive_field)then
+                    json=json//'"exclusiveMinimum":'
+                else
+                    json=json//'"minimum":'
+                end if
+                json=json//number_text(view_fields(i)%lower)
+                if(view_fields(i)%upper<huge(1.0_c_double))json=json//',"maximum":'//number_text(view_fields(i)%upper)
+            end select
+            json=json//'}'
+        end do
+        json=json//'}},'
+    end function view_options_schema
+
     function studio_mcp_catalog() result(catalog)
+        use forcad_raster, only: max_raster_exposure,max_raster_intensity
         type(QJsonArray) :: catalog
 
         catalog=QJsonArray()
         call add_tool(tool_inspect)
+        call add_tool(tool_inspect_design)
         call add_tool(tool_list_commands)
         call add_tool(tool_studio_skill)
         call add_tool(tool_execute)
@@ -793,7 +1090,7 @@ contains
         call add_tool(tool_inspect_patch)
         call add_tool(tool_inspect_assembly)
         call add_tool(tool_inspect_view)
-        call add_tool(tool_set_workspace)
+        call add_tool(workspace_prefix//view_options_schema()//workspace_suffix)
         call add_tool(tool_working_frame)
         call add_tool(tool_set_project_units)
         call add_tool(tool_set_camera)
@@ -817,7 +1114,11 @@ contains
         call add_tool(tool_transform_selection)
         call add_tool_with_rules(tool_construct_prefix,existing_construction_rules,tool_construct_suffix)
         call add_tool(tool_delete)
-        call add_tool(tool_set_material)
+        call add_tool_with_rules(tool_set_material_prefix, &
+            '"exposure":{"type":"number","minimum":'//number_text(-max_raster_exposure)//',"maximum":'//number_text(max_raster_exposure)//'},'// &
+            '"intensity":{"type":"number","minimum":0,"maximum":'//number_text(max_raster_intensity)//'},'// &
+            ray_properties//tool_set_material_properties,tool_set_material_rules)
+        call add_tool(light_source_schema())
         call add_tool(tool_set_visibility)
         call add_tool(tool_copy_patch)
         call add_tool(tool_rename_patch)
@@ -841,7 +1142,11 @@ contains
         subroutine add_construction_tool(prefix,suffix)
             character(*), intent(in) :: prefix,suffix
 
-            call add_tool_with_rules(prefix//construction_steps_prefix,construction_rules,construction_steps_suffix//suffix)
+            if(prefix==tool_build_model_prefix)then
+                call add_tool_with_rules(prefix//construction_steps_prefix//linked_fields//step_references,linked_rules,construction_steps_suffix//suffix)
+            else
+                call add_tool_with_rules(prefix//construction_steps_prefix//step_references,construction_rules,construction_steps_suffix//suffix)
+            end if
         end subroutine add_construction_tool
 
         subroutine add_tool_with_rules(prefix,rules,suffix)
@@ -1137,6 +1442,10 @@ contains
             end if
         case('boolean')
             valid=value%isBool()
+            if(valid.and.schema%contains('const'))then
+                valid=value%toBool().eqv.schema%boolValue('const')
+                if(.not.valid)problem=': expected '//trim(merge('true ','false',schema%boolValue('const')))//'.'
+            end if
         case('')
             if(schema%contains('oneOf'))then
                 array=schema%arrayValue('oneOf')
@@ -1268,7 +1577,39 @@ contains
         call document%delete()
     end function construction_step_hint
 
-    recursive logical function valid_object(object,schema,problem) result(valid)
+    ! Once an action is selected, all its nested constraints apply. Each
+    ! fragment addresses a subset of the fields checked by the parent.
+    recursive logical function valid_constraints(object,rule,problem) result(valid)
+        type(QJsonObject),intent(in) :: object,rule
+        character(:),allocatable,intent(out) :: problem
+        type(QJsonArray) :: rules
+        type(QJsonObject) :: entry,condition,consequence
+        character(:),allocatable :: detail
+        integer :: i
+
+        valid=.true.
+        rules=rule%arrayValue('allOf')
+        do i=0,rules%size()-1
+            entry=rules%objectAt(i)
+            if(entry%contains('if'))then
+                condition=entry%objectValue('if')
+                if(valid_object(object,condition,detail,partial=.true.))then
+                    consequence=entry%objectValue('then')
+                    valid=valid_object(object,consequence,problem,partial=.true.)
+                    call consequence%delete()
+                end if
+                call condition%delete()
+            else
+                valid=valid_object(object,entry,problem,partial=.true.)
+            end if
+            call entry%delete()
+            if(.not.valid)exit
+        end do
+        call rules%delete()
+    end function valid_constraints
+
+    recursive logical function valid_object(object,schema,problem,partial) result(valid)
+        logical,optional,intent(in) :: partial
         type(QJsonObject), intent(in) :: object,schema
         character(:), allocatable, intent(out) :: problem
         type(QJsonArray) :: rules
@@ -1282,10 +1623,6 @@ contains
         valid=.false.
         if(.not.schema%contains('properties').and.schema%boolValue('additionalProperties',.false.))then
             valid=.true.
-            return
-        end if
-        if(object%size()<schema%intValue('minProperties',0))then
-            problem=': supply at least '//integer_text(schema%intValue('minProperties'))//' fields.'
             return
         end if
         if(.not.valid_field_groups(object,schema,problem))return
@@ -1302,6 +1639,10 @@ contains
             if(has_overrides)overrides=rule%objectValue('properties')
             valid=valid_field_groups(object,rule,problem)
         else
+            ! A nested condition can narrow the permitted keys without
+            ! repeating the parent schema's property types.
+            restricted=schema%contains('propertyNames')
+            if(restricted)names=schema%objectValue('propertyNames')
             valid=.true.
         end if
         if(valid)then
@@ -1309,8 +1650,12 @@ contains
             properties=schema%objectValue('properties')
             do i=1,size(keys)
                 key=keys(i)%s
-                valid=properties%contains(key)
-                if(valid.and.restricted)valid=valid_string(key,names)
+                if(restricted)valid=valid_string(key,names)
+                if(valid.and..not.properties%contains(key))then
+                    valid=.false.
+                    if(present(partial))valid=partial
+                    if(valid)cycle
+                end if
                 if(.not.valid)then
                     problem=field_path(key)//': unrecognized field.'
                     exit
@@ -1342,12 +1687,19 @@ contains
                     if(index(problem,field_path(key)//': unrecognized field.')/=1)problem=problem//' Remove the unsupported field '//field_path(key)//'.'
                     exit
                 end do
-                problem=problem//' Allowed fields for '//object%stringValue('op','handle edit')//': '//schema_strings(names,'enum')//'. '//rule%stringValue('description')
+                problem=problem//' Allowed fields for '//object%stringValue('op',object%stringValue('action','this operation'))// &
+                    ': '//schema_strings(names,'enum')//'.'
+                if(has_rules)problem=problem//' '//rule%stringValue('description')
             end if
             call names%delete()
         end if
         if(has_overrides)call overrides%delete()
-        if(has_rules)call rule%delete()
+        if(has_rules)then
+            ! Validate nested choices last so their more specific field list
+            ! is not overwritten by the general action's diagnostic.
+            if(valid.and.rule%contains('allOf'))valid=valid_constraints(object,rule,problem)
+            call rule%delete()
+        end if
     end function valid_object
 
     subroutine add_property_constraints(schema,overrides,key)
@@ -1380,6 +1732,16 @@ contains
 
         valid=has_required_keys(object,schema,problem)
         if(.not.valid)return
+        if(object%size()<schema%intValue('minProperties',0))then
+            valid=.false.
+            problem=': supply at least '//integer_text(schema%intValue('minProperties'))//' fields.'
+            return
+        end if
+        if(object%size()>schema%intValue('maxProperties',huge(0)))then
+            valid=.false.
+            problem=': '//schema%stringValue('description','Too many fields.')
+            return
+        end if
         if(schema%contains('not'))then
             dependencies=schema%objectValue('not')
             valid=.not.has_required_keys(object,dependencies)
