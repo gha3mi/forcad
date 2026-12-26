@@ -22132,7 +22132,7 @@ contains
         type(debug) :: err
         real(rk), parameter :: controls(4,4)=reshape([0.0_rk,1.0_rk,0.0_rk,1.0_rk, &
             0.0_rk,0.0_rk,1.0_rk,1.0_rk,0.0_rk,0.0_rk,0.0_rk,0.0_rk,0.0_rk,0.0_rk,0.0_rk,0.0_rk],[4,4])
-        real(rk), parameter :: weights(4)=[1.0_rk,2.0_rk,3.0_rk,6.0_rk], scales(3)=[1.0e-150_rk,1.0_rk,1.0e150_rk]
+        real(rk), parameter :: weights(4)=[1.0_rk,2.0_rk,3.0_rk,6.0_rk], scales(4)=[1.0e-150_rk,1.0e-3_rk,1.0_rk,1.0e150_rk]
         real(rk) :: parameter(2), point(4), target(4), query(4), scale_
         real(rk), allocatable :: points(:,:), parameters1(:), parameters2(:)
         integer :: i
