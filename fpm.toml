@@ -160,9 +160,9 @@ lfortran.windows.flags = "--realloc-lhs-arrays --no-style-suggestions --separate
 nvfortran.linux.flags = "-O0 -g -Minform=warn -Kieee"
 
 [features.release]
-gfortran.linux.flags = "-O3 -ffree-line-length-none"
-gfortran.macos.flags = "-O3 -ffp-contract=off -ffree-line-length-none"
-gfortran.windows.flags = "-O3 -ffree-line-length-none"
+gfortran.linux.flags = "-O3 -ffree-line-length-none -ftree-parallelize-loops -march=native"
+gfortran.macos.flags = "-O3 -ffree-line-length-none -ftree-parallelize-loops -march=native -ffp-contract=off"
+gfortran.windows.flags = "-O3 -ffree-line-length-none -ftree-parallelize-loops -march=native"
 
 ifx.linux.flags = "-O3 -fp-model precise -ipo"
 ifx.macos.flags = ""
