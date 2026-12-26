@@ -2,7 +2,7 @@ module studio_assistant_local
     use, intrinsic :: iso_fortran_env, only: real64
     use qt, only: qt_string,QJsonObject,QJsonArray,QJsonValue,QJsonValue_Object,QJsonValue_Array,QJsonValue_Bool, &
         QJsonValue_String,QJsonValue_Undefined,QJsonValue_Null
-    use studio_assistant_events, only: assistant_events_t,relay_assistant_event,emit_assistant_activity
+    use studio_assistant_events, only: assistant_events_t,relay_assistant_event
     use studio_assistant_guidance, only: studio_assistant_instructions
     use studio_chat_attachment, only: studio_attachment
     use studio_assistant_local_http, only: local_http_request,local_assistant_models,local_model_info,local_model_efforts, &
@@ -19,7 +19,7 @@ module studio_assistant_local
         logical :: live=.false.
         character(:),allocatable,private :: model,session,think_text
         integer,private :: context_size=default_context_size,think_kind=QJsonValue_Undefined
-        logical,private :: think_boolean=.false., image_input=.true.
+        logical,private :: think_boolean=.false.
     end type local_assistant_t
 
     type :: local_turn_t
@@ -31,17 +31,19 @@ module studio_assistant_local
 
 contains
 
-    subroutine prepare_local_assistant(local,model,effort,session,error)
+    subroutine prepare_local_assistant(local,model,effort,session,error,attachments)
         type(local_assistant_t),intent(out) :: local
         character(*),intent(in) :: model,effort,session
         character(:),allocatable,intent(out) :: error
+        type(studio_attachment),optional,intent(in) :: attachments(:)
         type(QJsonArray) :: models,capabilities
         type(QJsonObject) :: info
+        integer :: i
 
         local%session=session
         local%model=''
         error=''
-        if(len(model)>0.and..not.valid_local_model_name(model))then
+        if(.not.valid_local_model_name(model))then
             error='Choose an installed local model from the provider catalog.'
             return
         end if
@@ -50,12 +52,8 @@ contains
             call models%delete()
             return
         end if
-        if(len(model)==0)then
-            if(.not.models%isEmpty())local%model=models%stringAt(0)
-        else if(has_json_string(models,model))then
+        if(has_json_string(models,model))then
             local%model=model
-        else if(has_json_string(models,model//':latest'))then
-            local%model=model//':latest'
         end if
         call models%delete()
         if(len(local%model)==0)then
@@ -70,9 +68,23 @@ contains
         end if
         if(len(effort)>0)call select_local_effort(local,info,effort,error)
         capabilities=info%arrayValue('capabilities')
-        if(info%valueType('capabilities')==QJsonValue_Array)local%image_input=has_json_string(capabilities,'vision')
-        local%live=len(session)>0.and.has_json_string(capabilities,'tools')
-        if(local%live)local%context_size=local_context_size(info)
+        if(len(error)==0.and.len(session)>0)then
+            local%live=has_json_string(capabilities,'tools')
+            if(local%live)then
+                local%context_size=local_context_size(info)
+            else
+                error='Select an Ollama model with tool calling or turn off Studio tools for chat only.'
+            end if
+        end if
+        if(present(attachments).and.len(error)==0)then
+            if(.not.has_json_string(capabilities,'vision'))then
+                do i=1,size(attachments)
+                    if(len(attachments(i)%image)==0)cycle
+                    error='Select an Ollama model with vision or remove the attached image.'
+                    exit
+                end do
+            end if
+        end if
         call capabilities%delete()
         call info%delete()
     end subroutine prepare_local_assistant
@@ -193,9 +205,6 @@ contains
                 error='The ForCAD Studio connection expired. Send the message again to reconnect.'
                 return
             end if
-        else if(len(local%session)>0)then
-            call emit_assistant_activity(events,provider// &
-                ' · This model supports chat only. Choose a model with tool calling for live ForCAD Studio access.')
         end if
         instruction_role=''
         if(len(team_report)>0)instruction_role='Lead'
@@ -297,7 +306,7 @@ contains
                     call path%delete()
                     text=text//newline//newline//'Attached project file: '//quoted_path(2:len(quoted_path)-1)
                 end if
-                if(len(attachment%image)>0.and.local%image_input)then
+                if(len(attachment%image)>0)then
                     text=text//newline//newline//'Reference image: '//attachment%name
                     call images%append(attachment%image)
                 else if(len(attachment%text)>0)then
@@ -327,9 +336,6 @@ contains
         prompt='You are chatting with a user in ForCAD Studio. Answer ordinary questions normally. '
         if(local%live)then
             prompt=prompt//'Call the ForCAD Studio tools attached to this chat. Use attachments only through available tools or inline content. '
-        else if(len(local%session)>0)then
-            prompt=prompt//'The selected model has no tool-calling capability. Ask the user to choose a model with '// &
-                'tool calling if they want to control ForCAD Studio. '
         else
             prompt=prompt//'The user has turned off ForCAD Studio tools for this message. Explain that setting if asked to edit the design. '
         end if
@@ -454,7 +460,7 @@ contains
         type(local_turn_t),intent(in) :: turn
         type(QJsonArray),intent(inout) :: messages
         character(:),allocatable,intent(out) :: error
-        type(QJsonObject) :: message,call_value,definition,args,parameters,response,rpc_error
+        type(QJsonObject) :: message,call_value,definition,args,parameters,response
         character(:),allocatable :: name,id
         integer :: i
 
@@ -471,21 +477,13 @@ contains
             definition=call_value%objectValue('function')
             name=definition%stringValue('name')
             id=call_value%stringValue('id')
-            if(len(call_value%toJson(.true.))>32000)then
-                response=QJsonObject()
-                rpc_error=QJsonObject()
-                call rpc_error%insert('message','The ForCAD Studio tool request is too large. Send smaller steps.')
-                call response%insert('error',rpc_error)
-                call rpc_error%delete()
-            else
-                parameters=QJsonObject()
-                args=definition%objectValue('arguments')
-                call parameters%insert('name',name)
-                call parameters%insert('arguments',args)
-                call request_assistant_mcp(client,'tools/call',parameters,response,error)
-                call args%delete()
-                call parameters%delete()
-            end if
+            parameters=QJsonObject()
+            args=definition%objectValue('arguments')
+            call parameters%insert('name',name)
+            call parameters%insert('arguments',args)
+            call request_assistant_mcp(client,'tools/call',parameters,response,error)
+            call args%delete()
+            call parameters%delete()
             call definition%delete()
             call call_value%delete()
             if(len(error)==0)then

@@ -1,7 +1,7 @@
 submodule(studio_assistant) studio_assistant_chat_ui
     use qt, only: QMessageBox_Discard, QMessageBox_Save
     use studio_assistant_panel, only: choose_saved_chat, confirm_chat_replacement
-    use studio_chat_attachment, only: discard_attachment_copy
+    use studio_chat_attachment, only: discard_attachment_copy, attachment_bytes
     use studio_chat_history, only: chat_record_t, chat_summary_t, project_chat_file, load_chat, list_chats
     implicit none(type, external)
 contains
@@ -129,6 +129,8 @@ contains
         if(.not.state%model_ready.or.state%panel%agent_model%currentIndex()>=0)then
             if(len(record%history)==0)then
                 call show_assistant_status(state,'Saved chat opened. Studio will not send earlier messages.')
+            else if(len(record%history)>history_limit)then
+                call show_assistant_status(state,'Saved chat opened. Only recent turns will be sent in follow-ups.')
             else
                 call show_assistant_status(state,'Saved chat opened. The next message starts a new agent session.')
             end if
@@ -141,6 +143,7 @@ contains
         type(studio_attachment),allocatable :: combined(:)
         logical :: keep(size(choices))
         integer :: i,j,count_before
+        integer(int64) :: bytes
 
         keep=.true.
         do i=1,size(choices)
@@ -163,7 +166,19 @@ contains
         added=count(keep)
         if(added==0)return
         count_before=0
-        if(allocated(state%attachments))count_before=size(state%attachments)
+        bytes=sum(attachment_bytes(choices),mask=keep)
+        if(allocated(state%attachments))then
+            count_before=size(state%attachments)
+            bytes=bytes+sum(attachment_bytes(state%attachments))
+        end if
+        if(bytes>attachment_budget)then
+            do i=1,size(choices)
+                if(keep(i))call discard_attachment_copy(choices(i))
+            end do
+            added=-1
+            call show_assistant_status(state,attachment_budget_error,warning=.true.)
+            return
+        end if
         allocate(combined(count_before+added))
         if(count_before>0)combined(:count_before)=state%attachments
         j=count_before

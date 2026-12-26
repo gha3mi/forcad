@@ -64,10 +64,19 @@ contains
             return
         end if
         effect%undoable=committed.and.effect%stamp>0.and.operation_records_edit(name)
-        if(result%valueType('updated')==QJsonValue_Array)then
+        if(result%contains('created_objects').and.result%boolValue('selection_has_more').and. &
+            result%intValue('created_object_count')==s%selection%count())then
+            call assign_targets(s,s%selection%items,effect)
+        else if(result%valueType('updated')==QJsonValue_Array)then
             call list_targets(s,result,'updated',effect)
         else if(result%valueType('created')==QJsonValue_Array)then
-            call list_targets(s,result,'created',effect)
+            ! A page is not the complete target set for Locate. An assembly,
+            ! when present, still provides a single link to the entire result.
+            if(result%boolValue('created_truncated'))then
+                effect%summary='Created '//integer_text(result%intValue('created_patch_count'))//' patches'
+            else
+                call list_targets(s,result,'created',effect)
+            end if
         else if(result%contains('created_objects'))then
             call list_targets(s,result,'created_objects',effect)
         else if(result%valueType('created')==QJsonValue_Object)then

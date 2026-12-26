@@ -1,4 +1,6 @@
 module studio_assistant_draft_context
+    use studio_assistant_transport, only: message_limit
+    use studio_mcp_inspection, only: design_revision
     use studio_knot_interaction, only: knot_selection
     use studio_presentation_text, only: entity_name, integer_text, number_text
     use studio_scene, only: studio_scene_control_position
@@ -20,25 +22,32 @@ contains
     subroutine capture_assistant_selection(s,label,details)
         type(studio_t), intent(in) :: s
         character(:), allocatable, intent(out) :: label,details
-        type(selection_target_t), allocatable :: targets(:)
+        type(selection_target_t) :: item
         character(:), allocatable :: caption,entry
-        integer :: i,n
+        character(*), parameter :: heading='Attached selection at capture time. Confirm targets against the current design before editing.'
+        integer :: i,n,total
         logical :: active_patch
 
-        if(allocated(s%selection%items))then
-            targets=s%selection%items
-        else
-            targets=[primary_workspace_target(s)]
-        end if
+        total=1
+        if(allocated(s%selection%items))total=size(s%selection%items)
         label=''
         details=''
         n=0
         active_patch=.false.
-        do i=1,size(targets)
-            call describe_selection_item(s,targets(i),i==size(targets),caption,entry)
+        do i=1,total
+            if(allocated(s%selection%items))then
+                item=s%selection%items(i)
+            else
+                item=primary_workspace_target(s)
+            end if
+            call describe_selection_item(s,item,i==total,caption,entry)
             if(len(entry)==0)cycle
-            if(targets(i)%category==selection_patch.or.targets(i)%category==selection_control)then
-                active_patch=active_patch.or.(targets(i)%rank==s%entity_kind.and.targets(i)%id==s%live_scene%variant)
+            if(len(heading)+len(details)+3+len(entry)>message_limit)then
+                call summarize()
+                return
+            end if
+            if(item%category==selection_patch.or.item%category==selection_control)then
+                active_patch=active_patch.or.(item%rank==s%entity_kind.and.item%id==s%live_scene%variant)
             end if
             n=n+1
             label=caption
@@ -47,7 +56,15 @@ contains
         call append_parameter_context(s,active_patch,label,details,n)
         if(n==0)return
         if(n>1)label=integer_text(n)//' selected items'
-        details='Attached selection at capture time. Confirm targets against the current design before editing.'//details
+        details=heading//details
+        if(len(details)>message_limit)call summarize()
+    contains
+        subroutine summarize()
+            label=integer_text(total)//' selected items (summary only)'
+            details=label//'. Design revision '//design_revision(s)//'. No item list attached. '// &
+                'Use inspect with scope="selection" to page the current selection. Confirm the targets before editing. '// &
+                'If tools are unavailable, ask for a smaller selection.'
+        end subroutine summarize
     end subroutine capture_assistant_selection
 
     subroutine describe_selection_item(s,target,primary,caption,entry)

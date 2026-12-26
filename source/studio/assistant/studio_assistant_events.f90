@@ -1,6 +1,7 @@
 module studio_assistant_events
     use, intrinsic :: iso_c_binding, only: c_char,c_int,c_size_t
     use studio_assistant_system, only: append_agent_frame
+    use studio_platform_files, only: file_metadata, inspect_path
     use qt, only: QJsonObject,QJsonArray,QJsonValue_String,QJsonValue_Array,QJsonValue_Double
     implicit none(type,external)
     private
@@ -10,6 +11,11 @@ module studio_assistant_events
     public :: assistant_failure_hint
 
     character,parameter :: lf=new_line('a')
+    character(*),parameter,public :: limit_notice=lf//'[Output shortened. Ask for the remaining details.]'
+    integer,parameter,public :: reply_limit=15000+len(limit_notice), reviewer_limit=4000+len(limit_notice)
+    ! A complete escaped event must fit in one reader chunk, including its delimiter.
+    integer,parameter,public :: event_frame_limit=16384
+    integer,parameter :: activity_limit=2*1024*1024
     type :: event_note
         character(:),allocatable :: id,title,status,detail
         logical :: hidden=.false.
@@ -17,7 +23,7 @@ module studio_assistant_events
 
     type :: assistant_events_t
         character(:),allocatable :: exchange,agent,failure_hint
-        integer :: remaining=15000
+        integer :: remaining=reply_limit-len(limit_notice)
         logical :: failed=.false.
         logical,private :: thinking=.false.,claude_partial=.false.,has_reply=.false.
         integer,allocatable,private :: thought_blocks(:)
@@ -56,14 +62,38 @@ contains
         if(allocated(events%agent))then
             if(len(events%agent)>0.and..not.event%contains('agent'))call event%insert('agent',events%agent)
         end if
-        if(allocated(events%exchange))call append_frame(events%exchange//'/agent-events','@'//event%toJson(.true.)//lf)
+        if(allocated(events%exchange))call append_frame(events%exchange//'/agent-events','@'//event%toJson(.true.)//lf, &
+            reply=event%stringValue('kind')=='reply')
     end subroutine append_assistant_event
 
-    subroutine append_frame(path,frame,written)
+    subroutine append_frame(path,frame,written,reply)
         character(*),intent(in) :: path
         character(kind=c_char,len=*),intent(in) :: frame
         logical,optional,intent(out) :: written
+        logical,optional,intent(in) :: reply
         integer(c_int) :: status
+        type(file_metadata) :: metadata
+        character(*),parameter :: omitted='Additional activity omitted.'//lf
+        logical :: essential
+
+        ! Progress and answers have their own byte budgets. Suppress excessive
+        ! activity without losing the lead's answer or splitting a JSON record.
+        if(present(written))written=.false.
+        if(len(frame)>event_frame_limit)return
+        essential=.false.
+        if(present(reply))essential=reply
+        if(.not.essential.and.index(path,'/agent-events',back=.true.)==len(path)-len('/agent-events')+1)then
+            if(.not.inspect_path(path,metadata))return
+            if(metadata%bytes>=activity_limit)then
+                if(present(written))written=.true.
+                return
+            end if
+            if(metadata%bytes+len(frame)>=activity_limit)then
+                status=append_agent_frame(path,frame//omitted,len(frame//omitted,c_size_t))
+                if(present(written))written=status==0
+                return
+            end if
+        end if
 
         status=0
         if(len(frame)>0)status=append_agent_frame(path,frame,len(frame,c_size_t))
@@ -77,10 +107,15 @@ contains
         type(QJsonObject) :: event
         integer :: cursor
 
-        if(events%remaining<=0)return
-        clean=clip_assistant_text(clean_assistant_text(text),events%remaining)
+        if(events%remaining<0)return
+        clean=clean_assistant_text(text)
         if(len(clean)==0)return
-        events%remaining=events%remaining-len(clean)
+        if(len(clean)>events%remaining)then
+            clean=clip_assistant_text(clean,events%remaining)//limit_notice
+            events%remaining=-1
+        else
+            events%remaining=events%remaining-len(clean)
+        end if
         events%has_reply=.true.
         if(allocated(events%exchange))then
             call append_frame(events%exchange//'/progress',clean//achar(0))
@@ -89,6 +124,7 @@ contains
         cursor=1
         do while(cursor<=len(clean))
             chunk=clip_assistant_text(clean(cursor:),2048)
+            if(len(chunk)==0)exit
             event=QJsonObject()
             call event%insert('kind','reply')
             call event%insert('text',chunk)
@@ -136,6 +172,7 @@ contains
         cursor=1
         do while(cursor<=len(clean))
             chunk=clip_assistant_text(clean(cursor:),2048)
+            if(len(chunk)==0)exit
             if(has_agent(events))then
                 event=QJsonObject()
                 call event%insert('kind','reasoning')

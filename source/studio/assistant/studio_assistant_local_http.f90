@@ -1,9 +1,10 @@
 module studio_assistant_local_http
     use, intrinsic :: iso_fortran_env, only: int64
-    use qt, only: QNetworkAccessManager,QNetworkRequest,QNetworkReply,QNetworkReply_NoError, &
+    use qt, only: qt_string,QNetworkAccessManager,QNetworkRequest,QNetworkReply,QNetworkReply_NoError, &
         QJsonDocument,QJsonDocument_fromJson,QJsonObject,QJsonArray,QJsonValue,QJsonValue_String, &
         QJsonValue_Array,QJsonValue_Bool,QJsonValue_Undefined,QJsonValue_Null
     use studio_assistant_process, only: worker_stop_requested
+    use studio_chat_history, only: agent_model_limit,agent_effort_limit
     implicit none(type,external)
     private
     public :: local_http_request,local_assistant_models,local_model_info,local_model_efforts
@@ -156,7 +157,7 @@ contains
         logical :: part_start
 
         valid=.false.
-        if(len(name)==0.or.len(name)>160)return
+        if(len(name)==0.or.len(name)>agent_model_limit)return
         slash=0
         colon=0
         part_start=.true.
@@ -188,12 +189,11 @@ contains
     subroutine local_assistant_models(models,error)
         type(QJsonArray),intent(out) :: models
         character(:),allocatable,intent(out) :: error
-        type(QJsonObject) :: response,entry
+        type(QJsonObject) :: response,entry,unique
         type(QJsonArray) :: entries
         character(:),allocatable :: body,name
-        character(160),allocatable :: names(:)
-        character(160) :: previous
-        integer :: index_entry,count,position
+        type(qt_string),allocatable :: names(:)
+        integer :: index_entry,position
         logical :: valid
 
         models=QJsonArray()
@@ -207,28 +207,18 @@ contains
             return
         end if
         entries=response%arrayValue('models')
-        allocate(names(entries%size()))
-        count=0
+        unique=QJsonObject()
         do index_entry=0,entries%size()-1
             entry=entries%objectAt(index_entry)
             name=entry%stringValue('name')
             valid=entry%doubleValue('size')>0.and.local_model_metadata(entry).and.valid_local_model_name(name)
             call entry%delete()
-            if(.not.valid)cycle
-            position=count+1
-            do while(position>1)
-                if(names(position-1)<=name)exit
-                names(position)=names(position-1)
-                position=position-1
-            end do
-            names(position)=name
-            count=count+1
+            if(valid)call unique%insert(name,.true.)
         end do
-        previous=''
-        do position=1,count
-            if(names(position)==previous)cycle
-            call models%append(trim(names(position)))
-            previous=names(position)
+        names=unique%keys()
+        call unique%delete()
+        do position=1,size(names)
+            call models%append(names(position)%s)
         end do
         call entries%delete()
         call response%delete()
@@ -275,7 +265,7 @@ contains
                         if(values%size()==1.and..not.values%boolAt(position))cycle
                     case(QJsonValue_String)
                         text=values%stringAt(position)
-                        if(len(text)==0.or.len(text)>64)cycle
+                        if(len(text)==0.or.len(text)>agent_effort_limit)cycle
                     case default
                         cycle
                     end select

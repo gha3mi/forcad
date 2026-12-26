@@ -10,9 +10,12 @@ module studio_chat_attachment
     implicit none(type, external)
     private
     public :: studio_attachment, choose_studio_attachments, read_studio_attachment, prepare_studio_attachment, &
-        prepare_studio_attachments, discard_attachment_copy
+        prepare_studio_attachments, discard_attachment_copy, attachment_bytes
 
-    integer, parameter :: max_image_bytes=4*1024*1024, max_text_bytes=24*1024
+    integer, parameter :: max_image_bytes=4*1024*1024
+    integer, parameter, public :: max_text_bytes=24*1024, max_encoded_image_bytes=4*((max_image_bytes+2)/3)
+    integer, parameter, public :: attachment_budget=32*1024*1024
+    character(*), parameter, public :: attachment_budget_error='Attachments exceed 32 MiB of input. Send the files in smaller groups.'
     integer, parameter :: max_image_pixels=16*1024*1024
     character(*), parameter :: png_signature=char(137)//'PNG'//achar(13)//achar(10)//achar(26)//achar(10)
     character(*), parameter :: jpeg_signature=char(255)//char(216)//char(255)
@@ -22,6 +25,15 @@ module studio_chat_attachment
         type(file_metadata),allocatable :: copy_directory
     end type studio_attachment
 contains
+    elemental integer(int64) function attachment_bytes(self) result(bytes)
+        type(studio_attachment),intent(in) :: self
+        bytes=0
+        if(allocated(self%image))bytes=bytes+len(self%image)
+        if(allocated(self%text))bytes=bytes+len(self%text)
+        if(allocated(self%path))bytes=bytes+len(self%path)
+        if(allocated(self%name))bytes=bytes+len(self%name)
+    end function attachment_bytes
+
     subroutine choose_studio_attachments(parent,attachments,error,directory)
         class(QWidget),intent(in) :: parent
         type(studio_attachment),allocatable,intent(out) :: attachments(:)
@@ -40,15 +52,26 @@ contains
         character(:),allocatable,intent(out) :: error
         type(studio_attachment),allocatable :: staged(:)
         character(:),allocatable :: problem
-        integer :: i,count
+        integer :: i,j,count
+        integer(int64) :: bytes
 
         error=''
         allocate(staged(size(paths)))
+        bytes=0
         count=0
         do i=1,size(paths)
             call prepare_studio_attachment(paths(i)%s,directory,staged(count+1),problem)
             if(allocated(staged(count+1)%name))then
                 count=count+1
+                bytes=bytes+attachment_bytes(staged(count))
+                if(bytes>attachment_budget)then
+                    do j=1,count
+                        call discard_attachment_copy(staged(j))
+                    end do
+                    error=attachment_budget_error
+                    allocate(attachments(0))
+                    return
+                end if
             else if(len(error)==0)then
                 error=problem
             end if

@@ -1,5 +1,5 @@
 module studio_mcp_schema
-    use, intrinsic :: iso_c_binding, only: c_double
+    use, intrinsic :: iso_c_binding, only: c_double,c_associated
     use studio_command_registry, only: command_entry, direct_command
     use studio_commands, only: project_remove_command,remove_multipatch_command,frame_choice_command, &
         new_multipatch_command,grid_spacing_command
@@ -24,11 +24,13 @@ module studio_mcp_schema
 
     character(*), parameter :: tool_inspect = &
         '{"name":"inspect","description":"Read the live ForCAD Studio design, object IDs, selection, mesh summaries and '// &
-        'diagnostics. Each collection is paged using the same zero-based offset. Use next_offset while has_more is true. '// &
+        'diagnostics. Use summary for counts, selection for selected IDs or mesh_parts with mesh_id for per-patch cells. '// &
+        'Collections use zero-based offset. Follow next_offset while has_more is true. Guard later calls with if_revision equal to design_revision. '// &
         'Use assemblies to find an assembly ID. The materials scope lists definitions by id. Match object material_id to that id. '// &
         'face_material_ids maps faces 1 to 6, with zero inheriting the base material. '// &
         'Use probe to read the current probe in an optional frame and unit without moving it.",'// &
-        '"inputSchema":{"type":"object","properties":{'//coordinate_fields//',"scope":{"type":"string","enum":["all","objects","assemblies","meshes","frames","materials","probe"]},'// &
+        '"inputSchema":{"type":"object","properties":{'//coordinate_fields//',"scope":{"type":"string","enum":["all","summary","objects","assemblies","meshes","mesh_parts","selection","frames","materials","probe"]},'// &
+        '"mesh_id":{"type":"integer","minimum":1,"maximum":2147483647},'// &
         '"offset":{"type":"integer","minimum":0,"maximum":2147483647},'// &
         '"limit":{"type":"integer","minimum":1,"maximum":128}},"required":[],"additionalProperties":false},'// &
         '"annotations":{"openWorldHint":false,"readOnlyHint":true}}'
@@ -82,7 +84,7 @@ module studio_mcp_schema
     character(*), parameter :: tool_inspect_patch = &
         '{"name":"inspect_patch","description":"Default summary returns degrees, parameter ranges, control and knot counts. '// &
         'Request knots or controls for a local edit. Full returns both. For curve fillets and chamfers, corners returns eligible control indices. Offsets are zero-based. '// &
-        'Explicit pagination without detail retains full detail.","inputSchema":{"type":"object",'// &
+        'Without detail, offset and limit request controls and knot_offset and knot_limit request knots.","inputSchema":{"type":"object",'// &
         '"properties":{'//coordinate_fields//',"detail":{"type":"string","enum":["summary","knots","controls","full","corners"]},"kind":{"type":"string","enum":["curve","surface","volume"]},"id":{"type":"integer",'// &
         '"minimum":1,"maximum":2147483647},"offset":{"type":"integer","minimum":0,"maximum":2147483647},'// &
         '"limit":{"type":"integer","minimum":1,"maximum":128},"knot_offset":{"type":"integer","minimum":0,'// &
@@ -92,9 +94,11 @@ module studio_mcp_schema
     character(*), parameter :: tool_inspect_assembly = &
         '{"name":"inspect_assembly","description":"Default summary gives identity, validation, member and join counts. '// &
         'For an interface or shared-control edit, request members, joins or controls as needed. Full includes all three. '// &
-        'Join and control offsets are zero-based. Explicit pagination without detail keeps the previous detailed response.",'// &
+        'Member, join and control offsets are zero-based. Without detail, paging requests only the specified lists.",'// &
         '"inputSchema":{"type":"object","properties":{'//coordinate_fields//',"detail":{"type":"string","enum":["summary","members","joins","controls","full"]},"id":{"type":"integer","minimum":1,"maximum":2147483647},"join_offset":{"type":"integer",'// &
         '"minimum":0,"maximum":2147483647},"join_limit":{"type":"integer","minimum":1,"maximum":128},'// &
+        '"member_offset":{"type":"integer","minimum":0,"maximum":2147483647},'// &
+        '"member_limit":{"type":"integer","minimum":1,"maximum":128},'// &
         '"control_offset":{"type":"integer","minimum":0,"maximum":2147483647},'// &
         '"control_limit":{"type":"integer","minimum":1,"maximum":128}},'// &
         '"required":["id"],'//exclusive_frame//',"additionalProperties":false},"annotations":{"openWorldHint":false,"readOnlyHint":true}}'
@@ -1077,7 +1081,19 @@ contains
     function studio_mcp_catalog() result(catalog)
         use forcad_raster, only: max_raster_exposure,max_raster_intensity
         type(QJsonArray) :: catalog
+        type(QJsonArray),save :: template
+        type(QJsonObject) :: precondition
 
+        ! Only static schemas are shared. Availability and references are checked
+        ! against the active document on every call, including after approval.
+        if(c_associated(template%ptr))then
+            catalog=template%copy()
+            return
+        end if
+        precondition=QJsonObject()
+        call precondition%insert('type','string')
+        call precondition%insert('minLength',1)
+        call precondition%insert('description','Require this exact design_revision from a previous result.')
         catalog=QJsonArray()
         call add_tool(tool_inspect)
         call add_tool(tool_inspect_design)
@@ -1136,6 +1152,8 @@ contains
         call add_tool(tool_close_project_tab)
         call add_tool(tool_undo)
         call add_tool(tool_redo)
+        call precondition%delete()
+        template=catalog%copy()
 
     contains
 
@@ -1158,15 +1176,58 @@ contains
         subroutine add_tool(schema_json)
             character(*), intent(in) :: schema_json
             type(QJsonDocument) :: document
-            type(QJsonObject) :: tool
+            type(QJsonObject) :: tool,schema,fields
 
             document=QJsonDocument_fromJson(schema_json)
             tool=document%object()
+            schema=tool%objectValue('inputSchema')
+            fields=schema%objectValue('properties')
+            call fields%insert('if_revision',precondition)
+            call schema%insert('properties',fields)
+            call allow_revision_in_rules(schema)
+            call tool%insert('inputSchema',schema)
+            call fields%delete()
+            call schema%delete()
             call catalog%append(tool)
             call tool%delete()
             call document%delete()
         end subroutine add_tool
     end function studio_mcp_catalog
+
+    ! Extend only restrictions on the tool envelope, never a nested step or target.
+    recursive subroutine allow_revision_in_rules(schema)
+        type(QJsonObject),intent(inout) :: schema
+        type(QJsonObject) :: rule,consequence,names
+        type(QJsonArray) :: original,updated,keys
+        integer :: i
+
+        if(schema%contains('propertyNames'))then
+            names=schema%objectValue('propertyNames')
+            keys=names%arrayValue('enum')
+            call keys%append('if_revision')
+            call names%insert('enum',keys)
+            call schema%insert('propertyNames',names)
+            call keys%delete()
+            call names%delete()
+        end if
+        if(.not.schema%contains('allOf'))return
+        original=schema%arrayValue('allOf')
+        updated=QJsonArray()
+        do i=0,original%size()-1
+            rule=original%objectAt(i)
+            if(rule%contains('then'))then
+                consequence=rule%objectValue('then')
+                call allow_revision_in_rules(consequence)
+                call rule%insert('then',consequence)
+                call consequence%delete()
+            end if
+            call updated%append(rule)
+            call rule%delete()
+        end do
+        call schema%insert('allOf',updated)
+        call original%delete()
+        call updated%delete()
+    end subroutine allow_revision_in_rules
 
     function studio_mcp_tool_schema(catalog,name) result(schema)
         type(QJsonArray), intent(in) :: catalog
@@ -1228,6 +1289,8 @@ contains
             call required%delete()
         end if
         fields=schema%objectValue('properties')
+        ! execute accepts if_revision beside command, outside its arguments.
+        call fields%remove('if_revision')
         select case(entry%id)
         case(grid_spacing_command)
             keys=fields%keys()

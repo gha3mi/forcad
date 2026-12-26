@@ -4,11 +4,25 @@ module studio_assistant_process
     use studio_platform_files, only: file_metadata,inspect_path,is_regular_file,resolved_file_path
     implicit none(type,external)
     private
-    public :: start_provider_process,set_worker_exchange,worker_stop_requested
+    public :: start_provider_process,set_worker_exchange,worker_stop_requested,private_provider_environment
 
     character(:),allocatable :: stop_file
 
 contains
+
+    subroutine private_provider_environment(environment,workspace)
+        type(QProcessEnvironment),intent(out) :: environment
+        character(*),intent(in) :: workspace
+
+        ! Catalog queries and reviews use an empty working directory. Retain the agent's own configuration.
+        environment=QProcessEnvironment_systemEnvironment()
+        call environment%insert('PWD',workspace)
+        call environment%remove('OLDPWD')
+        call environment%remove('FORCAD_MCP_SESSION')
+        call environment%remove('FORCAD_STUDIO_CONFIG_DIR')
+        call environment%remove('INIT_CWD')
+        call environment%remove('PIXI_PROJECT_ROOT')
+    end subroutine private_provider_environment
 
     subroutine set_worker_exchange(directory)
         character(*),intent(in) :: directory

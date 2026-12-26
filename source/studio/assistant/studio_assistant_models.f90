@@ -7,6 +7,7 @@ contains
         select type(state=>data)
         type is(assistant_t)
             if (state%model_ready.and.len_trim(text)>0) then
+                if(text/=state%selected_model)state%team_mode=.false.
                 state%selected_model=text
                 call populate_agent_options(state)
                 call set_status_hint(state%panel%model,text)
@@ -76,7 +77,6 @@ contains
         call state%session%remember_model_catalog()
         call populate_agent_options(state)
         call update_provider_badge(state)
-        if(state%model_ready.and.state%selected_model==state%conversation%provider)call check_saved_agent_selection(state)
         call update_controls(state)
         if(associated(state%workspace))call sync_studio_assistant(state%workspace)
     end procedure finish_model_list
@@ -126,6 +126,7 @@ contains
         previous=preference%effort
         effort_index=0
         associate(model=>state%session%agent_models(model_index))
+            if(previous/=''.and.preference%model==model%id)effort_index=-1
             do i=1,size(model%efforts)
                 call state%panel%agent_effort%addItem(model%efforts(i)%label)
                 if(model%efforts(i)%id==previous)effort_index=i
@@ -136,7 +137,10 @@ contains
         if(len(state%session%agent_models(model_index)%id)==0)then
             call set_status_hint(state%panel%agent_model,'Uses the provider configuration. Refresh to retry model discovery.')
         end if
-        if(state%panel%agent_effort%count()==1)then
+        if(effort_index<0)then
+            call set_status_hint(state%panel%agent_effort,'Choose an available effort.')
+            call check_saved_agent_selection(state)
+        else if(state%panel%agent_effort%count()==1)then
             call set_status_hint(state%panel%agent_effort,'This model uses the provider’s default effort.')
         else
             call set_status_hint(state%panel%agent_effort,'Reasoning effort · '//state%panel%agent_effort%currentText())
@@ -158,9 +162,11 @@ contains
             state%updating_agent_options=.true.
             call populate_effort_options(state,index)
             state%updating_agent_options=.false.
+            if(state%panel%agent_effort%currentIndex()<0)then
+                call update_controls(state)
+                return
+            end if
             call on_agent_effort_changed(state%panel%agent_effort%currentIndex(),state)
-            call show_context_change(state)
-            call update_controls(state)
         end select
     end procedure on_agent_model_changed
 
@@ -171,16 +177,15 @@ contains
             if(state%updating_agent_options.or.index<0)return
             call state%session%remember_agent_selection(state%panel%model%currentText(),current_agent_selection(state))
             call set_status_hint(state%panel%agent_effort,'Reasoning effort · '//state%panel%agent_effort%currentText())
+            call show_context_change(state)
+            call update_controls(state)
         end select
     end procedure on_agent_effort_changed
 
     module procedure check_saved_agent_selection
-        type(agent_selection) :: choice
-
         if(state%panel%agent_model%currentIndex()<0)return
-        choice=current_agent_selection(state)
-        if(choice%model==state%conversation%agent_model.and.choice%effort/=state%conversation%agent_effort)then
-            call show_assistant_status(state,'Saved effort unavailable. The model default is selected.',warning=.true.)
+        if(state%panel%agent_effort%currentIndex()<0)then
+            call show_assistant_status(state,'Saved effort unavailable. Choose an effort or select Default.',warning=.true.)
         end if
     end procedure check_saved_agent_selection
 
@@ -196,7 +201,7 @@ contains
         type(assistant_t),intent(inout) :: state
         type(agent_selection) :: choice
 
-        if(state%panel%agent_model%currentIndex()<0)return
+        if(state%panel%agent_model%currentIndex()<0.or.state%panel%agent_effort%currentIndex()<0)return
         choice=current_agent_selection(state)
         if(len(state%conversation%project)>0.and..not.state%conversation%same_provider(state%selected_model,choice%model))then
             call show_assistant_status(state,'Studio will start a new session without sending earlier messages.',record=.false.)

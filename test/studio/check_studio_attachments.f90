@@ -72,7 +72,55 @@ contains
             res=exists, expected=.true.)
         ti = ti + 1
         call discard_attachment_copy(second)
+        call check_attachment_transport(ut, ti, output_dir, source)
     end subroutine run_studio_attachments_tests
+
+    subroutine check_attachment_transport(ut, ti, output_dir, source)
+        use studio_assistant_transport, only: read_assistant_attachments, write_assistant_attachments, write_text
+        use studio_chat_attachment, only: attachment_budget_error, max_encoded_image_bytes, max_text_bytes
+        use studio_platform_files, only: create_private_directory
+        use studio_project_folder, only: canonical_project_folder, canonical_project_file
+        type(unit_tests), intent(inout) :: ut
+        integer, intent(inout) :: ti
+        character(*), intent(in) :: output_dir, source
+        type(studio_attachment), allocatable :: pending(:), received(:)
+        character(:), allocatable :: path, project, error
+        logical :: valid
+        integer :: i
+
+        path = output_dir//'attachment-transport'
+        project = canonical_project_folder(output_dir)
+        if (.not.create_private_directory(path)) error stop 'Cannot prepare attachment transport'
+        allocate(pending(6))
+        do i = 1, size(pending)
+            pending(i)%name = 'image.png'
+            allocate(character(max_encoded_image_bytes) :: pending(i)%image)
+            pending(i)%image(:) = 'A'
+        end do
+        call write_assistant_attachments(path, pending, project, error)
+        call ut%test(ti)%check(name="Combined encoded image input is checked before staging", group="studio_attachments", &
+            res=error==attachment_budget_error, expected=.true.)
+        ti = ti + 1
+        deallocate(pending)
+        allocate(pending(1))
+        pending(1)%name = 'reference.png'
+        pending(1)%image = 'QUJD'
+        pending(1)%path = source
+        call write_assistant_attachments(path, pending, project, error, reference_only=.true.)
+        if (len(error)>0) error stop error
+        call read_assistant_attachments(path, project, received, error)
+        if (len(error)>0) error stop error
+        valid = size(received)==1
+        if (valid) valid = received(1)%path==canonical_project_file(project,source) .and. len(received(1)%image)==0
+        call ut%test(ti)%check(name="Reference mode excludes image bytes from worker input", group="studio_attachments", &
+            res=valid, expected=.true.)
+        ti = ti + 1
+        if (.not.write_text(path//'/attachments/1/text',repeat('x',max_text_bytes+1))) error stop 'Cannot prepare text field'
+        call read_assistant_attachments(path, project, received, error)
+        call ut%test(ti)%check(name="An oversized worker field cannot become a path-only attachment", &
+            group="studio_attachments", res=len(error)>0, expected=.true.)
+        ti = ti + 1
+    end subroutine check_attachment_transport
 
     subroutine run_studio_composer_tests(ut, ti, output_dir)
         use qt, only: QPlainTextEdit, QListWidget, qt_string
@@ -153,6 +201,7 @@ contains
             res=files(1)%name=='drawing.txt' .and. files(2)%name=='dimensions.csv', expected=.true.)
         ti = ti + 1
         call check_team_request(ut, ti, output_dir, files)
+        call check_reviewer_settings(ut, ti)
         do i = 1, size(files)
             call discard_attachment_copy(files(i))
         end do
@@ -254,5 +303,43 @@ contains
             group="studio_attachments", res=ok .and. status/=0, expected=.true.)
         ti = ti + 1
     end subroutine check_team_request
+
+    subroutine check_reviewer_settings(ut, ti)
+        use qt, only: QComboBox
+        use studio_assistant_team_settings, only: reviewer_available
+        use studio_assistant_session, only: assistant_session_t
+        use studio_assistant_transport, only: assistant_worker_t
+        type(unit_tests), intent(inout) :: ut
+        integer, intent(inout) :: ti
+        type(assistant_session_t) :: session
+        type(assistant_worker_t) :: reviewer
+        type(QComboBox) :: providers
+
+        providers = QComboBox()
+        call providers%addItem('Ollama')
+        session%model_request%agent_catalog = '{"Ollama":[{"id":"local-test","efforts":[{"id":"high"}]}]}'
+        call session%remember_model_catalog()
+        reviewer = assistant_worker_t('Ollama', 'local-test', 'high')
+        call ut%test(ti)%check(name="An explicit reviewer must match the discovered model and effort", &
+            group="studio_attachments", res=reviewer_available(session,providers,reviewer), expected=.true.)
+        ti = ti + 1
+        reviewer%effort = 'unknown'
+        call ut%test(ti)%check(name="A stale effort cannot silently select the reviewer default", &
+            group="studio_attachments", res=reviewer_available(session,providers,reviewer), expected=.false.)
+        ti = ti + 1
+        reviewer = assistant_worker_t('Ollama', '', '')
+        call ut%test(ti)%check(name="A local reviewer needs a selected model", &
+            group="studio_attachments", res=reviewer_available(session,providers,reviewer), expected=.false.)
+        ti = ti + 1
+        reviewer = assistant_worker_t('Other', '', '')
+        call ut%test(ti)%check(name="A missing reviewer cannot redirect to the lead", &
+            group="studio_attachments", res=reviewer_available(session,providers,reviewer), expected=.false.)
+        ti = ti + 1
+        reviewer = assistant_worker_t('', '', '')
+        call ut%test(ti)%check(name="Same as lead needs no independent reviewer configuration", &
+            group="studio_attachments", res=reviewer_available(session,providers,reviewer), expected=.true.)
+        ti = ti + 1
+        call providers%delete()
+    end subroutine check_reviewer_settings
 
 end module forcad_test_studio_attachments

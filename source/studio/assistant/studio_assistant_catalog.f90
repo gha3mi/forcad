@@ -1,12 +1,13 @@
 module studio_assistant_catalog
     use, intrinsic :: iso_fortran_env, only: int64
     use qt, only: qt_string,QJsonValue,QJsonValue_Object,QProcess,QProcess_NotRunning,QProcess_NormalExit, &
-        QProcessEnvironment,QProcessEnvironment_systemEnvironment, &
+        QProcessEnvironment, &
         QJsonObject,QJsonArray,QJsonValue_Array,QJsonValue_Bool,QJsonValue_String
     use studio_assistant_local_http, only: local_assistant_models,local_model_info, &
         local_model_efforts,local_model_metadata,has_json_string,parse_json_object,assistant_effort_label
-    use studio_assistant_process, only: start_provider_process,worker_stop_requested
+    use studio_assistant_process, only: start_provider_process,worker_stop_requested,private_provider_environment
     use studio_presentation_text, only: studio_version
+    use studio_chat_history, only: agent_model_limit
     implicit none(type,external)
     private
     public :: discover_assistant_catalog
@@ -103,12 +104,10 @@ contains
         started=.false.
         if(worker_stop_requested())return
         call process%setWorkingDirectory(workspace)
-        if(program=='opencode')then
-            environment=QProcessEnvironment_systemEnvironment()
-            call environment%insert('OPENCODE_DISABLE_PROJECT_CONFIG','true')
-            call process%setProcessEnvironment(environment)
-            call environment%delete()
-        end if
+        call private_provider_environment(environment,workspace)
+        if(program=='opencode')call environment%insert('OPENCODE_DISABLE_PROJECT_CONFIG','true')
+        call process%setProcessEnvironment(environment)
+        call environment%delete()
         call start_provider_process(process,program,arguments)
         started=process%waitForStarted(1500)
     end function start_catalog_process
@@ -417,45 +416,34 @@ contains
         character(*),intent(in) :: output
         character(*),parameter :: allowed='abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-'
         type(QJsonArray) :: efforts
-        type(QJsonObject) :: row
+        type(QJsonObject) :: row,unique
         character(:),allocatable :: lines,model
-        character(240),allocatable :: names(:)
-        character(240) :: previous
-        integer :: start,last,slash,count,n,position
+        type(qt_string),allocatable :: names(:)
+        integer :: start,last,slash,position
 
         lines=output//newline
-        n=0
-        do position=1,len(lines)
-            if(lines(position:position)==newline)n=n+1
-        end do
-        allocate(names(n))
+        unique=QJsonObject()
         efforts=QJsonArray()
         start=1
-        count=0
         do while(start<=len(lines))
             last=start+index(lines(start:),newline)-2
             model=lines(start:last)
             start=last+2
+            if(len(model)>0)then
+                if(model(len(model):)==achar(13))model=model(:len(model)-1)
+            end if
             slash=index(model,'/')
-            if(slash<=1.or.slash>=len(model).or.len(model)>240)cycle
+            if(slash<=1.or.slash>=len(model).or.len(model)>agent_model_limit)cycle
             if(verify(model(:slash-1),allowed)/=0.or.verify(model(slash+1:),allowed//'/:+@#')/=0)cycle
-            position=count+1
-            do while(position>1)
-                if(names(position-1)<=model)exit
-                names(position)=names(position-1)
-                position=position-1
-            end do
-            names(position)=model
-            count=count+1
+            call unique%insert(model,.true.)
         end do
-        previous=''
-        do position=1,count
-            if(names(position)==previous)cycle
-            model=trim(names(position))
+        names=unique%keys()
+        call unique%delete()
+        do position=1,size(names)
+            model=names(position)%s
             row=model_catalog_row(model,model,efforts)
             call models%append(row)
             call row%delete()
-            previous=names(position)
         end do
         call efforts%delete()
     end subroutine add_opencode_list

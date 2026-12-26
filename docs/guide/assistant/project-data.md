@@ -17,4 +17,6 @@ The selected agent receives your message and the context you supply. Studio tool
 
 Changing agents starts a fresh conversation with the new provider. The earlier messages stay visible in Studio. The same applies when switching services within OpenCode, including switching to or from **Provider default**. When the destination matters, select a specific service and model.
 
+When Studio supplies history instead of resuming an agent session, it sends up to 1 MiB of recent, complete exchanges for that destination. Older messages remain in the transcript. Studio marks shortened replies. Ask for the missing part if a lead reply exceeds 15,000 bytes or a reviewer proposal exceeds 4,000 bytes.
+
 Each agent controls its own file access, network permissions and retention. Turning off **Studio tools** closes the connection to the live design. Check your agent’s permissions separately before opening a sensitive project. Deleting a saved chat removes the local entry only.

@@ -1,7 +1,7 @@
 module studio_assistant_session
     use qt, only: QThread, QThread_create, QJsonDocument, QJsonDocument_fromJson, QJsonObject, QJsonArray
     use studio_assistant_transport, only: assistant_request_t, run_assistant_request, &
-        prepare_assistant_stream, cleanup_assistant_stream
+        prepare_assistant_stream, cleanup_assistant_stream, history_limit
     use studio_presentation_text, only: without_nul
     implicit none(type, external)
     private
@@ -44,7 +44,6 @@ module studio_assistant_session
         procedure :: remember_model_catalog
         procedure :: select_agent_models
         procedure :: model_catalog
-        procedure :: read_agent_models
         procedure :: preferred_agent_selection
         procedure :: remember_agent_selection
         procedure :: agent_choice
@@ -120,16 +119,17 @@ contains
         character(*), intent(in) :: provider
         integer, intent(out) :: selected
         type(agent_selection) :: preference
-        type(agent_model_entry), allocatable :: entries(:)
+        type(QJsonObject) :: catalog
         integer :: i
 
-        call session%read_agent_models(provider,entries)
+        catalog=session%model_catalog()
+        call read_catalog_models(catalog,provider,session%agent_models)
+        call catalog%delete()
         preference=session%preferred_agent_selection(provider)
         selected=0
-        do i=0,ubound(entries,1)
-            if(entries(i)%id==preference%model)selected=i
+        do i=0,ubound(session%agent_models,1)
+            if(session%agent_models(i)%id==preference%model)selected=i
         end do
-        call move_alloc(entries,session%agent_models)
     end subroutine select_agent_models
 
     function model_catalog(session) result(catalog)
@@ -145,17 +145,6 @@ contains
             catalog=QJsonObject()
         end if
     end function model_catalog
-
-    subroutine read_agent_models(session,provider,entries)
-        class(assistant_session_t), intent(in) :: session
-        character(*), intent(in) :: provider
-        type(agent_model_entry), allocatable, intent(out) :: entries(:)
-        type(QJsonObject) :: catalog
-
-        catalog=session%model_catalog()
-        call read_catalog_models(catalog,provider,entries)
-        call catalog%delete()
-    end subroutine read_agent_models
 
     subroutine read_catalog_models(catalog,provider,entries)
         type(QJsonObject), intent(in) :: catalog
@@ -257,16 +246,45 @@ contains
         end if
     end function agent_choice
 
-    subroutine remember_turn(session,question,answer)
+    subroutine remember_turn(session,question,answer,reduced)
         class(assistant_session_t), intent(inout) :: session
         character(*), intent(in) :: question,answer
+        logical, optional, intent(out) :: reduced
         character(:),allocatable :: turn
+        integer :: first
 
         turn=without_nul(question)//achar(0)//without_nul(answer)
         if(.not.allocated(session%history))session%history=''
-        if(len(session%history)>0)turn=achar(0)//turn
-        session%history=session%history//turn
+        first=history_start(session%history,history_limit-len(turn)-1)
+        if(present(reduced))reduced=first>1
+        if(first<=len(session%history))then
+            session%history=session%history(first:)//achar(0)//turn
+        else if(len(turn)<=history_limit)then
+            call move_alloc(turn,session%history)
+        else
+            session%history=''
+            if(present(reduced))reduced=.true.
+        end if
     end subroutine remember_turn
+
+    ! Only replay complete question/answer pairs. The visible transcript is independent.
+    pure integer function history_start(history,budget) result(first)
+        character(*),intent(in) :: history
+        integer,intent(in) :: budget
+        integer :: delimiter,field
+
+        first=1
+        do while(len(history)-first+1>budget.and.first<=len(history))
+            do field=1,2
+                delimiter=index(history(first:),achar(0))
+                if(delimiter==0)then
+                    first=len(history)+1
+                    return
+                end if
+                first=first+delimiter
+            end do
+        end do
+    end function history_start
 
     function serialize_history(session) result(history)
         class(assistant_session_t), intent(in) :: session
@@ -280,7 +298,7 @@ contains
         class(assistant_session_t), intent(inout) :: session
         character(*), intent(in) :: history
 
-        session%history=history
+        session%history=history(history_start(history,history_limit):)
     end subroutine restore_turns
 
     subroutine clear_turns(session)

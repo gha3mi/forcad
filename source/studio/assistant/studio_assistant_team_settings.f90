@@ -8,7 +8,7 @@ module studio_assistant_team_settings
     use studio_theme, only: dialog_layout,size_dialog, studio_style_primary
     implicit none(type, external)
     private
-    public :: edit_assistant_team
+    public :: edit_assistant_team,reviewer_available
 
     type :: team_cards
         type(QDialog) :: dialog
@@ -27,6 +27,39 @@ module studio_assistant_team_settings
     end type worker_editor
 
 contains
+
+    ! A stored role must still match the current catalog before sharing a message.
+    logical function reviewer_available(session,providers,worker) result(available)
+        type(assistant_session_t),intent(in) :: session
+        type(QComboBox),intent(in) :: providers
+        type(assistant_worker_t),intent(in) :: worker
+        type(agent_model_entry),allocatable :: models(:)
+        type(QJsonObject) :: catalog
+        integer :: i,j
+
+        available=.false.
+        if(.not.allocated(worker%provider).or..not.allocated(worker%model).or..not.allocated(worker%effort))return
+        if(len(worker%provider)==0)then
+            available=len(worker%model)==0.and.len(worker%effort)==0
+            return
+        end if
+        if(providers%findText(worker%provider)<0)return
+        if(len(worker%model)==0)then
+            available=worker%provider/='Ollama'.and.len(worker%effort)==0
+            return
+        end if
+        catalog=session%model_catalog()
+        call read_catalog_models(catalog,worker%provider,models)
+        call catalog%delete()
+        do i=0,ubound(models,1)
+            if(models(i)%id/=worker%model)cycle
+            available=len(worker%effort)==0
+            do j=1,size(models(i)%efforts)
+                if(models(i)%efforts(j)%id==worker%effort)available=.true.
+            end do
+            return
+        end do
+    end function reviewer_available
 
     logical function edit_assistant_team(parent,session,providers,lead,roles,workers) result(accepted)
         class(QWidget),intent(in) :: parent
@@ -192,7 +225,9 @@ contains
             editor%first_model=0
             if(len(editor%models(0)%id)==0)editor%first_model=1
             call editor%model%clear()
-            if(index>0)then
+            if(provider=='Ollama')then
+                call editor%model%addItem('Choose a model')
+            else if(index>0)then
                 call editor%model%addItem('Provider default')
             else
                 call editor%model%addItem('Same as lead')

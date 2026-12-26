@@ -4,11 +4,12 @@ module studio_assistant_worker
     use studio_assistant_process, only: set_worker_exchange,worker_stop_requested
     use studio_assistant_catalog, only: discover_assistant_catalog
     use studio_assistant_cli, only: run_assistant_cli
-    use studio_assistant_events, only: assistant_events_t,append_assistant_event,append_frame,assistant_failure_hint
+    use studio_assistant_events, only: assistant_events_t,append_assistant_event,append_frame,assistant_failure_hint, &
+        reply_limit,reviewer_limit,event_frame_limit,limit_notice
     use studio_assistant_guidance, only: studio_assistant_instructions
     use studio_assistant_local, only: local_assistant_t,prepare_local_assistant,run_local_assistant
     use studio_assistant_transport, only: read_text,write_text,assistant_worker_count,valid_provider_session, &
-        read_assistant_attachments,read_agent_choice,assistant_worker_t,worker_files,message_limit
+        read_assistant_attachments,read_agent_choice,assistant_worker_t,worker_files,message_limit,history_limit
     use studio_chat_attachment, only: studio_attachment
     use studio_platform_files, only: file_metadata,inspect_path,private_directory
     use studio_project_folder, only: canonical_project_folder
@@ -53,6 +54,7 @@ contains
         status=1
         if(.not.private_exchange(directory))return
         call set_worker_exchange(directory)
+        if(worker_stop_requested())return
         worker=len(role)>0
         list_only=inspect_path(directory//'/list-only',marker)
         if(worker.and.(list_only.or..not.any(role==worker_roles)))then
@@ -78,7 +80,7 @@ contains
         history=QJsonArray()
         events%exchange=directory
         events%agent=role
-        if(worker)events%remaining=4000
+        if(worker)events%remaining=reviewer_limit-len(limit_notice)
         if(len(request%workspace)==0)then
             error='The project work folder is unavailable.'
         else if(list_only)then
@@ -98,8 +100,14 @@ contains
                 if(prepared)prepared=write_text(directory//'/agent-events','@{"kind":"stream"}'//lf)
                 if(.not.prepared)error='Could not initialize the Assistant output.'
             end if
+            if(len(error)==0.and.request%attachment_reference_only)then
+                do i=1,size(request%attachments)
+                    request%attachments(i)%image=''
+                end do
+            end if
             if(len(error)==0)then
-                if(request%provider=='Ollama')call prepare_local_assistant(local,request%model,request%effort,request%session,error)
+                if(request%provider=='Ollama')call prepare_local_assistant(local,request%model,request%effort, &
+                    request%session,error,request%attachments)
             end if
             executable=QCoreApplication_applicationFilePath()
             report=''
@@ -110,18 +118,12 @@ contains
             if(len(error)==0.and.team)then
                 if(len(request%session)==0)then
                     error='Enable ForCAD Studio tools to use Team mode.'
-                else if(request%provider=='Ollama'.and..not.local%live)then
-                    error='Team mode needs a model that supports ForCAD Studio tools.'
                 else
-                    call run_team(directory,executable,events,report)
+                    call run_team(directory,executable,events,request%question,report,error)
                 end if
             end if
+            if(worker_stop_requested())error='The Assistant request was stopped.'
             if(len(error)==0)then
-                if(request%attachment_reference_only)then
-                    do i=1,size(request%attachments)
-                        request%attachments(i)%image=''
-                    end do
-                end if
                 if(request%provider=='Ollama')then
                     call run_local_assistant(local,request%question,history,request%context,request%attachments, &
                         report,worker,events,error,executable,role=instruction_role)
@@ -133,7 +135,7 @@ contains
                 end if
             end if
             if(len(error)==0)then
-                if(len_trim(read_text(directory//'/reply',16000))==0) then
+                if(len_trim(read_text(directory//'/reply',reply_limit))==0) then
                   error=request%provider//' did not return a reply. Check the selected model and provider connection.'
                 end if
             end if
@@ -182,7 +184,7 @@ contains
         if(.not.read_agent_choice(directory//'/agent',request%assistant_worker_t))return
         error='The Assistant request is incomplete.'
         request%question=read_text(directory//'/question',message_limit)
-        if(len_trim(request%question)==0)return
+        if(len_trim(request%question)==0.or.index(request%question,achar(0))>0)return
         if(worker)then
             ! Never load private lead data, even if an unexpected file is present.
             error='A reviewer can receive only the current request.'
@@ -199,8 +201,8 @@ contains
         end if
 
         request%context=read_text(directory//'/context',message_limit,readable=readable)
-        if(.not.readable)return
-        request%history=read_text(directory//'/history',readable=readable)
+        if(.not.readable.or.index(request%context,achar(0))>0)return
+        request%history=read_text(directory//'/history',history_limit,readable=readable)
         if(.not.readable)then
             error='ForCAD Studio could not load the conversation for this provider request.'
             return
@@ -286,6 +288,12 @@ contains
         live=len(request%session)>0
         prompt='This conversation is in ForCAD Studio. Work on ordinary questions and use your regular tools for project tasks.'//lf
         if(live)prompt=prompt//'The forcad_studio MCP server controls the open design.'//lf
+        if(len(report)==0)then
+            prompt=prompt//'Use your native planning tools when helpful. Delegate only if the user explicitly requests it '// &
+                'and your agent supports it. Share only necessary task details. Retain control of live Studio tools.'//lf
+        else
+            prompt=prompt//'The requested reviews are complete. Do not start additional reviewers. Verify suggestions yourself.'//lf
+        end if
         instructions=studio_assistant_instructions(live,role)
         if(len(instructions)>0)prompt=prompt//lf//instructions//lf//lf
         if(len(report)>0)prompt=prompt//'Team proposals:'//lf//report//lf
@@ -320,35 +328,59 @@ contains
         end do
     end function cli_prompt
 
-    subroutine run_team(directory,executable,events,report)
-        character(*),intent(in) :: directory,executable
+    subroutine run_team(directory,executable,events,question,report,error)
+        character(*),intent(in) :: directory,executable,question
         type(assistant_events_t),intent(inout) :: events
-        character(:),allocatable,intent(out) :: report
+        character(:),allocatable,intent(out) :: report,error
         type(team_process_t) :: workers(assistant_worker_count)
+        type(assistant_worker_t) :: choice
         character(:),allocatable :: reason,role,diagnostic
         character(:),allocatable :: arguments(:)
-        integer :: i,offset
+        integer :: i,offset,next,parallel
+        logical :: stopped,all_local
 
         report=''
+        error='Could not verify the reviewers. Check Team settings and try again.'
+        all_local=.true.
         do i=1,size(workers)
-            role=trim(worker_roles(i))
             workers(i)%directory=directory//'/'//trim(worker_files(i))
-            allocate(character(max(len('--assistant-worker'),len(workers(i)%directory),len(role)))::arguments(3))
-            arguments(1)='--assistant-worker'
-            arguments(2)=workers(i)%directory
-            arguments(3)=role
-            workers(i)%process=QProcess()
-            call team_status(events,role,'Running',trim(worker_briefs(i)))
-            call workers(i)%process%start(executable,arguments)
-            deallocate(arguments)
-            workers(i)%running=workers(i)%process%waitForStarted(5000)
-            if(.not.workers(i)%running)then
-                call team_status(events,trim(worker_roles(i)),'Failed','Could not start the Team worker.')
-                workers(i)%proposal=''
-            end if
+            if(.not.private_exchange(workers(i)%directory))return
+            if(.not.read_agent_choice(workers(i)%directory//'/agent',choice))return
+            if(read_text(workers(i)%directory//'/question',message_limit)/=question)return
+            if(choice%provider/='Ollama')all_local=.false.
+            workers(i)%proposal=''
         end do
-        do while(any(workers%running))
+        error=''
+        ! Avoid loading two local models at the same time on a single Ollama service.
+        parallel=merge(1,size(workers),all_local)
+        next=1
+        stopped=.false.
+        do while(next<=size(workers).or.any(workers%running))
             call QApplication_processEvents()
+            if(.not.stopped.and.worker_stop_requested())then
+                stopped=.true.
+                next=size(workers)+1
+                do i=1,size(workers)
+                    if(.not.workers(i)%running)cycle
+                    if(.not.write_text(workers(i)%directory//'/stop-requested',''))call workers(i)%process%terminate()
+                end do
+            end if
+            do while(next<=size(workers).and.count(workers%running)<parallel)
+                if(worker_stop_requested())exit
+                i=next
+                next=next+1
+                role=trim(worker_roles(i))
+                allocate(character(max(len('--assistant-worker'),len(workers(i)%directory),len(role)))::arguments(3))
+                arguments(1)='--assistant-worker'
+                arguments(2)=workers(i)%directory
+                arguments(3)=role
+                workers(i)%process=QProcess()
+                call team_status(events,role,'Running',trim(worker_briefs(i)))
+                call workers(i)%process%start(executable,arguments)
+                deallocate(arguments)
+                workers(i)%running=workers(i)%process%waitForStarted(5000)
+                if(.not.workers(i)%running)call team_status(events,role,'Failed','Could not start the Team worker.')
+            end do
             do i=1,size(workers)
                 if(.not.workers(i)%running)cycle
                 diagnostic=workers(i)%process%readAllStandardOutput()
@@ -361,11 +393,11 @@ contains
                     if(workers(i)%event_offset==offset)exit
                 end do
                 workers(i)%running=.false.
+                if(stopped)cycle
                 if(workers(i)%process%exitStatus()==QProcess_NormalExit.and.workers(i)%process%exitCode()==0)then
-                    workers(i)%proposal=read_text(workers(i)%directory//'/reply',4200)
+                    workers(i)%proposal=read_text(workers(i)%directory//'/reply',reviewer_limit)
                     call team_status(events,trim(worker_roles(i)),'Done','')
                 else
-                    workers(i)%proposal=''
                     reason=read_text(workers(i)%directory//'/error',2000)
                     if(len(reason)==0)reason=assistant_failure_hint(diagnostic(:min(len(diagnostic),8192)))
                     if(len(reason)==0)reason='The Team worker exited before returning a proposal.'
@@ -376,6 +408,7 @@ contains
         end do
         do i=1,size(workers)
             if(.not.workers(i)%process%isNull())call workers(i)%process%delete()
+            if(stopped)cycle
             report=report//trim(worker_roles(i))//lf
             if(len_trim(workers(i)%proposal)>0)then
                 report=report//workers(i)%proposal//lf//lf
@@ -383,8 +416,12 @@ contains
                 report=report//'No completed proposal. Continue with the available context.'//lf//lf
             end if
         end do
+        if(stopped)then
+            error='The Assistant request was stopped.'
+            return
+        end if
         events%agent='Lead'
-        call team_status(events,'Lead','Running','Reviewing the parallel proposals and applying requested edits in order.')
+        call team_status(events,'Lead','Running','Reviewing the proposals and applying requested edits in order.')
     end subroutine run_team
 
     subroutine relay_worker_events(worker,target)
@@ -394,7 +431,7 @@ contains
         integer :: first,last,complete
         logical :: written
 
-        data=read_text(worker%directory//'/agent-events',16000,worker%event_offset)
+        data=read_text(worker%directory//'/agent-events',event_frame_limit,worker%event_offset)
         complete=index(data,lf,back=.true.)
         if(complete==0)return
         first=1

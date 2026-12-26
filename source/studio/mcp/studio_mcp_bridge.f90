@@ -1,7 +1,7 @@
 ! Dispatch local MCP mailbox requests on ForCAD Studio's Qt event thread.
 module studio_mcp_bridge
     use, intrinsic :: iso_fortran_env, only: int64
-    use, intrinsic :: iso_c_binding, only: c_char,c_int,c_int64_t,c_size_t
+    use, intrinsic :: iso_c_binding, only: c_int
     use qt, only: QApplication_activeModalWidget, QDir_Dirs, QDir_entryList, QDir_NoDotAndDotDot, &
         QJsonDocument, QJsonDocument_fromJson, QJsonObject, QJsonValue_Object, QJsonValue_String, qt_string, &
         QDir_removeRecursively, QTimer, QWidget
@@ -17,16 +17,16 @@ module studio_mcp_bridge
     use studio_mcp_dimension_inputs, only: read_dimension_change
     use fordebug, only: debug
     use studio_mcp_controls, only: control_approval_summary
-    use studio_mcp_mailbox, only: max_mcp_request_bytes
+    use studio_mcp_mailbox, only: mcp_approval_seconds, request_file, running_file, approval_file, read_request, publish_response
     use studio_edit_history, only: document_undo_stamp
     use studio_knot_interaction, only: knot_edit_in_progress
     use studio_live_viewport, only: transform_dragging
     use studio_selection, only: selection_set_t
     use studio_exchange, only: studio_exchange_suffix
     use studio_operations, only: execute_operation,prepare_operation,dispatch_operation,requires_approval,reject_request
-    use studio_platform_files, only: file_metadata,current_directory,open_directory,open_regular,close_file, &
+    use studio_platform_files, only: file_metadata,current_directory,open_directory,close_file, &
         inspect_file,inspect_entry,is_regular_file,same_file,create_private_file,rename_child,remove_child, &
-        read_file,write_file,temporary_private_directory
+        temporary_private_directory
     implicit none(type, external)
     private
     public :: bind_studio_mcp, start_studio_mcp, stop_studio_mcp, finish_studio_mcp
@@ -34,9 +34,7 @@ module studio_mcp_bridge
     public :: pending_studio_mcp_approval, decide_studio_mcp_approval, rebind_assistant_mcp_project
 
     integer,parameter :: calls_per_tick=2
-    integer,parameter :: approval_waiting=0, approval_allowed=1, approval_denied=2, approval_seconds=120
-    character(*),parameter :: request_file='request.json', running_file='running.json', &
-        response_file='response.json', temporary_file='.response.tmp', approval_file='awaiting-approval'
+    integer,parameter :: approval_waiting=0, approval_allowed=1, approval_denied=2
     abstract interface
         subroutine tool_start_observer(name,args)
             import QJsonObject
@@ -364,7 +362,7 @@ contains
                 if(status==0)then
                     if(stale)then
                         result=failed(rejection)
-                        call publish_response(fd,result%toJson(.true.))
+                        call publish_response(fd,result,.false.)
                         call result%delete()
                     else if(require_approval)then
                         call deliver_request(fd,from_assistant,payload,rejection,diagnostic=diagnostic)
@@ -458,7 +456,8 @@ contains
         current=.false.
         if(.not.assistant_session_current())return
         if(.not.directory_current(assistant_session%root_fd,pending%mailbox,pending%directory,.true.))return
-        current=inspect_entry(pending%directory,request_file,metadata)==0
+        if(inspect_entry(pending%directory,request_file,metadata)/=0)return
+        current=is_regular_file(metadata).and.metadata%is_private==1.and.metadata%links==1
     end function approval_current
 
     logical function queue_approval(directory,mailbox,payload,rejection,diagnostic) result(queued)
@@ -512,6 +511,14 @@ contains
             call args%delete()
             return
         end if
+        marker=create_private_file(directory,approval_file)
+        status=-1
+        if(marker>=0)status=close_file(marker)
+        if(status/=0)then
+            rejection='Could not start private review. The requested action was not applied.'
+            call args%delete()
+            return
+        end if
         call system_clock(pending%started)
         next_ticket=next_ticket+1
         pending%ticket=next_ticket
@@ -528,8 +535,6 @@ contains
             pending%selection=workspace%selection
         end if
         call args%delete()
-        marker=create_private_file(directory,approval_file)
-        if(marker>=0)status=close_file(marker)
         queued=.true.
     end function queue_approval
 
@@ -594,7 +599,7 @@ contains
             return
         end if
         call system_clock(now,rate)
-        expired=rate>0.and.now-pending%started>=approval_seconds*rate
+        expired=rate>0.and.now-pending%started>=mcp_approval_seconds*rate
         if(.not.expired.and.pending%decision==approval_waiting)return
 
         rejection=''
@@ -667,7 +672,7 @@ contains
         changed=.false.
         refused=.false.
         if(present(reviewed_payload))then
-            changed=payload/=reviewed_payload
+            changed=len(payload)/=len(reviewed_payload).or.payload/=reviewed_payload
             if(changed)problem='The ForCAD Studio request changed while waiting.'
             if(present(denied))then
                 refused=denied.and..not.changed
@@ -688,7 +693,7 @@ contains
             if(associated(observe))call observe(name,result,args,from_assistant,committed)
             call args%delete()
         end if
-        call publish_response(directory,result%toJson(.true.))
+        call publish_response(directory,result,committed)
         call result%delete()
     end subroutine deliver_request
 
@@ -723,53 +728,6 @@ contains
         end if
         call document%delete()
     end subroutine read_envelope
-
-    function read_request(directory,file) result(payload)
-        integer(c_int),intent(in) :: directory
-        character(*),intent(in) :: file
-        character(kind=c_char,len=:),allocatable :: payload
-        type(file_metadata) :: metadata
-        integer(c_int) :: fd,status
-        integer(c_int64_t) :: count
-        integer :: offset
-
-        payload=''
-        fd=open_regular(directory,file)
-        if(fd<0)return
-        status=inspect_file(fd,metadata)
-        if(status==0)then
-            if(metadata%is_private==1.and. &
-                is_regular_file(metadata).and. &
-                metadata%links==1.and.metadata%bytes>0.and.metadata%bytes<=max_mcp_request_bytes)then
-                payload=repeat(' ',int(metadata%bytes))
-                offset=0
-                do while(offset<len(payload))
-                    count=read_file(fd,payload(offset+1:),int(len(payload)-offset,c_size_t))
-                    if(count<=0)exit
-                    offset=offset+int(count)
-                end do
-                if(offset/=len(payload))payload=''
-            end if
-        end if
-        status=close_file(fd)
-    end function read_request
-
-    subroutine publish_response(directory,text)
-        integer(c_int),intent(in) :: directory
-        character(kind=c_char,len=*),intent(in) :: text
-        integer(c_int) :: fd,status
-        integer(c_int64_t) :: count
-
-        fd=create_private_file(directory,temporary_file)
-        if(fd<0)return
-        count=write_file(fd,text,len(text,kind=c_size_t))
-        status=close_file(fd)
-        if(status==0.and.count==len(text,kind=c_size_t))then
-            status=rename_child(directory,temporary_file,directory,response_file,0_c_int)
-            if(status==0)return
-        end if
-        status=remove_child(directory,temporary_file,0_c_int)
-    end subroutine publish_response
 
     function failed(message) result(result)
         character(*),intent(in) :: message

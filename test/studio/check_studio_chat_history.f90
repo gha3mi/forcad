@@ -151,6 +151,7 @@ contains
             res=loaded%transcript == second%transcript, expected=.true.)
         ti = ti + 1
         call check_agent_transport(ut, ti, output_dir)
+        call check_assistant_budgets(ut, ti, output_dir)
     contains
         subroutine start_turn(provider,model,effort,project)
             character(*), intent(in) :: provider,model,effort,project
@@ -198,5 +199,76 @@ contains
             group="studio_chat_history", res=read_agent_choice(path, choice), expected=.false.)
         ti = ti + 1
     end subroutine check_agent_transport
+
+    subroutine check_assistant_budgets(ut, ti, output_dir)
+        use studio_assistant_transport, only: assistant_request_t, message_limit, history_limit, write_chat_input, &
+            write_text, read_text
+        use studio_assistant_events, only: assistant_events_t, emit_assistant_reply, limit_notice, event_frame_limit
+        use studio_platform_files, only: create_private_directory
+        type(unit_tests), intent(inout) :: ut
+        integer, intent(inout) :: ti
+        character(*), intent(in) :: output_dir
+        type(assistant_session_t) :: session
+        type(assistant_request_t) :: request
+        type(assistant_events_t) :: events
+        character(:), allocatable :: path, text
+        character, parameter :: nul=achar(0)
+        logical :: ok, reduced
+        integer :: i
+
+        request%model='Synthetic'
+        request%working_directory=output_dir
+        do i=-1,1
+            path=output_dir//'chat-budget-'//achar(iachar('1')+i)
+            if (.not.create_private_directory(path)) error stop 'Cannot prepare message test'
+            request%question=repeat('a',message_limit+i-len('λ'))//'λ'
+            request%context=request%question
+            ok=write_chat_input(request,path)
+            if (ok) ok=read_text(path//'/question',message_limit)==request%question.and. &
+                read_text(path//'/context',message_limit)==request%context
+            call ut%test(ti)%check(name="UTF-8 message and selection at byte boundary "//achar(iachar('1')+i), &
+                group="studio_chat_history", res=ok, expected=i<=0)
+            ti=ti+1
+        end do
+        request%question='Valid'
+        ok=write_chat_input(request,path)
+        call ut%test(ti)%check(name="Oversized selection fails before dispatch", group="studio_chat_history", &
+            res=.not.ok.and.index(request%error,'selection')>0, expected=.true.)
+        ti=ti+1
+        request%context=''
+        request%question='One'//nul//'Two'
+        call ut%test(ti)%check(name="Embedded NUL cannot split an Assistant request", group="studio_chat_history", &
+            res=write_chat_input(request,path), expected=.false.)
+        ti=ti+1
+        text=repeat('a',history_limit-7)//nul//'b'//nul//'c'//nul//'λ'
+        call session%restore_turns(text)
+        call ut%test(ti)%check(name="Replay keeps complete turns at the byte limit", group="studio_chat_history", &
+            res=session%serialize_history()==text.and.len(text)==history_limit, expected=.true.)
+        ti=ti+1
+        call session%remember_turn('d','e',reduced)
+        call ut%test(ti)%check(name="Replay discards only whole old pairs", group="studio_chat_history", &
+            res=reduced.and.session%serialize_history()=='c'//nul//'λ'//nul//'d'//nul//'e', expected=.true.)
+        ti=ti+1
+        call session%restore_turns('a'//text)
+        call ut%test(ti)%check(name="Reopening a long chat restores the same bounded context", group="studio_chat_history", &
+            res=session%serialize_history()=='c'//nul//'λ', expected=.true.)
+        ti=ti+1
+
+        events%exchange=path
+        if (.not.write_text(path//'/progress','')) error stop 'Cannot prepare progress'
+        if (.not.write_text(path//'/reply','')) error stop 'Cannot prepare reply'
+        if (.not.write_text(path//'/agent-events','')) error stop 'Cannot prepare events'
+        events%remaining=4
+        call emit_assistant_reply(events,'λaλ')
+        call emit_assistant_reply(events,'ignored-chunk')
+        text=read_text(path//'/reply')
+        call ut%test(ti)%check(name="A shortened answer ends on a complete character with a single notice", &
+            group="studio_chat_history", res=text=='λa'//limit_notice, expected=.true.)
+        ti=ti+1
+        text=read_text(path//'/agent-events',event_frame_limit)
+        call ut%test(ti)%check(name="Stream includes the complete shortened answer event", group="studio_chat_history", &
+            res=index(text,'λa')>0.and.index(text,'Output shortened')>0.and.index(text,'ignored-chunk')==0, expected=.true.)
+        ti=ti+1
+    end subroutine check_assistant_budgets
 
 end module forcad_test_studio_chat_history

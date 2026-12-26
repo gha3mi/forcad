@@ -22,6 +22,7 @@ contains
         use studio_mcp_bridge, only: bind_studio_mcp,start_studio_mcp,finish_studio_mcp, &
             pending_studio_mcp_approval,decide_studio_mcp_approval
         use studio_mcp_mailbox, only: submit_mcp_request,close_mcp_mailbox,mcp_response_valid
+        use studio_mcp_inspection, only: design_revision
         use studio_state, only: studio_t,initialize_state
         use studio_ui, only: build_ui,invoke_command
         use studio_commands, only: inspect_design_command
@@ -125,6 +126,7 @@ contains
         call result%delete()
         call bind_studio_mcp(w,append_studio_assistant_mcp_event)
         session=start_studio_mcp(for_assistant=.true.,require_approval=.true.)
+        call mailbox_tests()
         call lighting_operations()
         call source_operations()
         call submit('{"command":"model.rectangle","arguments":{"name":"Incomplete"}}')
@@ -146,11 +148,12 @@ contains
             result%boolValue('denied').and.document_undo_stamp(w%document)==before)
         call reason%delete()
         call result%delete()
-        call submit(rectangle)
+        call submit('{"if_revision":"'//design_revision(w)//'",'//rectangle(2:))
         call wait_for_review()
         call decide_studio_mcp_approval(.true.)
         call receive()
         call check('The approved operation commits exactly once',result%boolValue('ok').and. &
+            result%stringValue('design_revision')==design_revision(w).and. &
             single_patch_count(2,w%document%patches)==initial+1)
         call result%delete()
         call check_capture(.true.)
@@ -192,6 +195,99 @@ contains
             call ut%test(ti)%check(name=label,group='studio_operations',res=passed,expected=.true.)
             ti=ti+1
         end subroutine check
+
+        subroutine mailbox_tests()
+            use studio_mcp_mailbox, only: max_mcp_request_bytes,max_mcp_response_bytes,read_request,publish_response, &
+                request_file,retract_mcp_request,mcp_request_claimed
+            character(*),parameter :: prefix='{"tool":"inspect","arguments":{"value":"é',suffix='"}}'
+            character(:),allocatable :: payload,response,detail
+            type(QJsonObject) :: report
+            integer :: delta,length,status
+            logical :: valid
+
+            valid=.true.
+            do delta=-1,1
+                length=max_mcp_request_bytes+delta
+                ! Fill the JSON string in place without multi-megabyte stack temporaries.
+                allocate(character(length)::payload)
+                payload(:)=prefix
+                payload(length-len(suffix)+1:)=suffix
+                error=submit_mcp_request(mailbox,session,payload)
+                if(delta>0)then
+                    valid=valid.and.len(error)>0.and.mailbox%directory_fd<0
+                else
+                    if(len(error)>0)error stop error
+                    response=read_request(mailbox%directory_fd,request_file)
+                    valid=valid.and.len(response)==length.and.response==payload
+                end if
+                deallocate(payload)
+                call close_mcp_mailbox(mailbox)
+            end do
+            call check('Tool requests respect the 4 MiB byte boundary including UTF-8',valid)
+
+            error=submit_mcp_request(mailbox,session,'{}'//achar(0)//'{}')
+            call check('Embedded NUL cannot hide part of a tool request',len(error)>0.and.mailbox%directory_fd<0)
+            call close_mcp_mailbox(mailbox)
+
+            valid=.true.
+            do delta=-1,1
+                call submit(rectangle)
+                report=QJsonObject()
+                call report%insert('ok',.true.)
+                call report%insert('design_revision','1/2/3/mm')
+                detail='é"'
+                call report%insert('text',detail)
+                length=max_mcp_response_bytes+delta
+                response=report%toJson(.true.)
+                detail=detail//repeat('x',length-len(response))
+                call report%insert('text',detail)
+                call publish_response(mailbox%directory_fd,report,.true.)
+                response=read_mcp_response(mailbox,status)
+                call close_mcp_mailbox(mailbox)
+                if(status/=mcp_response_valid)error stop 'No bounded tool reply received'
+                if(delta<=0)then
+                    valid=valid.and.len(response)==length.and.response==report%toJson(.true.)
+                else
+                    result=object(response)
+                    valid=valid.and.len(response)<length.and.result%boolValue('ok').and.result%boolValue('committed').and. &
+                        result%boolValue('details_omitted').and.result%stringValue('design_revision')=='1/2/3/mm'.and. &
+                        index(result%stringValue('message'),'Do not repeat')>0.and..not.result%contains('text')
+                    call result%delete()
+                end if
+                call report%delete()
+            end do
+            call check('An escaped reply over 256 KiB keeps the committed edit and revision without partial JSON',valid)
+
+            call submit(rectangle)
+            report=QJsonObject()
+            call report%insert('ok',.false.)
+            call report%insert('denied',.true.)
+            call report%insert('error',detail//repeat('x',128))
+            call publish_response(mailbox%directory_fd,report,.false.)
+            call report%delete()
+            response=read_mcp_response(mailbox,status)
+            call close_mcp_mailbox(mailbox)
+            result=object(response)
+            call check('A large error remains a denial with a bounded message',status==mcp_response_valid.and. &
+                .not.result%boolValue('ok').and.result%boolValue('denied').and.result%boolValue('details_omitted').and. &
+                len(result%stringValue('error'))>0.and.len(response)<max_mcp_response_bytes)
+            call result%delete()
+
+            call submit(rectangle)
+            call retract_mcp_request(mailbox)
+            call QThread_msleep(100)
+            call QApplication_processEvents()
+            call check('A cancelled queued request cannot reach the design',.not.mcp_request_claimed(mailbox).and. &
+                document_undo_stamp(w%document)==before.and.len(pending_studio_mcp_approval())==0)
+            call close_mcp_mailbox(mailbox)
+            call submit(rectangle)
+            call wait_for_review()
+            call retract_mcp_request(mailbox)
+            call decide_studio_mcp_approval(.true.)
+            call wait_for_revocation()
+            call check('Cancelling a review before the decision leaves no pending edit', &
+                len(pending_studio_mcp_approval())==0.and.document_undo_stamp(w%document)==before)
+        end subroutine mailbox_tests
 
         subroutine project_sessions()
             use studio_ui, only: activate_project_tab,new_studio_project

@@ -1,14 +1,16 @@
 module studio_assistant_cli
     use, intrinsic :: iso_fortran_env, only: int64
-    use qt, only: QProcess,QProcess_NotRunning,QProcess_NormalExit,QProcessEnvironment,QProcessEnvironment_systemEnvironment, &
+    use, intrinsic :: iso_c_binding, only: c_int
+    use qt, only: QProcess,QProcess_NotRunning,QProcess_NormalExit,QProcessEnvironment, &
         QJsonDocument,QJsonDocument_fromJson,QJsonObject,QJsonArray,QJsonValue,QJsonValue_Array,QJsonValue_String, &
         QSaveFile,QUrl_fromLocalFile
     use studio_assistant_events, only: assistant_events_t,relay_assistant_event,clip_assistant_text,clean_assistant_text, &
         assistant_failure_hint
-    use studio_assistant_process, only: start_provider_process,worker_stop_requested
-    use studio_assistant_transport, only: read_text,write_text,valid_provider_session
-    use studio_chat_attachment, only: studio_attachment
-    use studio_platform_files, only: file_metadata,inspect_path,is_regular_file
+    use studio_assistant_process, only: start_provider_process,worker_stop_requested,private_provider_environment
+    use studio_assistant_transport, only: read_text,write_text,valid_provider_session,provider_idle_seconds
+    use studio_chat_attachment, only: studio_attachment,max_encoded_image_bytes
+    use studio_platform_files, only: file_metadata,inspect_path,is_regular_file,current_directory,remove_child
+    use studio_mcp_mailbox, only: mcp_tool_timeout_seconds,mcp_approval_seconds,max_mcp_frame_bytes
     use studio_presentation_text, only: integer_text,studio_version
     implicit none(type,external)
     private
@@ -39,6 +41,10 @@ contains
         logical :: started,completed
 
         error=''
+        if(worker_stop_requested())then
+            error='The Assistant request was stopped.'
+            return
+        end if
         if(len_trim(prompt)==0)then
             error='The agent prompt is empty.'
             return
@@ -88,10 +94,7 @@ contains
         process=QProcess()
         call process%setWorkingDirectory(workspace)
         if(worker)then
-            environment=QProcessEnvironment_systemEnvironment()
-            call environment%insert('PWD',workspace)
-            call environment%remove('OLDPWD')
-            call environment%remove('FORCAD_STUDIO_CONFIG_DIR')
+            call private_provider_environment(environment,workspace)
             if(cli=='opencode')call restrict_opencode_worker(environment)
             call process%setProcessEnvironment(environment)
             call environment%delete()
@@ -202,7 +205,7 @@ contains
             bridge=mcp_arguments(session)
             call add_option(args,'-c','mcp_servers.forcad_studio.args='//bridge%toJson(.true.))
             call bridge%delete()
-            call add_arguments(args,[character(48)::'-c','mcp_servers.forcad_studio.tool_timeout_sec=160', &
+            call add_arguments(args,[character(64)::'-c','mcp_servers.forcad_studio.tool_timeout_sec='//integer_text(mcp_tool_timeout_seconds), &
                 '-c','mcp_servers.forcad_studio.enabled=true','-c','mcp_servers.forcad_studio.required=true'])
         end if
         call add_argument(args,'--')
@@ -478,6 +481,9 @@ contains
             call reply%delete()
             call acp_configure(process,request_id,id,effort_id,requested_effort,worker,events,permission_index,reply,error)
             request_id=request_id+1
+            if(len(error)==0.and.len(model)>0)then
+                if(.not.acp_confirmed(reply,'model',model))error='OpenCode changed the selected model. Review the model and effort.'
+            end if
             if(len(error)>0)then
                 call reply%delete()
                 return
@@ -492,7 +498,7 @@ contains
         call params%insert('sessionId',id)
         call params%insert('prompt',content)
         call content%delete()
-        call acp_call(process,request_id,'session/prompt',params,900,worker,events,permission_index,reply,error)
+        call acp_call(process,request_id,'session/prompt',params,provider_idle_seconds,worker,events,permission_index,reply,error)
         call params%delete()
         stop=reply%stringValue('stopReason')
         call reply%delete()
@@ -505,7 +511,7 @@ contains
         case('max_turn_requests','refusal','cancelled')
             error='OpenCode ended the turn without completing the request.'
         case('end_turn')
-            call final_opencode_updates(process,events)
+            call final_opencode_updates(process,id,events)
             complete=.true.
         case default
             error='OpenCode did not report a completed turn.'
@@ -561,8 +567,20 @@ contains
         if(sent)sent=process%waitForReadyRead(250)
     end subroutine cancel_opencode_prompt
 
-    subroutine final_opencode_updates(process,events)
+    subroutine relay_session_update(frame,session,events)
+        type(QJsonObject),intent(in) :: frame
+        character(*),intent(in) :: session
+        type(assistant_events_t),intent(inout) :: events
+        type(QJsonObject) :: params
+
+        params=frame%objectValue('params')
+        if(params%stringValue('sessionId')==session)call relay_assistant_event(events,'OpenCode CLI',frame)
+        call params%delete()
+    end subroutine relay_session_update
+
+    subroutine final_opencode_updates(process,session,events)
         type(QProcess),intent(inout) :: process
+        character(*),intent(in) :: session
         type(assistant_events_t),intent(inout) :: events
         type(QJsonObject) :: frame
         character(:),allocatable :: line
@@ -581,7 +599,7 @@ contains
             line=process%readLine()
             if(.not.parse_object(line,frame))exit
             update=frame%stringValue('method')=='session/update'
-            if(update)call relay_assistant_event(events,'OpenCode CLI',frame)
+            if(update)call relay_session_update(frame,session,events)
             call frame%delete()
             if(.not.update)exit
         end do
@@ -604,7 +622,32 @@ contains
         call params%insert('value',value)
         call acp_call(process,id,'session/set_config_option',params,15,worker,events,permission_index,reply,error)
         call params%delete()
+        if(len(error)>0)return
+        if(.not.acp_confirmed(reply,key,value))then
+            error='OpenCode did not confirm the requested model or effort. Refresh the model list and select again.'
+        end if
     end subroutine acp_configure
+
+    logical function acp_confirmed(reply,key,value) result(confirmed)
+        type(QJsonObject),intent(in) :: reply
+        character(*),intent(in) :: key,value
+        type(QJsonObject) :: config
+        type(QJsonArray) :: configs
+        integer :: i
+
+        ! Never send the prompt if ACP retained a different service, model or effort.
+        confirmed=.false.
+        configs=reply%arrayValue('configOptions')
+        do i=0,configs%size()-1
+            config=configs%objectAt(i)
+            if(config%stringValue('id',config%stringValue('configId'))==key)then
+                confirmed=config%stringValue('currentValue')==value
+            end if
+            call config%delete()
+            if(confirmed)exit
+        end do
+        call configs%delete()
+    end function acp_confirmed
 
     subroutine acp_call(process,id,method,params,timeout,worker,events,permission_index,reply,error)
         type(QProcess),intent(inout) :: process
@@ -639,6 +682,10 @@ contains
             if(interrupted)then
                 if(method/='session/new'.or..not.process%canReadLine())exit
             end if
+            if(process%bytesAvailable()>max_mcp_frame_bytes)then
+                error='OpenCode returned too much data in one reply. Check the project before retrying.'
+                return
+            end if
             call capture_failure_hint(process,events)
             if(process%canReadLine())then
                 line=process%readLine()
@@ -649,10 +696,11 @@ contains
                 route=frame%stringValue('method')
                 select case(route)
                 case('session/update')
-                    if(method/='session/load'.and..not.interrupted)call relay_assistant_event(events,'OpenCode CLI',frame)
+                    if(method=='session/prompt'.and..not.interrupted)call relay_session_update(frame,params%stringValue('sessionId'),events)
                 case('session/request_permission')
                     if(frame%contains('id').and..not.interrupted)then
-                        handled=acp_permission(process,frame,worker,events,permission_index)
+                        handled=acp_permission(process,frame,worker.or.method/='session/prompt',events, &
+                            permission_index,params%stringValue('sessionId'))
                         if(.not.handled)error='ForCAD Studio could not respond to the OpenCode permission request.'
                     end if
                 case('')
@@ -749,10 +797,11 @@ contains
         end select
     end function acp_error
 
-    logical function acp_permission(process,request,worker,events,sequence) result(ok)
+    logical function acp_permission(process,request,blocked,events,sequence,session) result(ok)
         type(QProcess),intent(inout) :: process
         type(QJsonObject),intent(in) :: request
-        logical,intent(in) :: worker
+        logical,intent(in) :: blocked
+        character(*),intent(in) :: session
         type(assistant_events_t),intent(in) :: events
         integer,intent(inout) :: sequence
         type(QJsonObject) :: params,entry,response,result,outcome
@@ -761,8 +810,8 @@ contains
         integer :: i
 
         option=''
-        if(.not.worker)then
-            params=request%objectValue('params')
+        params=request%objectValue('params')
+        if(.not.blocked.and.len(session)>0.and.params%stringValue('sessionId')==session)then
             sequence=sequence+1
             decision=wait_for_permission(process,events,permission_summary(params),sequence)
             if(len(decision)>0)then
@@ -775,8 +824,8 @@ contains
                 end do
                 call options%delete()
             end if
-            call params%delete()
         end if
+        call params%delete()
         response=acp_response(request)
         result=QJsonObject()
         outcome=QJsonObject()
@@ -818,7 +867,8 @@ contains
             call locations%delete()
         end if
         if(len(detail)>0.and.index(summary,detail)==0)summary=summary//' · '//detail
-        summary=clip_assistant_text(clean_assistant_text(summary,.true.),600)
+        summary=clean_assistant_text(summary,.true.)
+        if(len(summary)>600)summary=''
         do i=1,len(summary)
             if(summary(i:i)==lf.or.summary(i:i)==achar(9))summary(i:i)=' '
         end do
@@ -854,39 +904,40 @@ contains
         integer,intent(in) :: sequence
         character(:),allocatable :: choice,payload,permission,decision,prefix
         character(24) :: id
-        integer :: unit,status,bytes
+        integer(c_int) :: status
+        integer(int64) :: started,now,rate
+        type(file_metadata) :: marker
         logical :: ready
 
         choice=''
+        if(len_trim(description)==0)return
         permission=events%exchange//'/agent-permission'
         decision=events%exchange//'/agent-decision'
+        if(inspect_path(decision,marker))then
+            status=remove_child(current_directory,decision,0_c_int)
+            if(status/=0)return
+        end if
         write(id,'(i0)')sequence
         prefix=trim(id)//lf
         if(.not.write_private_file(permission,prefix//description//lf))return
+        call system_clock(started,rate)
         do while(process%state()/=QProcess_NotRunning)
             if(worker_stop_requested())exit
-            open(newunit=unit,file=decision,status='old',access='stream',form='unformatted',iostat=status)
-            if(status==0)then
-                inquire(unit=unit,size=bytes,iostat=status)
-                if(status==0.and.bytes>0.and.bytes<=1024)then
-                    allocate(character(bytes)::payload)
-                    read(unit,iostat=status)payload
-                    if(status==0)then
-                        if(payload==prefix//'allow'//lf)choice='allow_once'
-                        if(payload==prefix//'deny'//lf)choice='reject_once'
-                    end if
-                    deallocate(payload)
-                end if
-                close(unit,status='delete',iostat=status)
+            call system_clock(now)
+            if(now-started>=int(mcp_approval_seconds,int64)*rate)exit
+            if(process%bytesAvailable()>max_mcp_frame_bytes)exit
+            payload=read_text(decision,1024)
+            if(len(payload)>0)then
+                status=remove_child(current_directory,decision,0_c_int)
+                if(status/=0)exit
+                if(payload==prefix//'allow'//lf)choice='allow_once'
+                if(payload==prefix//'deny'//lf)choice='reject_once'
                 if(len(choice)>0)exit
             end if
             ready=process%waitForFinished(80)
         end do
-        open(newunit=unit,file=permission,status='old',iostat=status)
-        if(status==0)then
-            close(unit,status='delete',iostat=status)
-            if(status/=0)choice=''
-        end if
+        status=remove_child(current_directory,permission,0_c_int)
+        if(status/=0.or.worker_stop_requested())choice=''
     end function wait_for_permission
 
     function opencode_effort(reply,wanted) result(id)
@@ -902,7 +953,7 @@ contains
         do i=0,configs%size()-1
             config=configs%objectAt(i)
             candidate=config%stringValue('id',config%stringValue('configId'))
-            if(config%stringValue('category')=='thought_level'.or.candidate=='effort')then
+            if(candidate=='effort'.or.(candidate/='model'.and.config%stringValue('category')=='thought_level'))then
                 options=config%arrayValue('options')
                 if(offered(options,wanted,0))id=candidate
                 call options%delete()
@@ -965,15 +1016,26 @@ contains
         character(:),allocatable,intent(inout) :: error
         character(:),allocatable :: line,id
         type(QJsonObject) :: event
+        integer(int64) :: started,now,rate
         logical :: ready,session_confirmed,interrupted
 
         completed=.false.
         session_confirmed=.false.
+        call system_clock(started,rate)
         do
             interrupted=worker_stop_requested()
             if(events%failed)exit
             if(interrupted)then
                 if(session_confirmed.or..not.process%canReadLine())return
+            end if
+            if(process%bytesAvailable()>max_mcp_frame_bytes)then
+                error=provider//' returned too much data in one reply. Check the project before retrying.'
+                return
+            end if
+            call system_clock(now)
+            if(now-started>=int(provider_idle_seconds,int64)*rate)then
+                error=provider//' stopped responding. Inspect the project before retrying.'
+                return
             end if
             call capture_failure_hint(process,events)
             if(process%canReadLine())then
@@ -986,6 +1048,7 @@ contains
                 cycle
             end if
             if(parse_object(line,event))then
+                started=now
                 if(.not.worker)then
                     if(read_provider_session_event(provider,event,id))then
                         call capture_provider_session(provider,events,worker,id,saved_session,error)
@@ -1088,7 +1151,7 @@ contains
         character(:),allocatable :: media
 
         media=''
-        if(len(image)>5592408)return
+        if(len(image)>max_encoded_image_bytes)return
         if(index(image,'iVBORw0KGgo')==1)media='image/png'
         if(index(image,'/9j/')==1)media='image/jpeg'
     end function image_media_type

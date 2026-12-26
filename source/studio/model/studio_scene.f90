@@ -102,22 +102,36 @@ contains
         present_in_project=(include_templates.or.variant>2).and.single_patch_available(kind,variant,patches)
     end function project_patch_exists
 
-    function project_geometry_targets(include_templates,patches) result(targets)
+    function project_geometry_targets(include_templates,patches,offset,limit,total) result(targets)
         logical, intent(in) :: include_templates
         type(studio_patch_catalog), intent(in), optional :: patches
+        integer, intent(in), optional :: offset,limit
+        integer, intent(out), optional :: total
         integer, allocatable :: targets(:,:), catalog(:,:)
-        integer :: kind,variant,n
+        integer :: kind,variant,n,first,capacity,found
 
-        allocate(catalog(2,sum([(single_patch_count(kind,patches),kind=1,3)])))
+        first=0
+        if(present(offset))first=max(0,offset)
+        capacity=sum([(single_patch_count(kind,patches),kind=1,3)])
+        if(present(limit))capacity=max(0,min(capacity,limit))
+        allocate(catalog(2,capacity))
         n=0
+        found=0
         do kind=1,3
             do variant=1,single_patch_count(kind,patches)
                 if(.not.project_patch_exists(include_templates,kind,variant,patches))cycle
+                found=found+1
+                if(found<=first.or.n==capacity)cycle
                 n=n+1
                 catalog(:,n)=[kind,variant]
             end do
         end do
-        targets=catalog(:,:n)
+        if(present(total))total=found
+        if(n==capacity)then
+            call move_alloc(catalog,targets)
+        else
+            targets=catalog(:,:n)
+        end if
     end function project_geometry_targets
 
     pure logical function valid_material_edit(kind,rgb,opacity,metallic,roughness) result(valid)

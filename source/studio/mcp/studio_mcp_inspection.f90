@@ -23,7 +23,7 @@ module studio_mcp_inspection
     private
 
     public :: inspect_scene, inspect_patch, inspect_assembly, measure_geometry, describe_selection, describe_probe, query_closest_point
-    public :: append_selection_target,insert_numbers,unit_name,describe_diagnostic
+    public :: append_selection_target,describe_copies,insert_numbers,unit_name,describe_diagnostic
     public :: design_revision,material_identity,patch_identity, assembly_identity, mesh_identity, active_rank, patch_kind, revision_text
 
     integer, parameter, public :: default_scene_page=64, max_scene_page=128
@@ -68,26 +68,31 @@ contains
             revision_text(state)//'/'//unit_name(s%document%model_unit)
     end function
 
-    subroutine inspect_scene(s,result,offset,limit,scope)
+    subroutine inspect_scene(s,result,offset,limit,scope,mesh_id)
         type(studio_t),intent(in) :: s
         type(QJsonObject),intent(inout) :: result
         integer,intent(in) :: offset,limit
         character(*),intent(in) :: scope
+        integer,optional,intent(in) :: mesh_id
         type(QJsonObject) :: item
         type(QJsonArray) :: objects,assemblies,meshes,frames,materials
         integer,allocatable :: targets(:,:)
-        integer :: i,kind,id,total,count,last
+        integer :: i,kind,id,total,count,last,page
+        logical :: compact,overview
 
         total=0
+        compact=scope=='summary'
+        overview=scope=='all'.or.compact
+        page=merge(0,limit,compact)
         call result%insert('project_open',.not.s%home_active)
         call result%insert('unit',unit_name(s%document%model_unit))
         call result%insert('working_frame',s%document%frames%name_at(s%document%frames%active))
-        if(scope=='all'.or.scope=='frames')then
+        if(overview.or.scope=='frames')then
             frames=QJsonArray()
             count=s%document%frames%count()
             total=count
             call result%insert('frame_count',count)
-            do i=min(count,offset)+1,page_end(offset,limit,count)
+            do i=min(count,offset)+1,page_end(offset,page,count)
                 associate(entry=>s%document%frames%entries(i))
                     item=QJsonObject()
                     call describe_frame(item,entry%name,entry%placement)
@@ -95,78 +100,84 @@ contains
                     call item%delete()
                 end associate
             end do
-            call result%insert('frames',frames)
+            if(.not.compact)call result%insert('frames',frames)
             call frames%delete()
         end if
         call result%insert('document_revision',revision_text(s%document%document_revision))
         call result%insert('design_revision',design_revision(s))
-        if(scope=='all'.or.scope=='materials')then
+        if(overview.or.scope=='materials')then
             materials=QJsonArray()
             count=0
             if(.not.s%home_active)then
                 do id=1,material_slots(s%document%scene%library)
                     if(len_trim(s%document%scene%library%items(id)%name)==0)cycle
                     count=count+1
-                    if(count<=offset.or.count-offset>limit)cycle
+                    if(count<=offset.or.count-offset>page)cycle
                     item=material_identity(s,id)
                     call materials%append(item)
                     call item%delete()
                 end do
             end if
-            call result%insert('materials',materials)
+            if(.not.compact)call result%insert('materials',materials)
             call materials%delete()
             call result%insert('material_count',count)
             total=max(total,count)
         end if
-        if(scope=='all'.or.scope=='objects')then
+        if(overview.or.scope=='objects')then
             objects=QJsonArray()
             count=0
             if(.not.s%home_active)then
-                targets=project_geometry_targets(s%document%show_templates,patches=s%document%patches)
-                count=size(targets,2)
-                do i=min(offset,count)+1,page_end(offset,limit,count)
+                targets=project_geometry_targets(s%document%show_templates,s%document%patches,offset,page,count)
+                do i=1,size(targets,2)
                     item=patch_identity(s,targets(1,i),targets(2,i))
                     call objects%append(item)
                     call item%delete()
                 end do
             end if
-            call result%insert('objects',objects)
+            if(.not.compact)call result%insert('objects',objects)
             call objects%delete()
             call result%insert('object_count',count)
             total=max(total,count)
         end if
-        if(scope=='all'.or.scope=='assemblies')then
+        if(overview.or.scope=='assemblies')then
             assemblies=QJsonArray()
             count=0
             if(.not.s%home_active)count=count_multipatches(s%document%multipatches)
-            do id=min(offset,count)+1,page_end(offset,limit,count)
-                item=assembly_identity(s,id,summary=.true.)
+            do id=min(offset,count)+1,page_end(offset,page,count)
+                item=assembly_identity(s,id)
                 call assemblies%append(item)
                 call item%delete()
             end do
-            call result%insert('assemblies',assemblies)
+            if(.not.compact)call result%insert('assemblies',assemblies)
             call assemblies%delete()
             call result%insert('assembly_count',count)
             total=max(total,count)
         end if
-        if(scope=='all'.or.scope=='meshes')then
+        if(overview.or.scope=='meshes')then
             meshes=QJsonArray()
             count=0
             if(.not.s%home_active)count=studio_mesh_count(s)
-            do id=min(offset,count)+1,page_end(offset,limit,count)
-                item=mesh_identity(s,id,summary=.true.)
+            do id=min(offset,count)+1,page_end(offset,page,count)
+                item=mesh_identity(s,id)
                 call meshes%append(item)
                 call item%delete()
             end do
-            call result%insert('meshes',meshes)
+            if(.not.compact)call result%insert('meshes',meshes)
             call meshes%delete()
             call result%insert('mesh_count',count)
             total=max(total,count)
         end if
-        if(scope=='all')then
-            call describe_selection(s,result,offset=offset,limit=limit)
+        if(scope=='mesh_parts'.and.present(mesh_id))then
+            item=mesh_identity(s,mesh_id,offset,page)
+            call result%insert('mesh',item)
+            total=item%intValue('patch_cell_count')
+            call item%delete()
+        end if
+        if(overview.or.scope=='selection')then
+            call describe_selection(s,result,offset=offset,limit=page)
             total=max(total,result%intValue('selected_count'))
         end if
+        if(compact)return
         last=page_end(offset,limit,total)
         call result%insert('offset',offset)
         call result%insert('next_offset',last)
@@ -197,12 +208,11 @@ contains
         type(QJsonArray) :: selected
         type(selection_target_t) :: target
         integer :: i,first,page,total
-        logical :: shared_controls,paged
+        logical :: shared_controls
 
         first=0
-        page=huge(0)
+        page=default_scene_page
         total=0
-        paged=present(limit)
         if(present(offset))first=offset
         if(present(limit))page=limit
         selected=QJsonArray()
@@ -217,7 +227,7 @@ contains
             else if(shared_controls)then
                 total=1
                 target=selection_target_t(selection_assembly,s%selected_multipatch,item=s%selected_control)
-                if(first==0)call append_selection_target(selected,target)
+                if(first==0.and.page>0)call append_selection_target(selected,target)
             else if(allocated(s%selection%items))then
                 total=s%selection%count()
                 do i=min(first,total)+1,page_end(first,page,total)
@@ -227,21 +237,26 @@ contains
                 target=primary_workspace_target(s)
                 if(target%id>0)then
                     total=1
-                    if(first==0)call append_selection_target(selected,target)
+                    if(first==0.and.page>0)call append_selection_target(selected,target)
                 end if
             end if
         end if
-        if(paged)call result%insert('selected_count',total)
-        call result%insert('selected_items',selected)
+        call result%insert('selected_count',total)
+        if(page>0)call result%insert('selected_items',selected)
         call selected%delete()
+        if(page==0)return
+        if(.not.present(limit).and.total>page)then
+            call result%insert('next_selected_offset',page)
+            call result%insert('selection_has_more',.true.)
+        end if
         if(s%home_active)then
             call result%insertNull('selection')
             return
         end if
         if(s%selected_mesh>0)then
-            selection=mesh_identity(s,s%selected_mesh,summary=paged)
+            selection=mesh_identity(s,s%selected_mesh)
         else if(s%selected_multipatch>0)then
-            selection=assembly_identity(s,s%selected_multipatch,summary=paged)
+            selection=assembly_identity(s,s%selected_multipatch)
         else if(s%live_scene%valid)then
             selection=patch_identity(s,s%entity_kind,s%live_scene%variant)
         else
@@ -251,6 +266,32 @@ contains
         call result%insert('selection',selection)
         call selection%delete()
     end subroutine describe_selection
+
+    subroutine describe_copies(added,result)
+        type(selection_target_t),intent(in) :: added(:)
+        type(QJsonObject),intent(inout) :: result
+        type(QJsonArray) :: ids,objects
+        integer :: i
+
+        ! Both pattern paths select the complete set. Only serialize the first
+        ! page here. The remaining identifiers are available through inspect.
+        ids=QJsonArray()
+        objects=QJsonArray()
+        do i=1,min(size(added),default_scene_page)
+            call ids%append(added(i)%id)
+            call append_selection_target(objects,added(i))
+        end do
+        call result%insert('created_ids',ids)
+        call result%insert('created_objects',objects)
+        call result%insert('created_object_count',size(added))
+        call result%insert('assemblies',all(added%category==selection_assembly))
+        if(size(added)>default_scene_page)then
+            call result%insert('selection_has_more',.true.)
+            call result%insert('next_selected_offset',default_scene_page)
+        end if
+        call ids%delete()
+        call objects%delete()
+    end subroutine describe_copies
 
     subroutine append_selection_target(items,target)
         type(QJsonArray), intent(inout) :: items
@@ -423,15 +464,14 @@ contains
         call item%insert('revision',revision_text(single_patch_revision(kind,id,catalog=s%document%patches)))
     end function patch_identity
 
-    function assembly_identity(s,id,summary) result(item)
+    function assembly_identity(s,id,member_offset,member_limit) result(item)
         type(studio_t),intent(in) :: s
         integer,intent(in) :: id
-        logical,optional,intent(in) :: summary
+        integer,optional,intent(in) :: member_offset,member_limit
         type(QJsonObject) :: item
         type(QJsonArray) :: members
         type(debug) :: issue
-        integer :: i,j,visible,count_members
-        logical :: include_members
+        integer :: i,j,visible,count_members,first,last
 
         item=QJsonObject()
         associate(group=>s%document%multipatches%groups(id))
@@ -440,17 +480,22 @@ contains
             call item%insert('name',group%definition%name)
             call item%insert('patch_kind',trim(rank_names(group%definition%kind)))
             call item%insert('valid',group%validation%valid)
-            visible=count([(studio_scene_is_visible(s%document%scene,group%definition%kind,group%definition%members(i),catalog=s%document%patches), &
-                i=1,size(group%definition%members))])
-            call item%insert('visible',visible>0)
-            call item%insert('all_members_visible',visible==size(group%definition%members))
             count_members=size(group%definition%members)
+            visible=0
+            do i=1,count_members
+                j=group%definition%members(i)
+                if(studio_scene_is_visible(s%document%scene,group%definition%kind,j,catalog=s%document%patches))visible=visible+1
+            end do
+            call item%insert('visible',visible>0)
+            call item%insert('all_members_visible',visible==count_members)
             call item%insert('member_count',count_members)
-            include_members=.true.
-            if(present(summary))include_members=.not.summary.or.count_members<=inline_member_count
-            if(include_members)then
+            if(present(member_offset).or.count_members<=inline_member_count)then
+                first=0
+                last=count_members
+                if(present(member_offset))first=min(member_offset,count_members)
+                if(present(member_limit))last=page_end(first,member_limit,count_members)
                 members=QJsonArray()
-                call members%appendInts(group%definition%members)
+                if(first<last)call members%appendInts(group%definition%members(first+1:last))
                 call item%insert('members',members)
                 call members%delete()
             else
@@ -479,38 +524,51 @@ contains
         type(mcp_coordinates) :: coordinates
         type(QJsonObject) :: item,join
         type(QJsonArray) :: joins,flip,derivatives
-        integer :: id,offset,limit,total,last,i,control_offset,control_limit
+        integer :: id,offset,limit,total,last,i,control_offset,control_limit,member_offset,member_limit
 
         character(:),allocatable :: detail,diagnostic_text
         logical :: list_members,list_joins,list_controls
 
         error='Supply an assembly ID with summary, members, joins, controls or full detail.'
-        if(.not.only_fields(args,'|id|detail|join_offset|join_limit|control_offset|control_limit|frame|working_frame|unit|'))return
+        if(.not.only_fields(args,'|id|detail|join_offset|join_limit|control_offset|control_limit|member_offset|member_limit|frame|working_frame|unit|'))return
         id=bounded_integer(args,'id',1,count_multipatches(s%document%multipatches))
         offset=bounded_integer(args,'join_offset',0,huge(1),fallback=0)
-        limit=bounded_integer(args,'join_limit',1,128,fallback=64)
+        limit=bounded_integer(args,'join_limit',1,max_scene_page,fallback=default_scene_page)
         control_offset=bounded_integer(args,'control_offset',0,huge(1),fallback=0)
-        control_limit=bounded_integer(args,'control_limit',1,128,fallback=64)
-        if(id<1.or.min(offset,control_offset)<0.or.min(limit,control_limit)<1)return
-        detail='summary'
+        control_limit=bounded_integer(args,'control_limit',1,max_scene_page,fallback=default_scene_page)
+        member_offset=bounded_integer(args,'member_offset',0,huge(1),fallback=0)
+        member_limit=bounded_integer(args,'member_limit',1,max_scene_page,fallback=default_scene_page)
+        if(id<1.or.min(offset,control_offset,member_offset)<0.or.min(limit,control_limit,member_limit)<1)return
+        list_members=args%contains('member_offset').or.args%contains('member_limit')
+        list_joins=args%contains('join_offset').or.args%contains('join_limit')
         list_controls=args%contains('control_offset').or.args%contains('control_limit')
-        if(list_controls.or.args%contains('join_offset').or.args%contains('join_limit'))detail='paged'
         if(args%contains('detail'))then
             detail=args%stringValue('detail')
             select case(detail)
             case('summary','members','joins','controls','full')
+                if(list_members.and.detail/='members'.and.detail/='full')return
+                if(list_joins.and.detail/='joins'.and.detail/='full')return
+                if(list_controls.and.detail/='controls'.and.detail/='full')return
+                list_members=detail=='members'.or.detail=='full'
+                list_joins=detail=='joins'.or.detail=='full'
+                list_controls=detail=='controls'.or.detail=='full'
             case default
                 return
             end select
         end if
-        list_members=detail=='members'.or.detail=='full'.or.detail=='paged'
-        list_joins=detail=='joins'.or.detail=='full'.or.detail=='paged'
-        list_controls=detail=='controls'.or.detail=='full'.or.(detail=='paged'.and.list_controls)
         call read_coordinates(args,s%document%frames,s%document%model_unit,coordinates,error)
         if(len(error)>0)return
         call describe_coordinates(args,coordinates,result)
         if(list_joins)call refresh_multipatch(s%document%multipatches,id,.false.,s%document%patches)
-        item=assembly_identity(s,id,summary=.not.list_members)
+        if(list_members)then
+            item=assembly_identity(s,id,member_offset,member_limit)
+            total=item%intValue('member_count')
+            last=page_end(member_offset,member_limit,total)
+            call result%insert('next_member_offset',last)
+            call result%insert('members_have_more',last<total)
+        else
+            item=assembly_identity(s,id)
+        end if
         call result%insert('assembly',item)
         call item%delete()
         total=0
@@ -722,14 +780,14 @@ contains
         if(len(warning)>0)call result%insert('warning',warning)
     end subroutine write_measurement
 
-    function mesh_identity(s,id,summary) result(item)
+    function mesh_identity(s,id,offset,limit) result(item)
         type(studio_t),intent(in) :: s
         integer,intent(in) :: id
-        logical,optional,intent(in) :: summary
+        integer,optional,intent(in) :: offset,limit
         type(QJsonObject) :: item
         type(QJsonArray) :: counts,parts
         type(QJsonObject) :: patch
-        integer :: part
+        integer :: part,first,last
         logical :: include_parts
 
         item=QJsonObject()
@@ -754,16 +812,26 @@ contains
                 call item%insert('target_size',real(mesh%target_size,dp))
                 call item%insert('synchronize',mesh%synchronize)
             end if
-            if(mesh%per_patch_sizing.or.any([(any(mesh%parts(part)%samples(:mesh%kind)/=mesh%samples(:mesh%kind)),part=1,size(mesh%parts))]))then
-                include_parts=.true.
-                if(present(summary))include_parts=.not.summary.or.size(mesh%parts)<=8
-                if(.not.include_parts)then
-                    call item%insert('patch_cell_count',size(mesh%parts))
-                    call item%insert('patch_cells_in_select',.true.)
+            include_parts=present(offset).or.mesh%per_patch_sizing
+            if(.not.include_parts)then
+                do part=1,size(mesh%parts)
+                    if(all(mesh%parts(part)%samples(:mesh%kind)==mesh%samples(:mesh%kind)))cycle
+                    include_parts=.true.
+                    exit
+                end do
+            end if
+            if(include_parts)then
+                first=0
+                last=size(mesh%parts)
+                call item%insert('patch_cell_count',last)
+                if(.not.present(offset).and.last>8)then
+                    call item%insert('patch_cells_in_inspect',.true.)
                     return
                 end if
+                if(present(offset))first=min(offset,last)
+                if(present(limit))last=page_end(first,limit,last)
                 parts=QJsonArray()
-                do part=1,size(mesh%parts)
+                do part=first+1,last
                     patch=QJsonObject()
                     counts=QJsonArray()
                     call counts%appendInts(mesh%parts(part)%samples(:mesh%kind)-1)
@@ -800,12 +868,13 @@ contains
         kind=patch_kind(args%stringValue('kind'))
         id=bounded_integer(args,'id',1,huge(1))
         offset=bounded_integer(args,'offset',0,huge(1),fallback=0)
-        limit=bounded_integer(args,'limit',1,128,fallback=64)
+        limit=bounded_integer(args,'limit',1,max_scene_page,fallback=default_scene_page)
         knot_offset=bounded_integer(args,'knot_offset',0,huge(1),fallback=0)
-        knot_limit=bounded_integer(args,'knot_limit',1,128,fallback=128)
+        knot_limit=bounded_integer(args,'knot_limit',1,max_scene_page,fallback=max_scene_page)
         if(min(kind,id,limit,knot_limit)<1.or.min(offset,knot_offset)<0)return
         detail='summary'
-        if(args%contains('offset').or.args%contains('limit').or.args%contains('knot_offset').or.args%contains('knot_limit'))detail='full'
+        if(args%contains('offset').or.args%contains('limit'))detail='controls'
+        if(args%contains('knot_offset').or.args%contains('knot_limit'))detail=merge('full ','knots',detail=='controls')
         if(args%contains('detail'))detail=args%stringValue('detail')
         select case(detail)
         case('summary','knots','controls','full')

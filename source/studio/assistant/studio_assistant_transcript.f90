@@ -1207,7 +1207,7 @@ contains
         class(assistant_transcript_t), intent(inout) :: transcript
 
         transcript%layout_pending=.true.
-        call transcript%tail_timer%start(0)
+        if(.not.transcript%tail_timer%isActive())call transcript%tail_timer%start(0)
     end subroutine queue_layout
 
     logical function defer_update(transcript) result(deferred)

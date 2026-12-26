@@ -15,14 +15,14 @@ module studio_assistant
     use, intrinsic :: iso_fortran_env, only: int64
     use studio_state, only: studio_t
     use studio_presentation_text, only: count_text=>integer_text, without_nul
-    use studio_chat_attachment, only: studio_attachment
+    use studio_chat_attachment, only: studio_attachment, attachment_budget, attachment_budget_error
     use studio_project_folder_dialog, only: choose_project_folder
     use studio_project_folder, only: canonical_project_folder
     use studio_document, only: set_document_project_directory
     use studio_assistant_transport, only: read_assistant_progress, cleanup_assistant_stream, read_agent_events, &
-        read_agent_permission, send_agent_decision, assistant_worker_t, assistant_worker_count, write_text, message_limit
+        read_agent_permission, send_agent_decision, assistant_worker_t, assistant_worker_count, write_text, message_limit,history_limit
     use studio_assistant_session, only: assistant_session_t, agent_selection
-    use studio_assistant_team_settings, only: edit_assistant_team
+    use studio_assistant_team_settings, only: edit_assistant_team, reviewer_available
     use studio_mcp_bridge, only: start_studio_mcp, stop_studio_mcp, pending_studio_mcp_approval, decide_studio_mcp_approval, &
         rebind_assistant_mcp_project,highlight_mesh_finding
     use studio_assistant_results, only: result_history,result_link,result_command,tool_link,open_export
@@ -522,7 +522,8 @@ contains
         logical :: ready
 
         ready=state%model_ready.and..not.state%listing_models.and..not.state%busy
-        if(ready)ready=state%panel%agent_model%currentIndex()>=0.and.len_trim(state%panel%model%currentText())>0.and. &
+        if(ready)ready=state%panel%agent_model%currentIndex()>=0.and.state%panel%agent_effort%currentIndex()>=0.and. &
+            len_trim(state%panel%model%currentText())>0.and. &
             len(chat_body(state%panel%prompt%toPlainText()))>0
         call state%panel%ask%setEnabled(ready)
     end subroutine update_send_button
@@ -615,7 +616,7 @@ contains
 
     subroutine update_controls(state)
         type(assistant_t), intent(inout) :: state
-        logical :: model_available,active
+        logical :: model_available,active,show_effort
         active=state%busy
         model_available=state%model_ready.and..not.state%listing_models.and..not.active
         call sync_draft_attachment(state)
@@ -631,7 +632,9 @@ contains
         model_available=model_available.and.state%panel%model%currentIndex()>=0
         call state%panel%agent_model%setEnabled(model_available.and. &
             (state%panel%agent_model%count()>1.or.state%panel%agent_model%currentIndex()<0))
-        call state%panel%agent_effort%setEnabled(model_available.and.state%panel%agent_effort%count()>1)
+        show_effort=state%panel%agent_effort%count()>1.or. &
+            (state%panel%agent_effort%count()==1.and.state%panel%agent_effort%currentIndex()<0)
+        call state%panel%agent_effort%setEnabled(model_available.and.show_effort)
         call state%panel%refresh_models%setEnabled(.not.active.and..not.state%listing_models)
         call sync_studio_tools_control(state,state%model_ready,state%studio_access)
         call state%panel%team_mode%setEnabled(model_available.and.state%studio_access)
@@ -640,7 +643,7 @@ contains
         call state%panel%team_settings%setEnabled(model_available.and.state%studio_access)
         call state%panel%approval_mode%setEnabled(.not.active)
 
-        call state%panel%sync(active,state%model_ready.and.state%panel%agent_effort%count()>1)
+        call state%panel%sync(active,state%model_ready.and.show_effort)
     end subroutine update_controls
 
     subroutine start_worker(list_models)
@@ -662,12 +665,24 @@ contains
         type is(assistant_t)
             if (state%busy.or.state%listing_models.or..not.state%model_ready) return
             if (len_trim(state%panel%model%currentText())==0.or.state%panel%agent_model%currentIndex()<0) return
+            if(state%panel%agent_effort%currentIndex()<0)then
+                call check_saved_agent_selection(state)
+                return
+            end if
             if (.not.associated(state%workspace)) return
             question=without_nul(state%panel%prompt%toPlainText())
             if(len(chat_body(question))==0)return
             if(len(question)>message_limit)then
                 call show_assistant_status(state,'Shorten the message to 8,000 bytes to send it.',warning=.true.)
                 return
+            end if
+            if(state%team_mode.and.state%studio_access)then
+                do i=1,size(state%team_workers)
+                    if(reviewer_available(state%session,state%panel%model,state%team_workers(i)))cycle
+                    call show_assistant_status(state,trim(team_agents(i))// &
+                        ' unavailable. Check Team settings or turn Team off.',warning=.true.)
+                    return
+                end do
             end if
             if(.not.ensure_project_folder(state))return
             project=assistant_project_folder(state)
@@ -1410,7 +1425,7 @@ contains
 
     subroutine finish_reply(state)
         type(assistant_t), intent(inout) :: state
-        logical :: completed, stopped, follow, keep_cursor, retry_draft
+        logical :: completed, stopped, follow, keep_cursor, retry_draft, reduced
         character(:),allocatable :: validation_error,answer,turn_note,activity
 
         retry_draft=.false.
@@ -1494,7 +1509,9 @@ contains
                 if(state%denied_tools>0)activity=activity//' · '//count_text(state%denied_tools)//' denied'
                 if(completed)answer=answer//new_line('a')//new_line('a')//'ForCAD Studio: '//turn_note
             end if
-            call state%session%remember_turn(request%question,answer)
+            call state%session%remember_turn(request%question,answer,reduced)
+            if(reduced.and.len(request%provider_session)==0)call state%transcript%append_message('Studio', &
+                'Only recent turns will be sent in follow-ups. Earlier messages remain visible here.')
             if(allocated(request%history))deallocate(request%history)
             if(allocated(request%attachments))deallocate(request%attachments)
             if(allocated(request%context))deallocate(request%context)

@@ -1,5 +1,6 @@
 module studio_mcp_mailbox
     use, intrinsic :: iso_c_binding, only: c_char,c_int,c_int64_t,c_null_char,c_size_t
+    use qt, only: QJsonObject
     use studio_platform_files, only: file_metadata,current_directory,open_directory,open_regular,close_file, &
         inspect_file,inspect_entry,is_regular_file,same_file,create_private_file,rename_child,remove_child, &
         read_file,write_file,make_private_child
@@ -9,13 +10,19 @@ module studio_mcp_mailbox
     public :: mcp_mailbox, submit_mcp_request, read_mcp_response, close_mcp_mailbox
     public :: mcp_mailbox_exists, mcp_request_waiting, mcp_request_claimed, retract_mcp_request
     public :: mcp_response_pending, mcp_response_valid, mcp_response_invalid
-    public :: max_mcp_request_bytes
+    public :: read_request, publish_response, request_file, running_file, approval_file
+    public :: max_mcp_request_bytes, max_mcp_response_bytes, max_mcp_frame_bytes
+    public :: mcp_queue_seconds, mcp_approval_seconds, mcp_review_seconds, mcp_running_seconds, mcp_tool_timeout_seconds
 
-    integer, parameter :: max_mcp_request_bytes=4*1024*1024
-    integer, parameter :: max_response=262144
+    integer, parameter :: max_mcp_request_bytes=4*1024*1024, max_mcp_response_bytes=256*1024
+    ! JSON-RPC also wraps the tool catalog, request ID and escaped text alongside structured content.
+    integer, parameter :: max_mcp_frame_bytes=16*1024*1024
+    integer, parameter :: mcp_queue_seconds=30, mcp_approval_seconds=120, mcp_review_seconds=mcp_approval_seconds+15
+    integer, parameter :: mcp_running_seconds=420
+    integer, parameter :: mcp_tool_timeout_seconds=mcp_queue_seconds+mcp_review_seconds+mcp_running_seconds+15
     integer, parameter :: mcp_response_pending=0, mcp_response_valid=1, mcp_response_invalid=2
     character(*), parameter :: request_file='request.json', temporary_file='.request.tmp', running_file='running.json', &
-        approval_file='awaiting-approval', response_file='response.json'
+        approval_file='awaiting-approval', response_file='response.json', reply_tmp='.response.tmp'
 
     type :: mcp_mailbox
         integer(c_int) :: root_fd=-1, directory_fd=-1
@@ -37,7 +44,12 @@ contains
             problem='The ForCAD Studio tool request exceeds 4 MiB. Break the edit into smaller requests.'
             return
         end if
-        problem='ForCAD Studio MCP is unavailable. Send a new Assistant message with tools enabled, or reconnect an external client to a live session.'
+        if(len(payload)==0.or.index(payload,c_null_char)>0)then
+            problem='Send a complete ForCAD Studio tool request as JSON.'
+            return
+        end if
+        problem='ForCAD Studio MCP is unavailable. Send a new Assistant message with tools enabled, '// &
+            'or reconnect an external client to a live session.'
         if(len(session)<=1)return
         if(index(session,c_null_char)>0)return
         canonical=canonical_project_folder(session)
@@ -60,7 +72,9 @@ contains
         mailbox%directory_fd=open_directory(mailbox%root_fd,mailbox%name)
         status=inspect_file(mailbox%directory_fd,mailbox%identity)
         if(status/=0.or.mailbox%identity%is_private/=1)then
-            status=remove_child(mailbox%root_fd,mailbox%name,1_c_int)
+            ! Do not unlink files in a directory whose identity we could not verify.
+            if(mailbox%directory_fd>=0)status=close_file(mailbox%directory_fd)
+            mailbox%directory_fd=-1
             call close_mcp_mailbox(mailbox)
             return
         end if
@@ -119,7 +133,7 @@ contains
         waiting=.false.
         if(mailbox%directory_fd<0)return
         if(inspect_entry(mailbox%directory_fd,approval_file,metadata)/=0)return
-        waiting=is_regular_file(metadata).and.metadata%is_private==1.and.metadata%links==1
+        waiting=is_regular_file(metadata).and.metadata%is_private==1.and.metadata%links==1.and.metadata%bytes==0
     end function mcp_request_waiting
 
     logical function file_present(directory,name) result(present)
@@ -133,29 +147,47 @@ contains
     logical function mcp_request_claimed(mailbox) result(claimed)
         type(mcp_mailbox), intent(in) :: mailbox
 
-        claimed=file_present(mailbox%directory_fd,running_file).or.file_present(mailbox%directory_fd,response_file)
+        claimed=file_present(mailbox%directory_fd,running_file)
+        if(.not.claimed)claimed=file_present(mailbox%directory_fd,response_file)
     end function mcp_request_claimed
 
     function read_mcp_response(mailbox,response_status) result(response)
         type(mcp_mailbox), intent(in) :: mailbox
         integer, intent(out) :: response_status
         character(kind=c_char,len=:), allocatable :: response
-        type(file_metadata) :: metadata
-        integer(c_int) :: file,status
-        integer(c_size_t) :: length,offset
-        integer(c_int64_t) :: count
-        character(kind=c_char,len=:),allocatable :: buffer
 
         response=''
         response_status=mcp_response_pending
         if(.not.file_present(mailbox%directory_fd,response_file))return
-        response_status=mcp_response_invalid
-        file=open_regular(mailbox%directory_fd,response_file)
+        response=read_payload(mailbox%directory_fd,response_file,max_mcp_response_bytes)
+        response_status=merge(mcp_response_valid,mcp_response_invalid,len(response)>0)
+    end function read_mcp_response
+
+    function read_request(directory,name) result(payload)
+        integer(c_int), intent(in) :: directory
+        character(*), intent(in) :: name
+        character(:), allocatable :: payload
+
+        payload=read_payload(directory,name,max_mcp_request_bytes)
+    end function read_request
+
+    function read_payload(directory,name,limit) result(payload)
+        integer(c_int), intent(in) :: directory
+        character(*), intent(in) :: name
+        integer, intent(in) :: limit
+        character(kind=c_char,len=:),allocatable :: payload,buffer
+        type(file_metadata) :: metadata
+        integer(c_int) :: file,status
+        integer(c_size_t) :: length,offset
+        integer(c_int64_t) :: count
+
+        payload=''
+        file=open_regular(directory,name)
         if(file<0)return
         status=inspect_file(file,metadata)
         if(status==0)then
             if(is_regular_file(metadata).and.metadata%is_private==1.and.metadata%links==1.and. &
-                metadata%bytes>0.and.metadata%bytes<=max_response)then
+                metadata%bytes>0.and.metadata%bytes<=limit)then
                 length=int(metadata%bytes,c_size_t)
                 allocate(character(kind=c_char,len=length)::buffer)
                 offset=0
@@ -164,20 +196,72 @@ contains
                     if(count<=0)exit
                     offset=offset+count
                 end do
-                if(offset==length)then
-                    call move_alloc(buffer,response)
-                    response_status=mcp_response_valid
+                status=inspect_file(file,metadata)
+                if(offset==length.and.status==0)then
+                    if(metadata%bytes==length.and.metadata%is_private==1.and.metadata%links==1.and. &
+                        index(buffer,c_null_char)==0)call move_alloc(buffer,payload)
                 end if
             end if
         end if
         status=close_file(file)
-    end function read_mcp_response
+    end function read_payload
 
-    subroutine retract_mcp_request(mailbox)
+    subroutine publish_response(directory,response,committed)
+        integer(c_int), intent(in) :: directory
+        type(QJsonObject), intent(in) :: response
+        logical, intent(in) :: committed
+        type(QJsonObject) :: summary
+        character(:), allocatable :: payload,revision
+        integer(c_int) :: file,status
+        logical :: written,ok
+
+        payload=response%toJson(.true.)
+        if(len(payload)>max_mcp_response_bytes)then
+            ! Never truncate JSON or turn a completed edit into a transport failure.
+            ok=response%boolValue('ok')
+            summary=QJsonObject()
+            call summary%insert('ok',ok)
+            call summary%insert('details_omitted',.true.)
+            call summary%insert('committed',committed)
+            revision=response%stringValue('design_revision')
+            if(len(revision)>0.and.len(revision)<=256)call summary%insert('design_revision',revision)
+            if(response%contains('assistant_session_current'))then
+                call summary%insert('assistant_session_current',response%boolValue('assistant_session_current'))
+            end if
+            if(committed)then
+                call summary%insert(trim(merge('message','error  ',ok)), &
+                    'The design changed. Details exceed 256 KiB. Do not repeat this edit. Inspect the affected objects by ID.')
+            else if(ok)then
+                call summary%insert('message', &
+                    'The command completed. Details exceed 256 KiB. Inspect fewer objects or request a smaller page.')
+            else
+                if(response%boolValue('denied'))call summary%insert('denied',.true.)
+                if(response%boolValue('approval_invalidated'))call summary%insert('approval_invalidated',.true.)
+                call summary%insert('error', &
+                    'The command failed. Details exceed 256 KiB. Inspect the design and narrow the request.')
+            end if
+            payload=summary%toJson(.true.)
+            call summary%delete()
+        end if
+        file=create_private_file(directory,reply_tmp)
+        if(file<0)return
+        written=write_payload(file,payload)
+        status=close_file(file)
+        if(written.and.status==0)then
+            status=rename_child(directory,reply_tmp,directory,response_file,0_c_int)
+            if(status==0)return
+        end if
+        status=remove_child(directory,reply_tmp,0_c_int)
+    end subroutine publish_response
+
+    subroutine retract_mcp_request(mailbox,removed)
         type(mcp_mailbox), intent(in) :: mailbox
+        logical, optional, intent(out) :: removed
         integer(c_int) :: status
 
+        status=-1
         if(mailbox%directory_fd>=0)status=remove_child(mailbox%directory_fd,request_file,0_c_int)
+        if(present(removed))removed=status==0
     end subroutine retract_mcp_request
 
     subroutine close_mcp_mailbox(mailbox)
@@ -187,12 +271,13 @@ contains
         if(mailbox%directory_fd>=0)then
             call retract_mcp_request(mailbox)
             status=remove_child(mailbox%directory_fd,temporary_file,0_c_int)
-            if(file_present(mailbox%directory_fd,response_file).or..not.file_present(mailbox%directory_fd,running_file))then
-                status=remove_child(mailbox%directory_fd,running_file,0_c_int)
-                status=remove_child(mailbox%directory_fd,response_file,0_c_int)
-                status=remove_child(mailbox%directory_fd,approval_file,0_c_int)
-                if(mcp_mailbox_exists(mailbox))status=remove_child(mailbox%root_fd,mailbox%name,1_c_int)
-            end if
+            ! A caller can stop after a claim. Retire only this mailbox's files,
+            ! even when a late reply would otherwise stay until the session closes.
+            status=remove_child(mailbox%directory_fd,running_file,0_c_int)
+            status=remove_child(mailbox%directory_fd,reply_tmp,0_c_int)
+            status=remove_child(mailbox%directory_fd,response_file,0_c_int)
+            status=remove_child(mailbox%directory_fd,approval_file,0_c_int)
+            if(mcp_mailbox_exists(mailbox))status=remove_child(mailbox%root_fd,mailbox%name,1_c_int)
             status=close_file(mailbox%directory_fd)
         end if
         if(mailbox%root_fd>=0)status=close_file(mailbox%root_fd)
