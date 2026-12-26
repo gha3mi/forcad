@@ -166,7 +166,7 @@ gfortran.windows.flags = "-O3 -ffree-line-length-none -ftree-parallelize-loops -
 
 ifx.linux.flags = "-O3 -fp-model precise -ipo"
 ifx.macos.flags = ""
-ifx.windows.flags = "/O3 /fp:precise /Qipo"
+ifx.windows.flags = "/O3 /fp:precise"
 
 flang.linux.flags = "-O3 -fopenmp -flto"
 flang.linux.link-time-flags = "-fuse-ld=lld"
