@@ -179,6 +179,7 @@ contains
         call result%delete()
         call linked_operations()
         call lens_operations()
+        call project_sessions()
         call finish_studio_mcp()
         call w%window%delete()
 
@@ -191,6 +192,91 @@ contains
             call ut%test(ti)%check(name=label,group='studio_operations',res=passed,expected=.true.)
             ti=ti+1
         end subroutine check
+
+        subroutine project_sessions()
+            use studio_ui, only: activate_project_tab,new_studio_project
+            use studio_platform_files, only: temporary_private_directory,replace_file,create_private_directory
+            use studio_mcp_mailbox, only: mcp_request_waiting
+            type(mcp_mailbox) :: queued
+            character(:),allocatable :: folder,prior_session
+            integer(int64) :: original,blank,old_ticket,ticket
+            integer :: first_tab,new_tab
+
+            call new_studio_project(w,directory)
+            first_tab=w%project_tabs%active
+            if(first_tab<1)error stop 'No active tab in the Assistant fixture'
+            original=document_undo_stamp(w%document)
+            session=start_studio_mcp(for_assistant=.true.,require_approval=.true.)
+            call submit('{"command":"project.new","arguments":{"new_tab":true}}')
+            call wait_for_review()
+            error=submit_mcp_request(queued,session,'{"tool":"execute","arguments":'//rectangle//'}')
+            if(len(error)>0)error stop error
+            call decide_studio_mcp_approval(.true.)
+            call receive()
+            new_tab=w%project_tabs%active
+            blank=document_undo_stamp(w%document)
+            call check('An approved new tab in the assigned folder keeps the turn active',result%boolValue('ok').and. &
+                result%boolValue('assistant_session_current').and.new_tab/=first_tab)
+            call result%delete()
+            call receive_response(queued)
+            call check('A request queued before the tab change cannot edit the new project',.not.result%boolValue('ok').and. &
+                index(result%stringValue('error'),'queued')>0.and.document_undo_stamp(w%document)==blank)
+            call result%delete()
+
+            call submit(rectangle)
+            call wait_for_review()
+            call decide_studio_mcp_approval(.true.)
+            call activate_project_tab(w,first_tab)
+            if(w%project_tabs%active/=first_tab.or.first_tab==new_tab)error stop 'The Assistant fixture did not switch tabs'
+            call wait_for_revocation()
+            call check('A manual tab change revokes an approved edit before dispatch',w%project_tabs%active==first_tab.and. &
+                document_undo_stamp(w%document)==original)
+
+            call activate_project_tab(w,new_tab)
+            folder=temporary_private_directory(directory,'project.')
+            if(len(folder)==0)error stop 'Could not create an isolated project folder'
+            call set_document_project_directory(w%document,folder)
+            session=start_studio_mcp(for_assistant=.true.,require_approval=.true.)
+            call submit(rectangle)
+            call wait_for_review()
+            review=pending_studio_mcp_approval(old_ticket)
+            call decide_studio_mcp_approval(.true.,old_ticket)
+            ! Preserve the mailbox and its path. Only the assigned directory identity changes.
+            if(replace_file(folder,folder//'-old')/=0)error stop 'Could not move the original project folder'
+            if(.not.create_private_directory(folder))error stop 'Could not replace the project folder'
+            if(replace_file(folder//'-old/.forcad',folder//'/.forcad')/=0)error stop 'Could not preserve the mailbox'
+            call wait_for_revocation()
+            call check('Replacing a project folder at the same path invalidates approval',document_undo_stamp(w%document)==blank)
+
+            session=start_studio_mcp(for_assistant=.true.,require_approval=.true.)
+            call submit(rectangle)
+            call wait_for_review()
+            call decide_studio_mcp_approval(.true.,old_ticket)
+            review=pending_studio_mcp_approval(ticket)
+            call check('An old approval ticket cannot authorize a new request',ticket/=old_ticket.and.ticket>0.and.len(review)>0)
+            prior_session=session
+            session=start_studio_mcp(for_assistant=.true.,require_approval=.false.)
+            if(mcp_request_waiting(mailbox))error stop 'The previous approval is still pending'
+            call close_mcp_mailbox(mailbox)
+            call submit('{"command":"design.inspect"}')
+            call receive()
+            call check('A new automatic turn cannot inherit an earlier request',session/=prior_session.and. &
+                result%boolValue('ok').and.document_undo_stamp(w%document)==blank)
+            call result%delete()
+        end subroutine project_sessions
+
+        subroutine wait_for_revocation()
+            use studio_mcp_mailbox, only: mcp_request_waiting,mcp_request_claimed
+            integer :: i
+
+            do i=1,500
+                call QApplication_processEvents()
+                if(.not.mcp_request_waiting(mailbox))exit
+                call QThread_msleep(10)
+            end do
+            if(mcp_request_waiting(mailbox).or.mcp_request_claimed(mailbox))error stop 'An obsolete approval was not revoked'
+            call close_mcp_mailbox(mailbox)
+        end subroutine wait_for_revocation
 
 
         subroutine check_capture(reviewed)
@@ -1505,19 +1591,24 @@ contains
         end subroutine wait_for_review
 
         subroutine receive()
+            call receive_response(mailbox)
+        end subroutine receive
+
+        subroutine receive_response(source)
+            type(mcp_mailbox),intent(inout) :: source
             character(:),allocatable :: response
             integer :: i,status
 
             do i=1,500
                 call QApplication_processEvents()
-                response=read_mcp_response(mailbox,status)
+                response=read_mcp_response(source,status)
                 if(status/=mcp_response_pending)exit
                 call QThread_msleep(10)
             end do
-            call close_mcp_mailbox(mailbox)
+            call close_mcp_mailbox(source)
             if(status/=mcp_response_valid)error stop 'No operation response received'
             result=object(response)
-        end subroutine receive
+        end subroutine receive_response
 
         subroutine issue(json)
             character(*),intent(in) :: json

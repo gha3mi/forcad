@@ -5,6 +5,7 @@ module studio_assistant_transport
     use qt, only: QThread_isInterruptionRequested, QThread_msleep, QSaveFile, &
         QDir_removeRecursively, QCoreApplication_applicationFilePath, QDir_entryList, QDir_Dirs, qt_string
     use studio_chat_attachment, only: studio_attachment
+    use studio_chat_history, only: provider_limit=>model_limit, agent_model_limit, agent_effort_limit
     use studio_presentation_text, only: integer_text
     use studio_project_folder, only: canonical_project_file
     use studio_storage_paths, only: studio_work_directory
@@ -20,8 +21,10 @@ module studio_assistant_transport
     public :: register_assistant_worker
     public :: assistant_worker_t, assistant_worker_count, read_text, write_text
     public :: valid_provider_session, write_assistant_attachments, read_assistant_attachments
+    public :: write_chat_input, write_agent_choice, read_agent_choice, worker_files, message_limit
     character(:),allocatable :: worker_executable
     integer, parameter :: assistant_worker_count=2
+    integer, parameter :: message_limit=8000
     integer, parameter :: attachment_name_limit=255, attachment_path_limit=4096
     integer, parameter :: attachment_image_limit=5592408, attachment_text_limit=24576
     character(20), parameter :: worker_files(assistant_worker_count)=[character(20)::'team-worker-1','team-worker-2']
@@ -233,17 +236,20 @@ contains
     logical function write_chat_input(request,directory) result(ok)
         type(assistant_request_t), intent(inout) :: request
         character(*), intent(in) :: directory
-        character(:), allocatable :: history,model,session_id
+        character(:), allocatable :: history,session_id
+        type(assistant_worker_t) :: lead
+
         ok=.false.
+        request%error=''
         if (.not.allocated(request%question).or..not.allocated(request%context).or..not.allocated(request%model)) then
             request%error='The assistant request is incomplete.'
             return
         end if
-        if (len_trim(request%question)==0.or.len(request%question)>8000) then
+        if (len_trim(request%question)==0.or.len(request%question)>message_limit) then
             request%error='Enter a question of up to 8,000 bytes.'
             return
         end if
-        if (len(request%context)>8000) then
+        if (len(request%context)>message_limit) then
             request%error='The workspace context is too large.'
             return
         end if
@@ -258,52 +264,113 @@ contains
         else if(allocated(request%history))then
             history=request%history
         end if
-        model=trim(adjustl(request%model))
-        if (len(model)==0.or.len(model)>160) then
-            request%error='Choose an available Assistant provider.'
+        lead=assistant_worker_t(request%model,'','')
+        if(allocated(request%agent_model))lead%model=request%agent_model
+        if(allocated(request%agent_effort))lead%effort=request%agent_effort
+        if(.not.write_agent_choice(directory//'/agent',lead%provider,lead%model,lead%effort))then
+            request%error='Could not prepare the selected agent, model and effort. Check the Assistant settings.'
             return
         end if
-        ok=write_text(directory//'/model',model).and. &
-            write_text(directory//'/question',request%question).and. &
-            write_text(directory//'/context',request%context).and. &
-            write_text(directory//'/history',history)
-        if(ok.and.allocated(request%working_directory)) then
-          ok=write_text(directory//'/project-directory',request%working_directory)
+        ok=write_text(directory//'/question',request%question)
+        if(ok)ok=write_text(directory//'/context',request%context)
+        if(ok)ok=write_text(directory//'/history',history)
+        if(ok)then
+            ok=allocated(request%working_directory)
+            if(ok)ok=write_text(directory//'/project-directory',request%working_directory)
         end if
         if(ok.and.allocated(request%mcp_session))then
             if(len(request%mcp_session)>0)ok=write_text(directory//'/mcp-session',request%mcp_session)
         end if
         if(ok.and.len(session_id)>0)ok=write_text(directory//'/resume-session',session_id)
-        if(ok.and.request%team_mode)ok=write_team_settings(directory,request%team_workers)
-        if(ok.and.allocated(request%agent_model))then
-            if(len(request%agent_model)>0)ok=write_text(directory//'/agent-model',request%agent_model)
-        end if
-        if(ok.and.allocated(request%agent_effort))then
-            if(len(request%agent_effort)>0)ok=write_text(directory//'/agent-effort',request%agent_effort)
+        if(ok.and.request%team_mode)then
+            ok=write_team_settings(directory,request%team_workers,lead,request%question)
+            if(.not.ok)request%error='Could not prepare the selected reviewers. Check Team settings.'
         end if
         if(ok.and.allocated(request%attachments))then
             call write_assistant_attachments(directory,request%attachments,request%working_directory,request%error)
             ok=len(request%error)==0
         end if
-        if(ok.and.request%attachment_reference_only)ok=write_text(directory//'/attachment-mode','reference')
+        if(ok)ok=write_text(directory//'/attachment-mode',trim(merge('reference','inline   ',request%attachment_reference_only)))
         if (.not.ok.and.len(request%error)==0) request%error='Could not prepare the local assistant request.'
     end function write_chat_input
 
-    logical function write_team_settings(directory,workers) result(ok)
-        character(*),intent(in) :: directory
-        type(assistant_worker_t),intent(in) :: workers(assistant_worker_count)
-        character,parameter :: line_break=new_line('a')
+    ! Resolve "Same as lead" before launching. Only the current question and
+    ! the resolved agent choice cross into a reviewer's private exchange.
+    logical function write_team_settings(directory,workers,lead,question) result(ok)
+        character(*),intent(in) :: directory,question
+        type(assistant_worker_t),intent(in) :: workers(assistant_worker_count),lead
+        type(assistant_worker_t) :: choice
+        character(:),allocatable :: path
         integer :: i
 
-        ok=write_text(directory//'/team-enabled','1')
+        ok=.false.
         do i=1,size(workers)
-            if(.not.ok)return
-            if(.not.allocated(workers(i)%provider))cycle
-            if(len(workers(i)%provider)==0)cycle
-            ok=write_text(directory//'/'//trim(worker_files(i)),workers(i)%provider//line_break// &
-                workers(i)%model//line_break//workers(i)%effort//line_break)
+            choice=workers(i)
+            if(.not.allocated(choice%provider))return
+            if(.not.allocated(choice%model).or..not.allocated(choice%effort))return
+            if(len(choice%provider)==0)then
+                if(len(choice%model)>0.or.len(choice%effort)>0)return
+                choice=lead
+            end if
+            path=directory//'/'//trim(worker_files(i))
+            if(.not.create_private_directory(path))return
+            if(.not.write_agent_choice(path//'/agent',choice%provider,choice%model,choice%effort))return
+            if(.not.write_text(path//'/question',question))return
         end do
+        ok=write_text(directory//'/team-enabled','1')
     end function write_team_settings
+
+    ! A single, mandatory record distinguishes explicit provider defaults
+    ! (empty fields) from a missing, oversized or incomplete choice.
+    logical function write_agent_choice(path,provider,model,effort) result(ok)
+        character(*),intent(in) :: path,provider,model,effort
+        character,parameter :: lf=new_line('a')
+
+        ok=valid_agent_choice(provider,model,effort)
+        if(ok)ok=write_text(path,provider//lf//model//lf//effort//lf)
+    end function write_agent_choice
+
+    logical function read_agent_choice(path,choice) result(ok)
+        character(*),intent(in) :: path
+        type(assistant_worker_t),intent(out) :: choice
+        character(:),allocatable :: record
+        character,parameter :: lf=new_line('a')
+        integer :: first,second,last
+
+        ok=.false.
+        record=read_text(path,provider_limit+agent_model_limit+agent_effort_limit+3)
+        last=len(record)
+        if(last<4)return
+        if(record(last:)/=lf)return
+        first=index(record,lf)
+        if(first<2.or.first>last-2)return
+        second=index(record(first+1:last-1),lf)+first
+        if(second==first)return
+        ok=valid_agent_choice(record(:first-1),record(first+1:second-1),record(second+1:last-1))
+        if(ok)choice=assistant_worker_t(record(:first-1),record(first+1:second-1),record(second+1:last-1))
+    end function read_agent_choice
+
+    logical function valid_agent_choice(provider,model,effort) result(valid)
+        character(*),intent(in) :: provider,model,effort
+
+        valid=len_trim(provider)>0.and.valid_field(provider,provider_limit).and. &
+            valid_field(model,agent_model_limit).and.valid_field(effort,agent_effort_limit)
+    end function valid_agent_choice
+
+    pure logical function valid_field(text,limit) result(valid)
+        character(*),intent(in) :: text
+        integer,intent(in) :: limit
+        integer :: i,code
+
+        valid=.false.
+        if(len(text)>limit.or.len_trim(text)/=len(text))return
+        if(index(text,'-')==1.or.index(text,' ')==1)return
+        do i=1,len(text)
+            code=iachar(text(i:i))
+            if(code<32.or.code==127)return
+        end do
+        valid=.true.
+    end function valid_field
 
     subroutine write_assistant_attachments(directory,attachments,project,error)
         character(*),intent(in) :: directory

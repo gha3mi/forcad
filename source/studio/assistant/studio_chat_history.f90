@@ -9,8 +9,9 @@ module studio_chat_history
     implicit none(type, external)
     private
     public :: chat_record_t, chat_summary_t, project_chat_file, save_chat, load_chat, list_chats, delete_chat
+    public :: model_limit, agent_model_limit, agent_effort_limit
 
-    character(*), parameter :: group='chats-v1', payload_version='v3:', session_payload_version='v2:'
+    character(*), parameter :: group='chats-v1', payload_version='v4:', mixed_payload_version='v3:', session_payload_version='v2:'
     character(*), parameter :: digits='0123456789', hex_digits=digits//'abcdef'
     integer, parameter :: id_size=32, date_size=19, order_size=20, length_size=10, legacy_length_size=7
     integer, parameter :: title_limit=1024, model_limit=160
@@ -352,11 +353,12 @@ contains
         integer(int64), intent(out) :: order
         integer(int64) :: position,last
         integer :: width,io
-        logical :: modern_format,session_format
+        logical :: modern_format,session_format,scoped_history
 
         ok=.false.
         session_format=index(payload,session_payload_version)==1
-        modern_format=session_format.or.index(payload,payload_version)==1
+        scoped_history=index(payload,payload_version)==1
+        modern_format=session_format.or.scoped_history.or.index(payload,mixed_payload_version)==1
         width=legacy_length_size
         position=1
         if(modern_format)then
@@ -388,6 +390,8 @@ contains
         end if
         if(position/=len(payload,kind=int64)+1)return
         ok=valid_content(record)
+        ! Older records identify only the last agent and may contain turns from others.
+        if(.not.scoped_history)record%history=''
     end function unpack_record
 
     logical function take_field(payload,position,width,value,limit) result(ok)

@@ -1,4 +1,5 @@
 module studio_assistant_conversation
+    use studio_assistant_session, only: assistant_session_t
     use studio_chat_history, only: chat_record_t, save_chat, project_chat_file
     implicit none(type, external)
     private
@@ -11,6 +12,7 @@ module studio_assistant_conversation
         logical :: dirty=.false.
     contains
         procedure :: clear
+        procedure :: same_provider
         procedure :: begin_turn
         procedure :: save
         procedure :: restore
@@ -31,19 +33,43 @@ contains
         conversation%dirty=.false.
     end subroutine clear
 
-    subroutine begin_turn(conversation,question,provider,agent_model,agent_effort,project)
-        class(assistant_conversation_t), intent(inout) :: conversation
-        character(*), intent(in) :: question,provider,agent_model,agent_effort,project
+    logical function same_provider(conversation,provider,agent_model) result(same)
+        class(assistant_conversation_t), intent(in) :: conversation
+        character(*), intent(in) :: provider,agent_model
+        integer :: slash
 
-        if(conversation%provider/=provider.or.conversation%agent_model/=agent_model.or.conversation%project/=project)then
-            conversation%provider_session=''
-        end if
-        conversation%project=project
-        conversation%dirty=.true.
-        conversation%provider=provider
-        conversation%agent_model=agent_model
-        conversation%agent_effort=agent_effort
-        if(len(conversation%title)==0)conversation%title=title_from_prompt(question)
+        same=conversation%provider==provider.and.len_trim(provider)>0
+        if(.not.same.or.provider/='OpenCode CLI'.or.conversation%agent_model==agent_model)return
+
+        ! OpenCode names models as provider/model. Its default has no known provider.
+        slash=index(agent_model,'/')
+        same=slash>1.and.index(conversation%agent_model,'/')==slash
+        if(same)same=conversation%agent_model(:slash)==agent_model(:slash)
+    end function same_provider
+
+    subroutine begin_turn(conversation,session)
+        class(assistant_conversation_t), intent(inout) :: conversation
+        type(assistant_session_t), intent(inout) :: session
+
+        associate(request=>session%request)
+            ! The visible transcript spans agents. Only the current provider's turns are replayable.
+            if(conversation%project/=request%working_directory.or. &
+                .not.conversation%same_provider(request%model,request%agent_model))then
+                call session%clear_turns()
+                conversation%provider_session=''
+            else if(conversation%agent_model/=request%agent_model)then
+                conversation%provider_session=''
+            end if
+            request%resume_session=conversation%provider_session
+            request%history=''
+            if(len(request%resume_session)==0)request%history=session%serialize_history()
+            conversation%project=request%working_directory
+            conversation%dirty=.true.
+            conversation%provider=request%model
+            conversation%agent_model=request%agent_model
+            conversation%agent_effort=request%agent_effort
+            if(len(conversation%title)==0)conversation%title=title_from_prompt(request%question)
+        end associate
     end subroutine begin_turn
 
     subroutine save(conversation,transcript,history,error)

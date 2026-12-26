@@ -152,9 +152,107 @@ contains
         call ut%test(ti)%check(name="Dropped files keep their names and input order", group="studio_composer", &
             res=files(1)%name=='drawing.txt' .and. files(2)%name=='dimensions.csv', expected=.true.)
         ti = ti + 1
+        call check_team_request(ut, ti, output_dir, files)
         do i = 1, size(files)
             call discard_attachment_copy(files(i))
         end do
     end subroutine run_studio_composer_tests
+
+    subroutine check_team_request(ut, ti, output_dir, files)
+        use studio_assistant_transport, only: assistant_request_t, assistant_worker_t, message_limit, worker_files, &
+            read_agent_choice, write_agent_choice, write_chat_input, read_text, write_text
+        use studio_assistant_worker, only: run_studio_assistant_worker
+        use studio_platform_files, only: file_metadata, inspect_path, temporary_private_directory
+        use studio_project_folder, only: canonical_project_folder
+        type(unit_tests), intent(inout) :: ut
+        integer, intent(inout) :: ti
+        character(*), intent(in) :: output_dir
+        type(studio_attachment), intent(in) :: files(:)
+        character(20), parameter :: private_fields(*) = [character(20) :: 'history', 'context', 'project-directory', &
+            'mcp-session', 'resume-session', 'attachment-count', 'attachments', 'attachment-mode', 'team-enabled']
+        type(assistant_request_t) :: request
+        type(assistant_worker_t) :: choice
+        type(file_metadata) :: marker
+        character(:), allocatable :: directory, reviewer, path
+        integer :: i, j, status
+        logical :: ok
+
+        directory = temporary_private_directory(output_dir, 'team.')
+        if (len(directory)==0) error stop 'Cannot create Team fixture'
+        request%error = ''
+        request%working_directory = canonical_project_folder(output_dir)
+        request%model = 'test double'
+        request%agent_model = 'lead-model'
+        request%agent_effort = 'high'
+        request%team_mode = .true.
+        request%team_workers(1) = assistant_worker_t('', '', '')
+        request%team_workers(2) = assistant_worker_t('review double', 'review-model', 'low')
+        request%question = repeat('x', message_limit-len('λ'))//'λ'
+        request%context = 'private-selection'
+        request%history = 'private-question'//achar(0)//'private-answer'
+        request%mcp_session = 'private-connection'
+        request%attachments = files
+        request%attachment_reference_only = .true.
+        if (.not.write_chat_input(request, directory)) error stop 'Cannot stage Team fixture'
+        ok = read_text(directory//'/history')==request%history
+        if (ok) ok = read_text(directory//'/context')==request%context
+        if (ok) ok = read_text(directory//'/mcp-session')==request%mcp_session
+        if (ok) ok = read_text(directory//'/project-directory')==request%working_directory
+        if (ok) ok = read_text(directory//'/attachments/1/path')==files(1)%path
+        if (ok) ok = read_text(directory//'/attachments/1/text')==files(1)%text
+        if (ok) ok = read_text(directory//'/attachment-mode')=='reference'
+        call ut%test(ti)%check(name="Team lead retains the original chat, references and Studio connection", &
+            group="studio_attachments", res=ok, expected=.true.)
+        ti = ti + 1
+
+        ok = .true.
+        do i = 1, size(worker_files)
+            reviewer = directory//'/'//trim(worker_files(i))
+            if (read_text(reviewer//'/question')/=request%question) ok = .false.
+            if (.not.read_agent_choice(reviewer//'/agent', choice)) error stop 'Missing reviewer settings'
+            if (i==1) then
+                ok = ok .and. choice%provider==request%model .and. choice%model==request%agent_model .and. &
+                    choice%effort==request%agent_effort
+            else
+                ok = ok .and. choice%provider=='review double' .and. choice%model=='review-model' .and. choice%effort=='low'
+            end if
+            do j = 1, size(private_fields)
+                if (inspect_path(reviewer//'/'//trim(private_fields(j)), marker)) ok = .false.
+            end do
+        end do
+        call ut%test(ti)%check(name="Both reviewers receive the full current request and only their own agent choice", &
+            group="studio_attachments", res=ok, expected=.true.)
+        ti = ti + 1
+
+        ok = .true.
+        do i = 1, size(private_fields)
+            path = temporary_private_directory(output_dir, 'reviewer.')
+            if (len(path)==0) error stop 'Cannot create reviewer fixture'
+            if (.not.write_agent_choice(path//'/agent', 'test double', '', '')) error stop 'Cannot stage reviewer settings'
+            if (.not.write_text(path//'/question', 'Check the dimensions')) error stop 'Cannot stage reviewer request'
+            if (.not.write_text(path//'/'//trim(private_fields(i)), 'private-marker')) error stop 'Cannot stage private field'
+            status = run_studio_assistant_worker(path, 'Geometry reviewer')
+            if (status==0) ok = .false.
+            if (read_text(path//'/error')/='A reviewer can receive only the current request.') ok = .false.
+            if (inspect_path(path//'/progress', marker)) ok = .false.
+        end do
+        call ut%test(ti)%check(name="Reviewers reject private fields before opening a provider", &
+            group="studio_attachments", res=ok, expected=.true.)
+        ti = ti + 1
+
+        path = temporary_private_directory(output_dir, 'invalid-mode.')
+        if (len(path)==0) error stop 'Cannot create lead fixture'
+        if (.not.write_agent_choice(path//'/agent', 'test double', '', '')) error stop 'Cannot stage lead settings'
+        if (.not.write_text(path//'/question', 'Check the dimensions')) error stop 'Cannot stage lead request'
+        if (.not.write_text(path//'/project-directory', request%working_directory)) error stop 'Cannot stage lead folder'
+        if (.not.write_text(path//'/history', '')) error stop 'Cannot stage lead history'
+        if (.not.write_text(path//'/context', '')) error stop 'Cannot stage lead context'
+        if (.not.write_text(path//'/attachment-mode', 'unexpected')) error stop 'Cannot stage invalid mode'
+        status = run_studio_assistant_worker(path, '')
+        ok = index(read_text(path//'/error'),'attachments')>0
+        call ut%test(ti)%check(name="An unreadable attachment mode cannot enable inline sharing", &
+            group="studio_attachments", res=ok .and. status/=0, expected=.true.)
+        ti = ti + 1
+    end subroutine check_team_request
 
 end module forcad_test_studio_attachments

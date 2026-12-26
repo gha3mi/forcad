@@ -20,7 +20,7 @@ module studio_assistant
     use studio_project_folder, only: canonical_project_folder
     use studio_document, only: set_document_project_directory
     use studio_assistant_transport, only: read_assistant_progress, cleanup_assistant_stream, read_agent_events, &
-        read_agent_permission, send_agent_decision, assistant_worker_t, assistant_worker_count, write_text
+        read_agent_permission, send_agent_decision, assistant_worker_t, assistant_worker_count, write_text, message_limit
     use studio_assistant_session, only: assistant_session_t, agent_selection
     use studio_assistant_team_settings, only: edit_assistant_team
     use studio_mcp_bridge, only: start_studio_mcp, stop_studio_mcp, pending_studio_mcp_approval, decide_studio_mcp_approval, &
@@ -46,7 +46,7 @@ module studio_assistant
     integer, parameter :: stream_interval_ms = 120
     integer, parameter :: cursor_feedback_ms = 4500
     character(*), parameter :: approval_setting='assistant/ask-before-studio-edits'
-    character(*), parameter :: team_setting='assistant/team-mode', lead_agent='Lead'
+    character(*), parameter :: lead_agent='Lead'
     character(*), parameter :: team_settings_group='assistant/team-worker-'
     character(20), parameter :: team_agents(*)=[character(20)::'Geometry reviewer','Modeling planner',lead_agent]
 
@@ -91,7 +91,6 @@ module studio_assistant
         logical :: reply_started = .false.
         logical :: timeline_stream=.false.
         character(len=:), allocatable :: selected_model
-        character(len=:), allocatable :: resume_model
     end type assistant_t
 
     ! Qt slots and the worker retain references to these records until shutdown.
@@ -346,6 +345,7 @@ contains
         call clear_draft_selection(assistant)
         call clear_attachment(assistant)
         call assistant%panel%continue_scene%hide()
+        assistant%team_mode=.false.
         assistant%requested_document=-1_int64
         call update_controls(assistant)
     end subroutine stop_assistant_for_document_change
@@ -361,7 +361,7 @@ contains
                     assistant%requested_document=s%document%document_revision
                 else
                     call clear_result_focus(assistant)
-        call on_stop(assistant)
+                    call on_stop(assistant)
                 end if
             end if
         end if
@@ -395,7 +395,6 @@ contains
         call register_status_window(s%window,assistant%panel%dock)
         assistant%selected_model=''
         call assistant%conversation%clear()
-        assistant%resume_model=''
         call set_model_status(assistant,'Checking…','')
         call sync_studio_tools_control(assistant,.false.,.false.)
         call assistant%panel%agent_model%currentIndexChanged%connect(on_agent_model_changed,assistant)
@@ -403,7 +402,7 @@ contains
         call assistant%panel%studio_tools%clicked%connect(on_studio_tools_toggle,assistant)
         settings=application_settings()
         assistant%ask_before_edits=settings%boolValue(approval_setting,.true.)
-        assistant%team_mode=settings%boolValue(team_setting,.false.)
+        assistant%team_mode=.false.
         do i=1,size(assistant%team_workers)
             prefix=team_settings_group//count_text(i)//'/'
             associate(worker=>assistant%team_workers(i))
@@ -523,7 +522,8 @@ contains
         logical :: ready
 
         ready=state%model_ready.and..not.state%listing_models.and..not.state%busy
-        if(ready)ready=len_trim(state%panel%model%currentText())>0.and.len(chat_body(state%panel%prompt%toPlainText()))>0
+        if(ready)ready=state%panel%agent_model%currentIndex()>=0.and.len_trim(state%panel%model%currentText())>0.and. &
+            len(chat_body(state%panel%prompt%toPlainText()))>0
         call state%panel%ask%setEnabled(ready)
     end subroutine update_send_button
 
@@ -628,7 +628,9 @@ contains
         call state%panel%copy_chat%setEnabled(state%conversation%dirty.or.len(state%conversation%id)>0)
         call state%panel%export_chat%setEnabled(state%conversation%dirty.or.len(state%conversation%id)>0)
         call state%panel%model%setEnabled(model_available)
-        call state%panel%agent_model%setEnabled(model_available.and.state%panel%agent_model%count()>1)
+        model_available=model_available.and.state%panel%model%currentIndex()>=0
+        call state%panel%agent_model%setEnabled(model_available.and. &
+            (state%panel%agent_model%count()>1.or.state%panel%agent_model%currentIndex()<0))
         call state%panel%agent_effort%setEnabled(model_available.and.state%panel%agent_effort%count()>1)
         call state%panel%refresh_models%setEnabled(.not.active.and..not.state%listing_models)
         call sync_studio_tools_control(state,state%model_ready,state%studio_access)
@@ -659,11 +661,11 @@ contains
         select type(state=>data)
         type is(assistant_t)
             if (state%busy.or.state%listing_models.or..not.state%model_ready) return
-            if (len_trim(state%panel%model%currentText())==0) return
+            if (len_trim(state%panel%model%currentText())==0.or.state%panel%agent_model%currentIndex()<0) return
             if (.not.associated(state%workspace)) return
             question=without_nul(state%panel%prompt%toPlainText())
             if(len(chat_body(question))==0)return
-            if(len(question)>8000)then
+            if(len(question)>message_limit)then
                 call show_assistant_status(state,'Shorten the message to 8,000 bytes to send it.',warning=.true.)
                 return
             end if
@@ -686,6 +688,7 @@ contains
             state%session%request%list_only=.false.
             state%session%request%model=state%panel%model%currentText()
             choice=current_agent_selection(state)
+            call state%session%remember_agent_selection(state%selected_model,choice)
             state%session%request%agent_model=choice%model
             state%session%request%agent_effort=choice%effort
             state%session%request%question=trim(question)
@@ -711,12 +714,7 @@ contains
             end if
             state%session%request%team_mode=state%team_mode.and.len(state%session%request%mcp_session)>0
             if(state%session%request%team_mode)state%session%request%team_workers=state%team_workers
-            associate(request=>state%session%request,conversation=>state%conversation)
-                call conversation%begin_turn(request%question,request%model,request%agent_model,request%agent_effort,project)
-                request%resume_session=conversation%provider_session
-                request%history=''
-                if(len(request%resume_session)==0)request%history=state%session%serialize_history()
-            end associate
+            call state%conversation%begin_turn(state%session)
             state%requested_document=state%workspace%document%document_revision
 
             state%session%request%attachment_reference_only=attachment_vision(state)==0
@@ -781,22 +779,23 @@ contains
         select type(state=>data)
         type is(assistant_t)
             state%studio_access=state%panel%studio_tools%isChecked()
+            if(.not.state%studio_access)state%team_mode=.false.
             call update_controls(state)
         end select
     end subroutine on_studio_tools_toggle
 
     subroutine on_team_mode_clicked(data)
         class(*),intent(inout),optional :: data
-        type(QSettings) :: settings
 
         select type(state=>data)
         type is(assistant_t)
             if(state%busy.or..not.state%studio_access)return
             state%team_mode=state%panel%team_mode%isChecked()
-            settings=application_settings()
-            call settings%setValue(team_setting,state%team_mode)
-            call settings%sync()
-            call settings%delete()
+            if(state%team_mode)then
+                call show_assistant_status(state,'Team on for this chat. Both reviewers receive each new message.',record=.false.)
+            else
+                call show_assistant_status(state,'Team off. Only the selected agent receives your messages.',record=.false.)
+            end if
             call update_controls(state)
         end select
     end subroutine on_team_mode_clicked
@@ -1298,7 +1297,7 @@ contains
             if(len(chat_body(state%panel%prompt%toPlainText()))==0)then
                 question='Inspect the current scene and continue from the work already completed. Reuse existing geometry and meshes.'
                 if(allocated(state%session%request%question))then
-                    if(len(question)+len(state%session%request%question)+28<=8000)then
+                    if(len(question)+len(state%session%request%question)+28<=message_limit)then
                         question=question//new_line('a')//new_line('a')//'Original request: '//state%session%request%question
                     end if
                 end if

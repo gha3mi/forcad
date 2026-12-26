@@ -34,7 +34,7 @@ contains
         type(QProcess) :: process
         type(QProcessEnvironment) :: environment
         type(process_argument),allocatable :: args(:)
-        character(:),allocatable :: cli,input,saved_session
+        character(:),allocatable :: cli,input,saved_session,config_directory
         character(24) :: exit_code
         logical :: started,completed
 
@@ -43,8 +43,8 @@ contains
             error='The agent prompt is empty.'
             return
         end if
-        if(worker.and.len(session)>0)then
-            error='A planning agent cannot use a live ForCAD Studio connection.'
+        if(worker.and.(len(session)>0.or.size(attachments)>0))then
+            error='A reviewer can receive only the current request.'
             return
         end if
         select case(provider)
@@ -74,7 +74,9 @@ contains
         case('codex')
             call codex_arguments(args,model,effort,executable,session,events%exchange,attachments,reference_only,worker,saved_session,error)
         case('claude')
-            call claude_arguments(args,model,effort,executable,session,events%exchange,prompt,attachments,reference_only, &
+            config_directory=events%exchange
+            if(worker)config_directory=workspace
+            call claude_arguments(args,model,effort,executable,session,config_directory,prompt,attachments,reference_only, &
                 worker,input,error,saved_session)
         case('opencode')
             call add_argument(args,'acp')
@@ -87,7 +89,9 @@ contains
         call process%setWorkingDirectory(workspace)
         if(worker)then
             environment=QProcessEnvironment_systemEnvironment()
-            call environment%remove('FORCAD_MCP_SESSION')
+            call environment%insert('PWD',workspace)
+            call environment%remove('OLDPWD')
+            call environment%remove('FORCAD_STUDIO_CONFIG_DIR')
             if(cli=='opencode')call restrict_opencode_worker(environment)
             call process%setProcessEnvironment(environment)
             call environment%delete()

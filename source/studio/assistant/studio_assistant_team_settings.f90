@@ -54,7 +54,7 @@ contains
         header=QLabel('Team settings')
         call header%setObjectName('studioDialogTitle')
         call layout%addWidget(header)
-        summary=QLabel(lead)
+        summary=QLabel(lead//new_line('a')//'Reviewers receive the current message only. The lead keeps the chat history and attachments.')
         call summary%setTextFormat(Qt_PlainText)
         call summary%setProperty('dialogRole','context')
         call summary%setWordWrap(.true.)

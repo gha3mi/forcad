@@ -18,7 +18,7 @@ contains
     end procedure on_new_chat
 
     module procedure reset_chat
-        integer :: model_index
+        state%team_mode=.false.
         call state%session%clear_turns()
         if (allocated(state%session%request%context)) deallocate(state%session%request%context)
         call clear_attachment(state)
@@ -27,12 +27,7 @@ contains
         call state%cursor_timer%stop()
         state%stop_requested=.false.
         call state%conversation%clear()
-        state%resume_model=''
         if (associated(state%workspace)) call state%workspace%status%setAssistantActivity(elapsed='',approval=.false.)
-        if (state%model_ready.and.state%panel%model%currentIndex()<0) then
-            model_index=state%panel%model%findText(state%selected_model)
-            call state%panel%model%setCurrentIndex(max(0,model_index))
-        end if
         call clear_result_focus(state)
         call state%results%clear()
         call state%transcript%restore('')
@@ -114,30 +109,31 @@ contains
         integer :: model_index
         call reset_chat(state)
         call state%conversation%restore(record,project)
-        select case(state%conversation%provider)
-        case('','Ollama','Codex CLI','Claude Code CLI','OpenCode CLI')
-        case default
-            state%conversation%agent_model=state%conversation%provider
-            state%conversation%provider='Ollama'
-        end select
-        call state%session%remember_agent_selection(state%conversation%provider,agent_selection(state%conversation%agent_model,state%conversation%agent_effort))
-        state%resume_model=state%conversation%provider
-        if (state%model_ready.and.len(state%resume_model)>0) then
-            model_index=state%panel%model%findText(state%conversation%provider)
-            if (model_index>=0) then
-                call state%panel%model%setCurrentIndex(model_index)
-                state%resume_model=''
+        state%selected_model=state%conversation%provider
+        call state%session%remember_agent_selection(state%selected_model, &
+            agent_selection(state%conversation%agent_model,state%conversation%agent_effort))
+        if (state%model_ready) then
+            model_index=state%panel%model%findText(state%selected_model)
+            if (model_index<0) then
+                call require_replacement_model(state)
+            else if(model_index==state%panel%model%currentIndex())then
                 call populate_agent_options(state)
             else
-                call require_replacement_model(state)
+                call state%panel%model%setCurrentIndex(model_index)
             end if
         end if
         call state%session%restore_turns(record%history)
         call state%transcript%restore(record%transcript)
         call update_chat_status(state)
         call update_controls(state)
-        call show_assistant_status(state,'Saved chat opened. The next message starts a new agent session.')
-        if(state%model_ready.and.state%panel%model%currentIndex()>=0)call check_saved_agent_selection(state)
+        if(.not.state%model_ready.or.state%panel%agent_model%currentIndex()>=0)then
+            if(len(record%history)==0)then
+                call show_assistant_status(state,'Saved chat opened. Studio will not send earlier messages.')
+            else
+                call show_assistant_status(state,'Saved chat opened. The next message starts a new agent session.')
+            end if
+            if(state%model_ready)call check_saved_agent_selection(state)
+        end if
         call state%panel%prompt%setFocus()
     end subroutine restore_chat
 

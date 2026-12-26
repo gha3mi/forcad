@@ -8,10 +8,10 @@ contains
         type is(assistant_t)
             if (state%model_ready.and.len_trim(text)>0) then
                 state%selected_model=text
-                state%resume_model=''
                 call populate_agent_options(state)
                 call set_status_hint(state%panel%model,text)
                 call update_provider_badge(state)
+                call show_context_change(state)
             end if
             call update_controls(state)
         end select
@@ -61,14 +61,13 @@ contains
             if (state%panel%model%count()==0) then
                 call set_model_status(state,'No agents','Install or start an agent, then refresh the list.')
             else
-                item=state%panel%model%findText(state%resume_model)
-                if (item<0.and.len(state%resume_model)>0) then
+                item=state%panel%model%findText(state%selected_model)
+                if(len(state%selected_model)==0.and.len(state%conversation%project)==0)item=0
+                if (item<0) then
                     call require_replacement_model(state)
                 else
-                    if (item<0) item=state%panel%model%findText(state%selected_model)
-                    call state%panel%model%setCurrentIndex(max(0,item))
+                    call state%panel%model%setCurrentIndex(item)
                     state%selected_model=state%panel%model%currentText()
-                    state%resume_model=''
                     call set_status_hint(state%panel%model,state%selected_model)
                 end if
                 state%model_ready=.true.
@@ -84,6 +83,7 @@ contains
 
     module procedure populate_agent_options
         character(:),allocatable :: provider
+        type(agent_selection) :: preference
         integer :: i,position
 
         provider=state%panel%model%currentText()
@@ -100,8 +100,16 @@ contains
         do i=0,ubound(state%session%agent_models,1)
             call state%panel%agent_model%addItem(state%session%agent_models(i)%label)
         end do
-        call state%panel%agent_model%setCurrentIndex(position)
-        call populate_effort_options(state,position)
+        preference=state%session%preferred_agent_selection(provider)
+        if(len(preference%model)>0.and.preference%model/=state%session%agent_models(position)%id)then
+            call state%panel%agent_model%setCurrentIndex(-1)
+            call state%panel%agent_effort%clear()
+            call set_status_hint(state%panel%agent_model,'Choose an available model.')
+            call show_assistant_status(state,'Selected model unavailable. Choose an available model.',warning=.true.)
+        else
+            call state%panel%agent_model%setCurrentIndex(position)
+            call populate_effort_options(state,position)
+        end if
         state%updating_agent_options=.false.
     end procedure populate_agent_options
 
@@ -151,6 +159,7 @@ contains
             call populate_effort_options(state,index)
             state%updating_agent_options=.false.
             call on_agent_effort_changed(state%panel%agent_effort%currentIndex(),state)
+            call show_context_change(state)
             call update_controls(state)
         end select
     end procedure on_agent_model_changed
@@ -168,19 +177,33 @@ contains
     module procedure check_saved_agent_selection
         type(agent_selection) :: choice
 
+        if(state%panel%agent_model%currentIndex()<0)return
         choice=current_agent_selection(state)
-        if(choice%model/=state%conversation%agent_model)then
-            call show_assistant_status(state,'Saved model unavailable. Current model: '//state%panel%agent_model%currentText()//'.',warning=.true.)
-        else if(choice%effort/=state%conversation%agent_effort)then
+        if(choice%model==state%conversation%agent_model.and.choice%effort/=state%conversation%agent_effort)then
             call show_assistant_status(state,'Saved effort unavailable. The model default is selected.',warning=.true.)
         end if
     end procedure check_saved_agent_selection
 
     module procedure require_replacement_model
         call state%panel%model%setCurrentIndex(-1)
-        call set_status_hint(state%panel%model,'Saved agent · '//state%resume_model)
-        call show_assistant_status(state,'Saved agent unavailable. Choose an available agent.',warning=.true.)
+        call state%panel%agent_model%clear()
+        call state%panel%agent_effort%clear()
+        call set_status_hint(state%panel%model,'Choose an available agent.')
+        call show_assistant_status(state,'Selected agent unavailable. Choose an available agent.',warning=.true.)
     end procedure require_replacement_model
+
+    subroutine show_context_change(state)
+        type(assistant_t),intent(inout) :: state
+        type(agent_selection) :: choice
+
+        if(state%panel%agent_model%currentIndex()<0)return
+        choice=current_agent_selection(state)
+        if(len(state%conversation%project)>0.and..not.state%conversation%same_provider(state%selected_model,choice%model))then
+            call show_assistant_status(state,'Studio will start a new session without sending earlier messages.',record=.false.)
+        else
+            call show_assistant_status(state,'')
+        end if
+    end subroutine show_context_change
 
     module procedure update_provider_badge
 

@@ -25,7 +25,7 @@ module studio_mcp_bridge
     use studio_exchange, only: studio_exchange_suffix
     use studio_operations, only: execute_operation,prepare_operation,dispatch_operation,requires_approval,reject_request
     use studio_platform_files, only: file_metadata,current_directory,open_directory,open_regular,close_file, &
-        inspect_file,inspect_entry,inspect_path,is_regular_file,same_file,create_private_file,rename_child,remove_child, &
+        inspect_file,inspect_entry,is_regular_file,same_file,create_private_file,rename_child,remove_child, &
         read_file,write_file,temporary_private_directory
     implicit none(type, external)
     private
@@ -61,8 +61,9 @@ module studio_mcp_bridge
     type(QTimer) :: timer
     type :: mailbox_session
         character(:),allocatable :: path, project_directory
+        type(qt_string),allocatable :: previous_mailboxes(:)
         integer(int64) :: document_revision=-1
-        integer(c_int) :: root_fd=-1
+        integer(c_int) :: root_fd=-1,project_fd=-1
     end type mailbox_session
 
     type :: studio_approval
@@ -74,11 +75,10 @@ module studio_mcp_bridge
         logical :: selection_dependent=.false.
         type(selection_set_t) :: selection=selection_set_t()
         type(studio_tool_effect) :: effect=studio_tool_effect()
-        character(:),allocatable :: payload,project_path
+        character(:),allocatable :: payload,project_path,mailbox
     end type studio_approval
 
     type(mailbox_session) :: external_session,assistant_session
-    type(file_metadata) :: external_project_identity
     type(studio_approval) :: pending
     integer(int64) :: next_ticket=0
     logical :: dispatching=.false.,assistant_requires_approval=.false.,assistant_switching_project=.false.
@@ -124,52 +124,43 @@ contains
         if(.not.associated(workspace))return
         if(present(for_assistant))then
             if(for_assistant)then
+                ! Each turn has its own mailbox, even when only the approval mode changes.
+                call stop_studio_mcp(.true.)
                 if(workspace%home_active.or..not.allocated(workspace%document%project_directory))return
-                if(.not.assistant_session_current())call stop_studio_mcp(.true.)
                 path=open_session(assistant_session,workspace%document%project_directory)
                 if(len(path)>0)then
                     assistant_session%document_revision=workspace%document%document_revision
-                    assistant_session%project_directory=workspace%document%project_directory
-                    assistant_requires_approval=.false.
                     if(present(require_approval))assistant_requires_approval=require_approval
                 end if
                 return
             end if
         end if
-        if(allocated(external_session%path))then
-            path=external_session%path
-            return
-        end if
         path=open_session(external_session,workspace%document%project_directory)
-        if(len(path)>0.and.allocated(workspace%document%project_directory))then
-            if(inspect_path(workspace%document%project_directory,external_project_identity))then
-                external_session%project_directory=workspace%document%project_directory
-            end if
-        end if
     end function start_studio_mcp
 
     function open_session(session,project) result(path)
         type(mailbox_session),intent(inout) :: session
         character(*),intent(in),optional :: project
         character(:),allocatable :: path
-        type(file_metadata) :: metadata
-        integer(c_int) :: status
 
         if(allocated(session%path))then
             path=session%path
             return
         end if
+        path=''
+        if(present(project))then
+            session%project_fd=open_directory(current_directory,project)
+            if(session%project_fd<0)return
+            session%project_directory=project
+        end if
         path=temporary_private_directory(studio_work_directory(project),'mcp.')
-        if(len(path)==0)return
-        session%path=path
-        session%root_fd=open_directory(current_directory,path)
-        status=inspect_file(session%root_fd,metadata)
-        if(status/=0)then
+        if(len(path)==0)then
             call close_session(session)
-            path=''
             return
         end if
-        if(metadata%is_private/=1)then
+        session%path=path
+        session%root_fd=open_directory(current_directory,path)
+        if(.not.session_path_current(session).or.(present(project).and..not.project_current(session)))then
             call close_session(session)
             path=''
             return
@@ -205,40 +196,49 @@ contains
             if(session_path_current(session))removed=QDir_removeRecursively(session%path)
             status=close_file(session%root_fd)
         end if
-        session%root_fd=-1
-        if(allocated(session%path))deallocate(session%path)
-        if(allocated(session%project_directory))deallocate(session%project_directory)
-        session%document_revision=-1
+        if(session%project_fd>=0)status=close_file(session%project_fd)
+        session=mailbox_session()
     end subroutine close_session
 
-    logical function session_path_current(session) result(current)
-        type(mailbox_session),intent(in) :: session
+    logical function directory_current(parent,name,fd,require_private) result(current)
+        integer(c_int),intent(in) :: parent,fd
+        character(*),intent(in) :: name
+        logical,intent(in) :: require_private
         type(file_metadata) :: original,entry
 
         current=.false.
+        if(fd<0)return
+        if(inspect_file(fd,original)/=0)return
+        if(require_private.and.original%is_private/=1)return
+        if(inspect_entry(parent,name,entry)/=0)return
+        current=same_file(original,entry)
+    end function directory_current
+
+    logical function session_path_current(session) result(current)
+        type(mailbox_session),intent(in) :: session
+
+        current=.false.
         if(.not.allocated(session%path))return
-        if(inspect_file(session%root_fd,original)/=0)return
-        if(.not.inspect_path(session%path,entry))return
-        current=same_file(original,entry).and.original%is_private==1
+        current=directory_current(current_directory,session%path,session%root_fd,.true.)
     end function session_path_current
+
+    logical function project_current(session) result(current)
+        type(mailbox_session),intent(in) :: session
+
+        current=.false.
+        if(.not.allocated(session%project_directory).or..not.allocated(workspace%document%project_directory))return
+        if(len(workspace%document%project_directory)/=len(session%project_directory))return
+        if(workspace%document%project_directory/=session%project_directory)return
+        current=directory_current(current_directory,session%project_directory,session%project_fd,.false.)
+    end function project_current
 
     logical function assistant_session_current() result(current)
         current=.false.
         if(workspace%home_active.or.assistant_session%root_fd<0)return
         if(workspace%document%document_revision/=assistant_session%document_revision)return
-        if(.not.allocated(workspace%document%project_directory).or..not.allocated(assistant_session%project_directory))return
-        current=workspace%document%project_directory==assistant_session%project_directory
+        if(.not.project_current(assistant_session))return
+        current=session_path_current(assistant_session)
     end function assistant_session_current
-
-    logical function external_project_current() result(current)
-        type(file_metadata) :: identity
-
-        current=.false.
-        if(.not.allocated(external_session%project_directory).or..not.allocated(workspace%document%project_directory))return
-        if(workspace%document%project_directory/=external_session%project_directory)return
-        if(.not.inspect_path(workspace%document%project_directory,identity))return
-        current=same_file(identity,external_project_identity)
-    end function external_project_current
 
     subroutine finish_studio_mcp()
         call stop_studio_mcp(.true.)
@@ -252,8 +252,8 @@ contains
 
         rebound=.false.
         if(.not.assistant_switching_project.or..not.associated(workspace,s%callback%workspace).or.assistant_session%root_fd<0)return
-        if(.not.allocated(s%document%project_directory).or..not.allocated(assistant_session%project_directory))return
-        if(s%document%project_directory/=assistant_session%project_directory)return
+        if(s%home_active.or..not.project_current(assistant_session))return
+        if(.not.session_path_current(assistant_session))return
         assistant_session%document_revision=s%document%document_revision
         rebound=.true.
     end function rebind_assistant_mcp_project
@@ -270,7 +270,8 @@ contains
         type(QJsonObject),intent(in) :: args
         type(QJsonObject),intent(out) :: result
         logical,intent(in) :: from_assistant
-        logical :: external_cursor
+        logical :: external_cursor,rebound
+        integer(int64) :: revision
 
         if(.not.associated(workspace))then
             result=failed('ForCAD Studio is still starting.')
@@ -282,9 +283,15 @@ contains
             external_cursor=.not.from_assistant.and.assistant_session%root_fd<0
             if(from_assistant.and.associated(observe_start))call observe_start(name,args)
             if(external_cursor)call set_studio_ai_tool_cursor(workspace,name,args)
+            revision=workspace%document%document_revision
             call dispatch_operation(workspace,name,args,result)
             if(assistant_switching_project.and.result%boolValue('ok'))then
-                call result%insert('assistant_session_current',rebind_assistant_mcp_project(workspace))
+                rebound=rebind_assistant_mcp_project(workspace)
+                if(rebound.and.revision/=workspace%document%document_revision)then
+                    ! Reject old calls, including any queued during the switch, before considering fresh requests.
+                    assistant_session%previous_mailboxes=QDir_entryList(assistant_session%path,ior(QDir_Dirs,QDir_NoDotAndDotDot))
+                end if
+                call result%insert('assistant_session_current',rebound)
             end if
             if(external_cursor)call set_studio_ai_tool_cursor(workspace,name,args,result)
             assistant_switching_project=.false.
@@ -323,8 +330,9 @@ contains
         integer(c_int) :: fd,status
         type(file_metadata) :: metadata
         integer :: i,count
-        logical :: require_approval
+        logical :: require_approval,stale
         type(debug) :: diagnostic
+        type(QJsonObject) :: result
         character(:),allocatable :: name,payload,rejection
 
         if(.not.session_path_current(session))return
@@ -342,16 +350,23 @@ contains
                     status=close_file(fd)
                     cycle
                 end if
-                if(require_approval)then
+                stale=previous_mailbox(session,name)
+                if(stale)then
+                    rejection='The active project changed while this request was queued. Inspect the active project and ask again.'
+                else if(require_approval)then
                     payload=read_request(fd,request_file)
-                    if(queue_approval(fd,payload,rejection,diagnostic))return
+                    if(queue_approval(fd,name,payload,rejection,diagnostic))return
                 else if(wait_for_capture(fd))then
                     status=close_file(fd)
                     return
                 end if
                 status=rename_child(fd,request_file,fd,running_file,0_c_int)
                 if(status==0)then
-                    if(require_approval)then
+                    if(stale)then
+                        result=failed(rejection)
+                        call publish_response(fd,result%toJson(.true.))
+                        call result%delete()
+                    else if(require_approval)then
                         call deliver_request(fd,from_assistant,payload,rejection,diagnostic=diagnostic)
                     else
                         call deliver_request(fd,from_assistant)
@@ -363,6 +378,20 @@ contains
             if(count>=calls_per_tick.or.session%root_fd<0)exit
         end do
     end subroutine poll_session
+
+    logical function previous_mailbox(session,name) result(previous)
+        type(mailbox_session),intent(in) :: session
+        character(*),intent(in) :: name
+        integer :: i
+
+        previous=.false.
+        if(.not.allocated(session%previous_mailboxes))return
+        do i=1,size(session%previous_mailboxes)
+            if(session%previous_mailboxes(i)%s/=name)cycle
+            previous=.true.
+            return
+        end do
+    end function previous_mailbox
 
     logical function wait_for_capture(directory) result(waiting)
         use studio_display_refinement, only: display_refinement_pending
@@ -404,6 +433,7 @@ contains
         if(present(ticket))ticket=0
         if(present(details))details=''
         if(pending%directory<0.or.pending%decision/=approval_waiting)return
+        if(.not.approval_current())return
         summary=pending%effect%summary
         if(present(details))details=pending%payload
         if(present(effect))effect=pending%effect
@@ -418,14 +448,24 @@ contains
         if(present(ticket))then
             if(ticket/=pending%ticket)return
         end if
+        if(.not.approval_current())return
         pending%decision=merge(approval_allowed,approval_denied,allowed)
     end subroutine decide_studio_mcp_approval
 
-    logical function queue_approval(directory,payload,rejection,diagnostic) result(queued)
+    logical function approval_current() result(current)
+        type(file_metadata) :: metadata
+
+        current=.false.
+        if(.not.assistant_session_current())return
+        if(.not.directory_current(assistant_session%root_fd,pending%mailbox,pending%directory,.true.))return
+        current=inspect_entry(pending%directory,request_file,metadata)==0
+    end function approval_current
+
+    logical function queue_approval(directory,mailbox,payload,rejection,diagnostic) result(queued)
         use studio_operations,only: validate_light_change
         type(debug),intent(out) :: diagnostic
         integer(c_int),intent(in) :: directory
-        character(*),intent(in) :: payload
+        character(*),intent(in) :: mailbox,payload
         character(:),allocatable,intent(out) :: rejection
         type(QJsonObject) :: args
         character(:),allocatable :: name,summary,formula
@@ -476,6 +516,7 @@ contains
         next_ticket=next_ticket+1
         pending%ticket=next_ticket
         pending%directory=directory
+        pending%mailbox=mailbox
         pending%payload=payload
         call review_studio_change(workspace,name,args,summary,pending%effect)
         if(name=='deform_selection')pending%lattice_revision=workspace%deformation%revision
@@ -541,7 +582,6 @@ contains
     end function selection_current
 
     subroutine process_pending_approval()
-        type(file_metadata) :: metadata
         integer(c_int) :: directory,status
         integer(int64) :: now,rate
         character(:),allocatable :: rejection
@@ -549,8 +589,7 @@ contains
 
         directory=pending%directory
         if(directory<0)return
-        status=inspect_entry(directory,request_file,metadata)
-        if(status/=0)then
+        if(.not.approval_current())then
             call clear_pending_approval()
             return
         end if
@@ -619,8 +658,10 @@ contains
         if(present(rejection))then
             if(len(rejection)>0)problem=rejection
         end if
-        if(.not.from_assistant)then
-            if(.not.external_project_current())problem='This MCP session does not have access to the active project.'// &
+        if(from_assistant)then
+            if(.not.assistant_session_current())problem='This Assistant session no longer has access to the active project.'
+        else
+            if(.not.project_current(external_session))problem='This MCP session does not have access to the active project.'// &
                 ' Start ForCAD Studio with --project and --mcp for the project you want to use.'
         end if
         changed=.false.

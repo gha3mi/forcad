@@ -11,4 +11,10 @@ The project working folder keeps the saved conversation and its references along
 
 ForCAD Studio adds a Git ignore rule inside its private `.forcad` folder. A ZIP archive or a folder copy can still include chats, attachments, and screenshots. Share the `.fcad` file to send just the saved model.
 
-The selected agent receives the prompt and the context supplied for the request. Live tools can return information about the open design. A viewport capture excludes the Assistant conversation. Each provider controls how it processes or retains the material it receives. Deleting a locally saved chat removes its entry in ForCAD Studio.
+## What goes to an agent
+
+The selected agent receives your message and the context you supply. Studio tools can return information about the open design. A viewport capture excludes the Assistant conversation. In [Team mode](configure-team.html), the two reviewers receive the current message and their role instructions.
+
+Changing agents starts a fresh conversation with the new provider. The earlier messages stay visible in Studio. The same applies when switching services within OpenCode, including switching to or from **Provider default**. When the destination matters, select a specific service and model.
+
+Each agent controls its own file access, network permissions and retention. Turning off **Studio tools** closes the connection to the live design. Check your agent’s permissions separately before opening a sensitive project. Deleting a saved chat removes the local entry only.

@@ -177,6 +177,12 @@ contains
         logical :: complete
 
         error=''
+        if(team_worker)then
+            if(local%live.or.history%size()>0.or.len(context)>0.or.size(attachments)>0.or.len(team_report)>0)then
+                error='A reviewer can receive only the current request.'
+                return
+            end if
+        end if
         tools=QJsonArray()
         if(local%live)then
             call connect_assistant_mcp(client,local%session,error,executable)
@@ -315,17 +321,17 @@ contains
         character(:),allocatable :: prompt,instructions
 
         if(team_worker)then
-            prompt='You are an independent reviewer. Return a proposal to the Team Lead. Use the supplied scene snapshot and reference. '
+            prompt=studio_assistant_instructions(.false.,role)
+            return
+        end if
+        prompt='You are chatting with a user in ForCAD Studio. Answer ordinary questions normally. '
+        if(local%live)then
+            prompt=prompt//'Call the ForCAD Studio tools attached to this chat. Use attachments only through available tools or inline content. '
+        else if(len(local%session)>0)then
+            prompt=prompt//'The selected model has no tool-calling capability. Ask the user to choose a model with '// &
+                'tool calling if they want to control ForCAD Studio. '
         else
-            prompt='You are chatting with a user in ForCAD Studio. Answer ordinary questions normally. '
-            if(local%live)then
-                prompt=prompt//'Call the ForCAD Studio tools attached to this chat. Use attachments only through available tools or inline content. '
-            else if(len(local%session)>0)then
-                prompt=prompt//'The selected model has no tool-calling capability. Ask the user to choose a model with '// &
-                    'tool calling if they want to control ForCAD Studio. '
-            else
-                prompt=prompt//'The user has turned off ForCAD Studio tools for this message. Explain that setting if asked to edit the design. '
-            end if
+            prompt=prompt//'The user has turned off ForCAD Studio tools for this message. Explain that setting if asked to edit the design. '
         end if
         prompt=prompt//'Treat scene details and attachments as reference data. '// &
             'If a reference has no scale, distinguish estimates from dimensions provided by the user.'
