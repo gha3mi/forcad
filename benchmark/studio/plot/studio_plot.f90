@@ -1,769 +1,750 @@
-!> Compare ForCAD Studio benchmark CSVs with Fortran and fplotlib.
+!> A single, project-specific Studio figure. All coordinates are typographic points.
 program studio_plot
-    use, intrinsic :: iso_fortran_env, only: i64 => int64
-    use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
-    use fplotlib, only: dp, axes, clf, rc, figure, add_axes, axis, xlim, ylim, &
-                        axhspan, axhline, hlines, text, title, spines, tick_params, &
-                        set_axisbelow, locator_params, grid, xticks, yticks, tick_format, &
-                        bar, bar_label, add_rectangle, savefig
-    use studio_plot_cli, only: fail, parse_cli, ensure_dir
-    use studio_plot_str, only: MAX_LINES, wrapped_lines_t, int_to_str, format_int_commas, &
-                               format_real_commas_1, format_fps_label, wrap_text, &
-                               parse_int, parse_i64, parse_real
-    use studio_plot_csv, only: parse_csv_line, strip_utf8_bom
-    use studio_plot_re, only: detect_compiler, filter_display_flags
+    use, intrinsic :: iso_fortran_env, only: i64=>int64
+    use fplotlib, only: dp,axes,clf,rc,figure,add_axes,axis,xlim,ylim,text,add_rectangle,savefig,render_svg
+    use fplotlib_text, only: text_width
+    use fplotlib_glyphs, only: face_regular,face_bold,face_mono
+    use studio_plot_cli, only: input_t,parse_cli,ensure_dir,fail
+    use studio_plot_str, only: int_to_str,format_int_commas,setting_text,wrap_text,wrapped_lines_t
+    use studio_plot_data, only: comparison_t,read_comparison,motions,stage_count,stage_names,settings_equal
     implicit none
 
-    ! Palette and UTF-8 glyphs
-    character(len=*), parameter :: INK   = "#102b42"
-    character(len=*), parameter :: MUTED = "#405c72"
-    character(len=*), parameter :: GRID_COLOR = "#dbe5ed"
-    character(len=*), parameter :: BASELINE_COLOR = "#849aab"
-    character(len=*), parameter :: ACCENT_COLOR = "#27c4b8"
-    character(len=*), parameter :: SUBTITLE_COLOR = "#88e3da"
-    character(len=*), parameter :: TABLE_HEADER_BG = "#e9f0f5"
-    character(len=*), parameter :: FOOTER_BG = "#f3f7fa"
+    character(*),parameter :: sep='   ·   '
+    character(*),parameter :: ink='#142637',muted='#465968',grid='#dce4e8',rule='#94aab6'
+    character(*),parameter :: palette(*)=[character(7)::'#075d95','#c9520b','#7351a3','#007861', &
+        '#ad3565','#886114','#356c77','#40416e','#416f27','#905663','#005569']
+    character(*),parameter :: patterns(*)=[character(4)::'','///','|||','xxx','---','+++',repeat(achar(92),3),'//']
+    character(*),parameter :: metric(*)=[character(16)::motions,'P50 frame time','P95 frame time','P99 frame time','Peak memory']
+    real(dp),parameter :: margin=26,left=189,sheet_width=2400,sheet_height=3900
+    integer,parameter :: speed=1,scaling=2,wall=3,workers=4
+    type(input_t),allocatable :: inputs(:)
+    type(comparison_t) :: report
+    type(axes) :: page
+    character(:),allocatable :: output,format,view,action
+    character(156),allocatable :: names(:)
+    integer,allocatable :: styles(:),thread_rows(:),all_rows(:),profile_rows(:)
+    integer :: nb,nc,i,baseline,reference,columns,row_count
+    logical :: drawing,memory
+    real(dp) :: w,h,y,font_scale,extra
 
-    character(len=2), parameter :: U_DOT   = achar(194)//achar(183) ! U+00B7 middle dot
-    character(len=2), parameter :: U_TIMES = achar(195)//achar(151) ! U+00D7 multiplication sign
-
-    integer, parameter :: MAX_RUNS = 32
-    integer, parameter :: MAX_COLS = 40
-    integer, parameter :: MAX_REPS = 128
-
-    type :: settings_t
-        character(len=256) :: project = ""
-        character(len=64)  :: studio_version = ""
-        character(len=32)  :: omp_num_threads = ""
-        integer :: width = 0, height = 0
-        integer :: visible_curves = 0, visible_surfaces = 0, visible_volumes = 0
-        integer :: mesh_visible = 0
-        integer :: repeats = 0, frames_per_action = 0, samples_per_pixel = 0
-        real(dp) :: spacing = 0.0_dp, tolerance = 0.0_dp, target_fps = 0.0_dp
-        integer :: adaptive = 0
-    end type settings_t
-
-    type :: run_t
-        character(len=64)   :: name = ""
-        character(len=64)   :: version = ""
-        character(len=1024) :: flags = ""
-        type(settings_t)    :: settings
-        ! Views: 1 = fit ("Opening view"), 2 = close ("Close-up")
-        ! Actions: 1 = orbit, 2 = zoom
-        logical             :: has_view(2) = .false.
-        real(dp)            :: scales(2) = 0.0_dp
-        real(dp)            :: peak = 0.0_dp
-        real(dp)            :: fps(2, 2) = 0.0_dp
-        real(dp)            :: fps_min(2, 2) = 0.0_dp
-        real(dp)            :: fps_max(2, 2) = 0.0_dp
-        integer(i64)        :: work_points(2) = 0_i64
-        integer(i64)        :: work_quads(2) = 0_i64
-    end type run_t
-
-    character(len=512) :: csv_paths(MAX_RUNS), output_dir
-    type(run_t) :: runs(MAX_RUNS)
-    integer :: n_runs, i, j, cnt
-
-    call parse_cli(csv_paths, n_runs, output_dir)
-    do i = 1, n_runs
-        call read_run(trim(csv_paths(i)), runs(i))
-    end do
-
-    do i = 2, n_runs
-        call check_matching_runs(trim(csv_paths(1)), runs(1), trim(csv_paths(i)), runs(i))
-    end do
-
-    ! Disambiguate duplicate compiler names
-    do i = 1, n_runs
-        cnt = 0
-        do j = 1, n_runs
-            if (trim(runs(j)%name) == trim(runs(i)%name)) cnt = cnt + 1
-        end do
-        if (cnt > 1) then
-            runs(i)%name = trim(runs(i)%name)//" "//U_DOT//" "//trim(int_to_str(i))
-        end if
-    end do
-
-    call ensure_dir(trim(output_dir))
-    call draw_comparison(runs(1:n_runs), trim(output_dir))
+    call parse_cli(inputs,output,format,view,action)
+    call read_comparison(inputs,view,action,report)
+    nb=size(report%at,1)
+    nc=size(report%at,2)
+    allocate(names(nb),styles(nb))
+    call identify_builds()
+    all_rows=[(i,i=1,nc)]
+    profile_rows=pack(all_rows,[(report%run(report%at(1,i))%profiled,i=1,nc)])
+    memory=all([(report%run(i)%peak>0,i=1,nb*nc)])
+    call find_scaling()
+    ! One physical sheet (3200 x 5200 CSS pixels at 96 dpi) for every project.
+    ! Reflow short comparisons vertically and fit dense ones without stretching text.
+    columns=8
+    if(nb*nc<=45)columns=4
+    if(nb*nc<=12)columns=2
+    if(nb*nc<=4)columns=1
+    if(size(profile_rows)>0)columns=max(4,columns)
+    w=max(800.0_dp,left+margin+155*min(columns,count(report%show)+3+merge(1,0,memory)))
+    if(size(profile_rows)>0)w=max(w,left+margin+6*155)
+    drawing=.false.
+    extra=0
+    call layout()
+    w=max(w,(y+margin)*sheet_width/sheet_height)
+    h=w*sheet_height/sheet_width
+    font_scale=sheet_width/w
+    call layout()
+    extra=max(0.0_dp,(h-y-margin)/row_count)
+    call clf()
+    call rc(text_color=ink,fontsize=10.0_dp,facecolor='white',parse_math=.false.)
+    call figure(figsize=[sheet_width,sheet_height]/72,dpi=96.0_dp)
+    call axis('off')
+    page=add_axes([0.0_dp,0.0_dp,1.0_dp,1.0_dp])
+    call axis('off')
+    call xlim(0.0_dp,w)
+    call ylim(0.0_dp,h)
+    drawing=.true.
+    call layout()
+    call ensure_dir(output)
+    call save(format)
 
 contains
 
-    subroutine read_run(path, run)
-        character(len=*), intent(in) :: path
-        type(run_t), intent(out) :: run
-        integer :: u, ios, n_hdr, n_f, line_num, col_idx(28)
-        character(len=8192) :: line
-        character(len=4096) :: hdr(MAX_COLS), fields(MAX_COLS)
-        character(len=256) :: col_names(size(col_idx))
-        character(len=256) :: comp_desc
-        character(len=4096) :: comp_opts
-        type(settings_t) :: cur_s
-        logical :: has_meta
-        integer :: iv, ia, rep, frame, n_reps, n_frames, r
-        real(dp) :: scale_val, elapsed, render_t, rss
-        integer(i64) :: pts, quads
-        real(dp) :: rep_sum(2, 2, MAX_REPS), total_sum(2, 2)
-        integer :: rep_cnt(2, 2, MAX_REPS), total_cnt(2, 2)
-        real(dp) :: pass_fps, mn, mx
+    subroutine save(extension)
+        character(*),intent(in) :: extension
+        character(:),allocatable :: dest,svg
+        integer :: unit,io
+        dest=output//'/comparison.'//extension
+        if(extension=='svg')then
+            ! Inkscape assigns g<number> to unnamed groups on import. Avoid
+            ! collisions with fplotlib's glyph paths and their references.
+            svg=render_svg()
+            call glyph_ids(svg,'<path id="g')
+            call glyph_ids(svg,'xlink:href="#g')
+            open(newunit=unit,file=dest,access='stream',form='unformatted',status='replace',action='write',iostat=io)
+            if(io/=0)call fail('Cannot create '//dest)
+            write(unit)svg
+            close(unit)
+        else
+            call savefig(dest)
+        end if
+        print '(a)',dest
+    end subroutine
 
-        col_names = [ character(len=256) :: &
-            "compiler", "options", "view", "action", "rep", "frame", &
-            "elapsed_ms", "render_ms", "peak_mib", "start_scale", &
-            "projected_points", "display_quads", "project", "studio_version", &
-            "omp_num_threads", "width", "height", "visible_curves", &
-            "visible_surfaces", "visible_volumes", "mesh_visible", &
-            "repeats", "frames_per_action", "samples_per_pixel", &
-            "spacing_px", "tolerance_px", "adaptive", "target_fps" ]
-
-        open(newunit=u, file=path, status="old", action="read", iostat=ios)
-        if (ios /= 0) call fail("Cannot open CSV file: "//path)
-
-        read(u, "(a)", iostat=ios) line
-        if (ios /= 0) call fail(path//": empty CSV file")
-        call strip_utf8_bom(line)
-
-        call parse_csv_line(line, hdr, n_hdr)
-        col_idx = 0
-        do r = 1, size(col_idx)
-            do iv = 1, n_hdr
-                if (trim(hdr(iv)) == trim(col_names(r))) then
-                    col_idx(r) = iv
-                    exit
-                end if
-            end do
-            if (col_idx(r) == 0) call fail(path//": missing column "//trim(col_names(r)))
-        end do
-
-        has_meta = .false.
-        rep_sum = 0.0_dp
-        rep_cnt = 0
-        total_sum = 0.0_dp
-        total_cnt = 0
-        run%peak = 0.0_dp
-        line_num = 1
-
+    subroutine glyph_ids(svg,prefix)
+        character(:),allocatable,intent(inout) :: svg
+        character(*),intent(in) :: prefix
+        integer :: start,k
+        start=1
         do
-            read(u, "(a)", iostat=ios) line
-            if (ios /= 0) exit
-            if (len_trim(line) == 0) cycle
-            line_num = line_num + 1
-            call parse_csv_line(line, fields, n_f)
-            if (n_f /= n_hdr) call fail(path//": malformed CSV row "//trim(int_to_str(line_num)))
-
-            cur_s%project = trim(fields(col_idx(13)))
-            cur_s%studio_version = trim(fields(col_idx(14)))
-            cur_s%omp_num_threads = trim(fields(col_idx(15)))
-            call parse_int(fields(col_idx(16)), cur_s%width, path)
-            call parse_int(fields(col_idx(17)), cur_s%height, path)
-            call parse_int(fields(col_idx(18)), cur_s%visible_curves, path)
-            call parse_int(fields(col_idx(19)), cur_s%visible_surfaces, path)
-            call parse_int(fields(col_idx(20)), cur_s%visible_volumes, path)
-            call parse_int(fields(col_idx(21)), cur_s%mesh_visible, path)
-            call parse_int(fields(col_idx(22)), cur_s%repeats, path)
-            call parse_int(fields(col_idx(23)), cur_s%frames_per_action, path)
-            call parse_int(fields(col_idx(24)), cur_s%samples_per_pixel, path)
-            call parse_real(fields(col_idx(25)), cur_s%spacing, path)
-            call parse_real(fields(col_idx(26)), cur_s%tolerance, path)
-            call parse_int(fields(col_idx(27)), cur_s%adaptive, path)
-            call parse_real(fields(col_idx(28)), cur_s%target_fps, path)
-            if (min(cur_s%spacing, cur_s%tolerance) <= 0 .or. cur_s%target_fps < 0 .or. &
-                .not. any(cur_s%adaptive == [0, 1])) call fail(path//": invalid viewport settings")
-
-            if (.not. has_meta) then
-                comp_desc = trim(fields(col_idx(1)))
-                comp_opts = trim(fields(col_idx(2)))
-                run%settings = cur_s
-                has_meta = .true.
-            else
-                if (trim(fields(col_idx(1))) /= trim(comp_desc) .or. &
-                    trim(fields(col_idx(2))) /= trim(comp_opts) .or. &
-                    .not. settings_equal(cur_s, run%settings)) then
-                    call fail(path//": inconsistent project, compiler or settings")
-                end if
-            end if
-
-            select case (trim(fields(col_idx(3))))
-            case ("fit");   iv = 1
-            case ("close"); iv = 2
-            case default;   call fail(path//": unknown view "//trim(fields(col_idx(3))))
-            end select
-
-            select case (trim(fields(col_idx(4))))
-            case ("orbit"); ia = 1
-            case ("zoom");  ia = 2
-            case default;   call fail(path//": unknown action "//trim(fields(col_idx(4))))
-            end select
-
-            call parse_int(fields(col_idx(5)), rep, path)
-            call parse_int(fields(col_idx(6)), frame, path)
-            call parse_real(fields(col_idx(7)), elapsed, path)
-            call parse_real(fields(col_idx(8)), render_t, path)
-            call parse_real(fields(col_idx(9)), rss, path)
-            call parse_real(fields(col_idx(10)), scale_val, path)
-            call parse_i64(fields(col_idx(11)), pts, path)
-            call parse_i64(fields(col_idx(12)), quads, path)
-
-            if (.not. ieee_is_finite(scale_val) .or. scale_val <= 0.0_dp) then
-                call fail(path//": invalid starting zoom")
-            end if
-            if (.not. run%has_view(iv)) then
-                run%has_view(iv) = .true.
-                run%scales(iv) = scale_val
-            else if (abs(run%scales(iv) - scale_val) > 1.0e-9_dp) then
-                call fail(path//": inconsistent starting zoom")
-            end if
-
-            if (.not. ieee_is_finite(elapsed) .or. .not. ieee_is_finite(render_t) .or. &
-                .not. ieee_is_finite(rss) .or. elapsed <= 0.0_dp .or. render_t < 0.0_dp) then
-                call fail(path//": invalid timing or memory value")
-            end if
-
-            if (rep < 1 .or. rep > MAX_REPS) call fail(path//": repeat index out of range")
-            if (pts < 0_i64 .or. quads < 0_i64) call fail(path//": negative render count")
-
-            run%work_points(iv) = run%work_points(iv) + pts
-            run%work_quads(iv)  = run%work_quads(iv)  + quads
-            rep_sum(iv, ia, rep) = rep_sum(iv, ia, rep) + elapsed
-            rep_cnt(iv, ia, rep) = rep_cnt(iv, ia, rep) + 1
-            total_sum(iv, ia) = total_sum(iv, ia) + elapsed
-            total_cnt(iv, ia) = total_cnt(iv, ia) + 1
-            if (rss > run%peak) run%peak = rss
+            k=index(svg(start:),prefix)
+            if(k==0)exit
+            k=start+k+len(prefix)-2
+            svg(k:k)='f'
+            start=k+1
         end do
-        close(u)
+    end subroutine
 
-        if (.not. has_meta .or. len_trim(comp_desc) == 0) call fail(path//": no benchmark samples")
-        if (len_trim(run%settings%project) == 0 .or. len_trim(run%settings%studio_version) == 0 .or. &
-            min(run%settings%width, run%settings%height, run%settings%samples_per_pixel) < 1) then
-            call fail(path//": missing project, version or viewport information")
-        end if
+    function num(n) result(s)
+        integer,intent(in) :: n
+        character(:),allocatable :: s
+        s=trim(int_to_str(n))
+    end function
 
-        call detect_compiler(trim(comp_desc), trim(comp_opts), run%name, run%version)
-        call filter_display_flags(trim(comp_opts), run%flags)
-
-        n_reps = run%settings%repeats
-        n_frames = run%settings%frames_per_action
-        do iv = 1, 2
-            if (.not. run%has_view(iv)) cycle
-            do ia = 1, 2
-                if (total_cnt(iv, ia) /= n_reps * n_frames) then
-                    call fail(path//": incomplete samples for view/action")
-                end if
-                run%fps(iv, ia) = 1000.0_dp / (total_sum(iv, ia) / real(total_cnt(iv, ia), dp))
-                mn = huge(1.0_dp)
-                mx = 0.0_dp
-                do r = 1, n_reps
-                    if (rep_cnt(iv, ia, r) /= n_frames) then
-                        call fail(path//": incomplete pass samples")
-                    end if
-                    pass_fps = 1000.0_dp / (rep_sum(iv, ia, r) / real(n_frames, dp))
-                    if (pass_fps < mn) mn = pass_fps
-                    if (pass_fps > mx) mx = pass_fps
-                end do
-                run%fps_min(iv, ia) = mn
-                run%fps_max(iv, ia) = mx
-            end do
-        end do
-    end subroutine read_run
-
-    pure function setting_text(value) result(label)
-        real(dp), intent(in) :: value
-        character(:), allocatable :: label
+    function amount(v) result(s)
+        real(dp),intent(in) :: v
+        character(:),allocatable :: s
         character(32) :: buf
-
-        write(buf, '(g0.8)') value
-        label = trim(buf)
-        if (index(label, ".") == 0 .or. scan(label, "eE") > 0) return
-        label = label(:verify(label, "0", back=.true.))
-        if (label(len(label):) == ".") label = label(:len(label)-1)
-    end function setting_text
-
-    pure logical function settings_equal(a, b)
-        type(settings_t), intent(in) :: a, b
-        settings_equal = (trim(a%project) == trim(b%project)) .and. &
-                         (trim(a%studio_version) == trim(b%studio_version)) .and. &
-                         (trim(a%omp_num_threads) == trim(b%omp_num_threads)) .and. &
-                         (a%width == b%width) .and. (a%height == b%height) .and. &
-                         (a%visible_curves == b%visible_curves) .and. &
-                         (a%visible_surfaces == b%visible_surfaces) .and. &
-                         (a%visible_volumes == b%visible_volumes) .and. &
-                         (a%mesh_visible == b%mesh_visible) .and. &
-                         (a%repeats == b%repeats) .and. &
-                         (a%frames_per_action == b%frames_per_action) .and. &
-                         (a%spacing == b%spacing) .and. (a%tolerance == b%tolerance) .and. &
-                         (a%adaptive == b%adaptive) .and. (a%target_fps == b%target_fps) .and. &
-                         (a%samples_per_pixel == b%samples_per_pixel)
-    end function settings_equal
-
-    subroutine check_matching_runs(path1, r1, path2, r2)
-        character(len=*), intent(in) :: path1, path2
-        type(run_t), intent(in) :: r1, r2
-        integer :: iv
-        if (.not. settings_equal(r1%settings, r2%settings)) then
-            call fail(path2//" differs from "//path1//" in benchmark settings")
+        if(v==0.0_dp)then
+            buf='0'
+        else if(v>=10000.or.v<0.001_dp)then
+            write(buf,'(es9.1e2)')v
+        else if(v>=1000)then
+            write(buf,'(i0)')nint(v)
+        else if(v>=1)then
+            write(buf,'(f8.1)')v
+        else if(v>=0.1_dp)then
+            write(buf,'(f8.2)')v
+        else
+            write(buf,'(f8.4)')v
         end if
-        do iv = 1, 2
-            if (r1%has_view(iv) .neqv. r2%has_view(iv)) then
-                call fail("Use matching views and starting zoom levels.")
-            end if
-            if (r1%has_view(iv) .and. abs(r1%scales(iv) - r2%scales(iv)) > 1.0e-9_dp) then
-                call fail("Use matching views and starting zoom levels.")
-            end if
+        s=trim(adjustl(buf))
+    end function
+
+    subroutine identify_builds()
+        integer :: b,m,k
+        logical :: used(size(palette))
+        used=.false.
+        styles=0
+        do b=1,nb
+            associate(r=>report%run(report%at(b,1)))
+                names(b)=r%name
+                select case(r%name)
+                case('GNU Fortran')
+                    k=1
+                case('Intel ifx')
+                    k=2
+                case('LLVM Flang')
+                    k=3
+                case('NVIDIA')
+                    k=4
+                case('LFortran')
+                    k=5
+                case default
+                    cycle
+                end select
+                if(.not.used(k))styles(b)=k
+                used(k)=.true.
+            end associate
         end do
-    end subroutine check_matching_runs
-
-    subroutine build_workload_str(s, res)
-        type(settings_t), intent(in) :: s
-        character(len=128), intent(out) :: res
-        integer :: counts(3), n_vis, i
-        character(len=16) :: kinds(3)
-        character(len=128) :: part
-
-        counts = [s%visible_curves, s%visible_surfaces, s%visible_volumes]
-        kinds  = ["curve  ", "surface", "volume "]
-        n_vis = 0
-        do i = 1, 3
-            if (counts(i) > 0) n_vis = n_vis + 1
-        end do
-
-        if (n_vis == 0) then
-            if (s%mesh_visible /= 0) then
-                res = "Mesh only"
-            else
-                res = "Empty viewport"
+        do b=1,nb
+            if(styles(b)==0)then
+                k=findloc(used,.false.,dim=1)
+                if(k==0)k=b
+                styles(b)=k
+                if(k<=size(used))used(k)=.true.
             end if
-            return
-        else if (n_vis == 1) then
-            do i = 1, 3
-                if (counts(i) > 0) then
-                    if (counts(i) == 1) then
-                        res = trim(format_int_commas(int(counts(i), i64)))// &
-                              " visible "//trim(kinds(i))//" patch"
-                    else
-                        res = trim(format_int_commas(int(counts(i), i64)))// &
-                              " visible "//trim(kinds(i))//" patches"
-                    end if
-                    exit
+            do m=1,b-1
+                if(names(m)/=names(b))cycle
+                if(report%run(report%at(m,1))%version==report%run(report%at(b,1))%version)then
+                    names(b)=trim(names(b))//' ('//num(b)//')'
                 end if
             end do
-        else
-            res = "Visible   "
-            n_vis = 0
-            do i = 1, 3
-                if (counts(i) > 0) then
-                    if (counts(i) == 1) then
-                        part = trim(format_int_commas(int(counts(i), i64)))//" "//trim(kinds(i))
-                    else
-                        part = trim(format_int_commas(int(counts(i), i64)))//" "//trim(kinds(i))//"s"
-                    end if
-                    if (n_vis > 0) res = trim(res)//"  "//U_DOT//"  "
-                    res = trim(res)//trim(part)
-                    n_vis = n_vis + 1
-                end if
-            end do
-        end if
-
-        if (s%mesh_visible /= 0) res = trim(res)//"  "//U_DOT//"  Mesh on"
-    end subroutine build_workload_str
-
-    function compiler_color(name, idx) result(col)
-        character(len=*), intent(in) :: name
-        integer, intent(in) :: idx
-        character(len=7) :: col
-        character(len=7), parameter :: palette(6) = [ &
-            "#2263b6", "#008576", "#8053ad", "#ce5a19", "#b33865", "#537028" ]
-
-        if (index(name, "GNU Fortran") == 1) then
-            col = "#2263b6"
-        else if (index(name, "Intel ifx") == 1) then
-            col = "#008576"
-        else if (index(name, "LLVM Flang") == 1) then
-            col = "#8053ad"
-        else if (index(name, "NVIDIA") == 1) then
-            col = "#ce5a19"
-        else if (index(name, "LFortran") == 1) then
-            col = "#b33865"
-        else
-            col = palette(mod(idx - 1, 6) + 1)
-        end if
-    end function compiler_color
-
-    subroutine draw_comparison(runs, out_dir)
-        type(run_t), intent(in) :: runs(:)
-        character(len=*), intent(in) :: out_dir
-
-        integer :: n_runs, n_views, n_cases, i, j, iv, ia, c_idx
-        integer :: view_ids(2), case_view(4), case_act(4)
-        character(len=7) :: colors(MAX_RUNS)
-        type(wrapped_lines_t) :: flag_lines(MAX_RUNS), proj_lines
-        character(len=256) :: detail_labels(4), detail_lines(4, MAX_LINES)
-        integer :: detail_n(4), total_flag_lines, total_detail_rows
-
-        real(dp) :: heights(7), sum_h, fig_h, fig_w
-        real(dp) :: gs_left, gs_right, gs_top, gs_bot, gs_wspace
-        real(dp) :: dh(7), y_bot(7), W_avail, w_sum, gap, w0, w1
-        real(dp) :: header_h, chart_b, chart_h
-        type(axes) :: h_head, h_speed, h_mem, h_key, h_foot
-
-        logical :: repeated, has_peak
-        real(dp) :: rot, bar_w, group_w, ymax_speed, ymax_mem
-        real(dp) :: x_pos(4), vals(4), err_lo(4), err_hi(4)
-        real(dp) :: mem_x(MAX_RUNS), mem_y(MAX_RUNS), mem_w
-        real(dp) :: tick_pos(4), x_lo, x_hi, center
-        character(len=16) :: tick_labs(4)
-        character(len=32) :: bar_labs(4), mem_labs(MAX_RUNS)
-        character(len=128) :: view_names(2), title_str, geom_str, passes_str, tmp_str
-        character(len=512) :: out_png, out_svg
-        real(dp) :: points_mean, quads_mean, y_cur, total_key_h, total_foot_h, swatch_h, swatch_w
-        integer(i64) :: sum_pts, sum_quads
-        integer :: total_frames, frames_per_view, row_idx
-        real(dp) :: empty_ticks(0)
-
-        view_names(1) = "Opening view"
-        view_names(2) = "Close-up"
-        n_runs = size(runs)
-
-        do i = 1, n_runs
-            colors(i) = compiler_color(trim(runs(i)%name), i)
-            call wrap_text(trim(runs(i)%flags), 87, flag_lines(i))
         end do
+    end subroutine
 
-        n_views = 0
-        n_cases = 0
-        do iv = 1, 2
-            if (runs(1)%has_view(iv)) then
-                n_views = n_views + 1
-                view_ids(n_views) = iv
-                do ia = 1, 2
-                    n_cases = n_cases + 1
-                    case_view(n_cases) = iv
-                    case_act(n_cases) = ia
-                    tick_pos(n_cases) = real(n_cases - 1, dp)
-                    if (ia == 1) then
-                        tick_labs(n_cases) = "Orbit"
-                    else
-                        tick_labs(n_cases) = "Zoom"
-                    end if
+    subroutine find_scaling()
+        integer :: c,n,t,j,ios
+        integer :: requests(nc),indices(nc)
+        n=0
+        reference=1
+        baseline=0
+        do c=1,nc
+            if(report%run(report%at(1,c))%id=='geometry')reference=c
+        end do
+        ! Only compare thread counts for the same workload. This also covers
+        ! custom, individually collected runs without suite metadata.
+        do c=1,nc
+            associate(r=>report%run(report%at(1,c)),ref=>report%run(report%at(1,reference)))
+                if(r%id/=ref%id.and.r%category/='OpenMP')cycle
+                if(.not.settings_equal(r%settings,ref%settings,ignore_threads=.true.))cycle
+                if(any(abs(r%scale-ref%scale)>1.0e-9_dp))cycle
+                if(verify(trim(r%settings%omp_num_threads),'0123456789')/=0)cycle
+                read(r%settings%omp_num_threads,*,iostat=ios)t
+                if(ios/=0)cycle
+                if(t<1.or.any(requests(:n)==t))cycle
+                j=n+1
+                do while(j>1)
+                    if(requests(j-1)<t)exit
+                    indices(j)=indices(j-1)
+                    requests(j)=requests(j-1)
+                    j=j-1
                 end do
-            end if
+                indices(j)=c
+                requests(j)=t
+                if(t==1)baseline=c
+                n=n+1
+            end associate
         end do
+        if(baseline==0.or.n<2)n=0
+        thread_rows=indices(:n)
+    end subroutine
 
-        ! Build footer details
-        total_frames = n_cases * runs(1)%settings%repeats * runs(1)%settings%frames_per_action
-        frames_per_view = n_runs * total_frames / n_views
-
-        detail_labels(1) = "Project"
-        call wrap_text(trim(runs(1)%settings%project), 86, proj_lines)
-        call build_workload_str(runs(1)%settings, geom_str)
-        if (proj_lines%n == 1 .and. len_trim(proj_lines%lines(1)) + len_trim(geom_str) < 100) then
-            detail_n(1) = 1
-            detail_lines(1, 1) = trim(proj_lines%lines(1))//"   "//U_DOT//"   "//trim(geom_str)
-        else
-            detail_n(1) = proj_lines%n + 1
-            do j = 1, proj_lines%n
-                detail_lines(1, j) = proj_lines%lines(j)
-            end do
-            detail_lines(1, proj_lines%n + 1) = trim(geom_str)
+    subroutine label(x,top,s,fs,color,bold,align,background,family)
+        real(dp),intent(in) :: x,top,fs
+        character(*),intent(in) :: s,color
+        logical,intent(in),optional :: bold,background
+        character(*),intent(in),optional :: align,family
+        character(8) :: weight,ha
+        if(.not.drawing)return
+        weight='normal'
+        ha='left'
+        if(present(bold))then
+            if(bold)weight='bold'
         end if
+        if(present(align))ha=align
+        if(present(background))then
+            call text(x,h-top,trim(s),fontsize=fs*font_scale,color=color,va='center',ha=trim(ha),fontweight=trim(weight), &
+                bbox_facecolor='white',bbox_edgecolor='none',bbox_pad=0.02_dp)
+        else
+            call text(x,h-top,trim(s),fontsize=fs*font_scale,color=color,va='center',ha=trim(ha),fontweight=trim(weight), &
+                fontfamily=family)
+        end if
+    end subroutine
 
-        detail_labels(2) = "Mean per frame"
-        detail_n(2) = n_views
-        do j = 1, n_views
-            iv = view_ids(j)
-            sum_pts = 0_i64
-            sum_quads = 0_i64
-            do i = 1, n_runs
-                sum_pts = sum_pts + runs(i)%work_points(iv)
-                sum_quads = sum_quads + runs(i)%work_quads(iv)
-            end do
-            points_mean = real(sum_pts, dp) / real(frames_per_view, dp)
-            quads_mean  = real(sum_quads, dp) / real(frames_per_view, dp)
-            detail_lines(2, j) = trim(view_names(iv))//"   "//U_DOT//"   "// &
-                trim(format_int_commas(nint(points_mean, i64)))//" projected points   "//U_DOT//"   "// &
-                trim(format_int_commas(nint(quads_mean, i64)))//" display quads"
+    subroutine box(x,top,width,height,color)
+        real(dp),intent(in) :: x,top,width,height
+        character(*),intent(in) :: color
+        if(.not.drawing.or.width<=0.or.height<=0)return
+        call add_rectangle([x,h-top-height],width,height,facecolor=color,edgecolor='none',lw=0.0_dp)
+    end subroutine
+
+    subroutine bar(b,x,cy,width,height)
+        integer,intent(in) :: b
+        real(dp),intent(in) :: x,cy,width,height
+        integer :: col,pattern
+        if(.not.drawing.or.width<=0)return
+        col=1+mod(styles(b)-1,size(palette))
+        pattern=1+mod(styles(b)-1,size(patterns))
+        call add_rectangle([x,h-cy-height/2],width,height,facecolor=palette(col),edgecolor='white', &
+            lw=0.0_dp,hatch=trim(patterns(pattern)))
+    end subroutine
+
+    subroutine layout()
+        integer :: j
+
+        row_count=0
+        y=margin+6
+        call label(margin,y,'ForCAD Studio v'//trim(report%run(1)%settings%studio_version),22.0_dp,ink,.true.)
+        y=y+18
+        call box(margin,y,w-2*margin,0.85_dp,ink)
+        y=y+23
+        do j=1,8,columns
+            call section(speed,all_rows,j,j+columns-1)
         end do
+        if(size(thread_rows)>0)call section(scaling,thread_rows)
+        if(size(profile_rows)>0)then
+            call section(wall,profile_rows)
+            call section(workers,profile_rows)
+        end if
+        call benchmark_footer()
+    end subroutine
 
-        detail_labels(3) = "Viewport"
-        detail_n(3) = 1
-        associate(s => runs(1)%settings)
-            detail_lines(3, 1) = trim(int_to_str(s%width))//" "//U_TIMES//" "//trim(int_to_str(s%height))// &
-                " px   "//U_DOT//"   Spacing "//setting_text(s%spacing)//" px   "//U_DOT
-            if (s%adaptive == 1) then
-                detail_lines(3, 1) = trim(detail_lines(3, 1))//"   Tolerance "//setting_text(s%tolerance)//" px"
-            else
-                detail_lines(3, 1) = trim(detail_lines(3, 1))//"   Adaptive off"
+    function counted(n,noun) result(s)
+        integer,intent(in) :: n
+        character(*),intent(in) :: noun
+        character(:),allocatable :: s
+        s=trim(format_int_commas(int(n,i64)))//' '//noun
+        if(n/=1)s=s//'s'
+    end function
+
+    subroutine project_summary()
+        real(dp) :: x,right,table,points,bottom,space,first
+        integer :: j,n
+        integer(i64) :: pts,quads
+        character(:),allocatable :: info
+        type(wrapped_lines_t) :: lines
+
+        right=w-margin
+        table=right-max(352.0_dp,0.44_dp*(right-margin))
+        points=right-0.39_dp*(right-table)
+        space=table-margin-24
+        call label(margin,y,'Viewport benchmark',11.0_dp,ink,.true.)
+        call label(table,y,'Reference workload',10.5_dp,ink,.true.)
+        call label(points,y,'Projected points/frame',10.5_dp,ink,.true.,'right')
+        call label(right,y,'Display quads/frame',10.5_dp,ink,.true.,'right')
+        call box(margin,y+10,right-margin,0.55_dp,rule)
+        first=y+24
+        associate(s=>report%run(report%at(1,reference))%settings)
+            y=first
+            call wrap_text(report%project,int(space/8),lines)
+            do j=1,lines%n
+                call label(margin,y,lines%lines(j),11.0_dp,ink,.true.)
+                if(j<lines%n)y=y+16
+            end do
+            info=''
+            if(s%visible_curves>0)info=info//sep//counted(s%visible_curves,'curve')
+            if(s%visible_surfaces>0)info=info//sep//counted(s%visible_surfaces,'surface')
+            if(s%visible_volumes>0)info=info//sep//counted(s%visible_volumes,'volume')
+            info=info//sep//num(s%width)//' × '//num(s%height)//' px'
+            x=margin+text_width(trim(lines%lines(lines%n)),11.0_dp,face_bold)
+            if(x+text_width(info,11.0_dp,face_regular)>margin+space)then
+                y=y+17
+                x=margin
+                info=info(len(sep)+1:)
             end if
-            detail_lines(3, 1) = trim(detail_lines(3, 1))//"   "//U_DOT//"   AA "//trim(int_to_str(s%samples_per_pixel))//U_TIMES
-            if (s%target_fps > 0) then
-                detail_lines(3, 1) = trim(detail_lines(3, 1))//"   "//U_DOT//"   Auto FPS target "//setting_text(s%target_fps)
+            call summary_line(x,table-24,info)
+            y=y+18
+            info=counted(nc,'configuration')//sep//counted(s%repeats,'repetition')//sep// &
+                counted(report%frames,'frame')//'/configuration'
+            call summary_line(margin,table-24,info)
+            bottom=y
+
+            ! These means describe only the reference run and selected gestures.
+            y=first-18
+            do j=1,2
+                n=count(report%show(2*j-1:2*j))*s%repeats*s%frames_per_action*nb
+                if(n==0)cycle
+                pts=sum(report%run(report%at(:,reference))%points(j))
+                quads=sum(report%run(report%at(:,reference))%quads(j))
+                y=y+18
+                call label(table,y,merge('Fit view     ','Close-up view',j==1),11.0_dp,muted)
+                call label(points,y,format_int_commas(nint(real(pts,dp)/n,i64)),11.0_dp,ink,align='right')
+                call label(right,y,format_int_commas(nint(real(quads,dp)/n,i64)),11.0_dp,ink,align='right')
+            end do
+        end associate
+        y=max(bottom,y)
+    end subroutine
+
+    subroutine summary_line(x,right,info)
+        real(dp),intent(in) :: x,right
+        character(*),intent(in) :: info
+        type(wrapped_lines_t) :: lines
+        integer :: j
+
+        if(text_width(info,11.0_dp,face_regular)<=right-x)then
+            call label(x,y,info,11.0_dp,muted)
+            return
+        end if
+        call wrap_text(info,int((right-x)/6.3_dp),lines)
+        do j=1,lines%n
+            if(j>1)y=y+15
+            call label(x,y,lines%lines(j),11.0_dp,muted)
+        end do
+    end subroutine
+
+    function span(values) result(s)
+        integer,intent(in) :: values(2)
+        character(:),allocatable :: s
+        s=num(values(1))
+        if(values(1)/=values(2))s=s//'–'//num(values(2))
+    end function
+
+    subroutine benchmark_footer()
+        character(:),allocatable :: info,threads,caption
+
+        call box(margin,y,w-2*margin,0.8_dp,ink)
+        y=y+18
+        call project_summary()
+        y=y+18
+        associate(r=>report%run(report%at(1,reference)),s=>report%run(report%at(1,reference))%settings)
+            threads=trim(s%omp_num_threads)
+            if(any(report%run(report%at(1,:))%settings%omp_num_threads/=threads))then
+                threads='OpenMP sweep (reference OMP_NUM_THREADS='//threads//')'
+            else if(threads=='runtime-default')then
+                threads='OpenMP runtime default'
             else
-                detail_lines(3, 1) = trim(detail_lines(3, 1))//"   "//U_DOT//"   Auto FPS off"
+                threads='OMP_NUM_THREADS='//threads
             end if
+            caption=trim(r%label)
+            if(len(caption)==0.and.nc>1)caption='First configuration'
+            if(len(caption)>0)caption=caption//sep
+            info=caption//setting_text(s%spacing)//' px spacing'//sep//setting_text(s%tolerance)//' px tolerance'// &
+                sep//counted(s%samples_per_pixel,'sample')//'/pixel'
+            if(s%adaptive==0)info=info//sep//'Adaptive off'
+            call label(margin,y,'Reference settings',11.0_dp,ink,.true.)
+            call summary_line(left,w-margin,info//sep//threads)
         end associate
 
-        detail_labels(4) = "Run"
-        detail_n(4) = 1
-        if (runs(1)%settings%repeats == 1) then
-            passes_str = "1 pass"
-        else
-            passes_str = trim(int_to_str(runs(1)%settings%repeats))//" passes"
-        end if
-        detail_lines(4, 1) = trim(int_to_str(total_frames))//" frames per build   "//U_DOT//"   "// &
-            trim(passes_str)//" per view   "//U_DOT//"   OMP_NUM_THREADS="//trim(runs(1)%settings%omp_num_threads)
+        y=y+23
+        call compiler_key()
+        call box(margin,y+9,w-2*margin,0.55_dp,rule)
+        y=y+23
+        call benchmark_command()
+        y=y+7
+        if(report%run(1)%settings%repeats>1)call footnote('Whiskers show the minimum and maximum FPS across repetitions.')
+        if(report%frames<100)call footnote('With fewer than 100 frames, P99 equals the maximum frame time.')
+        if(size(profile_rows)>0)call footnote('Worker times can exceed wall time. Grid coverage and shading are part of the face total.')
+        y=y+12
+    end subroutine
 
-        total_detail_rows = sum(detail_n)
-        total_flag_lines = 0
-        do i = 1, n_runs
-            total_flag_lines = total_flag_lines + flag_lines(i)%n
-        end do
+    subroutine compiler_key()
+        integer :: b,c
+        real(dp) :: x,width
+        character(:),allocatable :: version,info
 
-        ! GridSpec geometry matching the original layout
-        heights = [ 0.76_dp, 0.93_dp, 2.85_dp, 0.98_dp, &
-                    0.36_dp * real(1 + total_flag_lines, dp), 0.15_dp, &
-                    0.32_dp * real(total_detail_rows, dp) + 0.24_dp ]
-        sum_h = sum(heights)
-        fig_w = 14.0_dp
-        fig_h = sum_h + 0.28_dp
-
-        gs_left = 0.055_dp
-        gs_right = 0.955_dp
-        gs_top = 1.0_dp
-        gs_bot = 0.033_dp
-        gs_wspace = 0.23_dp
-
-        do i = 1, 7
-            dh(i) = (gs_top - gs_bot) * heights(i) / sum_h
-            if (i == 1) then
-                y_bot(i) = gs_top - dh(i)
-            else
-                y_bot(i) = y_bot(i-1) - dh(i)
+        call label(margin,y,merge('Compiler ','Compilers',nb==1),11.0_dp,ink,.true.)
+        x=left
+        do b=1,nb
+            version=trim(report%run(report%at(b,1))%version)
+            width=37+text_width(trim(names(b)),11.0_dp,face_bold)
+            if(x+width+6+text_width(version,11.0_dp,face_regular)>w-margin.and.x>left)then
+                x=left
+                y=y+19
             end if
+            call bar(b,x,y,29.0_dp,10.0_dp)
+            call label(x+37,y,trim(names(b)),11.0_dp,ink,.true.)
+            x=x+width+6
+            call label(x,y,version,11.0_dp,muted)
+            x=x+text_width(version,11.0_dp,face_regular)+30
+            do c=1,nc
+                associate(r=>report%run(report%at(b,c)))
+                    if(r%settings%target_fps<=0)cycle
+                    info='Auto FPS '//setting_text(r%settings%target_fps)//sep//span(r%samples)//' samples/pixel'// &
+                        sep//'Pixel step '//span(r%step)
+                    if(x+text_width(info,10.0_dp,face_regular)>w-margin)then
+                        y=y+15
+                        x=left+37
+                    end if
+                    call label(x,y,info,10.0_dp,muted)
+                    x=x+text_width(info,10.0_dp,face_regular)+30
+                end associate
+            end do
         end do
+    end subroutine
 
-        W_avail = gs_right - gs_left
-        w_sum = W_avail / (1.0_dp + 0.5_dp * gs_wspace)
-        gap = W_avail - w_sum
-        w0 = w_sum * (2.18_dp / 3.18_dp)
-        w1 = w_sum * (1.00_dp / 3.18_dp)
-        header_h = heights(1) / fig_h
-        chart_b = y_bot(3)
-        chart_h = dh(3)
+    subroutine benchmark_command()
+        character(*),parameter :: prefix='pixi run -e "$compiler" fpm run --features studio-benchmark,release '// &
+            '--example studio_benchmark --'
+        character(:),allocatable :: command,caption
+        integer :: cut,limit
 
-        ! Configure figure
-        call clf()
-        call rc(text_color=INK, fontsize=11.0_dp, facecolor="white", parse_math=.false.)
-        call figure(figsize=[fig_w, fig_h], dpi=175.0_dp)
-        call axis("off")
-
-        ! 1. Header banner
-        h_head = add_axes([0.0_dp, 1.0_dp - header_h, 1.0_dp, header_h])
-        call axis("off")
-        call xlim(0.0_dp, 1.0_dp)
-        call ylim(0.0_dp, 1.0_dp)
-        call axhspan(0.0_dp, 1.0_dp, color=INK)
-        call axhspan(0.0_dp, 0.04_dp, color=ACCENT_COLOR)
-        if (n_runs > 1) then
-            title_str = "Viewport performance by compiler"
-        else
-            title_str = "Viewport benchmark"
-        end if
-        call text(0.055_dp, 0.53_dp, trim(title_str), fontsize=21.0_dp, &
-                  fontweight="bold", color="white", va="center")
-        call text(0.955_dp, 0.53_dp, "ForCAD Studio v"//trim(runs(1)%settings%studio_version), &
-                  fontsize=13.0_dp, fontweight="bold", color=SUBTITLE_COLOR, ha="right", va="center")
-
-        ! 2. Navigation speed chart (left)
-        repeated = (runs(1)%settings%repeats > 1)
-        if (n_runs > 5) then
-            rot = 90.0_dp
-        else
-            rot = 0.0_dp
-        end if
-
-        h_speed = add_axes([gs_left, chart_b, w0, chart_h])
-        call title("Navigation speed", loc="left", fontsize=16.0_dp, fontweight="bold", pad=32.0_dp)
-        call text(0.0_dp, 1.064_dp, "Frames per second (FPS)   "//U_DOT//"   Higher is better", &
-                  transform="axes", fontsize=10.5_dp, color=MUTED)
-        call spines(left=.false., right=.false., bottom=.false., top=.false.)
-        call tick_params(length=0.0_dp, pad=7.0_dp, colors=MUTED, labelsize=10.0_dp)
-        call set_axisbelow(.true.)
-        call locator_params(axis="y", nbins=5, steps="maxn")
-        call grid(.true., axis="y", color=GRID_COLOR, lw=0.8_dp)
-
-        x_lo = -0.48_dp
-        x_hi = real(n_cases, dp) - 0.52_dp
-        call xlim(x_lo, x_hi)
-        call xticks(tick_pos(1:n_cases), tick_labs(1:n_cases))
-
-        ymax_speed = 0.0_dp
-        do i = 1, n_runs
-            do c_idx = 1, n_cases
-                iv = case_view(c_idx)
-                ia = case_act(c_idx)
-                if (repeated) then
-                    ymax_speed = max(ymax_speed, runs(i)%fps_max(iv, ia))
-                else
-                    ymax_speed = max(ymax_speed, runs(i)%fps(iv, ia))
+        ! Pixi runs outside the benchmark. Use a portable example, never the
+        ! compiler's build paths or the child invocation of an individual case.
+        command=prefix
+        caption='Run example'
+        associate(r=>report%run(report%at(1,reference)))
+            if(allocated(r%arguments))then
+                if(len(r%arguments)>0)command=command//' '//r%arguments
+            else
+                if(len_trim(r%id)>0)then
+                    caption='Full suite example'
+                    command=command//' --suite all'
                 end if
-            end do
-        end do
-        if (ymax_speed <= 0.0_dp) ymax_speed = 1.0_dp
-        if (rot > 0.0_dp) then
-            ymax_speed = ymax_speed * 1.36_dp
-        else
-            ymax_speed = ymax_speed * 1.16_dp
-        end if
-        call ylim(0.0_dp, ymax_speed)
-        call axhline(0.0_dp, color=BASELINE_COLOR, lw=1.0_dp)
-
-        do j = 1, n_views
-            iv = view_ids(j)
-            center = 2.0_dp * real(j - 1, dp) + 0.5_dp
-            call hlines([-0.14_dp], center - 0.92_dp, center + 0.92_dp, &
-                        color=GRID_COLOR, lw=1.2_dp, transform="xaxis", clip_on=.false.)
-            write(tmp_str, "(f8.2)") runs(1)%scales(iv)
-            call text(center, -0.23_dp, trim(view_names(iv))//"   "//U_DOT//"   "//trim(adjustl(tmp_str))//U_TIMES, &
-                      fontweight="bold", fontsize=10.5_dp, transform="xaxis", ha="center")
-        end do
-
-        group_w = min(0.83_dp / real(n_runs, dp), 0.36_dp)
-        bar_w = group_w * 0.88_dp
-
-        do i = 1, n_runs
-            do c_idx = 1, n_cases
-                iv = case_view(c_idx)
-                ia = case_act(c_idx)
-                x_pos(c_idx) = real(c_idx - 1, dp) + group_w * (real(i - 1, dp) - 0.5_dp * real(n_runs - 1, dp))
-                vals(c_idx) = runs(i)%fps(iv, ia)
-                err_lo(c_idx) = abs(runs(i)%fps(iv, ia) - runs(i)%fps_min(iv, ia))
-                err_hi(c_idx) = abs(runs(i)%fps_max(iv, ia) - runs(i)%fps(iv, ia))
-                bar_labs(c_idx) = format_fps_label(vals(c_idx))
-            end do
-
-            if (repeated) then
-                call bar(x_pos(1:n_cases), vals(1:n_cases), width=bar_w, color=colors(i), &
-                         yerr_lo=err_lo(1:n_cases), yerr_hi=err_hi(1:n_cases), &
-                         ecolor=INK, capsize=3.0_dp, elinewidth=1.1_dp)
-            else
-                call bar(x_pos(1:n_cases), vals(1:n_cases), width=bar_w, color=colors(i))
+                if(.not.r%present_view(1))command=command//' --case close'
+                if(.not.r%present_view(2))command=command//' --case fit'
+                if(r%settings%repeats/=merge(5,3,len_trim(r%id)>0))command=command//' --repeat '//num(r%settings%repeats)
             end if
-            call bar_label(labels=bar_labs(1:n_cases), fontsize=10.0_dp, padding=4.0_dp, &
-                           rotation=rot, color=INK, bbox_facecolor="white", &
-                           bbox_edgecolor="none", bbox_pad=0.06_dp)
+        end associate
+        command=command//' --project "$project"'
+        call label(margin,y,caption,11.0_dp,ink,.true.)
+        ! Wrap before options, or inside a long list without adding whitespace.
+        limit=int((w-margin-left)/text_width('M',11.0_dp,face_mono))
+        do while(len(command)>limit)
+            cut=index(command(:limit+1),' --',back=.true.)
+            if(cut==0)cut=index(command(:limit-1),',',back=.true.)
+            if(cut==0)cut=limit-1
+            call label(left,y,command(:cut)//achar(92),11.0_dp,ink,family='monospace')
+            command=command(cut+1:)
+            y=y+14
         end do
+        call label(left,y,command,11.0_dp,ink,family='monospace')
+    end subroutine
 
-        if (repeated) then
-            call text(1.0_dp, 1.064_dp, "Lines show the range across passes", &
-                      ha="right", transform="axes", fontsize=10.0_dp, color=MUTED)
-        end if
+    subroutine footnote(s)
+        character(*),intent(in) :: s
+        y=y+15
+        call label(margin,y,s,10.0_dp,muted)
+    end subroutine
 
-        ! 3. Peak memory chart (right)
-        h_mem = add_axes([gs_left + w0 + gap, chart_b, w1, chart_h])
-        call title("Peak memory", loc="left", fontsize=16.0_dp, fontweight="bold", pad=32.0_dp)
-        call text(0.0_dp, 1.064_dp, "Resident memory (MiB)   "//U_DOT//"   Lower is better", &
-                  transform="axes", fontsize=10.5_dp, color=MUTED)
-        call spines(left=.false., right=.false., bottom=.false., top=.false.)
-        call tick_params(length=0.0_dp, pad=7.0_dp, colors=MUTED, labelsize=10.0_dp)
-        call set_axisbelow(.true.)
-        call locator_params(axis="y", nbins=5, steps="maxn")
-        call grid(.true., axis="y", color=GRID_COLOR, lw=0.8_dp)
-        call tick_format("y", "comma")
+    subroutine section(kind,rows,first,final)
+        integer,intent(in),optional :: first,final
+        integer,intent(in) :: kind,rows(:)
+        integer :: cols(stage_count),j,k,n,b,c,m,offset
+        character(32) :: titles(stage_count),units(stage_count)
+        character(:),allocatable :: heading,category,previous,s
+        logical :: include(stage_count)
+        real(dp) :: x,top,stride,length,extent(stage_count),last,cy,rh
+        real(dp) :: v,lo,hi,xend,spacing,pitch,bar_height,last_key
+        type(wrapped_lines_t) :: lines
 
-        call xlim(-0.65_dp, real(n_runs, dp) - 0.35_dp)
-        call xticks(empty_ticks)
-
-        has_peak = .false.
-        ymax_mem = 0.0_dp
-        do i = 1, n_runs
-            mem_x(i) = real(i - 1, dp)
-            mem_y(i) = runs(i)%peak
-            if (runs(i)%peak > 0.0_dp) then
-                has_peak = .true.
-                mem_labs(i) = format_real_commas_1(runs(i)%peak)
-            else
-                mem_labs(i) = "N/A"
+        titles=''
+        units=''
+        include=.false.
+        offset=0
+        select case(kind)
+        case(speed)
+            heading='Configuration'
+            titles(:8)=metric
+            units(:4)='frames/s'
+            units(5:7)='ms'
+            units(8)='MiB'
+            include(:8)=[report%show,.true.,.true.,.true.,memory]
+            include(:first-1)=.false.
+            include(final+1:)=.false.
+            if(columns<8)then
+                if(first<=4)then
+                    heading='Navigation speed'
+                else
+                    heading='Frame time'
+                    if(include(8))heading='Peak memory'
+                    if(include(8).and.any(include(5:7)))heading='Frame time and memory'
+                end if
             end if
-            ymax_mem = max(ymax_mem, runs(i)%peak)
+        case(scaling)
+            heading='OpenMP speedup'
+            titles(:4)=motions
+            units(:4)='relative to 1 thread'
+            include(:4)=report%show
+        case(wall,workers)
+            if(kind==wall)then
+                heading='Stage wall times'
+            else
+                heading='Worker totals'
+                offset=6
+            end if
+            titles=stage_names
+            units='mean ms/frame'
+            do k=1+offset,6+offset
+                include(k)=any(report%run(:nb*nc)%stage(k)>0).and.all(report%run(:nb*nc)%stage(k)>=0)
+            end do
+        case default
+            return
+        end select
+        n=count(include)
+        if(n==0)return
+        cols(:n)=pack([(k,k=1,stage_count)],include)
+        stride=(w-left-margin)/n
+        length=stride-44
+        row_count=row_count+size(rows)
+        pitch=11+0.78_dp*extra/nb
+        bar_height=0.69_dp*pitch
+        spacing=max(22,nb*11+7)+extra
+        extent=0
+        do j=1,n
+            k=cols(j)
+            do c=1,size(rows)
+                do b=1,nb
+                    call measure(kind,rows(c),b,k,v,lo,hi)
+                    extent(k)=max(extent(k),hi)
+                end do
+            end do
         end do
-
-        if (.not. has_peak) then
-            call yticks(empty_ticks)
-            ymax_mem = 1.0_dp
-        else if (rot > 0.0_dp) then
-            ymax_mem = ymax_mem * 1.36_dp
-        else
-            ymax_mem = ymax_mem * 1.16_dp
+        if(kind==speed)then
+            extent(:4)=maxval([(maxval(report%run(j)%high),j=1,nb*nc)])
+            extent(5:7)=maxval([(maxval(report%run(j)%latency),j=1,nb*nc)])
+        else if(kind==scaling)then
+            extent(:4)=maxval(extent(:4))
         end if
-        call ylim(0.0_dp, ymax_mem)
-        call axhline(0.0_dp, color=BASELINE_COLOR, lw=1.0_dp)
-
-        mem_w = min(0.66_dp, 0.22_dp * real(n_runs, dp))
-        call bar(mem_x(1:n_runs), mem_y(1:n_runs), width=mem_w, colors=colors(1:n_runs))
-        call bar_label(labels=mem_labs(1:n_runs), fontsize=10.0_dp, padding=4.0_dp, &
-                       rotation=rot, color=INK, bbox_facecolor="white", &
-                       bbox_edgecolor="none", bbox_pad=0.06_dp)
-
-        call text(0.5_dp, -0.10_dp, "Process peak through the last measured frame", &
-                  transform="axes", fontsize=9.5_dp, color=MUTED, ha="center")
-
-        ! 4. Compiler key table
-        h_key = add_axes([gs_left, y_bot(5), W_avail, dh(5)])
-        call axis("off")
-        total_key_h = real(1 + total_flag_lines, dp)
-        call xlim(0.0_dp, 1.0_dp)
-        call ylim(0.0_dp, total_key_h)
-
-        call axhspan(total_key_h - 1.0_dp, total_key_h, color=TABLE_HEADER_BG)
-        y_cur = total_key_h - 0.5_dp
-        call text(0.014_dp, y_cur, "Compiler", color=INK, fontsize=10.5_dp, fontweight="bold", va="center")
-        call text(0.210_dp, y_cur, "Version", color=INK, fontsize=10.5_dp, fontweight="bold", va="center")
-        call text(0.375_dp, y_cur, "Selected Fortran flags", color=INK, fontsize=10.5_dp, fontweight="bold", va="center")
-
-        swatch_h = 0.36_dp
-        swatch_w = swatch_h * (dh(5) * fig_h / total_key_h) / (W_avail * fig_w)
-
-        row_idx = 1
-        do i = 1, n_runs
-            y_cur = total_key_h - (real(row_idx, dp) + 0.5_dp)
-            call add_rectangle([0.020_dp - 0.5_dp * swatch_w, y_cur - 0.5_dp * swatch_h], &
-                               swatch_w, swatch_h, facecolor=colors(i), edgecolor=colors(i), lw=0.0_dp)
-            call text(0.040_dp, y_cur, trim(runs(i)%name), color=INK, fontsize=11.0_dp, fontweight="bold", va="center")
-            call text(0.210_dp, y_cur, trim(runs(i)%version), color=INK, fontsize=10.5_dp, va="center")
-            do j = 1, flag_lines(i)%n
-                y_cur = total_key_h - (real(row_idx, dp) + 0.5_dp)
-                call text(0.375_dp, y_cur, trim(flag_lines(i)%lines(j)), color=INK, &
-                          fontsize=9.5_dp, va="center", fontfamily="monospace")
-                row_idx = row_idx + 1
-            end do
-            call axhline(total_key_h - real(row_idx, dp), color=GRID_COLOR, lw=0.8_dp)
+        call label(margin,y,heading,12.0_dp,ink,.true.)
+        if(kind==speed)then
+            if(any(include(:4)))then
+                call label(margin,y+15,'Higher FPS is better',9.5_dp,muted)
+            else
+                call label(margin,y+15,'Lower is better',9.5_dp,muted)
+            end if
+        else if(kind==scaling)then
+            call label(margin,y+15,'Requested threads',9.5_dp,muted)
+        else
+            call label(margin,y+15,'Independent scales',9.5_dp,muted)
+        end if
+        top=y+38
+        do j=1,n
+            k=cols(j)
+            x=left+(j-1)*stride
+            call label(x+length/2,y,titles(k),11.2_dp,ink,.true.,'center')
+            call label(x+length/2,y+15,units(k),9.5_dp,muted,align='center')
+            extent(k)=axis_limit(extent(k))
         end do
-
-        ! 5. Metadata footer box
-        h_foot = add_axes([gs_left, y_bot(7), W_avail, dh(7)])
-        call axis("off")
-        total_foot_h = real(total_detail_rows, dp) + 0.70_dp
-        call xlim(0.0_dp, 1.0_dp)
-        call ylim(0.0_dp, total_foot_h)
-        call axhspan(0.0_dp, total_foot_h, color=FOOTER_BG)
-
-        row_idx = 0
-        do i = 1, 4
-            y_cur = total_foot_h - 0.85_dp - real(row_idx, dp)
-            call text(0.014_dp, y_cur, trim(detail_labels(i)), color=INK, fontsize=10.5_dp, fontweight="bold", va="center")
-            do j = 1, detail_n(i)
-                y_cur = total_foot_h - 0.85_dp - real(row_idx, dp)
-                call text(0.165_dp, y_cur, trim(detail_lines(i, j)), color=MUTED, fontsize=10.5_dp, va="center")
-                row_idx = row_idx + 1
+        ! Determine the exact baseline of every row before placing the grid.
+        last=top+4
+        previous=''
+        do m=1,2
+            y=top+4
+            last_key=top
+            if(m==2.and.drawing)then
+                do j=1,n
+                    k=cols(j)
+                    x=left+(j-1)*stride
+                    call scale_axis(x,top,last,length,extent(k),size(rows)>10)
+                end do
+            end if
+            previous=''
+            do c=1,size(rows)
+                call row_caption(kind,rows(c),category,s)
+                if(category/=previous)then
+                    y=y+15
+                    if(m==2.and.drawing)then
+                        call label(margin,y,category,11.0_dp,ink,.true.)
+                        if(y-last_key>650.and.last-y>170)then
+                            call box(left-1,y-7,w-margin-left+1,14.0_dp,'#ffffff')
+                            do j=1,n
+                                k=cols(j)
+                                x=left+(j-1)*stride
+                                call label(x+length/2,y,titles(k),9.2_dp,muted,.true.,'center')
+                            end do
+                            last_key=y
+                        else
+                            call box(left,y,w-margin-left,0.5_dp,rule)
+                        end if
+                    end if
+                    previous=category
+                    y=y+5
+                end if
+                call wrap_text(s,25,lines)
+                rh=max(spacing,12.0_dp*lines%n+6)
+                if(m==2.and.drawing)then
+                    do j=1,lines%n
+                        cy=y+rh/2+12*(j-0.5_dp*(1+lines%n))
+                        call label(margin+7,cy,lines%lines(j),10.4_dp,ink)
+                    end do
+                    do j=1,n
+                        k=cols(j)
+                        x=left+(j-1)*stride
+                        do b=1,nb
+                            cy=y+rh/2+pitch*(b-0.5_dp*(nb+1))
+                            call measure(kind,rows(c),b,k,v,lo,hi)
+                            call bar(b,x,cy,length*v/extent(k),bar_height)
+                            xend=x+length*hi/extent(k)
+                            if(hi-lo>1.0e-8_dp)call whisker(x+length*lo/extent(k),xend,cy)
+                            if(kind==scaling)then
+                                s=ratio(v)
+                            else
+                                s=amount(v)
+                            end if
+                            call label(xend+3,cy,s,9.0_dp,ink,background=.true.)
+                        end do
+                    end do
+                end if
+                y=y+rh
             end do
+            last=y+3
         end do
+        y=last+merge(41,26,size(rows)>10)
+    end subroutine
 
-        ! Save PNG and SVG
-        out_png = trim(out_dir)//"/comparison.png"
-        out_svg = trim(out_dir)//"/comparison.svg"
-        call savefig(trim(out_png), dpi=175.0_dp)
-        write(*, "(a)") trim(out_png)
-        call savefig(trim(out_svg))
-        write(*, "(a)") trim(out_svg)
-    end subroutine draw_comparison
+    subroutine measure(kind,c,b,k,v,lo,hi)
+        integer,intent(in) :: kind,c,b,k
+        real(dp),intent(out) :: v,lo,hi
+        associate(r=>report%run(report%at(b,c)))
+            select case(kind)
+            case(scaling)
+                v=r%fps(k)/report%run(report%at(b,baseline))%fps(k)
+            case(wall,workers)
+                v=r%stage(k)
+            case default
+                select case(k)
+                case(1:4)
+                    v=r%fps(k)
+                    lo=r%low(k)
+                    hi=r%high(k)
+                    return
+                case(5:7)
+                    v=r%latency(k-4)
+                case default
+                    v=r%peak
+                end select
+            end select
+        end associate
+        lo=v
+        hi=v
+    end subroutine
 
+    subroutine row_caption(kind,c,category,s)
+        integer,intent(in) :: kind,c
+        character(:),allocatable,intent(out) :: category,s
+        associate(r=>report%run(report%at(1,c)),a=>report%run(report%at(1,c))%settings)
+            category=trim(r%category)
+            s=trim(r%label)
+            if(kind==scaling)then
+                category=''
+                s=trim(a%omp_num_threads)
+                return
+            end if
+            if(r%id=='geometry'.or.r%id=='render')s=s//' / '//num(a%samples_per_pixel)//' spp'
+            if(len_trim(r%id)==0)then
+                s=trim(adjustl(a%project(len(report%project)+1:)))
+                if(len(s)==0)s='Geometry'
+                if(a%mesh_visible==1.and.index(s,'[Meshes only]')==0)s=s//' + meshes'
+                if(a%adaptive==0)s=s//' / adaptive off'
+                if(a%target_fps>0)s=s//' / Auto FPS '//setting_text(a%target_fps)
+                if(nc>1)then
+                    s=s//' / '//num(a%samples_per_pixel)//' spp'
+                    if(any(report%run(report%at(1,:))%settings%spacing/=a%spacing))s=s//' / spacing '//setting_text(a%spacing)//' px'
+                    if(any(report%run(report%at(1,:))%settings%tolerance/=a%tolerance))s=s//' / tolerance '//setting_text(a%tolerance)//' px'
+                    if(any(report%run(report%at(1,:))%settings%omp_num_threads/=a%omp_num_threads))s=s//' / threads '//trim(a%omp_num_threads)
+                end if
+            end if
+        end associate
+    end subroutine
+
+    function ratio(v) result(s)
+        real(dp),intent(in) :: v
+        character(32) :: s
+        write(s,'(f10.2,"x")')v
+        s=adjustl(s)
+    end function
+
+    ! Three equal, zero-based intervals. All motion columns share a scale,
+    ! as do the three percentiles, even when only one view is requested.
+    real(dp) function axis_limit(high)
+        real(dp),intent(in) :: high
+        real(dp),parameter :: steps(*)=[1.0_dp,1.2_dp,1.5_dp,2.0_dp,2.5_dp,3.0_dp,4.0_dp,5.0_dp,6.0_dp,8.0_dp,10.0_dp]
+        real(dp) :: unit
+        unit=10.0_dp**floor(log10(max(1.0e-12_dp,high)/3))
+        axis_limit=3*unit*minval(steps,mask=3*unit*steps>=high*(1.0_dp-1.0e-12_dp))
+    end function
+
+    subroutine scale_axis(x,top,bottom,length,limit,repeat_ticks)
+        real(dp),intent(in) :: x,top,bottom,length,limit
+        logical,intent(in) :: repeat_ticks
+        real(dp) :: pos
+        character(:),allocatable :: tick
+        integer :: j,intervals
+        intervals=3
+        if(limit<0.03_dp.or.limit>3000)intervals=2
+        do j=0,intervals
+            pos=x+length*j/intervals
+            tick=setting_text(limit*j/intervals)
+            if(len(tick)>6)tick=amount(limit*j/intervals)
+            call box(pos,top,0.5_dp,bottom-top,merge(rule,grid,j==0))
+            call label(pos,top-7,tick,8.8_dp,muted,align='center')
+            if(repeat_ticks)call label(pos,bottom+9,tick,8.8_dp,muted,align='center')
+        end do
+        call box(x,top,length,0.6_dp,ink)
+        call box(x,bottom,length,0.6_dp,ink)
+    end subroutine
+
+    subroutine whisker(a,b,cy)
+        real(dp),intent(in) :: a,b,cy
+        integer :: j
+        real(dp) :: size
+        character(7) :: colour
+        do j=1,2
+            size=merge(1.8_dp,0.8_dp,j==1)
+            colour=merge('#ffffff',ink,j==1)
+            call box(a,cy-size/2,b-a,size,colour)
+            call box(a-size/2,cy-2.5_dp,size,5.0_dp,colour)
+            call box(b-size/2,cy-2.5_dp,size,5.0_dp,colour)
+        end do
+    end subroutine
 end program studio_plot

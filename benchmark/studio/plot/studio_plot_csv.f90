@@ -9,7 +9,7 @@ module studio_plot_csv
 contains
 
     subroutine strip_utf8_bom(line)
-        character(len=8192), intent(inout) :: line
+        character(len=16384), intent(inout) :: line
         if (len_trim(line) >= 3) then
             if (iachar(line(1:1)) == 239 .and. &
                 iachar(line(2:2)) == 187 .and. &
@@ -43,9 +43,12 @@ contains
             ch = line(i:i)
             if (in_quotes) then
                 if (ch == '"') then
-                    if (i < nlen .and. line(i+1:i+1) == '"') then
+                    if (i == nlen) then
+                        in_quotes = .false.
+                    else if (line(i+1:i+1) == '"') then
                         pos = pos + 1
-                        if (pos <= len(fields(n_fields))) fields(n_fields)(pos:pos) = '"'
+                        if (pos > len(fields(n_fields))) call fail('CSV field too long')
+                        fields(n_fields)(pos:pos) = '"'
                         i = i + 2
                         cycle
                     else
@@ -53,7 +56,8 @@ contains
                     end if
                 else
                     pos = pos + 1
-                    if (pos <= len(fields(n_fields))) fields(n_fields)(pos:pos) = ch
+                    if (pos > len(fields(n_fields))) call fail('CSV field too long')
+                    fields(n_fields)(pos:pos) = ch
                 end if
             else
                 if (ch == '"') then
@@ -65,11 +69,13 @@ contains
                     pos = 0
                 else
                     pos = pos + 1
-                    if (pos <= len(fields(n_fields))) fields(n_fields)(pos:pos) = ch
+                    if (pos > len(fields(n_fields))) call fail('CSV field too long')
+                    fields(n_fields)(pos:pos) = ch
                 end if
             end if
             i = i + 1
         end do
+        if (in_quotes) call fail("Unterminated quoted CSV field")
     end subroutine parse_csv_line
 
 end module studio_plot_csv
