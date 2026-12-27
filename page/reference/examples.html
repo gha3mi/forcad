@@ -166,18 +166,47 @@
 </code></pre></div>
 
 <h3 id="studio">Studio</h3>
-<p>The benchmark in <code>benchmark/studio/</code> runs Qt offscreen at 1536 × 900. It opens a temporary copy of Chess by default. To use another project, pass <code>--project "path/to/model.fcad"</code>.</p>
-<div class="codehilite"><pre><span></span><code>pixi run -e gnu fpm run --features studio-benchmark,release --example studio_benchmark -- --repeat <span class="m">3</span> --csv build/gnu.csv
+<p>Use <code>studio_benchmark</code> to measure a project and <code>studio_plot</code> to compare builds in one figure. Both programs run through fpm. The plotter uses fplotlib.</p>
+<h4 id="full-comparison">Full comparison</h4>
+<p>Every run requires <code>--project FILE</code>. Set <code>project</code> to a <code>.fcad</code> file and run the available compilers one at a time with the same settings on the same machine.</p>
+<p>Studio creates <code>build/benchmark/</code> and saves one CSV per compiler there, for example <code>gnu.csv</code>, <code>intel.csv</code>, <code>flang.csv</code> or <code>nvhpc.csv</code>. Use <code>--csv FILE</code> to choose another path or keep multiple runs. Existing files are never overwritten.</p>
+<div class="codehilite"><pre><span></span><code><span class="nv">project</span><span class="o">=</span>examples/studio/chess.fcad
+<span class="nb">export</span> <span class="nv">OMP_NUM_THREADS</span><span class="o">=</span><span class="m">8</span>
+
+pixi run -e gnu fpm run --features studio-benchmark,release --example studio_benchmark -- --suite all --project <span class="s2">&quot;</span><span class="nv">$project</span><span class="s2">&quot;</span>
+pixi run -e intel fpm run --features studio-benchmark,release --example studio_benchmark -- --suite all --project <span class="s2">&quot;</span><span class="nv">$project</span><span class="s2">&quot;</span>
+pixi run -e flang fpm run --features studio-benchmark,release --example studio_benchmark -- --suite all --project <span class="s2">&quot;</span><span class="nv">$project</span><span class="s2">&quot;</span>
+pixi run -e nvhpc fpm run --features studio-benchmark,release --example studio_benchmark -- --suite all --project <span class="s2">&quot;</span><span class="nv">$project</span><span class="s2">&quot;</span>
+pixi run -e gnu fpm run --features studio-plot,release --example studio_plot
 </code></pre></div>
 
-<p>For a compiler comparison, change <code>gnu</code> in both the environment and the output filename. Keep the project, repeat count, hardware and <code>OMP_NUM_THREADS</code> the same. Run one compiler at a time. With OpenMP enabled, Studio limits the active threads to the available processors and the amount of work in each frame.</p>
+<p>The last command reads Studio timing CSVs in <code>build/benchmark/</code> and writes <strong>one full-size figure</strong> to <code>build/benchmark/comparison.svg</code>. It ignores stage profiles and unrelated CSVs. Keep one project and matching measurements in the folder, or pass specific files after <code>--</code> to select builds. Use <code>--format png</code> for a 3200 × 5200 PNG instead or <code>-o DIRECTORY</code> to change the output directory.</p>
+<ul>
+<li><strong>Coverage</strong> — <code>--suite all</code> runs the applicable display, sampling, texture, lighting, ray tracing and thread scaling tests. It skips cases the project cannot show, such as mesh views without visible meshes or closed transmission without volumes. Each configuration runs in a fresh process with five measured passes per view by default.</li>
+<li><strong>Selection</strong> — Use <code>--list</code> for configuration IDs. Pass a comma-separated selection such as <code>--suite display,texture,reflection-3</code>. Groups include <code>display</code>, <code>quality</code>, <code>aa</code>, <code>spacing</code>, <code>tolerance</code>, <code>texture</code>, <code>lighting</code>, <code>rays</code>, <code>depth</code> and <code>scaling</code>. Shared reference cases run once.</li>
+<li><strong>Threads</strong> — Suites use <code>OMP_NUM_THREADS</code> or eight when unset. Scaling includes the reference count and smaller powers of two starting at one. Use <code>--threads 1,4,8</code> to choose the additional counts. Studio can use fewer workers when the frame has little work.</li>
+<li><strong>Optional inputs</strong> — Add <code>--environment scene.hdr</code> to include a local panorama in the lighting group. Add <code>--stages build/benchmark/gnu-stages.csv</code> to a suite to profile each configuration in a separate run. For each build, pass its stage file immediately after its timing file to the plotter, for example <code>build/benchmark/gnu.csv --stages build/benchmark/gnu-stages.csv</code>. Profiling appears in the same figure.</li>
+</ul>
+<h4 id="reading-the-figure">Reading the figure</h4>
+<ul>
+<li><strong>Navigation speed</strong> is the number of frames divided by total input-to-paint time. The whiskers span the slowest and fastest passes. The plotter accepts <code>--case fit|close</code> and <code>--action orbit|zoom</code> to narrow the comparison.</li>
+<li><strong>Frame times</strong> give the median, P95 and P99 across the selected frames for each configuration and build. P95 and P99 use nearest rank. With fewer than 100 frames P99 equals the maximum.</li>
+<li><strong>Peak memory</strong> is the process peak in MiB through the last measured frame, including warm-up. <strong>OpenMP speedup</strong> compares FPS with the same build and gesture at one thread when available.</li>
+<li><strong>Workload</strong> lists projected points and display quads per frame averaged across builds for the reference configuration.</li>
+<li><strong>Run example</strong> shows one command for all builds, using the recorded benchmark arguments when available. Set <code>compiler</code> to the Pixi environment, <code>project</code> to the local file and, if needed, <code>environment</code> to the HDR panorama. The footer identifies each compiler and version by its bar style. Full compiler options stay in the CSVs and may contain local paths.</li>
+</ul>
+<h4 id="single-configuration">Single configuration</h4>
+<p>Omit <code>--suite</code> to customize one run. Studio runs Qt offscreen at 1536 × 900 using a temporary copy of the selected project. Single runs default to three measured passes and use the OpenMP runtime settings.</p>
+<div class="codehilite"><pre><span></span><code>pixi run -e gnu fpm run --features studio-benchmark,release --example studio_benchmark -- --project examples/studio/head.fcad --render --perspective --csv build/benchmark/perspective.csv
+</code></pre></div>
+
 <ul>
 <li><strong>Views</strong> — <code>--case fit</code> uses the opening view. <code>--case close</code> zooms in four wheel steps. By default both run with fixed quality and adaptive refinement.</li>
 <li><strong>Sampling</strong> — Set <code>--spacing 5 --tolerance 0.25 --aa 2</code> to specify the default modeling settings explicitly. Spacing and tolerance are in pixels. With Render, the default is 4 samples per pixel. Use <code>--no-adaptive</code> to disable curvature refinement.</li>
 <li><strong>Navigation</strong> — Add <code>--auto-fps 60</code> to target 60 fps during movement. The CSV records the target (zero when off), actual samples per pixel and pixel step for each frame. Keep Auto FPS off when comparing compilers at fixed quality.</li>
 <li><strong>Timing</strong> — Each view gets one warm-up pass. Each measured pass includes nine orbit and nine zoom frames. The terminal reports median and 95th-percentile frame times, throughput and peak process memory. CSV rows separate input-to-paint time from rendering time. Loading, settling, picking and file writes are outside the timed intervals.</li>
 <li><strong>Viewport</strong> — The benchmark starts with geometry and basic shading. Use <code>--meshes</code> to overlay visible meshes or <code>--meshes-only</code> to benchmark them alone. Add <code>--render</code> to use the project's appearance. Texture, lighting and ray options enable rendering automatically.</li>
-<li><strong>Profiling</strong> — Add <code>--stages build/stages.csv</code> for a separate per-frame breakdown in milliseconds. Use <code>raster_ms</code> for elapsed raster time. The <code>band_*</code> columns sum work across parallel bands and can exceed elapsed time. Within <code>band_faces_ms</code>, <code>grid_coverage_ms</code> measures native opaque grid traversal, coverage and fill, and <code>grid_shading_ms</code> measures vertex shading. Compare these with <code>band_lines_ms</code> to identify costly frames. The extra clocks affect timings. Leave diagnostics off for compiler comparisons.</li>
+<li><strong>Profiling</strong> — Add <code>--stages build/benchmark/stages.csv</code> for a separate per-frame breakdown in milliseconds. Use <code>raster_ms</code> for elapsed raster time. The <code>band_*</code> columns sum work across parallel bands and can exceed elapsed time. Within <code>band_faces_ms</code>, <code>grid_coverage_ms</code> measures native opaque grid traversal, coverage and fill, and <code>grid_shading_ms</code> measures vertex shading. Compare these with <code>band_lines_ms</code> to identify costly frames. The extra clocks affect timings. Leave diagnostics off for compiler comparisons.</li>
 <li><strong>Rendering</strong> — Each CSV row counts the geometry and mesh points projected for that frame (<code>projected_points</code>) and the display quads submitted for rasterization (<code>display_quads</code>). Copying a projected point to a volume face adds no projection. Quads are counted before occlusion, once even if they span several rendering bands.</li>
 <li><strong>Textures</strong> — Add <code>--texture cylindrical</code> to map one generated 512 × 512 checkerboard onto the project's surfaces and volumes. Other choices are <code>uv</code>, <code>planar</code>, <code>spherical</code>, <code>box</code> and <code>triplanar</code>. Add <code>--patch-local</code> to a spatial projection to follow each patch. The CSV project label includes the projection and placement. Omit the option for the original appearance.</li>
 <li><strong>Surface detail</strong> — Compare <code>--texture triplanar</code> with <code>--texture triplanar --detail</code>. The latter maps roughness, metallic and height from the same tile and enables anisotropy and clearcoat. Preparation of filtered image levels happens before timing. The CSV marks this run with <code>[detail]</code>.</li>
@@ -190,18 +219,6 @@
 <li><strong>Project lights</strong> — Add <code>--lights 1</code>, <code>--lights 4</code> or <code>--lights 16</code> to the same run. The temporary project gains that many point lights around the model. Total intensity stays constant as the count changes. The CSV records the added count in the project label. Use <code>--render</code> alone for the original lighting.</li>
 <li><strong>Checks</strong> — Each input must move the camera and draw a full-quality frame. After each pass, Studio compares picks at 54 viewport positions with the warm-up results. Add <code>--capture build/gnu-frames</code> to save the warm-up viewport PNGs and pick IDs for comparison. Choose a new directory and a new CSV filename for each run.</li>
 </ul>
-<h4 id="compare-studio-builds">Compare Studio builds</h4>
-<p>Pass one CSV per build. The chart reads the project, viewport settings and compiler details from the CSVs. fpm reads the ForCAD version from <code>VERSION</code> at build time and the benchmark records it in each CSV. Visible patch counts describe the scene at load time. Zooming in can put some patches outside the viewport.</p>
-<div class="codehilite"><pre><span></span><code>pixi run -e gnu fpm run --features studio-plot,release --example studio_plot -- build/gnu.csv build/intel.csv build/flang.csv
-</code></pre></div>
-
-<p>Open <code>build/studio-plots/comparison.png</code> or <code>comparison.svg</code>. Use <code>-o DIRECTORY</code> to save a separate report for another project.</p>
-<ul>
-<li><strong>Navigation speed</strong> shows frames per second for orbit and zoom. Each bar shows total frames divided by total input-to-paint time. With multiple passes, the thin line spans the slowest and fastest passes. Zoom is relative to the opening view.</li>
-<li><strong>Peak memory</strong> shows the process peak in MiB through the last measured frame. The terminal includes the final picking checks, which can raise the peak.</li>
-</ul>
-<p>The footer shows the mean per frame for each view, combining measured orbit and zoom frames across builds. These counts describe the rendering work and can change with the camera even when the project stays the same.</p>
-<p>The chart lists selected performance flags. Each CSV retains the full output of <code>compiler_options()</code>, which can include local paths.</p>
     </div>
   </article>
   <nav class="guide-nav" id="guide-contents" aria-label="Guide contents" tabindex="-1">

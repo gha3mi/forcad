@@ -171,7 +171,7 @@
 <p>Patches remain complete <a href="../type/nurbs_volume.html">nurbs_volume</a> mappings. Connections identify
 oriented boundary surfaces and validate both tangential trace spaces after
 the requested reversal, axis exchange, and flips.
-<a href="../type/nurbs_multipatch_volume.html#boundprocedure-cmp_dof_map~6">cmp_dof_map</a> merges controls paired by recorded
+<a href="../type/nurbs_multipatch_volume.html#boundprocedure-cmp_dof_map~4">cmp_dof_map</a> merges controls paired by recorded
 matching <script type="math/tex">C^0</script> face topology with interpolatory normal endpoints.
 <a href="../type/nurbs_multipatch_volume.html#boundprocedure-cmp_dof_constraint~3">cmp_dof_constraint</a> couples nested faces at order
 zero and supplies normal-derivative equations on matching spaces through order
@@ -189,7 +189,7 @@ assembly metadata but does not assemble or solve a physical model.</p>
 <p>Unmerged scalar control variables are concatenated by patch,
 <script type="math/tex">\mathbf q=[(\mathbf q^{(1)})^T,\ldots]^T</script>. An order-zero interface may be
 represented by the compact map from
-<a href="../type/nurbs_multipatch_volume.html#boundprocedure-cmp_dof_map~6">cmp_dof_map</a> only when its normal endpoints are
+<a href="../type/nurbs_multipatch_volume.html#boundprocedure-cmp_dof_map~4">cmp_dof_map</a> only when its normal endpoints are
 interpolatory. General unclamped traces and higher continuity are returned as
 <script type="math/tex">\mathbf A\mathbf q=\mathbf0</script> in one-based CSR form. Face reversal,
 tangential-axis exchange, and flips are applied before equations are formed.
@@ -202,15 +202,15 @@ together with a compatible denominator.</p>
         <ul class="list-group list-group-flush">
             <li class="list-group-item">
               <ul class="list-inline">
-                  <li class="list-inline-item"><a href='forcad_kinds.html'>forcad_kinds</a></li>
-                  <li class="list-inline-item"><a href='forcad_nurbs_construction.html'>forcad_nurbs_construction</a></li>
-                  <li class="list-inline-item"><a href='forcad_multipatch.html'>forcad_multipatch</a></li>
-                  <li class="list-inline-item"><a href='http://fortranwiki.org/fortran/show/ieee_arithmetic'>ieee_arithmetic</a></li>
-                  <li class="list-inline-item"><a href='forcad_utils.html'>forcad_utils</a></li>
                   <li class="list-inline-item"><a href='forcad_nurbs_surface.html'>forcad_nurbs_surface</a></li>
                   <li class="list-inline-item"><a href='forcad_nurbs_volume.html'>forcad_nurbs_volume</a></li>
-                  <li class="list-inline-item"><a href='http://fortranwiki.org/fortran/show/iso_fortran_env'>iso_fortran_env</a></li>
+                  <li class="list-inline-item"><a href='http://fortranwiki.org/fortran/show/ieee_arithmetic'>ieee_arithmetic</a></li>
+                  <li class="list-inline-item"><a href='forcad_multipatch.html'>forcad_multipatch</a></li>
+                  <li class="list-inline-item"><a href='forcad_nurbs_construction.html'>forcad_nurbs_construction</a></li>
                   <li class="list-inline-item">fordebug</li>
+                  <li class="list-inline-item"><a href='forcad_kinds.html'>forcad_kinds</a></li>
+                  <li class="list-inline-item"><a href='forcad_utils.html'>forcad_utils</a></li>
+                  <li class="list-inline-item"><a href='http://fortranwiki.org/fortran/show/iso_fortran_env'>iso_fortran_env</a></li>
               </ul>
             </li>
         </ul>
@@ -303,7 +303,7 @@ parameter
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-err~131"></span>
+              <span class="anchor" id="variable-err~192"></span>
               type(debug),
             </td>
               <td>public</td>
@@ -354,8 +354,8 @@ parameter
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_multipatch_volume.html#boundprocedure-cmp_dof_map~6'>cmp_dof_map</a></strong> => cmp_dof_map_volume</td>
-                  <td><p>Compact directly shareable <script type="math/tex">C^0</script> controls.</p><a href="../type/nurbs_multipatch_volume.html#boundprocedure-cmp_dof_map~6" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_multipatch_volume.html#boundprocedure-cmp_dof_map~4'>cmp_dof_map</a></strong> => cmp_dof_map_volume</td>
+                  <td><p>Compact directly shareable <script type="math/tex">C^0</script> controls.</p><a href="../type/nurbs_multipatch_volume.html#boundprocedure-cmp_dof_map~4" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
@@ -364,8 +364,8 @@ parameter
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_multipatch_volume.html#boundprocedure-cmp_elem~6'>cmp_elem</a></strong> => cmp_elem_volume</td>
-                  <td><p>Concatenate patch element connectivity with optional shared numbering.</p><a href="../type/nurbs_multipatch_volume.html#boundprocedure-cmp_elem~6" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_multipatch_volume.html#boundprocedure-cmp_elem~4'>cmp_elem</a></strong> => cmp_elem_volume</td>
+                  <td><p>Concatenate patch element connectivity with optional shared numbering.</p><a href="../type/nurbs_multipatch_volume.html#boundprocedure-cmp_elem~4" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
@@ -384,23 +384,23 @@ parameter
               </tr>
               <tr>
                 <td>  generic, public ::
-  <strong><a href='../type/nurbs_multipatch_volume.html#boundprocedure-create~6'>create</a></strong> => create_common, create_uniform, create_patches, create_automatic</td>
-                  <td><p>Sample patches with common, patch-specific, or physically scaled resolutions.</p><a href="../type/nurbs_multipatch_volume.html#boundprocedure-create~6" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_multipatch_volume.html#boundprocedure-create~5'>create</a></strong> => create_common, create_uniform, create_patches, create_automatic</td>
+                  <td><p>Sample patches with common, patch-specific, or physically scaled resolutions.</p><a href="../type/nurbs_multipatch_volume.html#boundprocedure-create~5" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_multipatch_volume.html#boundprocedure-export_xc~6'>export_Xc</a></strong> => export_Xc_volume</td>
-                  <td><p>Export separate or combined patch control lattices.</p><a href="../type/nurbs_multipatch_volume.html#boundprocedure-export_xc~6" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_multipatch_volume.html#boundprocedure-export_xc~4'>export_Xc</a></strong> => export_Xc_volume</td>
+                  <td><p>Export separate or combined patch control lattices.</p><a href="../type/nurbs_multipatch_volume.html#boundprocedure-export_xc~4" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_multipatch_volume.html#boundprocedure-export_xg~6'>export_Xg</a></strong> => export_Xg_volume</td>
-                  <td><p>Export separate or combined cached patch geometry.</p><a href="../type/nurbs_multipatch_volume.html#boundprocedure-export_xg~6" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_multipatch_volume.html#boundprocedure-export_xg~4'>export_Xg</a></strong> => export_Xg_volume</td>
+                  <td><p>Export separate or combined cached patch geometry.</p><a href="../type/nurbs_multipatch_volume.html#boundprocedure-export_xg~4" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_multipatch_volume.html#boundprocedure-export_xth_in_xg~6'>export_Xth_in_Xg</a></strong> => export_Xth_in_Xg_volume</td>
-                  <td><p>Export separate or combined embedded parameter grids.</p><a href="../type/nurbs_multipatch_volume.html#boundprocedure-export_xth_in_xg~6" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_multipatch_volume.html#boundprocedure-export_xth_in_xg~4'>export_Xth_in_Xg</a></strong> => export_Xth_in_Xg_volume</td>
+                  <td><p>Export separate or combined embedded parameter grids.</p><a href="../type/nurbs_multipatch_volume.html#boundprocedure-export_xth_in_xg~4" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
@@ -409,8 +409,8 @@ parameter
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_multipatch_volume.html#boundprocedure-finalize~6'>finalize</a></strong> => clear_volume</td>
-                  <td><p>Release patches and connections and reset counts.</p><a href="../type/nurbs_multipatch_volume.html#boundprocedure-finalize~6" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_multipatch_volume.html#boundprocedure-finalize~4'>finalize</a></strong> => clear_volume</td>
+                  <td><p>Release patches and connections and reset counts.</p><a href="../type/nurbs_multipatch_volume.html#boundprocedure-finalize~4" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
@@ -424,8 +424,8 @@ parameter
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_multipatch_volume.html#boundprocedure-get_elem~6'>get_elem</a></strong> => cmp_elem_volume</td>
-                  <td><p>Alias for <a href="../type/nurbs_multipatch_volume.html#boundprocedure-cmp_elem~6">cmp_elem</a>.</p><a href="../type/nurbs_multipatch_volume.html#boundprocedure-get_elem~6" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_multipatch_volume.html#boundprocedure-get_elem~4'>get_elem</a></strong> => cmp_elem_volume</td>
+                  <td><p>Alias for <a href="../type/nurbs_multipatch_volume.html#boundprocedure-cmp_elem~4">cmp_elem</a>.</p><a href="../type/nurbs_multipatch_volume.html#boundprocedure-get_elem~4" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
@@ -449,13 +449,13 @@ parameter
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_multipatch_volume.html#boundprocedure-is_rational~6'>is_rational</a></strong> => is_rational_volume</td>
-                  <td><p>Report whether any patch has nonuniform rational weights.</p><a href="../type/nurbs_multipatch_volume.html#boundprocedure-is_rational~6" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_multipatch_volume.html#boundprocedure-is_rational~4'>is_rational</a></strong> => is_rational_volume</td>
+                  <td><p>Report whether any patch has nonuniform rational weights.</p><a href="../type/nurbs_multipatch_volume.html#boundprocedure-is_rational~4" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_multipatch_volume.html#boundprocedure-is_valid~6'>is_valid</a></strong> => is_valid_volume</td>
-                  <td><p>Validate patch states, face maps, traces, and continuity.</p><a href="../type/nurbs_multipatch_volume.html#boundprocedure-is_valid~6" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_multipatch_volume.html#boundprocedure-is_valid~4'>is_valid</a></strong> => is_valid_volume</td>
+                  <td><p>Validate patch states, face maps, traces, and continuity.</p><a href="../type/nurbs_multipatch_volume.html#boundprocedure-is_valid~4" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
@@ -469,13 +469,13 @@ parameter
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_multipatch_volume.html#boundprocedure-rotate_xc~6'>rotate_Xc</a></strong> => rotate_Xc_volume</td>
-                  <td><p>Rotate all patch control points.</p><a href="../type/nurbs_multipatch_volume.html#boundprocedure-rotate_xc~6" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_multipatch_volume.html#boundprocedure-rotate_xc~4'>rotate_Xc</a></strong> => rotate_Xc_volume</td>
+                  <td><p>Rotate all patch control points.</p><a href="../type/nurbs_multipatch_volume.html#boundprocedure-rotate_xc~4" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_multipatch_volume.html#boundprocedure-rotate_xg~6'>rotate_Xg</a></strong> => rotate_Xg_volume</td>
-                  <td><p>Rotate all cached patch geometry points.</p><a href="../type/nurbs_multipatch_volume.html#boundprocedure-rotate_xg~6" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_multipatch_volume.html#boundprocedure-rotate_xg~4'>rotate_Xg</a></strong> => rotate_Xg_volume</td>
+                  <td><p>Rotate all cached patch geometry points.</p><a href="../type/nurbs_multipatch_volume.html#boundprocedure-rotate_xg~4" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
@@ -494,18 +494,18 @@ parameter
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_multipatch_volume.html#boundprocedure-transform~6'>transform</a></strong> => transform_volume</td>
-                  <td><p>Apply one affine map to every patch and cache.</p><a href="../type/nurbs_multipatch_volume.html#boundprocedure-transform~6" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_multipatch_volume.html#boundprocedure-transform~5'>transform</a></strong> => transform_volume</td>
+                  <td><p>Apply one affine map to every patch and cache.</p><a href="../type/nurbs_multipatch_volume.html#boundprocedure-transform~5" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_multipatch_volume.html#boundprocedure-translate_xc~6'>translate_Xc</a></strong> => translate_Xc_volume</td>
-                  <td><p>Translate all patch control points.</p><a href="../type/nurbs_multipatch_volume.html#boundprocedure-translate_xc~6" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_multipatch_volume.html#boundprocedure-translate_xc~4'>translate_Xc</a></strong> => translate_Xc_volume</td>
+                  <td><p>Translate all patch control points.</p><a href="../type/nurbs_multipatch_volume.html#boundprocedure-translate_xc~4" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_multipatch_volume.html#boundprocedure-translate_xg~6'>translate_Xg</a></strong> => translate_Xg_volume</td>
-                  <td><p>Translate all cached patch geometry points.</p><a href="../type/nurbs_multipatch_volume.html#boundprocedure-translate_xg~6" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_multipatch_volume.html#boundprocedure-translate_xg~4'>translate_Xg</a></strong> => translate_Xg_volume</td>
+                  <td><p>Translate all cached patch geometry points.</p><a href="../type/nurbs_multipatch_volume.html#boundprocedure-translate_xg~4" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
           </tbody>
         </table>
@@ -554,7 +554,7 @@ parameter
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-radius~20"></span>
+              <span class="anchor" id="variable-radius~16"></span>
               real(kind=rk),
             </td>
               <td>public</td>
@@ -588,7 +588,7 @@ parameter
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-z~10"></span>
+              <span class="anchor" id="variable-z~15"></span>
               real(kind=rk),
             </td>
               <td>public</td>
@@ -654,7 +654,7 @@ parameter
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-points~61"></span>
+              <span class="anchor" id="variable-points~74"></span>
               real(kind=rk),
             </td>
               <td>public,</td>
@@ -671,7 +671,7 @@ parameter
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-samples~10"></span>
+              <span class="anchor" id="variable-samples~12"></span>
               integer,
             </td>
               <td>public</td>
@@ -720,7 +720,7 @@ parameter
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-parts~12"></span>
+              <span class="anchor" id="variable-parts~16"></span>
               class(<a href='../type/structured_mesh_part.html'>structured_mesh_part</a>),
             </td>
 <td>intent(in)</td>
@@ -803,7 +803,7 @@ source_ids optionally identifies the input block for each output patch.</p>
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-lower~15"></span>
+              <span class="anchor" id="variable-lower~21"></span>
               real(kind=rk),
             </td>
 <td>intent(in)</td>
@@ -818,7 +818,7 @@ source_ids optionally identifies the input block for each output patch.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-upper~18"></span>
+              <span class="anchor" id="variable-upper~24"></span>
               real(kind=rk),
             </td>
 <td>intent(in)</td>
@@ -833,7 +833,7 @@ source_ids optionally identifies the input block for each output patch.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-volume~19"></span>
+              <span class="anchor" id="variable-volume~18"></span>
               type(<a href='../type/nurbs_multipatch_volume.html'>nurbs_multipatch_volume</a>),
             </td>
 <td>intent(out)</td>
@@ -863,7 +863,7 @@ source_ids optionally identifies the input block for each output patch.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-message~8"></span>
+              <span class="anchor" id="variable-message~10"></span>
               character(len=:),
             </td>
 <td>intent(out),</td>
@@ -878,7 +878,7 @@ source_ids optionally identifies the input block for each output patch.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-frame~52"></span>
+              <span class="anchor" id="variable-frame~47"></span>
               type(<a href='../type/coordinate_frame.html'>coordinate_frame</a>),
             </td>
 <td>intent(in),</td>
@@ -921,7 +921,7 @@ to assembly IDs, with a zero for each omitted block.</p>
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-levels~5"></span>
+              <span class="anchor" id="variable-levels~4"></span>
               type(<a href='../type/radial_volume_station.html'>radial_volume_station</a>),
             </td>
 <td>intent(in)</td>
@@ -936,7 +936,7 @@ to assembly IDs, with a zero for each omitted block.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-volume~25"></span>
+              <span class="anchor" id="variable-volume~24"></span>
               type(<a href='../type/nurbs_multipatch_volume.html'>nurbs_multipatch_volume</a>),
             </td>
 <td>intent(out)</td>
@@ -966,7 +966,7 @@ to assembly IDs, with a zero for each omitted block.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-message~14"></span>
+              <span class="anchor" id="variable-message~16"></span>
               character(len=:),
             </td>
 <td>intent(out),</td>
@@ -981,7 +981,7 @@ to assembly IDs, with a zero for each omitted block.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-frame~54"></span>
+              <span class="anchor" id="variable-frame~49"></span>
               type(<a href='../type/coordinate_frame.html'>coordinate_frame</a>),
             </td>
 <td>intent(in),</td>
@@ -1021,7 +1021,7 @@ to assembly IDs, with a zero for each omitted block.</p>
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-samples~11"></span>
+              <span class="anchor" id="variable-samples~13"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -1051,7 +1051,7 @@ to assembly IDs, with a zero for each omitted block.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-error~78"></span>
+              <span class="anchor" id="variable-error~67"></span>
               character(len=:),
             </td>
 <td>intent(out),</td>
@@ -1066,7 +1066,7 @@ to assembly IDs, with a zero for each omitted block.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-diagnostic~37"></span>
+              <span class="anchor" id="variable-diagnostic~32"></span>
               type(debug),
             </td>
 <td>intent(out),</td>
@@ -1106,7 +1106,7 @@ to assembly IDs, with a zero for each omitted block.</p>
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-ndim~36"></span>
+              <span class="anchor" id="variable-ndim~51"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -1121,7 +1121,7 @@ to assembly IDs, with a zero for each omitted block.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-parts~11"></span>
+              <span class="anchor" id="variable-parts~15"></span>
               class(<a href='../type/structured_mesh_part.html'>structured_mesh_part</a>),
             </td>
 <td>intent(in)</td>
@@ -1181,7 +1181,7 @@ to assembly IDs, with a zero for each omitted block.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-error~81"></span>
+              <span class="anchor" id="variable-error~70"></span>
               character(len=:),
             </td>
 <td>intent(out),</td>
@@ -1196,7 +1196,7 @@ to assembly IDs, with a zero for each omitted block.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-diagnostic~40"></span>
+              <span class="anchor" id="variable-diagnostic~35"></span>
               type(debug),
             </td>
 <td>intent(out),</td>
@@ -1236,7 +1236,7 @@ to assembly IDs, with a zero for each omitted block.</p>
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-parts~10"></span>
+              <span class="anchor" id="variable-parts~14"></span>
               class(<a href='../type/structured_mesh_part.html'>structured_mesh_part</a>),
             </td>
 <td>intent(in)</td>
@@ -1296,7 +1296,7 @@ to assembly IDs, with a zero for each omitted block.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-error~80"></span>
+              <span class="anchor" id="variable-error~69"></span>
               character(len=:),
             </td>
 <td>intent(out),</td>
@@ -1311,7 +1311,7 @@ to assembly IDs, with a zero for each omitted block.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-diagnostic~39"></span>
+              <span class="anchor" id="variable-diagnostic~34"></span>
               type(debug),
             </td>
 <td>intent(out),</td>
