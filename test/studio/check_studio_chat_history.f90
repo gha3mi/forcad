@@ -211,8 +211,9 @@ contains
         type(assistant_session_t) :: session
         type(assistant_request_t) :: request
         type(assistant_events_t) :: events
-        character(:), allocatable :: path, text
+        character(:), allocatable :: path, text, restored
         character, parameter :: nul=achar(0)
+        character(*), parameter :: tail=nul//'b'//nul//'c'//nul//'λ'
         logical :: ok, reduced
         integer :: i
 
@@ -240,16 +241,22 @@ contains
         call ut%test(ti)%check(name="Embedded NUL cannot split an Assistant request", group="studio_chat_history", &
             res=write_chat_input(request,path), expected=.false.)
         ti=ti+1
-        text=repeat('a',history_limit-7)//nul//'b'//nul//'c'//nul//'λ'
-        call session%restore_turns(text)
+        ! Use slices of one allocation to avoid MiB-sized stack temporaries on Windows.
+        allocate(character(history_limit+1) :: text)
+        do i=1,len(text)-len(tail)
+            text(i:i)='a'
+        end do
+        text(len(text)-len(tail)+1:)=tail
+        call session%restore_turns(text(2:))
+        restored=session%serialize_history()
         call ut%test(ti)%check(name="Replay keeps complete turns at the byte limit", group="studio_chat_history", &
-            res=session%serialize_history()==text.and.len(text)==history_limit, expected=.true.)
+            res=len(restored)==history_limit.and.restored==text(2:), expected=.true.)
         ti=ti+1
         call session%remember_turn('d','e',reduced)
         call ut%test(ti)%check(name="Replay discards only whole old pairs", group="studio_chat_history", &
             res=reduced.and.session%serialize_history()=='c'//nul//'λ'//nul//'d'//nul//'e', expected=.true.)
         ti=ti+1
-        call session%restore_turns('a'//text)
+        call session%restore_turns(text)
         call ut%test(ti)%check(name="Reopening a long chat restores the same bounded context", group="studio_chat_history", &
             res=session%serialize_history()=='c'//nul//'λ', expected=.true.)
         ti=ti+1

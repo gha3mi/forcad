@@ -234,7 +234,7 @@ contains
                     valid=valid.and.len(error)>0.and.mailbox%directory_fd<0
                 else
                     if(len(error)>0)error stop error
-                    response=read_request(mailbox%directory_fd,request_file)
+                    call read_request(mailbox%directory_fd,request_file,response)
                     valid=valid.and.len(response)==length.and.response==payload
                 end if
                 deallocate(payload)
@@ -259,7 +259,7 @@ contains
                 detail=detail//repeat('x',length-len(response))
                 call report%insert('text',detail)
                 call publish_response(mailbox%directory_fd,report,.true.)
-                response=read_mcp_response(mailbox,status)
+                call read_mcp_response(mailbox,response,status)
                 call close_mcp_mailbox(mailbox)
                 if(status/=mcp_response_valid)error stop 'No bounded tool reply received'
                 if(delta<=0)then
@@ -282,7 +282,7 @@ contains
             call report%insert('error',detail//repeat('x',128))
             call publish_response(mailbox%directory_fd,report,.false.)
             call report%delete()
-            response=read_mcp_response(mailbox,status)
+            call read_mcp_response(mailbox,response,status)
             call close_mcp_mailbox(mailbox)
             result=object(response)
             call check('A large error remains a denial with a bounded message',status==mcp_response_valid.and. &
@@ -1743,7 +1743,7 @@ contains
 
             do i=1,500
                 call QApplication_processEvents()
-                response=read_mcp_response(source,status)
+                call read_mcp_response(source,response,status)
                 if(status/=mcp_response_pending)exit
                 call QThread_msleep(10)
             end do
@@ -1873,7 +1873,7 @@ contains
         logical :: unique
         integer, allocatable :: camera(:),fill(:)
 
-        response = read_mcp_response(mailbox, response_status)
+        call read_mcp_response(mailbox, response, response_status)
         call ut%test(ti)%check(name="An unanswered Assistant request returns an empty response", group="studio_assistant_actions", &
             res=response_status==mcp_response_pending .and. len(response)==0, expected=.true.)
         ti = ti + 1

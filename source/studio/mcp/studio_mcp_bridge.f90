@@ -355,7 +355,7 @@ contains
                 if(stale)then
                     rejection='The active project changed while this request was queued. Inspect the active project and ask again.'
                 else if(require_approval)then
-                    payload=read_request(fd,request_file)
+                    call read_request(fd,request_file,payload)
                     if(queue_approval(fd,name,payload,rejection,diagnostic))return
                 else if(wait_for_capture(fd))then
                     status=close_file(fd)
@@ -400,7 +400,7 @@ contains
         integer(c_int),intent(in) :: directory
         character(*),optional,intent(in) :: approved_payload
         type(QJsonObject) :: args
-        character(:),allocatable :: name
+        character(:),allocatable :: name,payload
         integer :: i
 
         ! Leave a PNG request unclaimed until the normal paint loop settles.
@@ -418,7 +418,8 @@ contains
             end if
             call read_envelope(approved_payload,name,args)
         else
-            call read_envelope(read_request(directory,request_file),name,args)
+            call read_request(directory,request_file,payload)
+            call read_envelope(payload,name,args)
         end if
         if(len(name)==0)return
         select case(name)
@@ -670,7 +671,7 @@ contains
         integer :: retry
         logical :: committed,changed,refused
 
-        payload=read_request(directory,running_file)
+        call read_request(directory,running_file,payload)
         committed=.false.
         before=-1
         call decode_request(payload,name,args,problem,retry)

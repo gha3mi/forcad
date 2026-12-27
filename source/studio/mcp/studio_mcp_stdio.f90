@@ -371,7 +371,7 @@ contains
                 output_closed=.true.
                 return
             end if
-            payload=read_mcp_response(mailbox,response_status)
+            call read_mcp_response(mailbox,payload,response_status)
             if(response_status/=mcp_response_pending)then
                 call close_mcp_mailbox(mailbox)
                 if(response_status==mcp_response_valid)then
@@ -402,7 +402,7 @@ contains
 
         ! Retract an unclaimed edit before reporting that it did not run.
         call retract_mcp_request(mailbox,removed)
-        payload=read_mcp_response(mailbox,response_status)
+        call read_mcp_response(mailbox,payload,response_status)
         call close_mcp_mailbox(mailbox)
         if(interrupted()/=0)return
         if(response_status==mcp_response_valid)then

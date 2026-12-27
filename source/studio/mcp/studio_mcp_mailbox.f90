@@ -167,31 +167,36 @@ contains
         if(.not.claimed)claimed=file_present(mailbox%directory_fd,response_file)
     end function mcp_request_claimed
 
-    function read_mcp_response(mailbox,response_status) result(response)
+    subroutine read_mcp_response(mailbox,response,response_status)
         type(mcp_mailbox), intent(in) :: mailbox
+        character(kind=c_char,len=:), allocatable, intent(out) :: response
         integer, intent(out) :: response_status
-        character(kind=c_char,len=:), allocatable :: response
 
-        response=''
-        response_status=mcp_response_pending
-        if(.not.file_present(mailbox%directory_fd,response_file))return
-        response=read_payload(mailbox%directory_fd,response_file,max_mcp_response_bytes)
+        if(.not.file_present(mailbox%directory_fd,response_file))then
+            response=''
+            response_status=mcp_response_pending
+            return
+        end if
+        call read_payload(mailbox%directory_fd,response_file,max_mcp_response_bytes,response)
         response_status=merge(mcp_response_valid,mcp_response_invalid,len(response)>0)
-    end function read_mcp_response
+    end subroutine read_mcp_response
 
-    function read_request(directory,name) result(payload)
+    subroutine read_request(directory,name,payload)
         integer(c_int), intent(in) :: directory
         character(*), intent(in) :: name
-        character(:), allocatable :: payload
+        character(kind=c_char,len=:), allocatable, intent(out) :: payload
 
-        payload=read_payload(directory,name,max_mcp_request_bytes)
-    end function read_request
+        call read_payload(directory,name,max_mcp_request_bytes,payload)
+    end subroutine read_request
 
-    function read_payload(directory,name,limit) result(payload)
+    ! Transfer the validated buffer directly to the caller. Returning a large
+    ! character function result can create a second copy on the thread stack.
+    subroutine read_payload(directory,name,limit,payload)
         integer(c_int), intent(in) :: directory
         character(*), intent(in) :: name
         integer, intent(in) :: limit
-        character(kind=c_char,len=:),allocatable :: payload,buffer
+        character(kind=c_char,len=:), allocatable, intent(out) :: payload
+        character(kind=c_char,len=:), allocatable :: buffer
         type(file_metadata) :: metadata
         integer(c_int) :: file,status
         integer(c_size_t) :: length,offset
@@ -220,7 +225,7 @@ contains
             end if
         end if
         status=close_file(file)
-    end function read_payload
+    end subroutine read_payload
 
     subroutine publish_response(directory,response,committed)
         integer(c_int), intent(in) :: directory
