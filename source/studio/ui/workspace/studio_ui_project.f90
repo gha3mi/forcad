@@ -2452,7 +2452,7 @@ contains
 
     module procedure import_document_geometry
         use studio_document_exchange,only: iges_import,read_iges_import,publish_iges_import
-        type(iges_import) :: job
+        type(iges_import),target :: job
         character(:),allocatable::summary
 
         if(.not.s%document%document_started.and.s%home_active)then
@@ -2535,7 +2535,7 @@ contains
     end procedure run_fortran_export
 
     module procedure export_workspace_file
-        type(project_write_t) :: project
+        type(project_write_t),target :: project
         integer,allocatable :: variants(:)
         character(:),allocatable :: name,label
 

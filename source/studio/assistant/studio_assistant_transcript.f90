@@ -64,7 +64,8 @@ module studio_assistant_transcript
         type(QLabel) :: status,clock
         character(:),allocatable :: last_step
         type(QVBoxLayout) :: result
-        type(QLabel) :: result_summary
+        type(QLabel) :: result_summary,result_title
+        type(QWidget) :: result_card
         type(result_action),allocatable :: actions(:)
         type(cell_finding),allocatable :: findings(:)
         type(QTextEdit) :: editor
@@ -104,7 +105,7 @@ module studio_assistant_transcript
         procedure :: append_activity
         procedure :: append_reasoning
         procedure :: append_plan
-        procedure :: append_tool,add_cell_findings
+        procedure :: append_tool,add_cell_findings,recover_result
         procedure :: add_actions, set_edit_handler, set_undo_token, set_elapsed
         procedure :: serialized
         procedure :: plain_text
@@ -415,6 +416,46 @@ contains
         end select
     end subroutine
 
+    subroutine style_result(entry,failed)
+        type(timeline_entry),intent(inout) :: entry
+        logical,intent(in) :: failed
+
+        call entry%result_card%setStyleSheet('QWidget#assistantCADResult {background:'//merge('#2d2925','#1a3039',failed)// &
+            ';border:1px solid #335360;border-left:2px solid '//merge('#e8ba72',studio_active_edge,failed)// &
+            ';} QLabel {background:transparent;border:0;} QPushButton {padding:2px 6px;min-height:22px;font-size:12px;}')
+        call entry%result_title%setStyleSheet('color:'//merge('#f1ca88','#8ae5d8',failed)//';font-size:13px;font-weight:600;')
+    end subroutine
+
+    subroutine recover_result(transcript,token)
+        class(assistant_transcript_t),intent(inout) :: transcript
+        integer,intent(in) :: token
+        type(timeline_entry),pointer :: entry
+        integer :: at,i
+        character(:),allocatable :: heading
+        character(*),parameter :: failed=' · Failed'
+
+        entry=>transcript%first
+        do while(associated(entry))
+            if(allocated(entry%actions))then
+                if(entry%actions(1)%token==token)then
+                    at=index(entry%body,failed)
+                    if(at==0)return
+                    heading=entry%body(:at-1)//' · Recovered'
+                    entry%body=heading//entry%body(at+len(failed):)
+                    call entry%result_title%setText(heading)
+                    call style_result(entry,.false.)
+                    do i=1,size(entry%actions)
+                        call entry%actions(i)%button%hide()
+                    end do
+                    entry%group%needs_render=.not.entry%group%collapsed
+                    call queue_layout(transcript)
+                    return
+                end if
+            end if
+            entry=>entry%next
+        end do
+    end subroutine
+
     subroutine prepare_result(transcript,summary)
         class(assistant_transcript_t),intent(inout) :: transcript
         character(*),optional,intent(in) :: summary
@@ -441,14 +482,13 @@ contains
                     detail=bounded_text(detail,240)
                 end if
                 failed=index(heading,' · Failed')>0.or.index(heading,' · Needs attention')>0
-                call box%setStyleSheet('QWidget#assistantCADResult {background:'//merge('#2d2925','#1a3039',failed)// &
-                    ';border:1px solid #335360;border-left:2px solid '//merge('#e8ba72',studio_active_edge,failed)// &
-                    ';} QLabel {background:transparent;border:0;} QPushButton {padding:2px 6px;min-height:22px;font-size:12px;}')
                 title=QLabel(heading)
                 call title%setTextFormat(Qt_PlainText)
                 call title%setWordWrap(.true.)
                 call title%setSizePolicy(QSizePolicy_Ignored,QSizePolicy_Preferred)
-                call title%setStyleSheet('color:'//merge('#f1ca88','#8ae5d8',failed)//';font-size:13px;font-weight:600;')
+                entry%result_title=title
+                entry%result_card=box
+                call style_result(entry,failed)
                 call entry%result%addWidget(title)
                 entry%result_summary=QLabel(detail)
                 call entry%result_summary%setTextFormat(Qt_PlainText)

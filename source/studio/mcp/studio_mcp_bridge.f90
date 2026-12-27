@@ -43,13 +43,15 @@ module studio_mcp_bridge
             type(QJsonObject),intent(in) :: args
         end subroutine tool_start_observer
 
-        subroutine tool_observer(name,result,args,from_assistant,committed)
-            import QJsonObject
+        subroutine tool_observer(name,result,args,from_assistant,committed,retry,before)
+            import QJsonObject,int64
             implicit none(type, external)
             character(*),intent(in) :: name
-            type(QJsonObject),intent(in) :: result
+            type(QJsonObject),intent(inout) :: result
             type(QJsonObject),intent(in) :: args
             logical,intent(in) :: from_assistant,committed
+            integer,intent(in) :: retry
+            integer(int64),intent(in) :: before
         end subroutine tool_observer
     end interface
 
@@ -539,6 +541,7 @@ contains
     end function queue_approval
 
     logical function uses_selection(name,args) result(dependent)
+        use studio_scene,only: project_material_action
         character(*),intent(in) :: name
         type(QJsonObject),intent(in) :: args
         character(:),allocatable :: suffix
@@ -548,7 +551,7 @@ contains
         case('pattern_selection')
             dependent=.not.args%contains('targets')
         case('set_material')
-            dependent=args%stringValue('action')/='lighting'.and.args%stringValue('action')/='texture'
+            dependent=.not.project_material_action(args%stringValue('action'))
         case('transform_selection','deform_selection','inspect_lattice')
             dependent=.true.
         case('delete')
@@ -573,17 +576,8 @@ contains
     end function selection_focus
 
     logical function selection_current() result(current)
-        integer :: i
-
-        current=.false.
-        if(any(selection_focus()/=pending%focus))return
-        if(workspace%selection%count()/=pending%selection%count())return
-        do i=1,pending%selection%count()
-            associate(a=>workspace%selection%items(i),b=>pending%selection%items(i))
-                if(any([a%category,a%id,a%rank,a%part,a%item,a%feature]/=[b%category,b%id,b%rank,b%part,b%item,b%feature]))return
-            end associate
-        end do
-        current=.true.
+        current=all(selection_focus()==pending%focus)
+        if(current)current=workspace%selection%matches(pending%selection)
     end function selection_current
 
     subroutine process_pending_approval()
@@ -655,11 +649,13 @@ contains
         type(QJsonObject) :: args,result
         character(:),allocatable :: payload,name,problem
         integer(int64) :: before
+        integer :: retry
         logical :: committed,changed,refused
 
         payload=read_request(directory,running_file)
         committed=.false.
-        call decode_request(payload,name,args,problem)
+        before=-1
+        call decode_request(payload,name,args,problem,retry)
         if(present(rejection))then
             if(len(rejection)>0)problem=rejection
         end if
@@ -690,14 +686,15 @@ contains
             committed=document_undo_stamp(workspace%document)/=before
         end if
         if(len(name)>0)then
-            if(associated(observe))call observe(name,result,args,from_assistant,committed)
+            if(associated(observe))call observe(name,result,args,from_assistant,committed,retry,before)
             call args%delete()
         end if
         call publish_response(directory,result,committed)
         call result%delete()
     end subroutine deliver_request
 
-    subroutine decode_request(payload,name,args,problem)
+    subroutine decode_request(payload,name,args,problem,retry)
+        integer,optional,intent(out) :: retry
         character(*),intent(in) :: payload
         character(:),allocatable,intent(out) :: problem
         character(:),allocatable,intent(out) :: name
@@ -705,6 +702,10 @@ contains
 
         problem=''
         call read_envelope(payload,name,args)
+        if(present(retry))then
+            retry=0
+            if(len(name)>0)retry=args%intValue('retry_of')
+        end if
         if(len(name)>0)call prepare_operation(workspace,name,args,problem)
     end subroutine decode_request
 

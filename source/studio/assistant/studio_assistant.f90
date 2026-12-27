@@ -84,6 +84,7 @@ module studio_assistant
 
         integer(int64) :: studio_permission_ticket=0_int64
         integer :: shown_agent_bytes=0, committed_tools=0, failed_tools=0, denied_tools=0
+        integer :: turn_start=0,recovered_tools=0
         character(:),allocatable :: permission_id,last_agent_decision
         logical :: stop_requested = .false.
         logical :: listing_models = .false.
@@ -713,6 +714,8 @@ contains
             state%active_agents=.false.
             state%committed_tools=0
             state%failed_tools=0
+            state%recovered_tools=0
+            state%turn_start=state%results%count
             state%denied_tools=0
             call state%panel%continue_scene%hide()
             state%permission_id=''
@@ -1092,9 +1095,13 @@ contains
         if(i>0)label(1:1)=achar(iachar('A')+i-1)
     end function studio_tool_label
 
-    subroutine append_studio_assistant_mcp_event(name,result,args,from_assistant,committed)
+    subroutine append_studio_assistant_mcp_event(name,result,args,from_assistant,committed,retry,before)
+        use studio_command_registry,only: operation_records_edit
         character(*),intent(in) :: name
-        type(QJsonObject),intent(in) :: result,args
+        type(QJsonObject),intent(inout) :: result
+        type(QJsonObject),intent(in) :: args
+        integer,intent(in) :: retry
+        integer(int64),intent(in) :: before
         logical,intent(in) :: from_assistant,committed
         character(:),allocatable :: summary,action,detail
         type(studio_tool_effect) :: effect
@@ -1125,6 +1132,19 @@ contains
             if(len(effect%summary)==0)effect%summary=action
             link=tool_link(name,effect,problem)
             if(link%count>0)then
+                ! Linking a correction is presentation only. The request has already
+                ! passed through the normal validation, approval and Undo paths.
+                if(.not.result%boolValue('ok').and..not.committed.and.operation_records_edit(name).and. &
+                        .not.result%boolValue('approval_invalidated').and..not.assistant%stop_requested)then
+                    call link%allow_correction(name,args)
+                    call result%insert('retry_of',assistant%results%count+1)
+                else if(retry>0.and.committed.and..not.problem)then
+                    if(assistant%results%recovered(retry,assistant%turn_start,name,args,before,link))then
+                        call assistant%transcript%recover_result(retry)
+                        assistant%failed_tools=assistant%failed_tools-1
+                        assistant%recovered_tools=assistant%recovered_tools+1
+                    end if
+                end if
                 call assistant%results%append(link)
                 call assistant%transcript%add_actions(link%labels(:link%count),assistant%results%count, &
                     result_clicked,result_hovered,summary=link%summary)
@@ -1511,6 +1531,7 @@ contains
                 if(completed.and.state%committed_tools==0.and.state%failed_tools+state%denied_tools>0)then
                     activity='No project edits'
                 end if
+                if(state%recovered_tools>0)activity=activity//' · '//count_text(state%recovered_tools)//' recovered'
                 if(state%failed_tools>0)activity=activity//' · '//count_text(state%failed_tools)//' failed'
                 if(state%denied_tools>0)activity=activity//' · '//count_text(state%denied_tools)//' denied'
                 if(completed)answer=answer//new_line('a')//new_line('a')//'ForCAD Studio: '//turn_note

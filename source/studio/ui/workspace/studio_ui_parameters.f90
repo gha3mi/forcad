@@ -629,30 +629,32 @@ contains
 
     subroutine remove_parameter(data)
         class(*),intent(inout),optional :: data
-        select type(s=>data)
-        type is(studio_t)
-            call commit_parameter(s,'delete',s%parameters%selected,'','')
-        end select
+        type(studio_t),pointer :: s
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        call commit_parameter(s,'delete',s%parameters%selected,'','')
     end subroutine
 
     subroutine copy_parameter(data)
         class(*),intent(inout),optional :: data
         integer :: i
         character(:),allocatable :: base,name
-        select type(s=>data)
-        type is(studio_t)
-            associate(d=>s%document%patches%design,v=>s%parameters)
-                if(v%selected<1)return
-                base=d%model%name(v%selected)//'_copy'
-                name=base
-                i=1
-                do while(d%model%id(name)>0)
-                    i=i+1
-                    name=base//integer_text(i)
-                end do
-                call commit_parameter(s,'duplicate',v%selected,name,'')
-            end associate
-        end select
+        type(studio_t),pointer :: s
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        associate(d=>s%document%patches%design,v=>s%parameters)
+            if(v%selected<1)return
+            base=d%model%name(v%selected)//'_copy'
+            name=base
+            i=1
+            do while(d%model%id(name)>0)
+                i=i+1
+                name=base//integer_text(i)
+            end do
+            call commit_parameter(s,'duplicate',v%selected,name,'')
+        end associate
     end subroutine
 
     subroutine save_parameter(data)
@@ -660,42 +662,44 @@ contains
         type(QTableWidgetItem) :: name,expression
         type(QLineEdit) :: field
         character(:),allocatable :: formula
-        select type(s=>data)
-        type is(studio_t)
-            associate(v=>s%parameters)
-                if(.not.v%creating.or.v%binding)return
-                name=v%table%item(size(v%ids),0)
-                expression=v%table%item(size(v%ids),1)
-                formula=expression%text()
-                ! Return is delivered before Qt transfers the text to the table.
-                call field%attach(studio_table_editor(v%table%ptr,size(v%ids),1))
-                if(.not.field%isNull())then
-                    if(field%isVisible())formula=field%text()
-                end if
-                call commit_parameter(s,'create',0,name%text(),formula)
-            end associate
-        end select
+        type(studio_t),pointer :: s
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        associate(v=>s%parameters)
+            if(.not.v%creating.or.v%binding)return
+            name=v%table%item(size(v%ids),0)
+            expression=v%table%item(size(v%ids),1)
+            formula=expression%text()
+            ! Return is delivered before Qt transfers the text to the table.
+            call field%attach(studio_table_editor(v%table%ptr,size(v%ids),1))
+            if(.not.field%isNull())then
+                if(field%isVisible())formula=field%text()
+            end if
+            call commit_parameter(s,'create',0,name%text(),formula)
+        end associate
     end subroutine
 
     subroutine edit_cell(row,column,data)
         integer,intent(in) :: row,column
         class(*),intent(inout),optional :: data
         type(QTableWidgetItem) :: cell
-        select type(s=>data)
-        type is(studio_t)
-            associate(v=>s%parameters)
-                if(v%binding.or.row<0.or.column<0.or.column>1)return
-                if(row>=size(v%ids))return
-                cell=v%table%item(row,column)
-                call commit_parameter(s,merge('rename','set   ',column==0),v%ids(row+1),cell%text(),cell%text(),.true.)
-            end associate
-        end select
+        type(studio_t),pointer :: s
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        associate(v=>s%parameters)
+            if(v%binding.or.row<0.or.column<0.or.column>1)return
+            if(row>=size(v%ids))return
+            cell=v%table%item(row,column)
+            call commit_parameter(s,merge('rename','set   ',column==0),v%ids(row+1),cell%text(),cell%text(),.true.)
+        end associate
     end subroutine
 
     subroutine commit_parameter(s,action,selected,name,formula,cell)
         use fordebug, only: debug
         use studio_diagnostics, only: show_studio_diagnostic
-        type(studio_t),intent(inout) :: s
+        type(studio_t),intent(inout),target :: s
         type(debug) :: issue
         character(*),intent(in) :: action,name,formula
         integer,intent(in),value :: selected

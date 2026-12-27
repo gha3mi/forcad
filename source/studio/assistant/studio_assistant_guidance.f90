@@ -23,6 +23,8 @@ module studio_assistant_guidance
         'Use inspect with scope assemblies to find an assembly ID. For a new assembly set assembly and outputs in preview_model. Apply its revision with build_model and use the returned assembly ID directly for meshing. '// &
         'For preview_model send ordered steps with op, name and the fields for each operation. On an argument error use the field path and expected form to correct and retry the complete plan. Preserve the requested dimensions, units and outputs. '// &
         'Pass a known target and sizing directly to mesh and report its returned counts and conforming flag. Use preview_mesh for estimates or sizing conflicts. Only inspect cell quality when requested or indicated by a diagnostic. '// &
+        'For a rejected edit with retry_of, correct the reported problem and echo retry_of at the top level on the same edit. Never replay a denial or uncertain result. '// &
+        'Use set_material once across selected patches or multipatches. Face overrides need a single volume. '// &
         'If a tool rejects arguments, make the corrected tool call in the same turn using the requested values, target and units. Honor approval decisions. Inspect current state after an uncertain result. Use explicit targets when supported. Use preview_controls or preview_refinement to inspect dependent changes when needed. '// &
         'For existing patches use assemble directly with known joins. Use preview_interfaces to discover matching boundaries or check requested continuity. '// &
         'Follow approvals and preserve Undo. Wait for each result before issuing a dependent edit. '// &

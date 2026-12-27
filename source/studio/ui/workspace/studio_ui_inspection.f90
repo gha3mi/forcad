@@ -364,7 +364,7 @@ contains
 
     module procedure refresh_edit_actions
         use studio_command_registry, only: command_enabled
-        integer::i,kind,variant,rgb(3),opacity
+        integer :: i,opacity
         logical::can_remove,can_edit,has_group,has_shape
         type(command_context) :: context
 
@@ -418,16 +418,11 @@ contains
         do i=1,size(s%widgets%ribbon%profile_actions)
             call s%widgets%ribbon%profile_actions(i)%setEnabled(command_enabled(construction_command+i-1,context))
         end do
-        kind=s%entity_kind
-        variant=active_patch_id(kind,catalog=s%document%patches)
-        if(has_group)then
-            kind=s%document%multipatches%groups(s%selected_multipatch)%definition%kind
-            variant=s%document%multipatches%groups(s%selected_multipatch)%definition%members(1)
-        end if
-        call get_studio_material(s%document%scene,kind,variant,rgb,opacity)
-        call s%widgets%translucent_action%setEnabled(has_shape)
-        call s%widgets%translucent_action%setChecked(has_shape.and.opacity<255)
-        call s%widgets%material_color_action%setEnabled(has_shape)
+        opacity=255
+        if(context%can_style)opacity=focused_opacity(s)
+        call s%widgets%translucent_action%setEnabled(command_enabled(translucent_command,context))
+        call s%widgets%translucent_action%setChecked(opacity<255)
+        call s%widgets%material_color_action%setEnabled(command_enabled(color_command,context))
         if(s%material%active)call sync_material_strip(s)
         call s%widgets%transform_action%setEnabled(has_shape)
         call s%widgets%ribbon%deform%setEnabled(context%can_deform)

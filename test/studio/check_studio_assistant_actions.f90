@@ -752,7 +752,12 @@ contains
                 call args%delete()
             end do
             call check('An invalid material action or field fails before review',refused)
-            call submit(finish)
+            name='set_material'
+            args=object('{"retry_of":0,"opacity":192}')
+            call prepare_operation(w,name,args,error)
+            call check('A correction requires a positive result reference',len(error)>0.and.index(error,'retry_of')>0)
+            call args%delete()
+            call submit('{"retry_of":1,'//finish(2:))
             call wait_for_review()
             call check('Review shows finish percentages before the edit',index(review,'100%')>0.and.index(review,'25%')>0.and. &
                 document_undo_stamp(w%document)==initial_stamp)

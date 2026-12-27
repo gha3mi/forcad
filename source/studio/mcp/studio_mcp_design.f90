@@ -187,7 +187,7 @@ contains
     end subroutine
 
     subroutine change_dimension(s,args,result,error)
-        type(studio_t),intent(inout) :: s
+        type(studio_t),intent(inout),target :: s
         type(QJsonObject),intent(in) :: args
         type(QJsonObject),intent(inout) :: result
         character(:),allocatable,intent(out) :: error

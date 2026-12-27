@@ -12,7 +12,7 @@ Studio waits up to 30 seconds for a tool to start and gives you two minutes to r
 
 Ask the Assistant to build a new assembly to create its patches and joins together in one approved edit. To review it on screen first, explicitly ask for a preview. The viewport shows the proposed patches and labels the joining sides. You can ask for a different profile, dimension or join while the proposal is on screen. Choose **Apply preview** in the viewport to create the geometry in one Undo step, or **Discard** to clear the proposal. You can also ask the Assistant to apply it through the approval flow.
 
-For a [shared material](../reference/studio.html), check the name and affected patches before approving a change. To keep other objects unchanged, ask for a new material on the selected object or a single volume face. For example, “Copy the current finish to a new material called Panel on the W max face. Set roughness to 35%.”
+For a [shared material](../reference/studio.html), check the name and affected patches before approving a change. To keep other objects unchanged, ask for a new material on the selected patches or multipatches, or on one volume face. One **Undo** restores the whole selection’s previous finishes. For example, “Copy the current finish to a new material called Panel on the W max face. Set roughness to 35%.”
 
 Import a local image in [View → Material → Texture](../reference/studio.html#map-a-texture) first. Then try “Use Panel’s image on Trim. Project onto World XY and repeat every 20 by 10 model units.” For a pipe, try “Wrap the image around the Pipe frame’s Z axis. Repeat four times around and every 20 model units along the axis.” To move a pattern with a patch, try “Use box projection on Trim with Patch local.” Each patch gets its own origin and axes. For a pattern that moves with an assembly, try “Project Panel across this multipatch with a shared planar frame. Use the first member as the anchor and check for seams.” The placement affects all objects using Panel.
 
@@ -71,8 +71,11 @@ For an inspection, check the relevant assembly, interface or probe for a nested 
 | Invalid request (2101) | Use the argument path in `error` to correct the input. |
 | Review expired or the document changed (2102) | Inspect the current selection and request approval again. |
 | Edit declined (2103) | Keep the document unchanged. |
+| Material edit rejected (2104) | Check the selected objects, face and shared material links. The whole selection keeps its previous finish. |
 
 ## Work with a result
+
+**Failed** identifies a single request. If the Assistant corrects it in the same turn and the edit succeeds, the linked failure changes to **Recovered**. The original explanation stays visible. Corrections go through the same approval checks.
 
 Hover over a linked result to mark the affected objects in the viewport. The available actions depend on the result.
 

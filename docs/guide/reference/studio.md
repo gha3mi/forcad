@@ -110,7 +110,7 @@ Press **Enter** or leave a field to update the view. Camera changes stay in the 
 
 ### Edit a material
 
-Select a patch or multipatch in **Scene** and choose **View → Material**. Click the color swatch or enter `#RRGGBB`. **Opacity** ranges from 0% (transparent) to 100% (opaque).
+Select one or more patches or multipatches in **Scene** and choose **View → Material**. Overlapping members change once. Select a single volume to override a face. Click the color swatch or enter `#RRGGBB`. **Opacity** ranges from 0% (transparent) to 100% (opaque).
 
 For shaded surfaces and volumes, set **Metallic** from 0% (nonmetal) to 100% (metal). Lower **Roughness** for sharper highlights or raise it for softer reflections. With both fields set to **Auto**, Studio uses CAD shading until you enable [surface detail](#adjust-surface-detail) or [HDR output](#adjust-hdr-output), or a [project light](#adjust-project-lighting) or [environment](#light-the-model-with-a-sky) contributes. Setting one uses 0% metallic or 50% roughness for the other until you edit it.
 
@@ -118,9 +118,9 @@ Press **Enter** or leave a field to finish an edit. **Mixed** means that members
 
 ### Share a material
 
-Select a surface, volume or multipatch. Choose **View → Material**, then **Library** in the first menu. A new project starts with an empty library.
+Select surfaces, volumes or their multipatches. Choose **View → Material**, then **Library** in the first menu. A new project starts with an empty library.
 
-- **New** copies the current values into a named material and assigns it. Enter a unique name first.
+- **New** copies the first patch’s finish into a named material and assigns it to the whole selection. Enter a unique name first.
 - **Assign** uses an existing material. Editing **Shared** values updates every patch and face using it. For members with different links, assign a common material or detach them before editing.
 - To rename a material, select it, enter a new name and click the pencil. Assignments and parameter links stay intact.
 - **Detach** keeps the current base color, opacity, metallic and roughness locally. The texture, maps and optical settings stay with the named material. **Remove** deletes an unused library entry.

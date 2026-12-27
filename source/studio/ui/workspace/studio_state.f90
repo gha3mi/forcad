@@ -200,6 +200,7 @@ module studio_state
         integer,allocatable :: parameter_ids(:)
         character(7) :: displayed(4)=''
         integer :: target(3)=0
+        type(selection_set_t) :: batch
         integer(int64) :: document=-1
         logical :: active=.false.,syncing=.false.
     end type

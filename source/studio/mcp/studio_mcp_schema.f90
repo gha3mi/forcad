@@ -1,6 +1,6 @@
 module studio_mcp_schema
     use, intrinsic :: iso_c_binding, only: c_double,c_associated
-    use studio_command_registry, only: command_entry, direct_command
+    use studio_command_registry, only: command_entry, direct_command,operation_records_edit
     use studio_commands, only: project_remove_command,remove_multipatch_command,frame_choice_command, &
         new_multipatch_command,grid_spacing_command
     use studio_presentation_text, only: integer_text, number_text
@@ -761,7 +761,9 @@ module studio_mcp_schema
         'For a shared moving frame specify multipatch_id and optionally anchor_patch (a member patch ID from inspect_assembly, '// &
         'first member if omitted). All users of that named material follow the anchor. Omit frame, working_frame and patch_local. '// &
         'Offset in tiles, rotation in degrees CCW. Set repeat=false to clamp. '// &
-        'For appearance select one patch or multipatch. '// &
+        'Apply appearance to selected whole patches and multipatches together. Use set_selection for multiple targets. '// &
+        'Overlapping members change once. Curves support local RGB, opacity and reset only. '// &
+        'Use one volume for face overrides. Edit, bind, rename and remove use a project name without selection. '// &
         'Without action, edit unlinked appearance only. RGB and opacity are bytes (255 opaque). Metallic and roughness '// &
         'are whole percentages for surfaces and volumes. Omitted values are preserved. For surfaces and volumes, use create '// &
         'to copy the selection into a named project material and assign it, assign to link an existing name, or detach to keep local values. '// &
@@ -1082,7 +1084,7 @@ contains
         use forcad_raster, only: max_raster_exposure,max_raster_intensity
         type(QJsonArray) :: catalog
         type(QJsonArray),save :: template
-        type(QJsonObject) :: precondition
+        type(QJsonObject) :: precondition,retry
 
         ! Only static schemas are shared. Availability and references are checked
         ! against the active document on every call, including after approval.
@@ -1090,6 +1092,11 @@ contains
             catalog=template%copy()
             return
         end if
+        retry=QJsonObject()
+        call retry%insert('type','integer')
+        call retry%insert('minimum',1)
+        call retry%insert('maximum',2147483647)
+        call retry%insert('description','For a corrected edit only, echo retry_of from the failed call. Approval still applies.')
         precondition=QJsonObject()
         call precondition%insert('type','string')
         call precondition%insert('minLength',1)
@@ -1153,6 +1160,7 @@ contains
         call add_tool(tool_undo)
         call add_tool(tool_redo)
         call precondition%delete()
+        call retry%delete()
         template=catalog%copy()
 
     contains
@@ -1177,14 +1185,19 @@ contains
             character(*), intent(in) :: schema_json
             type(QJsonDocument) :: document
             type(QJsonObject) :: tool,schema,fields
+            character(:),allocatable :: route
+            logical :: editable
 
             document=QJsonDocument_fromJson(schema_json)
             tool=document%object()
             schema=tool%objectValue('inputSchema')
             fields=schema%objectValue('properties')
             call fields%insert('if_revision',precondition)
+            route=tool%stringValue('name')
+            editable=route=='execute'.or.operation_records_edit(route)
+            if(editable)call fields%insert('retry_of',retry)
             call schema%insert('properties',fields)
-            call allow_revision_in_rules(schema)
+            call allow_metadata_in_rules(schema,editable)
             call tool%insert('inputSchema',schema)
             call fields%delete()
             call schema%delete()
@@ -1195,7 +1208,8 @@ contains
     end function studio_mcp_catalog
 
     ! Extend only restrictions on the tool envelope, never a nested step or target.
-    recursive subroutine allow_revision_in_rules(schema)
+    recursive subroutine allow_metadata_in_rules(schema,editable)
+        logical,intent(in) :: editable
         type(QJsonObject),intent(inout) :: schema
         type(QJsonObject) :: rule,consequence,names
         type(QJsonArray) :: original,updated,keys
@@ -1205,6 +1219,7 @@ contains
             names=schema%objectValue('propertyNames')
             keys=names%arrayValue('enum')
             call keys%append('if_revision')
+            if(editable)call keys%append('retry_of')
             call names%insert('enum',keys)
             call schema%insert('propertyNames',names)
             call keys%delete()
@@ -1217,7 +1232,7 @@ contains
             rule=original%objectAt(i)
             if(rule%contains('then'))then
                 consequence=rule%objectValue('then')
-                call allow_revision_in_rules(consequence)
+                call allow_metadata_in_rules(consequence,editable)
                 call rule%insert('then',consequence)
                 call consequence%delete()
             end if
@@ -1227,7 +1242,7 @@ contains
         call schema%insert('allOf',updated)
         call original%delete()
         call updated%delete()
-    end subroutine allow_revision_in_rules
+    end subroutine allow_metadata_in_rules
 
     function studio_mcp_tool_schema(catalog,name) result(schema)
         type(QJsonArray), intent(in) :: catalog
@@ -1289,8 +1304,9 @@ contains
             call required%delete()
         end if
         fields=schema%objectValue('properties')
-        ! execute accepts if_revision beside command, outside its arguments.
+        ! Keep request metadata beside command, outside its arguments.
         call fields%remove('if_revision')
+        call fields%remove('retry_of')
         select case(entry%id)
         case(grid_spacing_command)
             keys=fields%keys()

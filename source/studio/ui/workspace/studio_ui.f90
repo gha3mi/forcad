@@ -1285,7 +1285,7 @@ module studio_ui
         end subroutine set_workspace_lighting
 
         module subroutine set_workspace_material(s,changed,error,rgb,opacity,metallic,roughness,reset, &
-                action,name,face,channel,parameter,new_name,detail)
+                action,name,face,channel,parameter,new_name,detail,patch_count)
             use studio_materials, only: material_detail_edit
             implicit none(type, external)
             type(studio_t), intent(inout), target :: s
@@ -1296,6 +1296,7 @@ module studio_ui
             character(*), intent(in), optional :: action,name,channel,new_name
             integer, intent(in), optional :: face,parameter
             type(material_detail_edit),intent(in),optional :: detail
+            integer,optional,intent(out) :: patch_count
         end subroutine set_workspace_material
 
         module subroutine set_workspace_texture(s,changed,error,name,texture,mapping,image,field,multipatch_id,anchor_patch,pixels)
@@ -1441,7 +1442,7 @@ module studio_ui
 
         module subroutine save_selected_mesh(s)
             implicit none(type, external)
-            type(studio_t), intent(inout) :: s
+            type(studio_t), intent(inout), target :: s
         end subroutine save_selected_mesh
 
         module subroutine toggle_selected_mesh_visibility(s)
@@ -1532,6 +1533,21 @@ contains
             if(.not.enabled.or..not.alignment_current(s))call close_alignment(s)
         end if
     end subroutine sync_alignment_action
+
+    integer function focused_opacity(s) result(opacity)
+        type(studio_t),intent(in) :: s
+        integer :: kind,variant,rgb(3)
+
+        kind=s%entity_kind
+        variant=active_patch_id(kind,catalog=s%document%patches)
+        if(s%selected_multipatch>0)then
+            associate(group=>s%document%multipatches%groups(s%selected_multipatch)%definition)
+                kind=group%kind
+                variant=group%members(1)
+            end associate
+        end if
+        call get_studio_material(s%document%scene,kind,variant,rgb,opacity)
+    end function
 
     subroutine selected_geometry(s,kind,patch_ids,name)
         type(studio_t), intent(in) :: s

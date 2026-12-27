@@ -127,6 +127,8 @@ contains
     end subroutine select_object
 
     subroutine set_material(s,args,result,error)
+        use fordebug, only: debug,debug_error
+        use studio_mcp_inspection, only: describe_diagnostic
         type(studio_t),intent(inout),target :: s
         type(QJsonObject),intent(in) :: args
         type(QJsonObject),intent(inout) :: result
@@ -136,7 +138,8 @@ contains
         type(material_detail_edit),allocatable :: detail
         integer,allocatable :: rgb(:),opacity,metallic,roughness,face,parameter
         character(:),allocatable :: action,label,channel,new_name
-        integer :: id
+        type(debug) :: issue
+        integer :: id,patch_count
         logical :: changed
 
         ! Both direct and named operations validate the tool schema before dispatch.
@@ -144,12 +147,13 @@ contains
             call set_lighting(s,args,result,error)
             return
         end if
+        patch_count=0
         if(args%contains('face'))face=args%intValue('face')
         if(args%stringValue('action')=='texture')then
             label=args%stringValue('name')
             call set_texture_mapping(s,args,label,changed,error)
         else if(args%boolValue('reset'))then
-            call set_workspace_material(s,changed,error,reset=.true.,face=face)
+            call set_workspace_material(s,changed,error,reset=.true.,face=face,patch_count=patch_count)
         else
             if(args%contains('rgb'))then
                 channels=args%arrayValue('rgb')
@@ -168,9 +172,16 @@ contains
                 if(action=='edit'.or.action=='create')call read_material_detail(args,detail)
             end if
             call set_workspace_material(s,changed,error,rgb,opacity,metallic,roughness, &
-                action=action,name=label,face=face,channel=channel,parameter=parameter,new_name=new_name,detail=detail)
+                action=action,name=label,face=face,channel=channel,parameter=parameter,new_name=new_name,detail=detail,patch_count=patch_count)
         end if
-        if(len(error)>0)return
+        if(len(error)>0)then
+            call issue%set(code=2104,category='assistant',location='set_material',severity=debug_error, &
+                message=error,suggestion='Inspect the selection and material links. Keep the requested scope when correcting the edit.')
+            call describe_diagnostic(result,issue)
+            call result%insert('selection_count',s%selection%count())
+            return
+        end if
+        if(patch_count>0)call result%insert('patch_count',patch_count)
         call result%insert('changed',changed)
         if(allocated(new_name))label=new_name
         if(allocated(label))then

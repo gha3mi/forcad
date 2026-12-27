@@ -1,6 +1,7 @@
 submodule(studio_operations) studio_operation_handlers
     use, intrinsic :: iso_fortran_env, only: int64
     use qt, only: QApplication_activeModalWidget, QJsonValue_String, QWidget
+    use studio_scene,only: project_material_action
     use studio_edit_history, only: document_undo_stamp, document_can_redo
     use studio_ui, only: invoke_command, workspace_command_context, set_workspace_units, copy_project_selection, paste_project_selection
     use studio_units, only: unitless, valid_unit_id,model_units,display_units
@@ -22,7 +23,7 @@ submodule(studio_operations) studio_operation_handlers
     use studio_mcp_exchange, only: import_mcp_file, export_mcp_file, open_mcp_project, save_mcp_project, new_mcp_project, &
         list_mcp_project_tabs, switch_mcp_project_tab, close_mcp_project_tab
     use studio_mcp_selection, only: set_selection, select_region
-    use studio_command_registry, only: command_context,search_commands
+    use studio_command_registry, only: command_context,search_commands,operation_records_edit
     use studio_assistant_guidance, only: studio_skill_index,studio_skill_text
     use studio_commands, only: deform_command,undo_patch_command, redo_patch_command, copy_geometry_command, paste_geometry_command
     use studio_knot_interaction, only: knot_edit_in_progress
@@ -44,6 +45,12 @@ contains
 
         ! Both direct and reviewed requests pass here immediately before execution.
         ! Consume the envelope field before validating the operation's own arguments.
+        if(args%contains('retry_of'))then
+            error='Use only a positive retry_of returned by an earlier failed edit.'
+            if(name/='execute'.and..not.operation_records_edit(name))return
+            if(bounded_integer(args,'retry_of',1,huge(1))<1)return
+            call args%remove('retry_of')
+        end if
         if(args%contains('if_revision'))then
             expected=args%stringValue('if_revision')
             actual=design_revision(s)
@@ -86,7 +93,7 @@ contains
             context=workspace_command_context(s)
             if(entry%route=='set_material')then
                 inputs=args%objectValue('arguments')
-                context%project_appearance=inputs%stringValue('action')=='lighting'.or.inputs%stringValue('action')=='texture'
+                context%project_appearance=project_material_action(inputs%stringValue('action'))
                 call inputs%delete()
             end if
             available=command_available(entry,context)

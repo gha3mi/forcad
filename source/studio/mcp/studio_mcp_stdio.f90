@@ -482,7 +482,7 @@ contains
         if(response%valueType('ok')/=QJsonValue_Bool)then
             call send_invalid_response(id)
         else if(response%boolValue('ok').or.response%valueType('diagnostic')==QJsonValue_Object.or. &
-                response%boolValue('details_omitted'))then
+                response%contains('retry_of').or.response%boolValue('details_omitted'))then
             if(.not.response%contains('result'))then
                 data=response%copy()
                 call data%remove('ok')
