@@ -263,15 +263,15 @@ failure. No partially constructed geometry is returned.</p>
         <ul class="list-group list-group-flush">
             <li class="list-group-item">
               <ul class="list-inline">
-                  <li class="list-inline-item">fordebug</li>
-                  <li class="list-inline-item"><a href='forcad_nurbs_curve.html'>forcad_nurbs_curve</a></li>
-                  <li class="list-inline-item"><a href='forcad_kinds.html'>forcad_kinds</a></li>
-                  <li class="list-inline-item"><a href='forcad_nurbs_volume.html'>forcad_nurbs_volume</a></li>
                   <li class="list-inline-item"><a href='http://fortranwiki.org/fortran/show/ieee_arithmetic'>ieee_arithmetic</a></li>
+                  <li class="list-inline-item"><a href='forcad_kinds.html'>forcad_kinds</a></li>
+                  <li class="list-inline-item">fordebug</li>
                   <li class="list-inline-item"><a href='forcad_utils.html'>forcad_utils</a></li>
-                  <li class="list-inline-item"><a href='forcad_multipatch.html'>forcad_multipatch</a></li>
-                  <li class="list-inline-item"><a href='http://fortranwiki.org/fortran/show/iso_fortran_env'>iso_fortran_env</a></li>
                   <li class="list-inline-item"><a href='forcad_nurbs_surface.html'>forcad_nurbs_surface</a></li>
+                  <li class="list-inline-item"><a href='forcad_nurbs_volume.html'>forcad_nurbs_volume</a></li>
+                  <li class="list-inline-item"><a href='http://fortranwiki.org/fortran/show/iso_fortran_env'>iso_fortran_env</a></li>
+                  <li class="list-inline-item"><a href='forcad_multipatch.html'>forcad_multipatch</a></li>
+                  <li class="list-inline-item"><a href='forcad_nurbs_curve.html'>forcad_nurbs_curve</a></li>
               </ul>
             </li>
         </ul>
@@ -446,7 +446,7 @@ linear knot vector <code>[0,0,1,1]</code>; the two control layers are separated 
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-curve~3"></span>
+              <span class="anchor" id="variable-curve"></span>
               type(<a href='../type/nurbs_curve.html'>nurbs_curve</a>),
             </td>
 <td>intent(in)</td>
@@ -461,7 +461,7 @@ linear knot vector <code>[0,0,1,1]</code>; the two control layers are separated 
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-vector~7"></span>
+              <span class="anchor" id="variable-vector~2"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -508,7 +508,7 @@ The construction is exact because both layers retain the source weights.</p>
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-surface~5"></span>
+              <span class="anchor" id="variable-surface~4"></span>
               type(<a href='../type/nurbs_surface.html'>nurbs_surface</a>),
             </td>
 <td>intent(in)</td>
@@ -523,7 +523,7 @@ The construction is exact because both layers retain the source weights.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-vector~8"></span>
+              <span class="anchor" id="variable-vector~3"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -582,7 +582,7 @@ The side maps report input indices and signed input axes in U, V, W min/max orde
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-boundaries~2"></span>
+              <span class="anchor" id="variable-boundaries"></span>
               type(<a href='../type/nurbs_curve.html'>nurbs_curve</a>),
             </td>
 <td>intent(in)</td>
@@ -597,7 +597,7 @@ The side maps report input indices and signed input axes in U, V, W min/max orde
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-output~14"></span>
+              <span class="anchor" id="variable-output~2"></span>
               type(<a href='../type/nurbs_surface.html'>nurbs_surface</a>),
             </td>
 <td>intent(out)</td>
@@ -612,7 +612,7 @@ The side maps report input indices and signed input axes in U, V, W min/max orde
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-error~52"></span>
+              <span class="anchor" id="variable-error~15"></span>
               character(len=:),
             </td>
 <td>intent(out),</td>
@@ -642,7 +642,7 @@ The side maps report input indices and signed input axes in U, V, W min/max orde
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-anchor~8"></span>
+              <span class="anchor" id="variable-anchor"></span>
               integer,
             </td>
 <td>intent(in),</td>
@@ -710,7 +710,7 @@ The side maps report input indices and signed input axes in U, V, W min/max orde
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-boundaries~3"></span>
+              <span class="anchor" id="variable-boundaries~2"></span>
               type(<a href='../type/nurbs_surface.html'>nurbs_surface</a>),
             </td>
 <td>intent(in)</td>
@@ -725,7 +725,7 @@ The side maps report input indices and signed input axes in U, V, W min/max orde
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-output~15"></span>
+              <span class="anchor" id="variable-output~3"></span>
               type(<a href='../type/nurbs_volume.html'>nurbs_volume</a>),
             </td>
 <td>intent(out)</td>
@@ -740,7 +740,7 @@ The side maps report input indices and signed input axes in U, V, W min/max orde
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-error~53"></span>
+              <span class="anchor" id="variable-error~16"></span>
               character(len=:),
             </td>
 <td>intent(out),</td>
@@ -770,7 +770,7 @@ The side maps report input indices and signed input axes in U, V, W min/max orde
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-anchor~9"></span>
+              <span class="anchor" id="variable-anchor~2"></span>
               integer,
             </td>
 <td>intent(in),</td>
@@ -869,7 +869,7 @@ is rejected if the solve residual exceeds the criterion documented by
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-sections~2"></span>
+              <span class="anchor" id="variable-sections"></span>
               type(<a href='../type/nurbs_curve.html'>nurbs_curve</a>),
             </td>
 <td>intent(in),</td>
@@ -884,7 +884,7 @@ is rejected if the solve residual exceeds the criterion documented by
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-parameters~19"></span>
+              <span class="anchor" id="variable-parameters~5"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -900,7 +900,7 @@ absent.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-degree~123"></span>
+              <span class="anchor" id="variable-degree~27"></span>
               integer,
             </td>
 <td>intent(in),</td>
@@ -959,7 +959,7 @@ is rejected if the solve residual exceeds the criterion documented by
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-sections~6"></span>
+              <span class="anchor" id="variable-sections~5"></span>
               type(<a href='../type/nurbs_surface.html'>nurbs_surface</a>),
             </td>
 <td>intent(in),</td>
@@ -974,7 +974,7 @@ is rejected if the solve residual exceeds the criterion documented by
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-parameters~22"></span>
+              <span class="anchor" id="variable-parameters~8"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -990,7 +990,7 @@ absent.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-degree~127"></span>
+              <span class="anchor" id="variable-degree~31"></span>
               integer,
             </td>
 <td>intent(in),</td>
@@ -1046,7 +1046,7 @@ absent.</p>
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-sections~3"></span>
+              <span class="anchor" id="variable-sections~2"></span>
               type(<a href='../type/nurbs_curve.html'>nurbs_curve</a>),
             </td>
 <td>intent(in),</td>
@@ -1061,7 +1061,7 @@ absent.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-parameters~20"></span>
+              <span class="anchor" id="variable-parameters~6"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -1076,7 +1076,7 @@ absent.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-degree~124"></span>
+              <span class="anchor" id="variable-degree~28"></span>
               integer,
             </td>
 <td>intent(in),</td>
@@ -1091,7 +1091,7 @@ absent.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-surface~10"></span>
+              <span class="anchor" id="variable-surface~9"></span>
               type(<a href='../type/nurbs_surface.html'>nurbs_surface</a>),
             </td>
 <td>intent(out)</td>
@@ -1106,7 +1106,7 @@ absent.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-detail~17"></span>
+              <span class="anchor" id="variable-detail~4"></span>
               character(len=:),
             </td>
 <td>intent(out),</td>
@@ -1144,7 +1144,7 @@ absent.</p>
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-sections~7"></span>
+              <span class="anchor" id="variable-sections~6"></span>
               type(<a href='../type/nurbs_surface.html'>nurbs_surface</a>),
             </td>
 <td>intent(in),</td>
@@ -1159,7 +1159,7 @@ absent.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-parameters~23"></span>
+              <span class="anchor" id="variable-parameters~9"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -1174,7 +1174,7 @@ absent.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-degree~128"></span>
+              <span class="anchor" id="variable-degree~32"></span>
               integer,
             </td>
 <td>intent(in),</td>
@@ -1189,7 +1189,7 @@ absent.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-volume~13"></span>
+              <span class="anchor" id="variable-volume~7"></span>
               type(<a href='../type/nurbs_volume.html'>nurbs_volume</a>),
             </td>
 <td>intent(out)</td>
@@ -1204,7 +1204,7 @@ absent.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-detail~26"></span>
+              <span class="anchor" id="variable-detail~13"></span>
               character(len=:),
             </td>
 <td>intent(out),</td>
@@ -1254,7 +1254,7 @@ Compatible exterior knots are preserved; automatic degree/knot matching accepts 
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-sections~9"></span>
+              <span class="anchor" id="variable-sections~8"></span>
               type(<a href='../type/nurbs_curve.html'>nurbs_curve</a>),
             </td>
 <td>intent(in)</td>
@@ -1269,7 +1269,7 @@ Compatible exterior knots are preserved; automatic degree/knot matching accepts 
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-parameters~25"></span>
+              <span class="anchor" id="variable-parameters~11"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -1284,7 +1284,7 @@ Compatible exterior knots are preserved; automatic degree/knot matching accepts 
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-degree~131"></span>
+              <span class="anchor" id="variable-degree~35"></span>
               integer,
             </td>
 <td>intent(in),</td>
@@ -1299,7 +1299,7 @@ Compatible exterior knots are preserved; automatic degree/knot matching accepts 
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-axes~15"></span>
+              <span class="anchor" id="variable-axes~8"></span>
               integer,
             </td>
 <td>intent(in),</td>
@@ -1344,7 +1344,7 @@ Compatible exterior knots are preserved; automatic degree/knot matching accepts 
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-sections~11"></span>
+              <span class="anchor" id="variable-sections~10"></span>
               type(<a href='../type/nurbs_surface.html'>nurbs_surface</a>),
             </td>
 <td>intent(in)</td>
@@ -1359,7 +1359,7 @@ Compatible exterior knots are preserved; automatic degree/knot matching accepts 
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-parameters~27"></span>
+              <span class="anchor" id="variable-parameters~13"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -1374,7 +1374,7 @@ Compatible exterior knots are preserved; automatic degree/knot matching accepts 
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-degree~133"></span>
+              <span class="anchor" id="variable-degree~37"></span>
               integer,
             </td>
 <td>intent(in),</td>
@@ -1389,7 +1389,7 @@ Compatible exterior knots are preserved; automatic degree/knot matching accepts 
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-axes~17"></span>
+              <span class="anchor" id="variable-axes~10"></span>
               integer,
             </td>
 <td>intent(in),</td>
@@ -1445,7 +1445,7 @@ Compatible exterior knots are preserved; automatic degree/knot matching accepts 
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-sections~10"></span>
+              <span class="anchor" id="variable-sections~9"></span>
               type(<a href='../type/nurbs_curve.html'>nurbs_curve</a>),
             </td>
 <td>intent(in)</td>
@@ -1460,7 +1460,7 @@ Compatible exterior knots are preserved; automatic degree/knot matching accepts 
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-parameters~26"></span>
+              <span class="anchor" id="variable-parameters~12"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -1475,7 +1475,7 @@ Compatible exterior knots are preserved; automatic degree/knot matching accepts 
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-degree~132"></span>
+              <span class="anchor" id="variable-degree~36"></span>
               integer,
             </td>
 <td>intent(in),</td>
@@ -1490,7 +1490,7 @@ Compatible exterior knots are preserved; automatic degree/knot matching accepts 
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-axes~16"></span>
+              <span class="anchor" id="variable-axes~9"></span>
               integer,
             </td>
 <td>intent(in),</td>
@@ -1505,7 +1505,7 @@ Compatible exterior knots are preserved; automatic degree/knot matching accepts 
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-result~9"></span>
+              <span class="anchor" id="variable-result~6"></span>
               type(<a href='../type/nurbs_surface.html'>nurbs_surface</a>),
             </td>
 <td>intent(out)</td>
@@ -1520,7 +1520,7 @@ Compatible exterior knots are preserved; automatic degree/knot matching accepts 
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-detail~28"></span>
+              <span class="anchor" id="variable-detail~15"></span>
               character(len=:),
             </td>
 <td>intent(out),</td>
@@ -1558,7 +1558,7 @@ Compatible exterior knots are preserved; automatic degree/knot matching accepts 
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-sections~12"></span>
+              <span class="anchor" id="variable-sections~11"></span>
               type(<a href='../type/nurbs_surface.html'>nurbs_surface</a>),
             </td>
 <td>intent(in)</td>
@@ -1573,7 +1573,7 @@ Compatible exterior knots are preserved; automatic degree/knot matching accepts 
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-parameters~28"></span>
+              <span class="anchor" id="variable-parameters~14"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -1588,7 +1588,7 @@ Compatible exterior knots are preserved; automatic degree/knot matching accepts 
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-degree~134"></span>
+              <span class="anchor" id="variable-degree~38"></span>
               integer,
             </td>
 <td>intent(in),</td>
@@ -1603,7 +1603,7 @@ Compatible exterior knots are preserved; automatic degree/knot matching accepts 
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-axes~18"></span>
+              <span class="anchor" id="variable-axes~11"></span>
               integer,
             </td>
 <td>intent(in),</td>
@@ -1618,7 +1618,7 @@ Compatible exterior knots are preserved; automatic degree/knot matching accepts 
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-result~11"></span>
+              <span class="anchor" id="variable-result~8"></span>
               type(<a href='../type/nurbs_volume.html'>nurbs_volume</a>),
             </td>
 <td>intent(out)</td>
@@ -1633,7 +1633,7 @@ Compatible exterior knots are preserved; automatic degree/knot matching accepts 
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-detail~29"></span>
+              <span class="anchor" id="variable-detail~16"></span>
               character(len=:),
             </td>
 <td>intent(out),</td>
@@ -1696,7 +1696,7 @@ Compatible exterior knots are preserved; automatic degree/knot matching accepts 
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-frame~43"></span>
+              <span class="anchor" id="variable-frame~10"></span>
               type(<a href='../type/coordinate_frame.html'>coordinate_frame</a>),
             </td>
 <td>intent(in)</td>
@@ -1754,7 +1754,7 @@ Compatible exterior knots are preserved; automatic degree/knot matching accepts 
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-frame~44"></span>
+              <span class="anchor" id="variable-frame~11"></span>
               type(<a href='../type/coordinate_frame.html'>coordinate_frame</a>),
             </td>
 <td>intent(in)</td>
@@ -1824,7 +1824,7 @@ source controls are embedded in three dimensions by appending zeros.</p>
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-curve~4"></span>
+              <span class="anchor" id="variable-curve~2"></span>
               type(<a href='../type/nurbs_curve.html'>nurbs_curve</a>),
             </td>
 <td>intent(in)</td>
@@ -1869,7 +1869,7 @@ source controls are embedded in three dimensions by appending zeros.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-angle~9"></span>
+              <span class="anchor" id="variable-angle~6"></span>
               real(kind=rk),
             </td>
 <td>intent(in)</td>
@@ -1934,7 +1934,7 @@ appending zeros.</p>
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-surface~7"></span>
+              <span class="anchor" id="variable-surface~6"></span>
               type(<a href='../type/nurbs_surface.html'>nurbs_surface</a>),
             </td>
 <td>intent(in)</td>
@@ -1979,7 +1979,7 @@ appending zeros.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-angle~10"></span>
+              <span class="anchor" id="variable-angle~7"></span>
               real(kind=rk),
             </td>
 <td>intent(in)</td>
@@ -2090,7 +2090,7 @@ denominators are nonzero.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-origin~14"></span>
+              <span class="anchor" id="variable-origin~7"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -2166,7 +2166,7 @@ directions 1 and 2; the spine becomes direction 3.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-origin~15"></span>
+              <span class="anchor" id="variable-origin~8"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -2253,7 +2253,7 @@ interior parameters of each accepted interval. This is a sampled approximation.<
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-tolerance~13"></span>
+              <span class="anchor" id="variable-tolerance~6"></span>
               real(kind=rk),
             </td>
 <td>intent(in)</td>
@@ -2268,7 +2268,7 @@ interior parameters of each accepted interval. This is a sampled approximation.<
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-origin~16"></span>
+              <span class="anchor" id="variable-origin~9"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -2283,7 +2283,7 @@ interior parameters of each accepted interval. This is a sampled approximation.<
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-reference~5"></span>
+              <span class="anchor" id="variable-reference"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -2356,7 +2356,7 @@ interior parameters of each accepted interval. This is a sampled approximation.<
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-tolerance~15"></span>
+              <span class="anchor" id="variable-tolerance~8"></span>
               real(kind=rk),
             </td>
 <td>intent(in)</td>
@@ -2371,7 +2371,7 @@ interior parameters of each accepted interval. This is a sampled approximation.<
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-origin~18"></span>
+              <span class="anchor" id="variable-origin~11"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -2386,7 +2386,7 @@ interior parameters of each accepted interval. This is a sampled approximation.<
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-reference~7"></span>
+              <span class="anchor" id="variable-reference~3"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -2472,7 +2472,7 @@ interior parameters of each accepted interval. This is a sampled approximation.<
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-tolerance~14"></span>
+              <span class="anchor" id="variable-tolerance~7"></span>
               real(kind=rk),
             </td>
 <td>intent(in)</td>
@@ -2487,7 +2487,7 @@ interior parameters of each accepted interval. This is a sampled approximation.<
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-origin~17"></span>
+              <span class="anchor" id="variable-origin~10"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -2502,7 +2502,7 @@ interior parameters of each accepted interval. This is a sampled approximation.<
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-reference~6"></span>
+              <span class="anchor" id="variable-reference~2"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -2517,7 +2517,7 @@ interior parameters of each accepted interval. This is a sampled approximation.<
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-surface~12"></span>
+              <span class="anchor" id="variable-surface~11"></span>
               type(<a href='../type/nurbs_surface.html'>nurbs_surface</a>),
             </td>
 <td>intent(out)</td>
@@ -2532,7 +2532,7 @@ interior parameters of each accepted interval. This is a sampled approximation.<
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-detail~33"></span>
+              <span class="anchor" id="variable-detail~20"></span>
               character(len=:),
             </td>
 <td>intent(out),</td>
@@ -2600,7 +2600,7 @@ interior parameters of each accepted interval. This is a sampled approximation.<
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-tolerance~16"></span>
+              <span class="anchor" id="variable-tolerance~9"></span>
               real(kind=rk),
             </td>
 <td>intent(in)</td>
@@ -2615,7 +2615,7 @@ interior parameters of each accepted interval. This is a sampled approximation.<
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-origin~19"></span>
+              <span class="anchor" id="variable-origin~12"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -2630,7 +2630,7 @@ interior parameters of each accepted interval. This is a sampled approximation.<
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-reference~8"></span>
+              <span class="anchor" id="variable-reference~4"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -2645,7 +2645,7 @@ interior parameters of each accepted interval. This is a sampled approximation.<
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-volume~15"></span>
+              <span class="anchor" id="variable-volume~9"></span>
               type(<a href='../type/nurbs_volume.html'>nurbs_volume</a>),
             </td>
 <td>intent(out)</td>
@@ -2660,7 +2660,7 @@ interior parameters of each accepted interval. This is a sampled approximation.<
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-detail~34"></span>
+              <span class="anchor" id="variable-detail~21"></span>
               character(len=:),
             </td>
 <td>intent(out),</td>
@@ -2712,7 +2712,7 @@ interior parameters of each accepted interval. This is a sampled approximation.<
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-angle~7"></span>
+              <span class="anchor" id="variable-angle~4"></span>
               real(kind=rk),
             </td>
               <td>public</td>
@@ -2729,7 +2729,7 @@ interior parameters of each accepted interval. This is a sampled approximation.<
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-copies~2"></span>
+              <span class="anchor" id="variable-copies"></span>
               integer,
             </td>
               <td>public</td>
@@ -2780,7 +2780,7 @@ interior parameters of each accepted interval. This is a sampled approximation.<
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-origin~12"></span>
+              <span class="anchor" id="variable-origin~5"></span>
               real(kind=rk),
             </td>
               <td>public</td>
@@ -2797,7 +2797,7 @@ interior parameters of each accepted interval. This is a sampled approximation.<
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-spacing~2"></span>
+              <span class="anchor" id="variable-spacing"></span>
               integer,
             </td>
               <td>public</td>
@@ -2841,7 +2841,7 @@ interior parameters of each accepted interval. This is a sampled approximation.<
           <tbody>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/pattern_transform.html#boundprocedure-apply~2'>apply</a></strong> => apply_pattern_transform</td>
+  <strong><a href='../type/pattern_transform.html#boundprocedure-apply'>apply</a></strong> => apply_pattern_transform</td>
                   <td></td>
               </tr>
           </tbody>
@@ -2889,7 +2889,7 @@ interior parameters of each accepted interval. This is a sampled approximation.<
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-corner~7"></span>
+              <span class="anchor" id="variable-corner~3"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -2904,7 +2904,7 @@ interior parameters of each accepted interval. This is a sampled approximation.<
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-distance~7"></span>
+              <span class="anchor" id="variable-distance~6"></span>
               real(kind=rk),
             </td>
 <td>intent(in)</td>
@@ -2919,7 +2919,7 @@ interior parameters of each accepted interval. This is a sampled approximation.<
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-distance_out~2"></span>
+              <span class="anchor" id="variable-distance_out"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -3024,7 +3024,7 @@ interior parameters of each accepted interval. This is a sampled approximation.<
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-corner~6"></span>
+              <span class="anchor" id="variable-corner~2"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -3039,7 +3039,7 @@ interior parameters of each accepted interval. This is a sampled approximation.<
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-radius~9"></span>
+              <span class="anchor" id="variable-radius~5"></span>
               real(kind=rk),
             </td>
 <td>intent(in)</td>
@@ -3100,7 +3100,7 @@ Leave a missing or invalid direction for the operation to diagnose.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-distance~6"></span>
+              <span class="anchor" id="variable-distance~5"></span>
               real(kind=rk),
             </td>
 <td>intent(in)</td>
@@ -3160,7 +3160,7 @@ Leave a missing or invalid direction for the operation to diagnose.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-rank~7"></span>
+              <span class="anchor" id="variable-rank"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -3175,7 +3175,7 @@ Leave a missing or invalid direction for the operation to diagnose.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-side~74"></span>
+              <span class="anchor" id="variable-side~25"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -3240,7 +3240,7 @@ Leave a missing or invalid direction for the operation to diagnose.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-pattern~5"></span>
+              <span class="anchor" id="variable-pattern~3"></span>
               type(<a href='../type/geometry_pattern.html'>geometry_pattern</a>),
             </td>
 <td>intent(in)</td>
@@ -3255,7 +3255,7 @@ Leave a missing or invalid direction for the operation to diagnose.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-i~163"></span>
+              <span class="anchor" id="variable-i~41"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -3270,7 +3270,7 @@ Leave a missing or invalid direction for the operation to diagnose.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-error~50"></span>
+              <span class="anchor" id="variable-error~13"></span>
               character(len=:),
             </td>
 <td>intent(out),</td>
@@ -3285,7 +3285,7 @@ Leave a missing or invalid direction for the operation to diagnose.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-diagnostic~21"></span>
+              <span class="anchor" id="variable-diagnostic~12"></span>
               type(debug),
             </td>
 <td>intent(out),</td>
@@ -3355,7 +3355,7 @@ Leave a missing or invalid direction for the operation to diagnose.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-distance~8"></span>
+              <span class="anchor" id="variable-distance~7"></span>
               real(kind=rk),
             </td>
 <td>intent(in)</td>
@@ -3370,7 +3370,7 @@ Leave a missing or invalid direction for the operation to diagnose.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-result~13"></span>
+              <span class="anchor" id="variable-result~10"></span>
               type(<a href='../type/nurbs_curve.html'>nurbs_curve</a>),
             </td>
 <td>intent(out)</td>
@@ -3385,7 +3385,7 @@ Leave a missing or invalid direction for the operation to diagnose.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-detail~40"></span>
+              <span class="anchor" id="variable-detail~27"></span>
               character(len=:),
             </td>
 <td>intent(out),</td>
@@ -3400,7 +3400,7 @@ Leave a missing or invalid direction for the operation to diagnose.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-distance_out~3"></span>
+              <span class="anchor" id="variable-distance_out~2"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -3461,7 +3461,7 @@ subtracting large world coordinates or building a carrier surface.</p>
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-frame~46"></span>
+              <span class="anchor" id="variable-frame~13"></span>
               type(<a href='../type/coordinate_frame.html'>coordinate_frame</a>),
             </td>
 <td>intent(in)</td>
@@ -3476,7 +3476,7 @@ subtracting large world coordinates or building a carrier surface.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-radius~6"></span>
+              <span class="anchor" id="variable-radius~2"></span>
               real(kind=rk),
             </td>
 <td>intent(in)</td>
@@ -3491,7 +3491,7 @@ subtracting large world coordinates or building a carrier surface.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-start~15"></span>
+              <span class="anchor" id="variable-start~3"></span>
               real(kind=rk),
             </td>
 <td>intent(in)</td>
@@ -3521,7 +3521,7 @@ subtracting large world coordinates or building a carrier surface.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-curve~5"></span>
+              <span class="anchor" id="variable-curve~3"></span>
               type(<a href='../type/nurbs_curve.html'>nurbs_curve</a>),
             </td>
 <td>intent(out)</td>
@@ -3536,7 +3536,7 @@ subtracting large world coordinates or building a carrier surface.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-error~51"></span>
+              <span class="anchor" id="variable-error~14"></span>
               character(len=:),
             </td>
 <td>intent(out),</td>
@@ -3607,7 +3607,7 @@ Trim points are ordered (coordinate, incoming/outgoing, input corner).</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-radius~10"></span>
+              <span class="anchor" id="variable-radius~6"></span>
               real(kind=rk),
             </td>
 <td>intent(in)</td>
@@ -3622,7 +3622,7 @@ Trim points are ordered (coordinate, incoming/outgoing, input corner).</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-result~12"></span>
+              <span class="anchor" id="variable-result~9"></span>
               type(<a href='../type/nurbs_curve.html'>nurbs_curve</a>),
             </td>
 <td>intent(out)</td>
@@ -3637,7 +3637,7 @@ Trim points are ordered (coordinate, incoming/outgoing, input corner).</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-detail~39"></span>
+              <span class="anchor" id="variable-detail~26"></span>
               character(len=:),
             </td>
 <td>intent(out),</td>
@@ -3707,7 +3707,7 @@ Trim points are ordered (coordinate, incoming/outgoing, input corner).</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-rank~8"></span>
+              <span class="anchor" id="variable-rank~2"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -3722,7 +3722,7 @@ Trim points are ordered (coordinate, incoming/outgoing, input corner).</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-side_a"></span>
+              <span class="anchor" id="variable-side_a~2"></span>
               integer,
             </td>
 <td>intent(inout)</td>
@@ -3737,7 +3737,7 @@ Trim points are ordered (coordinate, incoming/outgoing, input corner).</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-side_b"></span>
+              <span class="anchor" id="variable-side_b~2"></span>
               integer,
             </td>
 <td>intent(inout)</td>
@@ -3752,7 +3752,7 @@ Trim points are ordered (coordinate, incoming/outgoing, input corner).</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-reparameterization"></span>
+              <span class="anchor" id="variable-reparameterization~2"></span>
               real(kind=rk),
             </td>
 <td>intent(inout),</td>
@@ -3767,7 +3767,7 @@ Trim points are ordered (coordinate, incoming/outgoing, input corner).</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-transition_jet"></span>
+              <span class="anchor" id="variable-transition_jet~2"></span>
               real(kind=rk),
             </td>
 <td>intent(inout),</td>
@@ -3782,7 +3782,7 @@ Trim points are ordered (coordinate, incoming/outgoing, input corner).</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-projective_jet"></span>
+              <span class="anchor" id="variable-projective_jet~2"></span>
               real(kind=rk),
             </td>
 <td>intent(inout),</td>
@@ -3823,7 +3823,7 @@ Request prepared to reuse the transform on multiple members at that position.</p
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-pattern~3"></span>
+              <span class="anchor" id="variable-pattern"></span>
               type(<a href='../type/geometry_pattern.html'>geometry_pattern</a>),
             </td>
 <td>intent(in)</td>
@@ -3838,7 +3838,7 @@ Request prepared to reuse the transform on multiple members at that position.</p
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-i~161"></span>
+              <span class="anchor" id="variable-i~39"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -3853,7 +3853,7 @@ Request prepared to reuse the transform on multiple members at that position.</p
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-linear~17"></span>
+              <span class="anchor" id="variable-linear~4"></span>
               real(kind=rk),
             </td>
 <td>intent(out)</td>
@@ -3868,7 +3868,7 @@ Request prepared to reuse the transform on multiple members at that position.</p
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-offset~24"></span>
+              <span class="anchor" id="variable-offset~4"></span>
               real(kind=rk),
             </td>
 <td>intent(out)</td>
@@ -3883,7 +3883,7 @@ Request prepared to reuse the transform on multiple members at that position.</p
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-pivot~11"></span>
+              <span class="anchor" id="variable-pivot"></span>
               real(kind=rk),
             </td>
 <td>intent(out)</td>
@@ -3898,7 +3898,7 @@ Request prepared to reuse the transform on multiple members at that position.</p
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-error~49"></span>
+              <span class="anchor" id="variable-error~12"></span>
               character(len=:),
             </td>
 <td>intent(out),</td>
@@ -3928,7 +3928,7 @@ Request prepared to reuse the transform on multiple members at that position.</p
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-diagnostic~20"></span>
+              <span class="anchor" id="variable-diagnostic~11"></span>
               type(debug),
             </td>
 <td>intent(out),</td>
@@ -3943,7 +3943,7 @@ Request prepared to reuse the transform on multiple members at that position.</p
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-prepared~2"></span>
+              <span class="anchor" id="variable-prepared"></span>
               type(<a href='../type/pattern_transform.html'>pattern_transform</a>),
             </td>
 <td>intent(out),</td>
@@ -3975,11 +3975,11 @@ Request prepared to reuse the transform on multiple members at that position.</p
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.2.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.3.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../page/index.html">All guides</a>
       <a href="../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.2.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.3.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

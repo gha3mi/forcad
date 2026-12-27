@@ -533,6 +533,24 @@ guard bounds parser stack use for malformed interactive input.</p></td>
                </tr>
 			   <tr>
                  <td><a href='../interface/compute_dtgc.html'>compute_dTgc</a></td>
+                 <td><a href='../module/forcad_nurbs_volume.html'>forcad_nurbs_volume</a></td>
+                 <td>Interface</td>
+                 <td><p>Evaluate dense first parametric derivatives of the volume basis.
+The last derivative dimension follows parameter directions 1, 2, and 3.
+Optional <code>Tgc</code> is computed in the same pass.
+For <script type="math/tex">\alpha\in\{u,v,w\}</script>, rational derivatives use</p><a href="../interface/compute_dtgc.html" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+               </tr>
+			   <tr>
+                 <td><a href='../interface/compute_dtgc~2.html'>compute_dTgc</a></td>
+                 <td><a href='../module/forcad_nurbs_curve.html'>forcad_nurbs_curve</a></td>
+                 <td>Interface</td>
+                 <td><p>Evaluate dense first parametric derivatives of the curve basis.
+The <code>Tgc</code> output returns basis values computed in the same pass.
+Rational overloads apply the quotient rule consistently to values and
+derivatives.</p><a href="../interface/compute_dtgc~2.html" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+               </tr>
+			   <tr>
+                 <td><a href='../interface/compute_dtgc~3.html'>compute_dTgc</a></td>
                  <td><a href='../module/forcad_nurbs_surface.html'>forcad_nurbs_surface</a></td>
                  <td>Interface</td>
                  <td><p>Evaluate dense first parametric derivatives of the surface basis.
@@ -540,25 +558,7 @@ Derivative component 1 is with respect to the first parameter and
 component 2 to the second. Values and gradients share one local pass.
 Scalar <code>elem</code> selections support either full weights or local weights
 when size(Wc)==size(elem) differs from product(nc).
-For <script type="math/tex">\alpha\in\{u,v\}</script>, rational derivatives use</p><a href="../interface/compute_dtgc.html" class="pull-right"><emph>Read more&hellip;</emph></a></td>
-               </tr>
-			   <tr>
-                 <td><a href='../interface/compute_dtgc~2.html'>compute_dTgc</a></td>
-                 <td><a href='../module/forcad_nurbs_volume.html'>forcad_nurbs_volume</a></td>
-                 <td>Interface</td>
-                 <td><p>Evaluate dense first parametric derivatives of the volume basis.
-The last derivative dimension follows parameter directions 1, 2, and 3.
-Optional <code>Tgc</code> is computed in the same pass.
-For <script type="math/tex">\alpha\in\{u,v,w\}</script>, rational derivatives use</p><a href="../interface/compute_dtgc~2.html" class="pull-right"><emph>Read more&hellip;</emph></a></td>
-               </tr>
-			   <tr>
-                 <td><a href='../interface/compute_dtgc~3.html'>compute_dTgc</a></td>
-                 <td><a href='../module/forcad_nurbs_curve.html'>forcad_nurbs_curve</a></td>
-                 <td>Interface</td>
-                 <td><p>Evaluate dense first parametric derivatives of the curve basis.
-The <code>Tgc</code> output returns basis values computed in the same pass.
-Rational overloads apply the quotient rule consistently to values and
-derivatives.</p><a href="../interface/compute_dtgc~3.html" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+For <script type="math/tex">\alpha\in\{u,v\}</script>, rational derivatives use</p><a href="../interface/compute_dtgc~3.html" class="pull-right"><emph>Read more&hellip;</emph></a></td>
                </tr>
 			   <tr>
                  <td><a href='../proc/compute_knot_vector.html'>compute_knot_vector</a></td>
@@ -574,6 +574,22 @@ derivatives.</p><a href="../interface/compute_dtgc~3.html" class="pull-right"><e
                </tr>
 			   <tr>
                  <td><a href='../interface/compute_tgc.html'>compute_Tgc</a></td>
+                 <td><a href='../module/forcad_nurbs_volume.html'>forcad_nurbs_volume</a></td>
+                 <td>Interface</td>
+                 <td><p>Evaluate dense trivariate tensor-product basis values.
+Scalar overloads return <code>product(nc)</code> values; vector overloads return one
+row per parameter triple. Rational overloads normalize with <code>Wc</code>.
+For <script type="math/tex">B_{ijk}=N_{i,p}(u)M_{j,q}(v)L_{k,r}(w)</script>,
+<script type="math/tex">R_{ijk}=B_{ijk}w_{ijk}/\sum_{abc}B_{abc}w_{abc}</script>.</p></td>
+               </tr>
+			   <tr>
+                 <td><a href='../interface/compute_tgc~2.html'>compute_Tgc</a></td>
+                 <td><a href='../module/forcad_nurbs_curve.html'>forcad_nurbs_curve</a></td>
+                 <td>Interface</td>
+                 <td><p>Evaluate dense curve basis values from explicit spline data.</p><a href="../interface/compute_tgc~2.html" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+               </tr>
+			   <tr>
+                 <td><a href='../interface/compute_tgc~3.html'>compute_Tgc</a></td>
                  <td><a href='../module/forcad_nurbs_surface.html'>forcad_nurbs_surface</a></td>
                  <td>Interface</td>
                  <td><p>Evaluate dense tensor-product surface basis values.
@@ -584,22 +600,6 @@ size(Wc)==size(elem) differs from product(nc), weights are local to that
 selection; otherwise normalization uses the complete active support.
 For <script type="math/tex">B_{ij}=N_{i,p}(u)M_{j,q}(v)</script>,
 <script type="math/tex">R_{ij}=B_{ij}w_{ij}/\sum_{ab}B_{ab}w_{ab}</script>.</p></td>
-               </tr>
-			   <tr>
-                 <td><a href='../interface/compute_tgc~2.html'>compute_Tgc</a></td>
-                 <td><a href='../module/forcad_nurbs_volume.html'>forcad_nurbs_volume</a></td>
-                 <td>Interface</td>
-                 <td><p>Evaluate dense trivariate tensor-product basis values.
-Scalar overloads return <code>product(nc)</code> values; vector overloads return one
-row per parameter triple. Rational overloads normalize with <code>Wc</code>.
-For <script type="math/tex">B_{ijk}=N_{i,p}(u)M_{j,q}(v)L_{k,r}(w)</script>,
-<script type="math/tex">R_{ijk}=B_{ijk}w_{ijk}/\sum_{abc}B_{abc}w_{abc}</script>.</p></td>
-               </tr>
-			   <tr>
-                 <td><a href='../interface/compute_tgc~3.html'>compute_Tgc</a></td>
-                 <td><a href='../module/forcad_nurbs_curve.html'>forcad_nurbs_curve</a></td>
-                 <td>Interface</td>
-                 <td><p>Evaluate dense curve basis values from explicit spline data.</p><a href="../interface/compute_tgc~3.html" class="pull-right"><emph>Read more&hellip;</emph></a></td>
                </tr>
 			   <tr>
                  <td><a href='../proc/configure_perspective.html'>configure_perspective</a></td>
@@ -1470,7 +1470,7 @@ flags identify dependent equations in their original input order.</p></td>
                  <td></td>
                </tr>
 			   <tr>
-                 <td><a href='../proc/missing_knots.html'>missing_knots</a></td>
+                 <td><a href='../proc/missing_knots~2.html'>missing_knots</a></td>
                  <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
                  <td>Subroutine</td>
                  <td></td>
@@ -2797,11 +2797,11 @@ mantissa is at least 128, so it cannot mimic an RLE line marker.</p></td>
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.2.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.3.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../page/index.html">All guides</a>
       <a href="../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.2.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.3.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>
