@@ -217,6 +217,7 @@ contains
             use studio_mcp_mailbox, only: max_mcp_request_bytes,max_mcp_response_bytes,read_request,publish_response, &
                 request_file,retract_mcp_request,mcp_request_claimed
             character(*),parameter :: prefix='{"tool":"inspect","arguments":{"value":"é',suffix='"}}'
+            character(*),parameter :: escaped='é"'
             character(:),allocatable :: payload,response,detail
             type(QJsonObject) :: report
             integer :: delta,length,status
@@ -246,18 +247,19 @@ contains
             call check('Embedded NUL cannot hide part of a tool request',len(error)>0.and.mailbox%directory_fd<0)
             call close_mcp_mailbox(mailbox)
 
+            ! Reuse one padded string for all reply sizes, including the oversized denial.
+            allocate(character(max_mcp_response_bytes+1)::detail)
+            detail(:)=escaped
             valid=.true.
             do delta=-1,1
                 call submit(rectangle)
                 report=QJsonObject()
                 call report%insert('ok',.true.)
                 call report%insert('design_revision','1/2/3/mm')
-                detail='é"'
-                call report%insert('text',detail)
+                call report%insert('text',escaped)
                 length=max_mcp_response_bytes+delta
                 response=report%toJson(.true.)
-                detail=detail//repeat('x',length-len(response))
-                call report%insert('text',detail)
+                call report%insert('text',detail(:len(escaped)+length-len(response)))
                 call publish_response(mailbox%directory_fd,report,.true.)
                 call read_mcp_response(mailbox,response,status)
                 call close_mcp_mailbox(mailbox)
@@ -279,7 +281,7 @@ contains
             report=QJsonObject()
             call report%insert('ok',.false.)
             call report%insert('denied',.true.)
-            call report%insert('error',detail//repeat('x',128))
+            call report%insert('error',detail)
             call publish_response(mailbox%directory_fd,report,.false.)
             call report%delete()
             call read_mcp_response(mailbox,response,status)

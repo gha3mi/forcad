@@ -1181,7 +1181,10 @@ contains
                 index(performance%text(),' fps')>0.and.index(performance%text(),' ms · Cache ')>0.and.index(performance%text(),' MiB')>0)
             anchor=performance%x()
             guidance=w%status%currentMessage()
+            ! Finish progress from prior viewport work before testing the delay in isolation.
+            call w%status%clearProgress()
             call w%status%beginProgress(progress_frame,'Drawing view',frame)
+            call w%status%refreshProgress()
             call check('A short frame does not flash progress',.not.progress%isVisible())
             call system_clock(now,rate)
             call w%status%beginProgress(progress_project,'Opening project',job,started=now-rate)
