@@ -232,6 +232,7 @@ contains
         end if
 
         added=append_draft_attachments(state,choices,folder)
+        if(added<0)return
         if(added>0)then
             call update_controls(state)
             call state%panel%attachment_list%setCurrentRow(size(state%attachments)-1)
@@ -289,6 +290,7 @@ contains
                     candidate%project_copy=folder
                     candidate%copy_directory=copy_directory
                     added=append_draft_attachments(state,[candidate],project)
+                    if(added<0)return
                     if(added>0)then
                         call show_assistant_status(state,'Image attached.')
                         call update_controls(state)

@@ -21,6 +21,7 @@ module studio_selection
         procedure :: change => change_selection
         procedure :: clear => clear_selection
         procedure :: count => selection_count
+        procedure :: matches => matches_selection
     end type selection_set_t
 contains
 
@@ -49,6 +50,22 @@ contains
         count=0
         if(allocated(selection%items))count=size(selection%items)
     end function selection_count
+
+    ! Approval and live editors require the exact ordered targets, including subfeatures.
+    logical function matches_selection(self,other) result(matches)
+        class(selection_set_t),intent(in) :: self
+        type(selection_set_t),intent(in) :: other
+        integer :: i
+
+        matches=.false.
+        if(self%count()/=other%count())return
+        do i=1,self%count()
+            associate(a=>self%items(i),b=>other%items(i))
+                if(.not.same_target(a,b).or.a%feature/=b%feature)return
+            end associate
+        end do
+        matches=.true.
+    end function
 
     logical function contains_target(selection,target) result(found)
         class(selection_set_t), intent(in) :: selection

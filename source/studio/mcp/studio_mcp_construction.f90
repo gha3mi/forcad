@@ -25,7 +25,7 @@ module studio_mcp_construction
     use studio_ui, only: on_assistant_model_created,show_workspace_copies
     use studio_patterns, only: publish_pattern_draft,stale_pattern,linear_pattern,circular_pattern,pattern_extent,pattern_full
     use studio_mcp_arguments, only: frame_argument,only_fields, bounded_integer, number_arg, vector_arg, integer_array_arg,real_array_arg,optional_boolean
-    use studio_mcp_inspection, only: describe_selection, append_selection_target, patch_identity, assembly_identity, mesh_identity, patch_kind
+    use studio_mcp_inspection, only: describe_selection, describe_copies, patch_identity, assembly_identity, mesh_identity, patch_kind
     use studio_presentation_text, only: integer_text
     implicit none(type, external)
     private
@@ -429,7 +429,7 @@ contains
         type(QJsonObject) :: item
         type(selection_target_t),allocatable :: added(:)
         type(debug) :: diagnostic
-        integer :: group,kind,id,i,before(3)
+        integer :: group,kind,id,i,before(3),after
         error=d%summary
         if(.not.d%ready)return
         group=0
@@ -464,23 +464,23 @@ contains
         end if
         if(allocated(added))then
             call show_workspace_copies(s,added)
-            list=QJsonArray()
-            do i=1,size(added)
-                call append_selection_target(list,added(i))
-            end do
-            call result%insert('created_objects',list)
-            call list%delete()
-        else
-            call on_assistant_model_created(s,group,kind,id,0)
+            call describe_copies(added,result)
+            return
         end if
+        call on_assistant_model_created(s,group,kind,id,0)
         list=QJsonArray()
         do kind=1,3
-            do i=before(kind)+1,single_patch_count(kind,catalog=s%document%patches)
+            after=single_patch_count(kind,catalog=s%document%patches)
+            do i=before(kind)+1,after
+                if(list%size()>=default_scene_page)exit
                 item=patch_identity(s,kind,i)
                 call list%append(item)
                 call item%delete()
             end do
+            before(kind)=after-before(kind)
         end do
+        call result%insert('created_patch_count',sum(before))
+        call result%insert('created_truncated',sum(before)>list%size())
         call result%insert('created',list)
         call list%delete()
     end subroutine

@@ -84,7 +84,7 @@ module forcad_test_studio_widgets
     use studio_knot_interaction, only: domain_knot_anchor
     use,intrinsic :: iso_fortran_env, only: int64
     use studio_status_hints, only: status_hint_text
-    use studio_status_bar, only: studio_status_log
+    use studio_status_bar, only: studio_status_log,progress_project,progress_frame,progress_trace
     use studio_project_file, only: reset_project_document, save_project_document
     use studio_tool_style, only: exit_construction, exit_control
     use studio_mcp_view, only: set_workspace, inspect_view, set_mesh_view
@@ -541,6 +541,7 @@ contains
             document_undo_stamp(s%document)==before)
         call check_panel_switches()
         call assembly_finish()
+        call batch()
         call shared_texture()
         call construct_studio_primitive(box_shape,'Overlapping neighbor',[2,0,0]*1.0_rk,[2,3,2]*1.0_rk,kind,id,error,s%document%patches)
         if(len(error)>0)error stop error
@@ -622,6 +623,110 @@ contains
                 call check('One Undo restores both volume finishes',document_undo_stamp(s%document)==stamp.and. &
                     all(entries([a,b])%roughness==-1).and.entries(a)%metallic==80)
             end associate
+        end subroutine
+
+        subroutine batch()
+            use studio_commands, only: translucent_command
+            use studio_selection, only: selection_assembly
+            use studio_mcp_effects, only: studio_tool_effect,studio_tool_result_effect
+            use studio_assistant_results, only: result_history,tool_link,link_t=>result_link
+            type(selection_target_t) :: pair(2),mixed(3)
+            type(studio_tool_effect) :: effect
+            type(result_history) :: history
+            type(link_t) :: link
+            type(QJsonObject) :: request
+            integer(int64) :: stamp
+            integer :: a,b
+            logical :: matched
+
+            a=group%members(1)
+            b=group%members(2)
+            pair=[selection_target_t(selection_patch,a,3),selection_target_t(selection_patch,b,3)]
+            mixed=[selection_target_t(selection_assembly,g),pair(1),selection_target_t(selection_assembly,2)]
+            stamp=document_undo_stamp(s%document)
+            call apply_workspace_selection_batch(s,pair,selection_replace)
+            call check('Material and translucency are enabled for a patch selection', &
+                s%widgets%material_color_action%isEnabled().and.s%widgets%translucent_action%isEnabled())
+            if(.not.s%material%active)call invoke_command(s,color_command)
+            call check('The batch editor leaves mixed metallic values blank',s%material%active.and.s%material%field(3)%text()=='')
+
+            args=QJsonObject()
+            call args%insert('roughness',33)
+            call execute_operation(s,'set_material',args,result)
+            associate(entries=>s%document%scene%catalog(3)%entries)
+                call check('One Assistant edit changes both patches and keeps their other values', &
+                    result%boolValue('ok').and.result%intValue('patch_count')==2.and.all(entries([a,b])%roughness==33).and. &
+                    entries(a)%metallic==80.and.entries(b)%metallic==-1)
+            end associate
+            effect=studio_tool_result_effect(s,'set_material',args,result,.true.)
+            link=tool_link('set_material',effect)
+            call check('The result links to the whole edited selection',size(link%targets)==2.and.effect%undoable)
+
+            ! A successful edit only resolves a failure from the same turn, document, targets and operation.
+            link%stamp=stamp
+            call link%allow_correction('set_material',args)
+            call history%append(link)
+            link%stamp=effect%stamp
+            matched=history%recovered(1,1,'set_material',args,stamp,link)
+            call check('Earlier turns cannot be relabelled',.not.matched)
+            matched=history%recovered(1,0,'set_light_source',args,stamp,link)
+            call check('Unrelated edits leave the failure visible',.not.matched)
+            link%document=link%document+1
+            matched=history%recovered(1,0,'set_material',args,stamp,link)
+            call check('Another document cannot resolve a failed edit',.not.matched)
+            link%document=effect%document_revision
+            link%targets(1)%id=0
+            matched=history%recovered(1,0,'set_material',args,stamp,link)
+            call check('Changing the edit target keeps the failure visible',.not.matched)
+            link=tool_link('set_material',effect)
+            matched=history%recovered(1,0,'set_material',args,stamp,link)
+            call check('A committed correction resolves its original failure',matched)
+            matched=history%recovered(1,0,'set_material',args,stamp,link)
+            call check('A correction cannot be counted twice',.not.matched)
+            call result%delete()
+            call invoke_command(s,undo_patch_command)
+            call check('One Undo restores both patches after a batch finish',document_undo_stamp(s%document)==stamp.and. &
+                all(s%document%scene%catalog(3)%entries([a,b])%roughness==-1))
+
+            call apply_workspace_selection_batch(s,pair,selection_replace)
+            call invoke_command(s,translucent_command)
+            call check('The translucency shortcut changes all selected patches',all(s%document%scene%catalog(3)%entries([a,b])%opacity==112))
+            call invoke_command(s,undo_patch_command)
+            call apply_workspace_selection_batch(s,pair,selection_replace)
+            call args%remove('roughness')
+            call args%insert('reset',.true.)
+            call args%insert('face',1)
+            call execute_operation(s,'set_material',args,result)
+            call check('A face override cannot silently affect a batch',.not.result%boolValue('ok').and. &
+                document_undo_stamp(s%document)==stamp.and.result%intValue('selection_count')==2)
+            call result%delete()
+            call args%remove('face')
+            call args%remove('reset')
+            call args%insert('roughness',33)
+            call apply_workspace_selection_batch(s,[pair(1),selection_target_t(selection_assembly,1)],selection_replace)
+            call execute_operation(s,'set_material',args,result)
+            call check('An incompatible curve rejects the entire finish',.not.result%boolValue('ok').and. &
+                document_undo_stamp(s%document)==stamp.and.s%document%scene%catalog(3)%entries(a)%roughness==-1)
+            call result%delete()
+
+            call apply_workspace_selection_batch(s,mixed,selection_replace)
+            request=QJsonObject()
+            call args%insert('action','create')
+            call args%insert('name','Batch')
+            call request%insert('command','display.color')
+            call request%insert('arguments',args)
+            call execute_operation(s,'execute',request,result)
+            call check('A shared finish spans surfaces and volumes without duplicating a selected member', &
+                result%boolValue('ok').and.result%intValue('patch_count')==4.and. &
+                all(s%document%scene%catalog(3)%entries([a,b])%material_id==1).and. &
+                all(s%document%scene%catalog(2)%entries(s%document%multipatches%groups(2)%definition%members)%material_id==1))
+            call result%delete()
+            call request%delete()
+            call args%delete()
+            call invoke_command(s,undo_patch_command)
+            call check('One Undo unlinks the whole mixed selection',document_undo_stamp(s%document)==stamp.and. &
+                all(s%document%scene%catalog(3)%entries([a,b])%material_id==0).and. &
+                all(s%document%scene%catalog(2)%entries(s%document%multipatches%groups(2)%definition%members)%material_id==0))
         end subroutine
 
         subroutine shared_texture()
@@ -978,7 +1083,9 @@ contains
         end subroutine
 
         subroutine compact_status()
-            type(QLabel) :: guidance,summary
+            type(QLabel) :: guidance,summary,value
+            integer :: job,height
+            integer(int64) :: now,rate
             type(QPlainTextEdit) :: history
             type(QScrollBar) :: scroll
             type(studio_status_log) :: saved
@@ -1014,11 +1121,18 @@ contains
                 ok=ok.and.s%assistant%isVisible().and.index(s%assistant%text(),'Review')>0
                 if(s%context%isVisible())ok=ok.and.len_trim(s%context%text())>0.and.s%context%text()/='…'
                 call check('Warnings take priority without a blank selection button',ok.and.s%messages%x()+s%messages%width()<=s%widget%width())
-                call s%setProgress('Reading project geometry and connected meshes',42)
+                call w%window%findChild('studioProgressValue',value)
+                height=w%surface%height()
+                call system_clock(now,rate)
+                call s%beginProgress(progress_project,'Reading project geometry and connected meshes',job,started=now-rate)
+                call s%updateProgress(job,42)
+                call s%refreshProgress()
                 call QApplication_processEvents()
-                call check('A compact progress update preserves the percentage and performance position', &
-                    index(guidance%text(),'42%')>0.and.guidance%textWidth(guidance%text())<=guidance%width().and.s%performance%x()==anchor)
-                call s%setProgress('')
+                call check('Compact progress preserves warnings, viewport height and the performance position', &
+                    value%isVisible().and.value%text()=='42%'.and.guidance%accessibleDescription()==warning.and. &
+                    len(guidance%text())>0.and.guidance%textWidth(guidance%text())<=guidance%width().and. &
+                    s%performance%x()==anchor.and.height==w%surface%height().and.s%assistant%isVisible())
+                call s%endProgress(job)
                 call s%setAssistantActivity('','',.false.)
                 do i=1,36
                     call s%showMessage('Completed step '//integer_text(i))
@@ -1052,8 +1166,9 @@ contains
             type(studio_native_patch) :: patches(n)
             character(16) :: names(n)
             character(:),allocatable :: path,error
-            integer :: i,kind,last,tab,unit,anchor
-            integer(int64) :: before
+            integer :: i,kind,last,tab,unit,anchor,job,frame,old
+            integer(int64) :: before,now,rate
+            character(:),allocatable :: guidance
 
             call w%window%findChild('studioStatusProgress',progress)
             call w%window%findChild('studioStatusMessages',messages)
@@ -1065,17 +1180,47 @@ contains
             call check('A redraw reports timing and cache size without enabling an option',performance%isVisible().and. &
                 index(performance%text(),' fps')>0.and.index(performance%text(),' ms · Cache ')>0.and.index(performance%text(),' MiB')>0)
             anchor=performance%x()
-            call w%status%setProgress('Opening project',37)
-            call check('Opening progress occupies the existing status bar',progress%isVisible().and.progress%value()==37.and. &
-                w%status%currentMessage()=='Opening project · 37%')
+            guidance=w%status%currentMessage()
+            ! Finish progress from prior viewport work before testing the delay in isolation.
+            call w%status%clearProgress()
+            call w%status%beginProgress(progress_frame,'Drawing view',frame)
+            call w%status%refreshProgress()
+            call check('A short frame does not flash progress',.not.progress%isVisible())
+            call system_clock(now,rate)
+            call w%status%beginProgress(progress_project,'Opening project',job,started=now-rate)
+            call w%status%updateProgress(job,37)
+            call w%status%refreshProgress()
+            call check('Opening progress occupies the status bar alongside guidance',progress%isVisible().and.progress%value()==37.and. &
+                w%status%currentMessage()==guidance.and.progress%accessibleName()=='Opening project')
             call w%status%setAssistantActivity('Assistant · Editing the project',elapsed='1:32')
             call QApplication_processEvents()
             call check('Progress and Assistant activity keep performance anchored on the right', &
                 performance%isVisible().and.performance%x()==anchor.and.performance%x()>w%status%assistant%x())
             call w%status%setAssistantActivity('',elapsed='')
-            call w%status%setProgress('Reading meshes')
-            call check('Unknown work has no estimated percentage',progress%maximum()==0.and.w%status%currentMessage()=='Reading meshes')
-            call w%status%setProgress('')
+            call w%status%updateProgress(job,label='Reading meshes')
+            call w%status%refreshProgress()
+            call check('Unknown work has no estimated percentage',progress%maximum()==0.and.progress%accessibleName()=='Reading meshes')
+            old=frame
+            call w%status%beginProgress(progress_frame,'Drawing view',frame,started=now-rate)
+            call w%status%updateProgress(frame,62)
+            call w%status%updateProgress(old,98)
+            call w%status%endProgress(old)
+            call w%status%refreshProgress()
+            call check('The foreground task keeps priority',w%status%activeProgress()==progress_project)
+            call w%status%endProgress(job)
+            call check('Finishing a job defers range changes and disables stale cancellation', &
+                progress%maximum()==0.and.w%status%activeProgress()==0)
+            call w%status%refreshProgress()
+            call check('A new frame survives stale progress and completion',progress%value()==62.and.w%status%activeProgress()==progress_frame)
+            call w%status%beginProgress(progress_trace,'Tracing',job,cancellable=.true.,started=now-rate)
+            call w%status%updateProgress(job,25,detail='4 / 16 samples')
+            call w%status%refreshProgress()
+            call check('A cancellable trace exposes sample counts',w%status%cancel_progress%isVisible().and. &
+                index(progress%accessibleDescription(),'4 / 16 samples')>0)
+            call w%status%clearProgress()
+            call w%status%updateProgress(frame,83)
+            call w%status%refreshProgress()
+            call check('Old jobs cannot reappear in another tab',.not.progress%isVisible().and..not.w%status%cancel_progress%isVisible())
 
             call reset_project_document(source,.false.)
             do i=1,n
@@ -1794,6 +1939,13 @@ contains
                 ready=output_active(w)
                 call c%trace_button%click()
                 call check('Stop releases a pending render and its timer',ready.and..not.output_active(w).and..not.w%output_timer%isActive())
+                call c%trace_button%click()
+                call QThread_msleep(280)
+                call w%status%refreshProgress()
+                ready=w%status%cancel_progress%isVisible().and.w%status%activeProgress()==progress_trace
+                call w%status%cancel_progress%click()
+                call check('The status bar stops the active trace without an edit',ready.and..not.output_active(w).and. &
+                    .not.w%output_timer%isActive().and.document_undo_stamp(w%document)==stamp.and.w%status%activeProgress()/=progress_trace)
                 w%display%render=render
                 call c%lens_page%setCurrentIndex(0)
                 call c%quality_button%click()
@@ -4470,6 +4622,12 @@ contains
         call check('Undo is enabled only for the current edit',disabled.and.button%isEnabled())
         call button%click()
         call check('Result actions preserve their token and index',all(result_link==[7,2]))
+        call chat%append_tool('Set material · Failed','Choose one volume')
+        call chat%add_actions([character(7)::'Explain','Fix'],8,record_result,summary='Choose one volume')
+        call chat%recover_result(8)
+        body=chat%plain_text()
+        call check('Recovery keeps the original diagnostic in the transcript', &
+            index(body,'Set material · Recovered')>0.and.index(body,'Choose one volume')>0)
         call chat%append_reply_chunk('Mesh **updated**')
         call chat%append_reply_chunk(' with 8 patches.')
         call chat%finish_follow()

@@ -9,10 +9,10 @@ With **Studio tools** enabled, the Assistant receives the shared [Studio instruc
 | Role brief | Responsibility |
 | --- | --- |
 | [Lead](https://github.com/gha3mi/forcad/blob/v1.2.0/assistant/agents/lead.md) | Checks the live design, considers the team’s findings, carries out edits in order, and reports what changed and what you can undo. |
-| [Geometry reviewer](https://github.com/gha3mi/forcad/blob/v1.2.0/assistant/agents/geometry-reviewer.md) | Reviews geometry, dimensions, and interfaces. Flags missing evidence or continuity risks and proposes checks. |
+| [Geometry reviewer](https://github.com/gha3mi/forcad/blob/v1.2.0/assistant/agents/geometry-reviewer.md) | Reviews the dimensions and constraints in the request. Flags missing information or continuity risks and proposes checks for the lead. |
 | [Modeling planner](https://github.com/gha3mi/forcad/blob/v1.2.0/assistant/agents/modeling-planner.md) | Proposes construction steps, prerequisites, patch layout, and verification. |
 
-In [Team mode](configure-team.html), the reviewer and planner work in parallel and return proposals to the lead. The lead makes the edits under your approval settings.
+In [Team mode](configure-team.html), the reviewer and planner work from the current message. Only the lead can use Studio tools and make edits under your approval settings.
 
 ## Which skill fits my task?
 

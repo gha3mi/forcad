@@ -405,7 +405,7 @@ contains
         call generate_workspace_mesh(s,source_override=plan%source,prepared_sizing=plan%sizing,mesh_id=id,failure=error,issue=plan%diagnostic)
         if(plan%diagnostic%has_error())call describe_diagnostic(result,plan%diagnostic)
         if(len(error)>0)return
-        item=mesh_identity(s,id,summary=.true.)
+        item=mesh_identity(s,id)
         call result%insert('mesh',item)
         call result%insert('summary',summary)
         call item%delete()

@@ -96,7 +96,7 @@ module studio_command_registry
         logical :: can_sweep=.false., can_loft=.false., can_fill(2)=.false.
         logical :: has_isolation=.false., domain_knots_active=.false., can_remove_active_knot=.false.
         logical :: can_transform_gizmo=.false., transform_active=.false.
-        logical :: project_appearance=.false.
+        logical :: project_appearance=.false.,can_style=.false.
     end type command_context
 
     type :: command_entry
@@ -547,8 +547,10 @@ contains
         case(deform_command)
             enabled=state%can_deform
         case(color_command)
-            enabled=state%has_shape.or.state%project_appearance
-        case(transform_command,translucent_command,affine_geometry_command,frame_align_command, &
+            enabled=state%can_style.or.state%project_appearance
+        case(translucent_command)
+            enabled=state%can_style
+        case(transform_command,affine_geometry_command,frame_align_command, &
              transform_exact_base+1:transform_exact_base+3)
             enabled=state%has_shape
         case(translate_geometry_command,rotate_geometry_command,scale_geometry_command)

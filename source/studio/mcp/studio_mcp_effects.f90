@@ -5,10 +5,10 @@ module studio_mcp_effects
     use studio_document, only: document_display_name
     use studio_multipatch_collection, only: count_multipatches
     use studio_materials, only: material_id,material_channels,material_parameter,linked_channels,material_quantity
-    use studio_scene, only: project_geometry_targets,project_patch_exists,get_studio_material,material_targets
+    use studio_scene, only: project_geometry_targets,project_patch_exists,get_studio_material,material_targets,project_material_action
     use studio_single_patch, only: single_patch_name
-    use studio_selection, only: selection_target_t,selection_patch,selection_assembly,selection_mesh
-    use studio_workspace_selection, only: primary_workspace_target
+    use studio_selection, only: selection_target_t,selection_patch,selection_assembly,selection_mesh,selection_control
+    use studio_workspace_selection, only: primary_workspace_target,selection_patch_list
     use studio_edit_history, only: document_undo_stamp
     use studio_mcp_inspection, only: patch_kind
     use studio_mcp_arguments, only: unit_name
@@ -64,10 +64,22 @@ contains
             return
         end if
         effect%undoable=committed.and.effect%stamp>0.and.operation_records_edit(name)
-        if(result%valueType('updated')==QJsonValue_Array)then
+        if(name=='set_material')then
+            ! Selection summaries can be paged and may name just the primary patch.
+            call request_targets(s,name,args,effect)
+        else if(result%contains('created_objects').and.result%boolValue('selection_has_more').and. &
+            result%intValue('created_object_count')==s%selection%count())then
+            call assign_targets(s,s%selection%items,effect)
+        else if(result%valueType('updated')==QJsonValue_Array)then
             call list_targets(s,result,'updated',effect)
         else if(result%valueType('created')==QJsonValue_Array)then
-            call list_targets(s,result,'created',effect)
+            ! A page is not the complete target set for Locate. An assembly,
+            ! when present, still provides a single link to the entire result.
+            if(result%boolValue('created_truncated'))then
+                effect%summary='Created '//integer_text(result%intValue('created_patch_count'))//' patches'
+            else
+                call list_targets(s,result,'created',effect)
+            end if
         else if(result%contains('created_objects'))then
             call list_targets(s,result,'created_objects',effect)
         else if(result%valueType('created')==QJsonValue_Object)then
@@ -83,14 +95,14 @@ contains
         else if(name/='delete'.and..not.result%contains('mesh').and..not.result%contains('assembly'))then
             call request_targets(s,name,args,effect)
         end if
-        if(result%valueType('assembly')==QJsonValue_Object)call object_target(s,result,'assembly',effect)
-        if(result%valueType('mesh')==QJsonValue_Object)then
+        if(result%valueType('assembly')==QJsonValue_Object.and.name/='set_material')call object_target(s,result,'assembly',effect)
+        if(result%valueType('mesh')==QJsonValue_Object.and.name/='set_material')then
             item=result%objectValue('mesh')
             effect%mesh=item%intValue('id')
             effect%summary=item%stringValue('name')//sep//integer_text(item%intValue('elements'))//' cells'
             if(item%boolValue('conforming'))effect%summary=effect%summary//sep//'Conforming'
             call item%delete()
-        else if(result%contains('mesh_id'))then
+        else if(result%contains('mesh_id').and.name/='set_material')then
             effect%mesh=result%intValue('mesh_id')
         end if
         target=target_label(s,effect)
@@ -161,16 +173,11 @@ contains
 
         if(name=='set_light_source')return
         if(name=='set_material')then
-            select case(args%stringValue('action'))
-            case('edit','bind','texture')
+            if(project_material_action(args%stringValue('action')))then
                 id=material_id(s%document%scene%library,args%stringValue('name'))
                 if(id>0)effect%targets=material_targets(s%document%scene,id,s%document%patches)
                 return
-            case('remove','rename','lighting')
-                return
-            case default
-                ! Assignment and local edits use the selected geometry.
-            end select
+            end if
         end if
         if(args%contains('target'))then
             call object_target(s,args,'target',effect)
@@ -282,7 +289,7 @@ contains
         type(studio_t),intent(in) :: s
         type(selection_target_t),intent(in) :: items(:)
         type(studio_tool_effect),intent(inout) :: effect
-        integer :: i,n
+        type(selection_target_t),allocatable :: parents(:)
 
         if(size(items)==1)then
             associate(t=>items(1))
@@ -301,37 +308,15 @@ contains
             end associate
             return
         end if
-        if(size(items)==0)return
-        n=0
-        do i=1,size(items)
-            associate(t=>items(i))
-                if(t%id<=0)return
-                if(t%category==selection_assembly)then
-                    if(t%id>count_multipatches(s%document%multipatches))return
-                    n=n+size(s%document%multipatches%groups(t%id)%definition%members)
-                else
-                    if(t%rank<1.or.t%rank>3)return
-                    if(.not.project_patch_exists(s%document%show_templates,t%rank,t%id,s%document%patches))return
-                    n=n+1
-                end if
-            end associate
-        end do
-        allocate(effect%targets(2,n))
-        n=0
-        do i=1,size(items)
-            associate(t=>items(i))
-                if(t%category==selection_assembly)then
-                    associate(group=>s%document%multipatches%groups(t%id)%definition)
-                        effect%targets(1,n+1:n+size(group%members))=group%kind
-                        effect%targets(2,n+1:n+size(group%members))=group%members
-                        n=n+size(group%members)
-                    end associate
-                else
-                    n=n+1
-                    effect%targets(:,n)=[t%rank,t%id]
-                end if
-            end associate
-        end do
+        ! Result links for controls locate their parent geometry. The edit
+        ! itself still uses the original, unmodified selection.
+        if(any(items%category==selection_control))then
+            parents=items
+            where(parents%category==selection_control)parents%category=selection_patch
+            call selection_patch_list(s,parents,effect%targets)
+        else
+            call selection_patch_list(s,items,effect%targets)
+        end if
     end subroutine
 
     subroutine join_targets(s,result,effect)

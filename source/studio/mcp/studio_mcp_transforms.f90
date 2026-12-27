@@ -34,7 +34,7 @@ contains
         use studio_ui, only: show_workspace_copies
         use studio_construction_draft, only: construction_draft
         use studio_mcp_construction, only: construction_targets,display_construction_draft,describe_draft
-        use studio_mcp_inspection, only: append_selection_target,describe_diagnostic
+        use studio_mcp_inspection, only: describe_copies,describe_diagnostic
         use fordebug, only: debug
         use studio_mcp_arguments, only: optional_boolean
         type(studio_t),intent(inout),target :: s
@@ -46,9 +46,8 @@ contains
         type(selection_target_t),allocatable :: targets(:),added(:),refs(:)
         type(selection_set_t) :: sources
         type(construction_draft),allocatable :: draft
-        type(QJsonArray) :: ids,objects
         type(debug) :: issue
-        integer :: i,failed_copy
+        integer :: failed_copy
         logical :: preview
 
         error='arguments.preview: supply true or false.'
@@ -90,19 +89,8 @@ contains
             return
         end if
         call show_workspace_copies(s,added)
-        ids=QJsonArray()
-        objects=QJsonArray()
-        do i=1,size(added)
-            call ids%append(added(i)%id)
-            call append_selection_target(objects,added(i))
-        end do
-        call result%insert('created_ids',ids)
-        call result%insert('created_objects',objects)
-        call result%insert('assemblies',all(added%category==selection_assembly))
+        call describe_copies(added,result)
         call result%insert('copies',pattern%copies)
-        call result%insert('created_object_count',size(added))
-        call ids%delete()
-        call objects%delete()
     end subroutine pattern_selected
 
     subroutine read_pattern_placement(s,args,pattern,refs,error,parameter)

@@ -5,10 +5,20 @@ submodule(studio_ui) studio_ui_parameters
         QFontMetrics,Qt_ElideMiddle,Qt_Key_Tab,Qt_Key_Return,Qt_Key_Enter
     use forcad_parameters, only: functions
     use studio_command_registry, only: lowercase
+    use studio_document, only: regeneration_listener
+    use studio_status_bar, only: studio_status_t,progress_regenerate,progress_interval_ms
     use studio_inspector, only: inspector_action
     use studio_icons, only: icon_design_parameters,icon_duplicate,icon_check
     use studio_parametric, only: describe_dimension,manage_parameter,dimension_ids
     implicit none(type,external)
+
+    type,extends(regeneration_listener) :: parameter_progress
+        type(studio_status_t),pointer :: status=>null()
+        integer :: job=0
+        integer(int64) :: last=0
+    contains
+        procedure :: report => report_parameters
+    end type
 
     character(6),parameter :: quantities(*)=[character(6)::'length','angle','number']
     interface
@@ -619,30 +629,32 @@ contains
 
     subroutine remove_parameter(data)
         class(*),intent(inout),optional :: data
-        select type(s=>data)
-        type is(studio_t)
-            call commit_parameter(s,'delete',s%parameters%selected,'','')
-        end select
+        type(studio_t),pointer :: s
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        call commit_parameter(s,'delete',s%parameters%selected,'','')
     end subroutine
 
     subroutine copy_parameter(data)
         class(*),intent(inout),optional :: data
         integer :: i
         character(:),allocatable :: base,name
-        select type(s=>data)
-        type is(studio_t)
-            associate(d=>s%document%patches%design,v=>s%parameters)
-                if(v%selected<1)return
-                base=d%model%name(v%selected)//'_copy'
-                name=base
-                i=1
-                do while(d%model%id(name)>0)
-                    i=i+1
-                    name=base//integer_text(i)
-                end do
-                call commit_parameter(s,'duplicate',v%selected,name,'')
-            end associate
-        end select
+        type(studio_t),pointer :: s
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        associate(d=>s%document%patches%design,v=>s%parameters)
+            if(v%selected<1)return
+            base=d%model%name(v%selected)//'_copy'
+            name=base
+            i=1
+            do while(d%model%id(name)>0)
+                i=i+1
+                name=base//integer_text(i)
+            end do
+            call commit_parameter(s,'duplicate',v%selected,name,'')
+        end associate
     end subroutine
 
     subroutine save_parameter(data)
@@ -650,42 +662,44 @@ contains
         type(QTableWidgetItem) :: name,expression
         type(QLineEdit) :: field
         character(:),allocatable :: formula
-        select type(s=>data)
-        type is(studio_t)
-            associate(v=>s%parameters)
-                if(.not.v%creating.or.v%binding)return
-                name=v%table%item(size(v%ids),0)
-                expression=v%table%item(size(v%ids),1)
-                formula=expression%text()
-                ! Return is delivered before Qt transfers the text to the table.
-                call field%attach(studio_table_editor(v%table%ptr,size(v%ids),1))
-                if(.not.field%isNull())then
-                    if(field%isVisible())formula=field%text()
-                end if
-                call commit_parameter(s,'create',0,name%text(),formula)
-            end associate
-        end select
+        type(studio_t),pointer :: s
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        associate(v=>s%parameters)
+            if(.not.v%creating.or.v%binding)return
+            name=v%table%item(size(v%ids),0)
+            expression=v%table%item(size(v%ids),1)
+            formula=expression%text()
+            ! Return is delivered before Qt transfers the text to the table.
+            call field%attach(studio_table_editor(v%table%ptr,size(v%ids),1))
+            if(.not.field%isNull())then
+                if(field%isVisible())formula=field%text()
+            end if
+            call commit_parameter(s,'create',0,name%text(),formula)
+        end associate
     end subroutine
 
     subroutine edit_cell(row,column,data)
         integer,intent(in) :: row,column
         class(*),intent(inout),optional :: data
         type(QTableWidgetItem) :: cell
-        select type(s=>data)
-        type is(studio_t)
-            associate(v=>s%parameters)
-                if(v%binding.or.row<0.or.column<0.or.column>1)return
-                if(row>=size(v%ids))return
-                cell=v%table%item(row,column)
-                call commit_parameter(s,merge('rename','set   ',column==0),v%ids(row+1),cell%text(),cell%text(),.true.)
-            end associate
-        end select
+        type(studio_t),pointer :: s
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        associate(v=>s%parameters)
+            if(v%binding.or.row<0.or.column<0.or.column>1)return
+            if(row>=size(v%ids))return
+            cell=v%table%item(row,column)
+            call commit_parameter(s,merge('rename','set   ',column==0),v%ids(row+1),cell%text(),cell%text(),.true.)
+        end associate
     end subroutine
 
     subroutine commit_parameter(s,action,selected,name,formula,cell)
         use fordebug, only: debug
         use studio_diagnostics, only: show_studio_diagnostic
-        type(studio_t),intent(inout) :: s
+        type(studio_t),intent(inout),target :: s
         type(debug) :: issue
         character(*),intent(in) :: action,name,formula
         integer,intent(in),value :: selected
@@ -709,10 +723,35 @@ contains
         end associate
     end subroutine
 
+    ! Repaint only the status row. Processing arbitrary input here could expose
+    ! a partially validated parameter edit or enter Undo during publication.
+    subroutine report_parameters(self,completed,total)
+        class(parameter_progress),intent(inout) :: self
+        integer,intent(in) :: completed,total
+        integer(int64) :: now,rate
+
+        if(self%job==0)return
+        call system_clock(now,rate)
+        if(now-self%last<rate*progress_interval_ms/1000)return
+        self%last=now
+        if(total>0)then
+            call self%status%updateProgress(self%job,int(100.0_dp*completed/total))
+        else
+            call self%status%updateProgress(self%job)
+        end if
+        call self%status%refreshProgress()
+        if(self%status%activeProgress()==progress_regenerate)call self%status%widget%repaint()
+    end subroutine
+
     ! The Assistant and native table use the same transaction and refresh path.
     module procedure apply_parameter_edit
         use fordebug, only: debug_error
-        call manage_parameter(s%document,action,id,name,expression,quantity,unit,changed,error,outputs,diagnostic)
+        type(parameter_progress) :: progress
+
+        progress%status=>s%status
+        call s%status%beginProgress(progress_regenerate,'Regenerating',progress%job)
+        call manage_parameter(s%document,action,id,name,expression,quantity,unit,changed,error,outputs,diagnostic,progress)
+        call s%status%endProgress(progress%job)
         if(len(error)==0)then
             call clear_studio_diagnostic(s,'parameter')
         else if(present(diagnostic))then

@@ -29,7 +29,7 @@ module test_assembly
     use studio_multipatch_collection, only: save_multipatch, count_multipatches, extend_assembly_face
     use forcad, only: coordinate_frame, make_coordinate_frame, nurbs_volume, nurbs_control_lattice, nurbs_curve, nurbs_surface
     use studio_geometry_operations, only: commit_document_transform, commit_patch_range
-    use studio_mcp_inspection, only: query_closest_point, inspect_scene, inspect_assembly, inspect_patch
+    use studio_mcp_inspection, only: query_closest_point, inspect_scene, inspect_assembly, inspect_patch, default_scene_page
     use, intrinsic :: iso_fortran_env, only: int64
     use studio_presentation_text, only: integer_text
     use studio_mcp_mesh, only: inspect_mesh_quality, mesh_finding_revision, preview_mesh, mesh_approval_summary
@@ -714,8 +714,112 @@ contains
             call result%delete()
             call args%delete()
             call json%delete()
+            call verify_guarded_batch(state)
             call state%window%delete()
         end subroutine check_nurbs_construction
+
+        subroutine verify_guarded_batch(state)
+            type(studio_t),intent(inout),target :: state
+            type(studio_tool_effect) :: effect
+            type(QJsonDocument) :: json
+            type(QJsonObject) :: args,result,item,schema
+            type(QJsonArray) :: page,catalog
+            type(QJsonValue) :: value
+            character(:),allocatable :: revision,current
+            integer(int64) :: before,after
+            integer :: bytes,source
+            integer,parameter :: copies=2*default_scene_page
+
+            args=QJsonObject()
+            call args%insert('scope','summary')
+            call execute_operation(state,'inspect',args,result)
+            bytes=len(result%toJson(.true.))
+            revision=result%stringValue('design_revision')
+            call check('One summary identifies the initial scene without a geometry payload', &
+                result%boolValue('ok').and.result%intValue('object_count')==1.and.len(revision)>0.and..not.result%contains('objects'))
+            call result%delete()
+            call args%delete()
+
+            source=active_patch_id(2,state%document%patches)
+            before=document_undo_stamp(state%document)
+            json=QJsonDocument_fromJson('{"op":"linear","copies":'//integer_text(copies)//',"distance":5,"axis":"Y",'// &
+                '"targets":[{"kind":"surface","id":'//integer_text(source)//'}],"if_revision":"'//revision//'"}')
+            args=json%object()
+            call json%delete()
+            catalog=studio_mcp_catalog()
+            schema=studio_mcp_tool_schema(catalog,'pattern_selection')
+            value=QJsonValue(args)
+            call check('Pattern restrictions allow the revision on the tool envelope',studio_mcp_valid_arguments(value,schema))
+            call value%delete()
+            call schema%delete()
+            call catalog%delete()
+            call execute_operation(state,'pattern_selection',args,result)
+            current=result%stringValue('design_revision')
+            after=document_undo_stamp(state%document)
+            page=result%arrayValue('created_objects')
+            call check('A guarded pattern returns one page and selects every copy', &
+                result%boolValue('ok').and.len(current)>0.and.current/=revision.and.after/=before.and. &
+                result%intValue('created_object_count')==copies.and.state%selection%count()==copies.and. &
+                result%intValue('next_selected_offset')==default_scene_page.and.page%size()==default_scene_page)
+            item=QJsonObject()
+            call item%insert('ok',.true.)
+            call item%insert('created',page)
+            call item%insert('created_truncated',.true.)
+            call item%insert('created_patch_count',copies)
+            effect=studio_tool_result_effect(state,'build_model',args,item,.true.)
+            call check('A paged construction reports the full count without a partial Locate action', &
+                effect%summary=='Created '//integer_text(copies)//' patches'.and..not.allocated(effect%targets).and.effect%id==0)
+            call item%delete()
+            call page%delete()
+            call result%delete()
+            call execute_operation(state,'pattern_selection',args,result)
+            call check('A stale retry cannot duplicate a grouped edit',.not.result%boolValue('ok').and. &
+                index(result%stringValue('error'),'stale')>0.and.document_undo_stamp(state%document)==after)
+            call result%delete()
+            call args%delete()
+
+            args=QJsonObject()
+            call args%insert('scope','summary')
+            call execute_operation(state,'inspect',args,result)
+            call check('One summary stays compact after adding a large selection', &
+                result%intValue('object_count')==copies+1.and.result%intValue('selected_count')==copies.and. &
+                len(result%toJson(.true.))<=bytes+64.and..not.result%contains('selected_items'))
+            call result%delete()
+            call args%insert('scope','selection')
+            call args%insert('offset',copies-1)
+            call args%insert('if_revision',current)
+            call execute_operation(state,'inspect',args,result)
+            page=result%arrayValue('selected_items')
+            item=page%objectAt(0)
+            call check('Selection-only paging reaches the last copy without reading controls', &
+                result%boolValue('ok').and.page%size()==1.and.result%intValue('next_offset')==copies.and. &
+                item%intValue('id')==source+copies.and..not.result%contains('objects').and..not.result%contains('controls'))
+            call item%delete()
+            call page%delete()
+            call result%delete()
+            call args%insert('scope','objects')
+            call args%insert('offset',copies)
+            call execute_operation(state,'inspect',args,result)
+            page=result%arrayValue('objects')
+            item=page%objectAt(0)
+            call check('A small object page preserves full scene IDs and counts', &
+                page%size()==1.and.result%intValue('object_count')==copies+1.and.item%intValue('id')==source+copies)
+            call item%delete()
+            call page%delete()
+            call result%delete()
+            call args%delete()
+            args=QJsonObject()
+            call args%insert('command','design.inspect')
+            call args%insert('if_revision',revision)
+            call execute_operation(state,'execute',args,result)
+            call check('Registry commands reject stale design IDs before routing', &
+                .not.result%boolValue('ok').and.index(result%stringValue('error'),'stale')>0)
+            call args%delete()
+            call result%delete()
+            call undo_document_edit(state%document,undone)
+            call check('One Undo removes the complete guarded pattern',undone%changed.and. &
+                document_undo_stamp(state%document)==before.and.single_patch_count(2,state%document%patches)==source)
+        end subroutine verify_guarded_batch
 
         subroutine check_parameter_edits()
             use studio_multipatch_refinement, only: edit_document_knots,move_document_knots
@@ -1501,6 +1605,19 @@ contains
                 result%intValue('join_count')==1 .and. .not.result%contains('joins') .and. &
                 .not.result%contains('controls'))
             call result%delete()
+            call args%insert('member_offset',1)
+            call args%insert('member_limit',1)
+            call execute_operation(studio,'inspect_assembly',args,result)
+            row=result%objectValue('assembly')
+            page=row%arrayValue('members')
+            call check('One assembly member page preserves patch IDs without joining or sampling the geometry', &
+                result%boolValue('ok').and.page%size()==1.and.page%intAt(0)==right.and.result%intValue('next_member_offset')==2.and. &
+                .not.result%boolValue('members_have_more').and..not.result%contains('joins').and..not.result%contains('controls'))
+            call page%delete()
+            call row%delete()
+            call result%delete()
+            call args%remove('member_offset')
+            call args%remove('member_limit')
             result=QJsonObject()
             call args%insert('detail','joins')
             call inspect_assembly(studio,args,result,error)
@@ -1658,6 +1775,21 @@ contains
                     issue%ok.and.built%cells==60.and.mesh%synchronize.and.size(mesh%connected_points)==3*120.and. &
                     size(mesh%connected_cells)==8*60.and.all(mesh%parts(1)%samples==[3,6,4]))
             end associate
+            studio%home_active=.false.
+            args=QJsonObject()
+            call args%insert('scope','mesh_parts')
+            call args%insert('mesh_id',built%id)
+            call args%insert('limit',1)
+            call execute_operation(studio,'inspect',args,result)
+            row=result%objectValue('mesh')
+            page=row%arrayValue('patch_cells')
+            call check('Inspect one mesh part without changing selection', &
+                result%boolValue('ok').and.result%boolValue('has_more').and.page%size()==1.and. &
+                result%intValue('next_offset')==1.and.row%intValue('patch_cell_count')==2.and.studio%selected_mesh==0)
+            call page%delete()
+            call row%delete()
+            call args%delete()
+            call result%delete()
             call undo_document_edit(studio%document,undo)
             call check('One Undo restores the unmeshed assembly',undo%changed.and.document_mesh_count(studio%document)==0)
         end subroutine

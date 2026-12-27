@@ -164,7 +164,7 @@ contains
             i=index('abcdefghijklmnopqrstuvwxyz',label(1:1))
             if(i>0)label(1:1)=achar(iachar('A')+i-1)
         end if
-        call show_cursor(s,new_phase,target,label,immediate=.not.present(result))
+        call show_cursor(s,new_phase,target,label)
     end subroutine set_studio_ai_tool_cursor
 
     subroutine identify_tool_target(s,name,args,result,target)
@@ -551,14 +551,11 @@ contains
         end select
     end subroutine read_target
 
-    subroutine show_cursor(s,new_phase,target,label,immediate)
+    subroutine show_cursor(s,new_phase,target,label)
         type(studio_t), intent(in) :: s
         integer, intent(in) :: new_phase
         type(cursor_target), intent(inout) :: target
         character(*), intent(in) :: label
-        logical, optional, intent(in) :: immediate
-        integer :: panel
-        real(dp) :: x,y
 
         if(.not.resolve_target(s,target))then
             call restore_completed_cursor(s)
@@ -566,18 +563,9 @@ contains
         end if
         marker=cursor_marker(target,new_phase,label,s%surface%ptr)
         if(new_phase==ai_cursor_applied)last_completed=marker
+        ! Coalesce the start and result of short calls. Long operations pump
+        ! Qt events and can still display the executing marker while running.
         call request_repaint(s)
-        if(present(immediate))then
-            if(immediate)then
-                if(studio_ai_cursor_position(s,panel,x,y))then
-                    if(panel==5)then
-                        call s%domain%repaint()
-                        return
-                    end if
-                end if
-                call s%surface%repaint()
-            end if
-        end if
     end subroutine show_cursor
 
     logical function resolve_target(s,target) result(valid)

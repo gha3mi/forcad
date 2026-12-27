@@ -1,10 +1,10 @@
 module studio_workspace_selection
     use, intrinsic :: iso_fortran_env, only: int64
-    use studio_geometry_operations, only: read_geometry_target
+    use studio_document, only: document_has_patch
     use studio_multipatch_collection, only: count_multipatches, multipatch_undo_stamp, multipatch_contains
     use qt, only: Qt_ControlModifier, Qt_ShiftModifier
     use studio_selection, only: selection_target_t, selection_patch, selection_assembly, selection_control, selection_mesh, &
-        selection_replace, selection_add, selection_toggle
+        selection_replace, selection_add, selection_toggle, selection_set_t, change_selection_batch
     use studio_single_patch, only: active_patch_id, single_patch_count, single_patch_revision
     use studio_state, only: studio_t, studio_mesh_count, studio_mesh_source_group, studio_mesh_valid
     implicit none(type, external)
@@ -12,7 +12,7 @@ module studio_workspace_selection
 
     public :: selected_group, selected_mesh, workspace_selection_key, primary_workspace_target, pointer_selection_mode
     public :: patch_in_selection, assembly_member_in_selection, mesh_in_selection, mesh_cell_in_selection, control_in_selection
-    public :: selection_measurement_targets, selection_mesh_records
+    public :: selection_measurement_targets, selection_mesh_records, selection_patch_list
 
 contains
 
@@ -105,34 +105,95 @@ contains
     function selection_measurement_targets(s) result(targets)
         type(studio_t), intent(in) :: s
         type(selection_target_t), allocatable :: targets(:)
+
+        if(allocated(s%selection%items))then
+            call expand_patches(s,s%selection%items,targets)
+        else
+            call expand_patches(s,[primary_workspace_target(s)],targets)
+        end if
+    end function
+
+    ! Return one ordered set of whole patches for an edit and its approval.
+    ! Reject an incompatible selection as a unit, never silently skip items.
+    subroutine selection_patch_list(s,items,targets)
+        type(studio_t),intent(in) :: s
+        type(selection_target_t),intent(in) :: items(:)
+        integer,allocatable,intent(out) :: targets(:,:)
+        type(selection_target_t),allocatable :: expanded(:)
         integer :: i
 
-        allocate(targets(0))
-        if(.not.allocated(s%selection%items))then
-            call append(primary_workspace_target(s))
+        if(size(items)==0.or.any(items%id<1))return
+        if(all(items%category==selection_patch))then
+            do i=1,size(items)
+                if(.not.document_has_patch(s%document,items(i)%rank,items(i)%id))return
+            end do
+            allocate(targets(2,size(items)))
+            targets(1,:)=items%rank
+            targets(2,:)=items%id
             return
         end if
-        do i=1,s%selection%count()
-            call append(s%selection%items(i))
+        if(any(items%category/=selection_patch.and.items%category/=selection_assembly))return
+        call expand_patches(s,items,expanded)
+        if(size(expanded)==0)return
+        do i=1,size(expanded)
+            if(.not.document_has_patch(s%document,expanded(i)%rank,expanded(i)%id))return
         end do
-    contains
-        subroutine append(target)
-            type(selection_target_t), intent(in) :: target
-            integer, allocatable :: ids(:)
-            character(:), allocatable :: name
-            integer :: rank,j
+        allocate(targets(2,size(expanded)))
+        targets(1,:)=expanded%rank
+        targets(2,:)=expanded%id
+    end subroutine
 
-            select case(target%category)
+    subroutine expand_patches(s,items,patches)
+        type(studio_t),intent(in) :: s
+        type(selection_target_t),intent(in) :: items(:)
+        type(selection_target_t),allocatable,intent(out) :: patches(:)
+        type(selection_set_t) :: unique
+        integer :: i,j,n,id
+
+        n=count(items%category==selection_patch)
+        do i=1,size(items)
+            if(items(i)%category/=selection_assembly)cycle
+            id=items(i)%id
+            if(id<1.or.id>count_multipatches(s%document%multipatches))then
+                allocate(patches(0))
+                return
+            end if
+            associate(group=>s%document%multipatches%groups(id)%definition)
+                if(.not.allocated(group%members))then
+                    allocate(patches(0))
+                    return
+                end if
+                if(size(group%members)==0.or.any(group%members<1))then
+                    allocate(patches(0))
+                    return
+                end if
+                n=n+size(group%members)
+            end associate
+        end do
+        allocate(patches(n))
+        n=0
+        do i=1,size(items)
+            select case(items(i)%category)
             case(selection_patch)
-                targets=[targets,target]
+                n=n+1
+                patches(n)=items(i)
             case(selection_assembly)
-                call read_geometry_target(s%document,0,0,target%id,rank,ids,name)
-                targets=[targets,(selection_target_t(selection_patch,ids(j),rank),j=1,size(ids))]
+                associate(group=>s%document%multipatches%groups(items(i)%id)%definition)
+                    do j=1,size(group%members)
+                        n=n+1
+                        patches(n)=selection_target_t(selection_patch,group%members(j),group%kind)
+                    end do
+                end associate
             case default
-                continue
+                cycle
             end select
-        end subroutine append
-    end function selection_measurement_targets
+        end do
+        ! Only an expanded group can overlap another already unique selection item.
+        if(size(items)>1.and.any(items%category==selection_assembly))then
+            call change_selection_batch(unique,patches,selection_replace)
+            call move_alloc(unique%items,patches)
+        end if
+    end subroutine
 
     integer function pointer_selection_mode(modifiers) result(mode)
         integer, intent(in) :: modifiers

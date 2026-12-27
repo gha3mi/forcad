@@ -179,7 +179,7 @@ contains
                     project_rename_command, &
                     project_duplicate_command,edit_multipatch_command,validate_multipatch_command,interface_guides_command,patch_colors_command,interface_issues_command, &
                     remove_multipatch_command,insert_assembly_knot_command,elevate_assembly_degree_command, &
-                    color_command,translucent_command,export_iges_command,export_vtk_command)
+                    export_iges_command,export_vtk_command)
                     call s%status%showMessage('Select one active item for this edit',3500)
                     return
                 case default

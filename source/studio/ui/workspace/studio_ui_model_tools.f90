@@ -1,4 +1,5 @@
 submodule(studio_ui) studio_ui_model_tools
+    use studio_status_bar, only: progress_texture,progress_mesh,progress_updates
     use studio_view_options, only: opt_rotate,opt_scale
     use studio_mesh,only: mesh_rule_t,resolve_mesh_rule,set_mesh_expression,same_mesh_rule
     use forcad, only: coordinate_frame
@@ -10,7 +11,8 @@ submodule(studio_ui) studio_ui_model_tools
     use studio_viewport_deformation, only: close_deformation_controls
     use studio_mesh_section, only: section_grid,section_fixed
     use studio_document, only: document_mesh_valid,texture_placement_warning
-    use studio_scene, only: scene_patch_appearance,commit_studio_texture,release_unused_textures
+    use studio_scene, only: scene_patch_appearance,commit_studio_texture,release_unused_textures,project_material_action
+    use studio_workspace_selection, only: selection_patch_list
     use studio_property_stream, only: appearance_fields
     use studio_materials, only: field_resolution,material_channels,linked_channels,material_quantity,material_slots,material_parameter,material_id, &
         material_detail_edit,detail_values,set_detail_value,has_detail_edit
@@ -863,6 +865,8 @@ contains
         if(s%selection%count()>0)then
             context%can_pattern=all(s%selection%items%category==selection_patch.or.s%selection%items%category==selection_assembly)
         end if
+        context%can_style=context%has_shape
+        if(s%selection%count()>1)context%can_style=context%can_pattern.and.all(s%selection%items%feature==0)
         source=mesh_source_selection(s)
         context%can_mesh=one_selected.and.mesh_source_available(s,source)
         context%can_export_mesh=one_selected.and.studio_mesh_valid(s,source%mesh_id)
@@ -1297,28 +1301,60 @@ contains
         call s%status%showMessage('Transformed '//name,3500)
     end procedure apply_geometry_transform
 
-    module procedure set_workspace_material
-        integer :: kind
+    subroutine material_selection(s,targets,label)
+        type(studio_t),intent(in) :: s
+        integer,allocatable,intent(out) :: targets(:,:)
+        character(:),allocatable,intent(out) :: label
         integer,allocatable :: variants(:)
-        character(:),allocatable :: label
-        logical :: saved
+        integer :: kind
 
-        changed=.false.
-        error='Select one patch or multipatch to set its appearance.'
-        if(s%home_active)return
-        if(allocated(s%selection%items).and.s%selection%count()/=1)return
+        if(allocated(s%selection%items))then
+            if(s%selection%count()==0)return
+            if(s%selection%count()>1)then
+                if(any(s%selection%items%feature/=0))return
+                call selection_patch_list(s,s%selection%items,targets)
+                if(allocated(targets))label=integer_text(size(targets,2))//' patches'
+                return
+            end if
+        end if
         call selected_geometry(s,kind,variants,label)
         if(size(variants)==0)return
-        if(kind==1.and.(present(metallic).or.present(roughness)))then
-            error='Select a surface or volume to edit metallic or roughness.'
-            return
+        allocate(targets(2,size(variants)))
+        targets(1,:)=kind
+        targets(2,:)=variants
+    end subroutine
+
+    module procedure set_workspace_material
+        integer,allocatable :: targets(:,:)
+        character(:),allocatable :: label
+        logical :: saved,shared
+
+        changed=.false.
+        if(present(patch_count))patch_count=0
+        error='Open a project to edit materials.'
+        if(s%home_active)return
+        shared=.false.
+        if(present(action))shared=project_material_action(action)
+        if(shared)then
+            allocate(targets(2,0))
+            label='Project material'
+            if(present(name))label=name
+        else
+            error='Select whole patches or multipatches for this finish. Exclude controls, subfeatures and meshes.'
+            call material_selection(s,targets,label)
+            if(.not.allocated(targets))return
+            if(present(face))then
+                error='Select one volume for a face override, or omit face to edit whole objects.'
+                if(s%selected_multipatch>0.or.s%selection%count()>1)return
+            end if
         end if
-        changed=commit_studio_material(s%document%scene,kind,variants,rgb,opacity,s%document%patches,saved, &
+        changed=commit_studio_material(s%document%scene,targets,rgb,opacity,s%document%patches,saved, &
             metallic,roughness,reset,action,name,face,channel,parameter,error,new_name,detail,model_unit=s%document%model_unit)
         if(.not.saved)then
             call s%status%showMessage(error,5000,warning=.true.)
             return
         end if
+        if(present(patch_count))patch_count=size(targets,2)
         if(changed)then
             call refresh_edit_actions(s)
             call sync_project_title(s)
@@ -2086,6 +2122,7 @@ contains
         if(.not.associated(s))return
         if(associated(s%material%job))then
             s%material%cancelled=.true.
+            call s%status%endProgress(s%material%progress)
             call s%status%showMessage('Texture import cancelled',3000)
         else
             call import_workspace_texture(s)
@@ -2134,7 +2171,7 @@ contains
             end if
             call m%import_image%setText('Cancel')
             call m%import_image%setAccessibleName('Cancel texture import')
-            call s%status%showMessage('Reading texture…',3000)
+            call s%status%beginProgress(progress_texture,'Reading texture',m%progress,cancellable=.true.)
         end associate
     end procedure import_workspace_texture
 
@@ -2230,6 +2267,7 @@ contains
                     if(changed.and.backup_pending(job%image))then
                         job%compressing=.true.
                         if(start_texture_worker(s,job))then
+                            call s%status%updateProgress(m%progress,label='Compressing texture',cancellable=.false.)
                             call m%import_image%setEnabled(.false.)
                         else
                             call publish_texture_backup(s,job)
@@ -2241,6 +2279,7 @@ contains
                 call m%import_image%setAccessibleName('Import texture image')
                 if(associated(m%job))return
             end if
+            call s%status%endProgress(m%progress)
             deallocate(job)
         end associate
     end procedure finish_texture_import
@@ -2301,7 +2340,11 @@ contains
         type(studio_t),intent(in) :: s
         current=.false.
         if(.not.s%material%active.or.s%material%lighting.or.s%home_active.or.s%selected_mesh>0)return
-        if(allocated(s%selection%items).and.s%selection%count()/=1)return
+        if(s%selection%count()>1.or.s%material%batch%count()>1)then
+            if(.not.s%material%batch%matches(s%selection))return
+        else if(allocated(s%selection%items).and.s%selection%count()==0)then
+            return
+        end if
         if(s%material%document/=s%document%document_revision)return
         current=all(s%material%target==[s%entity_kind,selected_patch_id(s),s%selected_multipatch])
     end function
@@ -2379,7 +2422,7 @@ contains
                 call m%pages(i)%setVisible(i==page+1)
             end do
             if(page==1)then
-                call m%face%setVisible(kind==3.and.s%selected_multipatch==0)
+                call m%face%setVisible(kind==3.and.s%selected_multipatch==0.and.s%selection%count()<=1)
                 call m%choice%clear()
                 do i=1,material_slots(library)
                     if(library%items(i)%name/='')call m%choice%addItem(trim(library%items(i)%name))
@@ -2457,7 +2500,7 @@ contains
     end subroutine
 
     module procedure sync_material_strip
-        integer,allocatable :: variants(:)
+        integer,allocatable :: targets(:,:)
         character(:),allocatable :: name
         integer :: kind,first(6),item(6),i,side,fields(appearance_fields)
         logical :: mixed(4),editable(4)
@@ -2482,8 +2525,8 @@ contains
             end if
             m%active=material_target_current(s)
             if(m%active)then
-                call selected_geometry(s,kind,variants,name)
-                m%active=size(variants)>0
+                call material_selection(s,targets,name)
+                m%active=allocated(targets)
             end if
             if(.not.m%active)then
                 call sync_tool_row(s)
@@ -2492,9 +2535,9 @@ contains
             ! Leave mixed and inherited properties blank. Only the edited field is committed.
             mixed=.false.
             side=m%face%currentIndex()
-            do i=1,size(variants)
-                call get_studio_material(s%document%scene,kind,variants(i),item(:3),item(4),item(5),item(6),side)
-                fields=scene_patch_appearance(s%document%scene,kind,variants(i))
+            do i=1,size(targets,2)
+                call get_studio_material(s%document%scene,targets(1,i),targets(2,i),item(:3),item(4),item(5),item(6),side)
+                fields=scene_patch_appearance(s%document%scene,targets(1,i),targets(2,i))
                 if(i==1)then
                     first=item
                     m%linked=fields(8+side)
@@ -2513,6 +2556,7 @@ contains
 
             ! A refresh from another command must not erase a field being typed.
             m%syncing=.true.
+            kind=minval(targets(1,:))
             call sync_material_pages(s,kind,side)
             editable=m%linked>=0.and.(side==0.or.m%linked>0)
             if(m%linked>0)editable(2:)=s%document%scene%library%items(m%linked)%bindings(:3)==0
@@ -2535,9 +2579,8 @@ contains
     end procedure sync_material_strip
 
     module procedure change_material
-        integer :: kind,opacity,rgb(3)
-        integer,allocatable :: variants(:)
-        character(:),allocatable :: name,error
+        integer :: opacity
+        character(:),allocatable :: error
         logical :: changed
 
         if(command/=translucent_command)then
@@ -2566,13 +2609,13 @@ contains
             s%material%displayed='?'
             s%material%document=s%document%document_revision
             s%material%target=[s%entity_kind,selected_patch_id(s),s%selected_multipatch]
+            if(allocated(s%material%batch%items))deallocate(s%material%batch%items)
+            if(.not.s%material%lighting.and.s%selection%count()>1)s%material%batch=s%selection
             s%material%active=.true.
             call sync_material_strip(s)
             call sync_tool_row(s)
         else
-            call selected_geometry(s,kind,variants,name)
-            if(size(variants)==0)return
-            call get_studio_material(s%document%scene,kind,variants(1),rgb,opacity)
+            opacity=focused_opacity(s)
             call set_workspace_material(s,changed,error,opacity=merge(255,112,opacity<255))
             if(len(error)>0)call refresh_edit_actions(s)
         end if
@@ -2750,6 +2793,7 @@ contains
     end subroutine
 
     module procedure generate_workspace_mesh
+        type(document_mesh_job),target :: job
         type(debug) :: diagnostic
         type(mesh_source_t) :: source
         type(mesh_publication_t) :: published
@@ -2819,8 +2863,14 @@ contains
         end if
         if(.not.allocated(cells))allocate(cells(0))
         if(present(patch_cells))member_counts=patch_cells
-        call generate_document_mesh(s%document,source,cells,connected,s%selected_mesh,published,error,member_counts, &
-            sizing%target_size,sizing%synchronize,diagnostic,sizing%rule)
+        call prepare_document_mesh(s%document,source,cells,connected,job,error,member_counts, &
+            sizing%target_size,sizing%synchronize,sizing%rule)
+        if(len(error)==0)then
+            call run_workspace_worker(s,'Generating mesh',build_mesh_offscreen,job)
+            error=job%error
+        end if
+        if(len(error)==0)call publish_document_mesh(s%document,source,job%sample%mesh,s%selected_mesh,published,error,job%diagnostic)
+        diagnostic=job%diagnostic
         if(len(error)>0)then
             if(present(failure))failure=error
             if(present(issue))issue=diagnostic
@@ -3016,7 +3066,7 @@ contains
                 call r%update_meshes%setEnabled(.false.)
                 call q%worker%start()
                 call q%collect%start(40)
-                call s%status%showMessage('Updating meshes…',3000)
+                call s%status%beginProgress(progress_updates,'Updating meshes',q%progress)
             end associate
         end select
     end subroutine
@@ -3042,7 +3092,15 @@ contains
         type is(studio_t)
             associate(q=>s%mesh_updates,r=>s%widgets%ribbon)
                 if(.not.associated(q%job))return
-                if(q%worker%isRunning())return
+                if(q%worker%isRunning())then
+                    if(size(q%job%ids)>1)then
+                        !$omp atomic read
+                        i=q%job%completed
+                        call s%status%updateProgress(q%progress,int(100.0_dp*i/size(q%job%ids)))
+                    end if
+                    return
+                end if
+                call s%status%endProgress(q%progress)
                 if(mesh_updates_paused(s))return
                 call q%worker%wait()
                 call q%worker%delete()
@@ -3579,6 +3637,7 @@ contains
 
     module procedure close_mesh_sizing
         associate(t=>s%mesh_tool)
+            call s%status%endProgress(t%progress)
             if(t%active.and..not.present(shutdown))call s%surface%update()
             t%active=.false.
             t%handle_patch=0
@@ -3593,6 +3652,7 @@ contains
             if(present(shutdown))then
                 if(shutdown)then
                     associate(q=>s%mesh_updates)
+                        call s%status%endProgress(q%progress)
                         if(.not.q%idle%isNull())call q%idle%stop()
                         if(associated(q%job))then
                             call q%collect%stop()
@@ -3682,7 +3742,7 @@ contains
             end if
             call t%worker%start()
             call t%collect%start(40)
-            call s%status%showMessage('Generating mesh…',3000)
+            call s%status%beginProgress(progress_mesh,'Generating mesh',t%progress,cancellable=.true.)
         end associate
     end subroutine
 
@@ -3705,6 +3765,7 @@ contains
             associate(t=>s%mesh_tool)
                 if(s%project_io_busy.or..not.associated(t%job))return
                 if(t%worker%isRunning())return
+                call s%status%endProgress(t%progress)
                 call t%worker%wait()
                 call t%worker%delete()
                 call t%collect%stop()
@@ -3789,7 +3850,7 @@ contains
             call refresh_studio_diagnostics(s)
             return
         end if
-        call export_studio_mesh(s%document%meshes(id),path,error,issue)
+        call export_workspace_file(s,path,error,issue,id)
         call show_studio_diagnostic(s,issue,7000,'export_mesh')
         call refresh_studio_diagnostics(s)
         if(len(error)==0)call s%status%showMessage('Exported mesh',6000)

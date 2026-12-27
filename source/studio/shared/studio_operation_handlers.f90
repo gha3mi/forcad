@@ -1,6 +1,7 @@
 submodule(studio_operations) studio_operation_handlers
     use, intrinsic :: iso_fortran_env, only: int64
     use qt, only: QApplication_activeModalWidget, QJsonValue_String, QWidget
+    use studio_scene,only: project_material_action
     use studio_edit_history, only: document_undo_stamp, document_can_redo
     use studio_ui, only: invoke_command, workspace_command_context, set_workspace_units, copy_project_selection, paste_project_selection
     use studio_units, only: unitless, valid_unit_id,model_units,display_units
@@ -10,7 +11,9 @@ submodule(studio_operations) studio_operation_handlers
     use studio_mcp_controls, only: preview_mcp_controls
     use studio_mcp_design, only: inspect_design
     use studio_mcp_inspection, only: describe_probe,inspect_scene, query_closest_point, inspect_patch, inspect_assembly, measure_geometry, describe_selection, active_rank, &
+        design_revision, &
         default_scene_page, max_scene_page
+    use studio_state, only: studio_mesh_count
     use studio_mcp_construction, only: preview_model,build_model, construct_existing, build_curved_volume
     use studio_mcp_transforms, only: pattern_selected
     use studio_mcp_transforms, only: transform_scene, transform_selection,handle_deformation_request
@@ -20,7 +23,7 @@ submodule(studio_operations) studio_operation_handlers
     use studio_mcp_exchange, only: import_mcp_file, export_mcp_file, open_mcp_project, save_mcp_project, new_mcp_project, &
         list_mcp_project_tabs, switch_mcp_project_tab, close_mcp_project_tab
     use studio_mcp_selection, only: set_selection, select_region
-    use studio_command_registry, only: command_context,search_commands
+    use studio_command_registry, only: command_context,search_commands,operation_records_edit
     use studio_assistant_guidance, only: studio_skill_index,studio_skill_text
     use studio_commands, only: deform_command,undo_patch_command, redo_patch_command, copy_geometry_command, paste_geometry_command
     use studio_knot_interaction, only: knot_edit_in_progress
@@ -36,9 +39,27 @@ contains
     module procedure prepare_operation
         type(QJsonObject) :: schema
         type(QJsonArray) :: catalog
+        character(:),allocatable :: expected,actual
         integer :: i
         logical :: valid
 
+        ! Both direct and reviewed requests pass here immediately before execution.
+        ! Consume the envelope field before validating the operation's own arguments.
+        if(args%contains('retry_of'))then
+            error='Use only a positive retry_of returned by an earlier failed edit.'
+            if(name/='execute'.and..not.operation_records_edit(name))return
+            if(bounded_integer(args,'retry_of',1,huge(1))<1)return
+            call args%remove('retry_of')
+        end if
+        ! A fresh view snapshot can report a revision change. Continuation
+        ! pages still require exactly the same design as the first page.
+        if(args%contains('if_revision').and.name/='inspect_view')then
+            expected=args%stringValue('if_revision')
+            actual=design_revision(s)
+            error='The design revision is stale. Inspect the active design and verify the target IDs before editing.'
+            if(len(expected)/=len(actual).or.expected/=actual)return
+            call args%remove('if_revision')
+        end if
         catalog=studio_mcp_catalog()
         schema=studio_mcp_tool_schema(catalog,name)
         valid=valid_input(args,schema,error)
@@ -74,7 +95,7 @@ contains
             context=workspace_command_context(s)
             if(entry%route=='set_material')then
                 inputs=args%objectValue('arguments')
-                context%project_appearance=inputs%stringValue('action')=='lighting'.or.inputs%stringValue('action')=='texture'
+                context%project_appearance=project_material_action(inputs%stringValue('action'))
                 call inputs%delete()
             end if
             available=command_available(entry,context)
@@ -178,7 +199,7 @@ contains
         type(QWidget) :: modal
         character(:),allocatable :: error
         character(:),allocatable :: scope
-        integer :: offset,limit,kind
+        integer :: offset,limit,kind,mesh_id
         type(mcp_coordinates) :: coordinates
 
         result=QJsonObject()
@@ -199,14 +220,24 @@ contains
                         if(len(error)==0)call describe_probe(s,kind,result,arguments,coordinates)
                     end if
                 end if
+            else if(scope=='mesh_parts')then
+                mesh_id=bounded_integer(arguments,'mesh_id',1,studio_mesh_count(s))
+                error='Supply a valid mesh_id and an optional offset and limit to read mesh parts.'
+                if(.not.s%home_active.and.mesh_id>0.and.offset>=0.and.limit>0.and. &
+                    only_fields(arguments,'|offset|limit|scope|mesh_id|'))then
+                    call inspect_scene(s,result,offset,limit,scope,mesh_id)
+                    error=''
+                end if
+            else if(scope=='summary'.and.arguments%size()/=1)then
+                error='Summary only returns counts. Choose a collection before paging.'
             else if(.not.only_fields(arguments,'|offset|limit|scope|').or.offset<0.or.limit<1)then
                 error='Supply a nonnegative offset and a page limit from 1 to 128.'
             else
                 select case(scope)
-                case('all','objects','assemblies','meshes','frames','materials')
+                case('summary','all','objects','assemblies','meshes','selection','frames','materials')
                     call inspect_scene(s,result,offset,limit,scope)
                 case default
-                    error='Choose all, objects, assemblies, meshes, frames, materials or probe for scope.'
+                    error='Choose summary, all, objects, assemblies, meshes, mesh_parts, selection, frames, materials or probe for scope.'
                 end select
             end if
         case('inspect_design')
@@ -332,6 +363,7 @@ contains
                 end select
             end if
         end select
+        if(len(error)==0.and..not.result%contains('design_revision'))call result%insert('design_revision',design_revision(s))
         call result%insert('ok',len(error)==0)
         if(len(error)>0)call result%insert('error',error)
     end procedure dispatch_operation

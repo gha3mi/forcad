@@ -1,4 +1,6 @@
 module studio_render
+    use studio_status_bar, only: progress_frame,progress_delay_ms
+    use studio_viewport_camera, only: viewport_zoom_active,camera_drag_active
     use studio_view_options, only: opt_minimum,opt_bottom
     use studio_edit_history,only: document_undo_stamp
     use studio_viewport_mesh,only: prepare_mesh_display
@@ -176,7 +178,7 @@ contains
             end if
         end if
         if(rebuild)then
-            call s%display_cache%discard_pass()
+            call s%display_cache%discard_pass(s%status)
             if(paint_resize_preview(painter,s,w,h))return
             call s%viewport_frame%delete()
             s%viewport_frame=QImage(pixels(1),pixels(2))
@@ -193,7 +195,7 @@ contains
             revisions=[s%document%document_revision,document_undo_stamp(s%document),s%document%mesh_generation]
             if(any(revisions/=s%display_cache%pass%revisions).or. &
                 (s%display_cache%pass%preview.neqv.viewport_navigation_active(s)))request=paint_scene
-            if(request/=0.or.refined_frame_ready(s))call s%display_cache%discard_pass()
+            if(request/=0.or.refined_frame_ready(s))call s%display_cache%discard_pass(s%status)
         end if
         if(rebuild.or.request/=0.or.refined_frame_ready(s).or.allocated(s%display_cache%pass))then
             if(output_active(s))then
@@ -279,11 +281,13 @@ contains
                         call move_alloc(radiance,s%radiance)
                         call move_alloc(stages,s%frame_stages)
                         call painter%drawImage(0.0_dp,0.0_dp,w,h,s%viewport_frame)
-                        ! Show progress on the widget only, never on a saved image.
+                        ! Count completed raster bands only for a settled, long-running frame.
                         call system_clock(finished)
-                        if(rate>0.and.finished-started>=rate/4.and..not.s%display_cache%pass%layer%isNull())then
-                            associate(done=>s%display_cache%pass%done)
-                                call painter%fillRect(0.0_dp,h-2.0_dp,w*count(done)/size(done),2.0_dp,QColor(71,206,190))
+                        if(rate>0.and.finished-started>=rate*progress_delay_ms/1000.and. &
+                            .not.viewport_zoom_active(s).and..not.camera_drag_active(s))then
+                            associate(cache=>s%display_cache,done=>s%display_cache%pass%done)
+                                if(cache%frame_job==0)call s%status%beginProgress(progress_frame,'Drawing view',cache%frame_job,started=started)
+                                if(size(done)>0)call s%status%updateProgress(cache%frame_job,int(100.0_dp*count(done)/size(done)))
                             end associate
                         end if
                         call s%surface%QWidget%update()
@@ -325,6 +329,7 @@ contains
                 call paint_live_viewport(painter,s,w,h,paths=paths,workload=workload,stages=stages,indexed=.true.)
                 call s%viewport_frame%delete()
             end if
+            call s%status%endProgress(s%display_cache%frame_job)
             call move_alloc(paths,s%interface_paths)
             if(allocated(stages))call move_alloc(stages,s%frame_stages)
             workload%samples=viewport_sample_count(s)

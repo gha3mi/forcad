@@ -48,7 +48,7 @@ module studio_ui
     use studio_workspace_preferences, only: save_preferences
     use studio_commands, only: snap_grid_command,grid_spacing_command,control_drag_base,control_drag_names,vertex_snap,closest_snap,grid_snap
     use studio_units, only: unitless, unit_mm, unit_symbol, length_caption, model_length, display_length
-    use studio_project_file, only: reset_studio_project,reset_project_document,save_project_document, &
+    use studio_project_file, only: reset_studio_project,reset_project_document, &
         project_read_t,read_project_data,install_project_document
     use studio_document, only: studio_document_t, document_has_changes,document_display_name,mark_document_saved,document_has_patch, &
         document_patch_in_assembly,record_document_properties,clear_document_history
@@ -138,10 +138,9 @@ module studio_ui
     use studio_interface_display, only: show_continuity,show_issues,prepare_interfaces
     use studio_mesh, only: mesh_axis_cell_limit
     use studio_workspace_widgets, only: mesh_sizing_t
-    use studio_mesh_operations, only: mesh_source_t, mesh_publication_t, read_document_mesh_source, find_document_mesh, &
-        generate_document_mesh
+    use studio_mesh_operations, only: mesh_source_t, mesh_publication_t, read_document_mesh_source, find_document_mesh
     use studio_exchange, only: studio_exchange_suffix,export_studio_mesh
-    use studio_document_exchange, only: import_document_iges,export_document_geometry
+    use studio_document_exchange, only: export_document_geometry
     implicit none(type, external)
     private
     integer,parameter,public :: studio_min_width=640, studio_min_height=620
@@ -167,7 +166,7 @@ module studio_ui
     public :: set_workspace_material,select_workspace_mesh_cell,set_workspace_mesh_view,set_workspace_mesh_section,has_visible_meshes
     public :: set_patch_visibility,set_mesh_visibility,rename_project_patch,set_parameter_probe
     public :: apply_parameter_edit
-    public :: import_document_geometry,export_geometry_selection
+    public :: import_document_geometry,export_workspace_file
     public :: apply_patch_range, apply_patch_section, delete_project_patch, delete_project_assembly, delete_project_mesh
     public :: delete_project_selection
     public :: alignment_available,selected_geometry,apply_geometry_transform, apply_workspace_selection, apply_workspace_selection_batch, clear_workspace_selection
@@ -336,6 +335,16 @@ module studio_ui
             integer,intent(in) :: command
             character(:),allocatable,intent(out) :: error
         end subroutine open_studio_sample
+
+        module subroutine run_workspace_worker(s,label,work,data,borrow)
+            use qt_core, only: qt_slot
+            implicit none(type,external)
+            type(studio_t),intent(inout) :: s
+            character(*),intent(in) :: label
+            procedure(qt_slot) :: work
+            class(*),intent(inout),target :: data
+            logical,optional,intent(in) :: borrow
+        end subroutine
 
         module subroutine read_workspace_project(s,path,error,incoming)
             implicit none(type,external)
@@ -785,14 +794,15 @@ module studio_ui
             type(studio_t), intent(inout), target :: s
         end subroutine run_fortran_export
 
-        module subroutine export_geometry_selection(s,path,error,diagnostic)
+        module subroutine export_workspace_file(s,path,error,diagnostic,mesh_id)
             use fordebug, only: debug
             implicit none(type, external)
             type(debug),optional,intent(out) :: diagnostic
-            type(studio_t), intent(inout) :: s
-            character(*), intent(in) :: path
-            character(:), allocatable, intent(out) :: error
-        end subroutine export_geometry_selection
+            type(studio_t),intent(inout),target :: s
+            character(*),intent(in) :: path
+            character(:),allocatable,intent(out) :: error
+            integer,optional,intent(in) :: mesh_id
+        end subroutine
     end interface
 
     interface
@@ -827,7 +837,7 @@ module studio_ui
         module subroutine apply_parameter_edit(s,action,id,name,expression,quantity,unit,changed,error,outputs,diagnostic)
             use fordebug, only: debug
             implicit none(type,external)
-            type(studio_t),intent(inout) :: s
+            type(studio_t),target,intent(inout) :: s
             character(*),intent(in) :: action,name,expression,quantity
             integer,intent(inout) :: id
             integer,intent(in) :: unit
@@ -1275,7 +1285,7 @@ module studio_ui
         end subroutine set_workspace_lighting
 
         module subroutine set_workspace_material(s,changed,error,rgb,opacity,metallic,roughness,reset, &
-                action,name,face,channel,parameter,new_name,detail)
+                action,name,face,channel,parameter,new_name,detail,patch_count)
             use studio_materials, only: material_detail_edit
             implicit none(type, external)
             type(studio_t), intent(inout), target :: s
@@ -1286,6 +1296,7 @@ module studio_ui
             character(*), intent(in), optional :: action,name,channel,new_name
             integer, intent(in), optional :: face,parameter
             type(material_detail_edit),intent(in),optional :: detail
+            integer,optional,intent(out) :: patch_count
         end subroutine set_workspace_material
 
         module subroutine set_workspace_texture(s,changed,error,name,texture,mapping,image,field,multipatch_id,anchor_patch,pixels)
@@ -1431,7 +1442,7 @@ module studio_ui
 
         module subroutine save_selected_mesh(s)
             implicit none(type, external)
-            type(studio_t), intent(inout) :: s
+            type(studio_t), intent(inout), target :: s
         end subroutine save_selected_mesh
 
         module subroutine toggle_selected_mesh_visibility(s)
@@ -1522,6 +1533,21 @@ contains
             if(.not.enabled.or..not.alignment_current(s))call close_alignment(s)
         end if
     end subroutine sync_alignment_action
+
+    integer function focused_opacity(s) result(opacity)
+        type(studio_t),intent(in) :: s
+        integer :: kind,variant,rgb(3)
+
+        kind=s%entity_kind
+        variant=active_patch_id(kind,catalog=s%document%patches)
+        if(s%selected_multipatch>0)then
+            associate(group=>s%document%multipatches%groups(s%selected_multipatch)%definition)
+                kind=group%kind
+                variant=group%members(1)
+            end associate
+        end if
+        call get_studio_material(s%document%scene,kind,variant,rgb,opacity)
+    end function
 
     subroutine selected_geometry(s,kind,patch_ids,name)
         type(studio_t), intent(in) :: s

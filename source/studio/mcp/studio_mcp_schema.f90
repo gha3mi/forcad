@@ -1,6 +1,6 @@
 module studio_mcp_schema
-    use, intrinsic :: iso_c_binding, only: c_double
-    use studio_command_registry, only: command_entry, direct_command
+    use, intrinsic :: iso_c_binding, only: c_double,c_associated
+    use studio_command_registry, only: command_entry, direct_command,operation_records_edit
     use studio_commands, only: project_remove_command,remove_multipatch_command,frame_choice_command, &
         new_multipatch_command,grid_spacing_command
     use studio_presentation_text, only: integer_text, number_text
@@ -24,11 +24,13 @@ module studio_mcp_schema
 
     character(*), parameter :: tool_inspect = &
         '{"name":"inspect","description":"Read the live ForCAD Studio design, object IDs, selection, mesh summaries and '// &
-        'diagnostics. Each collection is paged using the same zero-based offset. Use next_offset while has_more is true. '// &
+        'diagnostics. Use summary for counts, selection for selected IDs or mesh_parts with mesh_id for per-patch cells. '// &
+        'Collections use zero-based offset. Follow next_offset while has_more is true. Guard later calls with if_revision equal to design_revision. '// &
         'Use assemblies to find an assembly ID. The materials scope lists definitions by id. Match object material_id to that id. '// &
         'face_material_ids maps faces 1 to 6, with zero inheriting the base material. '// &
         'Use probe to read the current probe in an optional frame and unit without moving it.",'// &
-        '"inputSchema":{"type":"object","properties":{'//coordinate_fields//',"scope":{"type":"string","enum":["all","objects","assemblies","meshes","frames","materials","probe"]},'// &
+        '"inputSchema":{"type":"object","properties":{'//coordinate_fields//',"scope":{"type":"string","enum":["all","summary","objects","assemblies","meshes","mesh_parts","selection","frames","materials","probe"]},'// &
+        '"mesh_id":{"type":"integer","minimum":1,"maximum":2147483647},'// &
         '"offset":{"type":"integer","minimum":0,"maximum":2147483647},'// &
         '"limit":{"type":"integer","minimum":1,"maximum":128}},"required":[],"additionalProperties":false},'// &
         '"annotations":{"openWorldHint":false,"readOnlyHint":true}}'
@@ -82,7 +84,7 @@ module studio_mcp_schema
     character(*), parameter :: tool_inspect_patch = &
         '{"name":"inspect_patch","description":"Default summary returns degrees, parameter ranges, control and knot counts. '// &
         'Request knots or controls for a local edit. Full returns both. For curve fillets and chamfers, corners returns eligible control indices. Offsets are zero-based. '// &
-        'Explicit pagination without detail retains full detail.","inputSchema":{"type":"object",'// &
+        'Without detail, offset and limit request controls and knot_offset and knot_limit request knots.","inputSchema":{"type":"object",'// &
         '"properties":{'//coordinate_fields//',"detail":{"type":"string","enum":["summary","knots","controls","full","corners"]},"kind":{"type":"string","enum":["curve","surface","volume"]},"id":{"type":"integer",'// &
         '"minimum":1,"maximum":2147483647},"offset":{"type":"integer","minimum":0,"maximum":2147483647},'// &
         '"limit":{"type":"integer","minimum":1,"maximum":128},"knot_offset":{"type":"integer","minimum":0,'// &
@@ -92,9 +94,11 @@ module studio_mcp_schema
     character(*), parameter :: tool_inspect_assembly = &
         '{"name":"inspect_assembly","description":"Default summary gives identity, validation, member and join counts. '// &
         'For an interface or shared-control edit, request members, joins or controls as needed. Full includes all three. '// &
-        'Join and control offsets are zero-based. Explicit pagination without detail keeps the previous detailed response.",'// &
+        'Member, join and control offsets are zero-based. Without detail, paging requests only the specified lists.",'// &
         '"inputSchema":{"type":"object","properties":{'//coordinate_fields//',"detail":{"type":"string","enum":["summary","members","joins","controls","full"]},"id":{"type":"integer","minimum":1,"maximum":2147483647},"join_offset":{"type":"integer",'// &
         '"minimum":0,"maximum":2147483647},"join_limit":{"type":"integer","minimum":1,"maximum":128},'// &
+        '"member_offset":{"type":"integer","minimum":0,"maximum":2147483647},'// &
+        '"member_limit":{"type":"integer","minimum":1,"maximum":128},'// &
         '"control_offset":{"type":"integer","minimum":0,"maximum":2147483647},'// &
         '"control_limit":{"type":"integer","minimum":1,"maximum":128}},'// &
         '"required":["id"],'//exclusive_frame//',"additionalProperties":false},"annotations":{"openWorldHint":false,"readOnlyHint":true}}'
@@ -103,6 +107,7 @@ module studio_mcp_schema
         '{"name":"inspect_view","description":"Read the exact camera, transform pivot, drawable viewport bounds, ribbon tab, panel '// &
         'visibility, Scene search, lighting and display options. Read lighting.sources with zero-based light_offset and '// &
         'light_limit (default 16). See lighting.environment for sky settings and last_frame_warnings for rendering problems. '// &
+        'Use {} for the latest camera and trace_state. Use if_revision for later light pages only. '// &
         'Pixel positions are relative to the canvas.",'// &
         '"inputSchema":{"type":"object","properties":{"light_offset":{"type":"integer","minimum":0,"maximum":2147483647},'// &
         '"light_limit":{"type":"integer","minimum":1,"maximum":128}},"required":[],"additionalProperties":false},'// &
@@ -149,12 +154,15 @@ module studio_mcp_schema
         '"display":{"type":"string","enum":["same","mm","cm","m","in","ft"]}},"required":[],'// &
         '"additionalProperties":false,"minProperties":1},"annotations":{"openWorldHint":false}}'
 
+    character(*), parameter :: output_fields = &
+        '"samples","bounces","output_scale","seed","seconds","tolerance","aperture","focus","occlusion_radius"'
     character(*), parameter :: tool_set_camera = &
         '{"name":"set_camera","description":"Set one or more exact camera fields. Yaw and pitch are absolute '// &
         'World angles. Choose a preset with world or working reference, or normal_to_grid. Pan is in pixels. '// &
         'For perspective set sensor width and either focal length or horizontal FOV. Supply eye and target in World model units '// &
-        'with an up direction instead of a preset, reference or angles. Send trace separately with Render on. '// &
-        'Poll inspect_view for trace_state finished before saving a screenshot. No geometry change or Undo.","inputSchema":{"type":"object","properties":{'// &
+        'with an up direction instead of a preset, reference or angles. Send still image settings separately from the pose. '// &
+        'Settings alone configure the next image. Add trace=start with Render on to render it. Send trace=stop alone. '// &
+        'Poll inspect_view with {} for camera.trace_state finished before saving a screenshot. No geometry change or Undo.","inputSchema":{"type":"object","properties":{'// &
         '"trace":{"type":"string","enum":["start","stop"]},'// &
         '"samples":{"type":"integer","minimum":1,"maximum":1000000},"bounces":{"type":"integer","minimum":0,"maximum":8},'// &
         '"output_scale":{"type":"integer","minimum":1,"maximum":8},"seed":{"type":"integer","minimum":0},'// &
@@ -171,7 +179,11 @@ module studio_mcp_schema
         '"pan_x":{"type":"number"},"pan_y":{"type":"number"}},"required":[],'// &
         '"not":{"required":["focal_length_mm","fov_degrees"]},'// &
         '"dependentRequired":{"target":["eye"],"up":["eye"]},'// &
-        '"allOf":[{"if":{"required":["eye"]},'// &
+        '"allOf":[{"if":{"required":["trace"],"properties":{"trace":{"enum":["stop"]}}},'// &
+        '"then":{"propertyNames":{"enum":["trace"]},"description":"Send trace=stop alone."}},'// &
+        '{"if":{"required":["trace"],"properties":{"trace":{"enum":["start"]}}},'// &
+        '"then":{"propertyNames":{"enum":["trace",'//output_fields//']},"description":"Set the pose before trace=start."}},'// &
+        '{"if":{"required":["eye"]},'// &
         '"then":{"required":["eye","target","up"],"propertyNames":{"enum":["eye","target","up","projection",'// &
         '"sensor_width_mm","focal_length_mm","fov_degrees","zoom","pan_x","pan_y"]}}}],'// &
         '"additionalProperties":false,"minProperties":1},"annotations":{"openWorldHint":false}}'
@@ -757,7 +769,9 @@ module studio_mcp_schema
         'For a shared moving frame specify multipatch_id and optionally anchor_patch (a member patch ID from inspect_assembly, '// &
         'first member if omitted). All users of that named material follow the anchor. Omit frame, working_frame and patch_local. '// &
         'Offset in tiles, rotation in degrees CCW. Set repeat=false to clamp. '// &
-        'For appearance select one patch or multipatch. '// &
+        'Apply appearance to selected whole patches and multipatches together. Use set_selection for multiple targets. '// &
+        'Overlapping members change once. Curves support local RGB, opacity and reset only. '// &
+        'Use one volume for face overrides. Edit, bind, rename and remove use a project name without selection. '// &
         'Without action, edit unlinked appearance only. RGB and opacity are bytes (255 opaque). Metallic and roughness '// &
         'are whole percentages for surfaces and volumes. Omitted values are preserved. For surfaces and volumes, use create '// &
         'to copy the selection into a named project material and assign it, assign to link an existing name, or detach to keep local values. '// &
@@ -1077,7 +1091,24 @@ contains
     function studio_mcp_catalog() result(catalog)
         use forcad_raster, only: max_raster_exposure,max_raster_intensity
         type(QJsonArray) :: catalog
+        type(QJsonArray),save :: template
+        type(QJsonObject) :: precondition,retry
 
+        ! Only static schemas are shared. Availability and references are checked
+        ! against the active document on every call, including after approval.
+        if(c_associated(template%ptr))then
+            catalog=template%copy()
+            return
+        end if
+        retry=QJsonObject()
+        call retry%insert('type','integer')
+        call retry%insert('minimum',1)
+        call retry%insert('maximum',2147483647)
+        call retry%insert('description','For a corrected edit only, echo retry_of from the failed call. Approval still applies.')
+        precondition=QJsonObject()
+        call precondition%insert('type','string')
+        call precondition%insert('minLength',1)
+        call precondition%insert('description','Require this exact design_revision from a previous result.')
         catalog=QJsonArray()
         call add_tool(tool_inspect)
         call add_tool(tool_inspect_design)
@@ -1136,6 +1167,9 @@ contains
         call add_tool(tool_close_project_tab)
         call add_tool(tool_undo)
         call add_tool(tool_redo)
+        call precondition%delete()
+        call retry%delete()
+        template=catalog%copy()
 
     contains
 
@@ -1158,15 +1192,76 @@ contains
         subroutine add_tool(schema_json)
             character(*), intent(in) :: schema_json
             type(QJsonDocument) :: document
-            type(QJsonObject) :: tool
+            type(QJsonObject) :: tool,schema,fields
+            character(:),allocatable :: route
+            logical :: editable
 
             document=QJsonDocument_fromJson(schema_json)
             tool=document%object()
+            schema=tool%objectValue('inputSchema')
+            fields=schema%objectValue('properties')
+            route=tool%stringValue('name')
+            if(route=='inspect_view')then
+                block
+                    type(QJsonObject) :: comparison
+                    comparison=precondition%copy()
+                    call comparison%insert('description','On the first page a newer edit in this document returns revision_changed=true. '// &
+                        'Later light pages require the exact design_revision from the first page.')
+                    call fields%insert('if_revision',comparison)
+                    call comparison%delete()
+                end block
+            else
+                call fields%insert('if_revision',precondition)
+            end if
+            editable=route=='execute'.or.operation_records_edit(route)
+            if(editable)call fields%insert('retry_of',retry)
+            call schema%insert('properties',fields)
+            call allow_metadata_in_rules(schema,editable)
+            call tool%insert('inputSchema',schema)
+            call fields%delete()
+            call schema%delete()
             call catalog%append(tool)
             call tool%delete()
             call document%delete()
         end subroutine add_tool
     end function studio_mcp_catalog
+
+    ! Extend only restrictions on the tool envelope, never a nested step or target.
+    recursive subroutine allow_metadata_in_rules(schema,editable)
+        logical,intent(in) :: editable
+        type(QJsonObject),intent(inout) :: schema
+        type(QJsonObject) :: rule,consequence,names
+        type(QJsonArray) :: original,updated,keys
+        integer :: i
+
+        if(schema%contains('propertyNames'))then
+            names=schema%objectValue('propertyNames')
+            keys=names%arrayValue('enum')
+            call keys%append('if_revision')
+            if(editable)call keys%append('retry_of')
+            call names%insert('enum',keys)
+            call schema%insert('propertyNames',names)
+            call keys%delete()
+            call names%delete()
+        end if
+        if(.not.schema%contains('allOf'))return
+        original=schema%arrayValue('allOf')
+        updated=QJsonArray()
+        do i=0,original%size()-1
+            rule=original%objectAt(i)
+            if(rule%contains('then'))then
+                consequence=rule%objectValue('then')
+                call allow_metadata_in_rules(consequence,editable)
+                call rule%insert('then',consequence)
+                call consequence%delete()
+            end if
+            call updated%append(rule)
+            call rule%delete()
+        end do
+        call schema%insert('allOf',updated)
+        call original%delete()
+        call updated%delete()
+    end subroutine allow_metadata_in_rules
 
     function studio_mcp_tool_schema(catalog,name) result(schema)
         type(QJsonArray), intent(in) :: catalog
@@ -1228,6 +1323,9 @@ contains
             call required%delete()
         end if
         fields=schema%objectValue('properties')
+        ! Keep request metadata beside command, outside its arguments.
+        call fields%remove('if_revision')
+        call fields%remove('retry_of')
         select case(entry%id)
         case(grid_spacing_command)
             keys=fields%keys()

@@ -16,6 +16,7 @@ module studio_mesh_updates
 
     integer,parameter,public :: mesh_manual=0,mesh_automatic=1,mesh_deferred=2
     type,public :: mesh_update_batch
+        integer :: completed=0
         integer(int64) :: revisions(3)=0,parent=0
         integer,allocatable :: ids(:)
         type(document_mesh_job),allocatable :: jobs(:)
@@ -139,6 +140,8 @@ contains
 
         if(batch%ready.or..not.allocated(batch%jobs))return
         do i=1,size(batch%jobs)
+            !$omp atomic write
+            batch%completed=i-1
             associate(job=>batch%jobs(i))
                 if(len(job%error)/=0)cycle
                 if(.not.mesh_target_fits_memory(job%sample%mesh%kind,job%sample%resolution,job%diagnostic))then

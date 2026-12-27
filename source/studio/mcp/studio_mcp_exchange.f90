@@ -9,14 +9,13 @@ module studio_mcp_exchange
     use studio_storage_paths, only: studio_project_directory
     use studio_platform_files, only: file_metadata,open_regular,close_file, &
         is_regular_file,inspect_entry,inspect_file,copy_open_file,publish_file,temporary_private_directory
-    use studio_exchange, only: studio_exchange_suffix,export_studio_mesh
-    use studio_fortran_export, only: export_project_fortran
+    use studio_exchange, only: studio_exchange_suffix
     use studio_document, only: studio_document_t,document_has_changes,document_display_name
     use studio_live_viewport, only: save_viewport_image
     use studio_mesh_operations, only: mesh_source_t,missing_mesh_source,stale_mesh_source
     use studio_mcp_inspection, only: describe_diagnostic
     use fordebug, only: debug
-    use studio_ui, only: save_workspace_project,mesh_source_selection,import_document_geometry,export_geometry_selection, &
+    use studio_ui, only: save_workspace_project,mesh_source_selection,import_document_geometry,export_workspace_file, &
         load_project_workspace,mark_project_saved,new_studio_project,import_studio_project,activate_project_tab,close_project_tab,open_project_tab,start_project_tab
     use studio_units, only: unitless, unit_mm, unit_ft, unit_symbol
     use studio_mcp_arguments, only: only_fields,bounded_integer,optional_boolean
@@ -515,7 +514,7 @@ contains
         end if
         if(suffix=='.f90')then
             source='project'
-            call export_project_fortran(s%document,output,error)
+            call export_workspace_file(s,output,error)
             return
         end if
         if(suffix=='.png')then
@@ -530,12 +529,12 @@ contains
                 call stale_mesh_source(issue)
                 error=trim(issue%get_message())
             else
-                call export_studio_mesh(s%document%meshes(mesh_id),output,error,issue)
+                call export_workspace_file(s,output,error,issue,mesh_id)
             end if
             return
         end if
         source='selection'
-        call export_geometry_selection(s,output,error,issue)
+        call export_workspace_file(s,output,error,issue)
     end subroutine write_staged_export
 
     function file_argument(args,error,extra) result(path)

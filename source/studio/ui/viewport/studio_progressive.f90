@@ -1,5 +1,6 @@
 module studio_progressive
     use, intrinsic :: iso_fortran_env, only: int64
+    use studio_status_bar, only: progress_trace
     use qt, only: QTimer,QPainter,QPainter_SmoothPixmapTransform
     use forcad_camera, only: project_vertex
     use studio_materials, only: same_illumination
@@ -15,7 +16,7 @@ module studio_progressive
     use studio_edit_history, only: document_undo_stamp
     implicit none(type,external)
     private
-    public :: start_output,stop_output,output_active,save_output,output_state,output_changed,redisplay_output
+    public :: set_output_settings,start_output,stop_output,output_active,save_output,output_state,output_changed,redisplay_output
 
 contains
 
@@ -37,27 +38,36 @@ contains
         end associate
     end function
 
-    subroutine start_output(s,settings,error)
-        type(studio_t),intent(inout),target :: s
+    subroutine set_output_settings(s,settings,error)
+        type(studio_t),intent(inout) :: s
         type(render_settings),value :: settings
         character(:),allocatable,intent(out) :: error
 
         error='Choose valid output limits. Ambient occlusion requires zero diffuse bounces.'
         if(.not.settings%valid())return
-        error='Turn on Geometry and Render and choose shaded faces first.'
-        if(.not.s%display%geometry.or..not.s%display%render.or.s%viewport_style==viewport_wireframe)return
         error='Choose Perspective to use an aperture.'
         if(settings%aperture>0.and..not.s%lens%perspective)return
+        if(output_active(s))call stop_output(s)
+        s%output_settings=settings
+        error=''
+    end subroutine
+
+    subroutine start_output(s,settings,error)
+        type(studio_t),intent(inout),target :: s
+        type(render_settings),value :: settings
+        character(:),allocatable,intent(out) :: error
+
+        error='Turn on Geometry and Render and choose shaded faces first.'
+        if(.not.s%display%geometry.or..not.s%display%render.or.s%viewport_style==viewport_wireframe)return
         error='Finish navigation before starting a still image.'
         if(viewport_navigation_active(s))return
-        error=''
-        if(output_active(s))call stop_output(s)
+        call set_output_settings(s,settings,error)
+        if(len(error)>0)return
         if(s%output_timer%isNull())then
             s%output_timer=QTimer(s%surface)
             call s%output_timer%setSingleShot(.true.)
             call s%output_timer%timeout%connect(sample_output,s)
         end if
-        s%output_settings=settings
         if(.not.allocated(s%display_cache%lights))allocate(s%display_cache%lights)
         allocate(s%display_cache%lights%output)
         associate(job=>s%display_cache%lights%output)
@@ -65,7 +75,7 @@ contains
             job%stamp=document_undo_stamp(s%document)
         end associate
         call s%widgets%ribbon%trace_button%setText('Stop')
-        call s%status%showMessage('Preparing still image',3000)
+        call s%status%beginProgress(progress_trace,'Preparing trace',s%display_cache%lights%output%progress,cancellable=.true.)
         call s%surface%update()
         call s%output_timer%start(10)
     end subroutine
@@ -75,6 +85,7 @@ contains
         logical,optional,intent(in) :: redraw
         if(.not.output_active(s))return
         if(.not.s%output_timer%isNull())call s%output_timer%stop()
+        call s%status%endProgress(s%display_cache%lights%output%progress)
         deallocate(s%display_cache%lights%output)
         if(.not.s%widgets%ribbon%trace_button%isNull())call s%widgets%ribbon%trace_button%setText('Trace')
         if(present(redraw))then
@@ -120,6 +131,7 @@ contains
         type(studio_t),pointer :: s
         integer(int64) :: now,rate,finish
         integer :: threads,passes,rows
+        real(dp) :: samples
         type(grid_lighting) :: light
         type(viewport_light_cache),pointer :: cache
         type(render_job),pointer :: job
@@ -205,13 +217,16 @@ contains
                 job%published=finish
                 message=integer_text(image%passes)//' / '//integer_text(image%settings%samples)//' samples'
                 if(image%finished)then
+                    call s%status%endProgress(job%progress)
                     call s%widgets%ribbon%trace_button%setText('Exit')
                     message='Still image · '//message//' · Use Screenshot to save'
                     if(image%unsupported)message=message//' · Ambiguous material boundaries'
                     call s%status%showMessage(message,8000,warning=image%unsupported)
                     return
                 end if
-                call s%status%showMessage('Tracing · '//message,1500)
+                samples=image%passes+real(image%offset,dp)/(real(size(image%rgb,2),dp)*size(image%rgb,3))
+                call s%status%updateProgress(job%progress,int(100.0_dp*samples/image%settings%samples), &
+                    label='Tracing',detail=message)
             end if
             call s%output_timer%start(1)
         end associate

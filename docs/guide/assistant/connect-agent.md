@@ -13,4 +13,6 @@ title: Connect an agent
 <figcaption>Codex CLI with an OpenAI model that supports image input. The available models depend on the selected agent.</figcaption>
 </figure>
 
-A chat-only model can reply to text. To inspect or edit the open design, select a model that supports tool calling.
+For text-only questions, turn off **Studio tools**. Choose a tool-capable model for live edits and a vision-capable model for images. If a saved model or effort is unavailable, refresh the list and choose a replacement before sending.
+
+Studio uses Ollama’s local service on this computer. Select an installed local model. Cloud models and custom server addresses are unavailable through this connection.

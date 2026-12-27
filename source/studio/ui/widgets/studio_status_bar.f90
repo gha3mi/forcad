@@ -1,4 +1,5 @@
 module studio_status_bar
+    use, intrinsic :: iso_fortran_env, only: int64
     use, intrinsic :: iso_c_binding, only: c_double
     use qt, only: Qt_AlignCenter,QFontMetrics,QIcon,QProgressBar,QHBoxLayout,QVBoxLayout,QLabel,QMainWindow,QPlainTextEdit,QKeyEvent,QResizeEvent, &
         QRect,QSize,QStatusBar,QToolButton,QtfEventFilter,QTimer,QWidget,Qt_Key_Escape,Qt_ElideRight, &
@@ -13,6 +14,18 @@ module studio_status_bar
     integer,parameter :: compact_status_width=960,status_gap=4,left_inset=10,right_inset=4
     character(*),parameter :: separator=' · '
     character(*),parameter,public :: camera_guidance='Right drag to orbit · Middle drag to pan · Scroll to zoom'
+
+    ! A newer job replaces only its own source. Higher slots own the bar first.
+    integer,parameter,public :: progress_refine=1,progress_lights=2,progress_frame=3,progress_updates=4, &
+        progress_assistant=5,progress_trace=6,progress_texture=7,progress_mesh=8,progress_regenerate=9,progress_project=10
+    integer,parameter,public :: progress_delay_ms=250,progress_interval_ms=100
+
+    type :: progress_task
+        integer :: id=0,percent=-1
+        integer(int64) :: started=0
+        character(:),allocatable :: label,detail
+        logical :: cancellable=.false.,changed=.false.
+    end type
 
     type :: status_notice
         character(:),allocatable :: summary,detail
@@ -32,7 +45,11 @@ module studio_status_bar
         type(QLabel) :: performance
         type(QWidget),private :: content,workspace,drawer
         type(QProgressBar),private :: progress
-        character(:),allocatable,private :: progress_label
+        type(QLabel),private :: progress_label,progress_value
+        type(QToolButton) :: cancel_progress
+        type(QTimer),private :: progress_timer
+        type(progress_task),private :: work(progress_project)
+        integer,private :: sequence=0,shown=0,assistant_job=0
         type(QLabel),private :: guidance,scene,warning_symbol
         character(48),private :: timings='— fps · — ms',cache_size='— MiB'
         type(QPlainTextEdit),private :: message_list
@@ -44,7 +61,12 @@ module studio_status_bar
         logical,private :: warning=.false.,painted_warning=.false.,approval=.false.,editor_warning=.false.
     contains
         procedure :: build => build_status_bar
-        procedure :: setProgress => set_progress
+        procedure :: beginProgress => begin_progress
+        procedure :: updateProgress => update_progress
+        procedure :: endProgress => end_progress
+        procedure :: clearProgress => clear_progress
+        procedure :: activeProgress => active_progress
+        procedure :: refreshProgress => publish_progress
         procedure :: showMessage => show_message
         procedure :: clearMessage => clear_message
         procedure :: currentMessage => current_message
@@ -92,19 +114,37 @@ contains
         call icon%delete()
         call layout%addWidget(self%warning_symbol)
         call self%warning_symbol%hide()
-        self%progress=QProgressBar(self%content)
-        call self%progress%setObjectName('studioStatusProgress')
-        call self%progress%setTextVisible(.false.)
-        call self%progress%setFixedSize(120,8)
-        call layout%addWidget(self%progress)
-        call self%progress%hide()
-        self%progress_label=''
         self%guidance=QLabel('')
         call self%guidance%setObjectName('studioStatusGuidance')
         call self%guidance%setTextFormat(Qt_PlainText)
         call self%guidance%setAccessibleName('Workspace feedback')
         call self%guidance%setSizePolicy(QSizePolicy_Ignored,QSizePolicy_Preferred)
         call layout%addWidget(self%guidance,1)
+
+        self%progress_label=QLabel('')
+        call self%progress_label%setObjectName('studioProgressLabel')
+        call self%progress_label%setTextFormat(Qt_PlainText)
+        call layout%addWidget(self%progress_label)
+        self%progress=QProgressBar(self%content)
+        call self%progress%setObjectName('studioStatusProgress')
+        call self%progress%setTextVisible(.false.)
+        call self%progress%setFixedSize(112,6)
+        call layout%addWidget(self%progress)
+        self%progress_value=QLabel('')
+        call self%progress_value%setObjectName('studioProgressValue')
+        call self%progress_value%setTextFormat(Qt_PlainText)
+        call self%progress_value%setMinimumWidth(self%progress_value%textWidth('100%')+2)
+        call self%progress_value%setAlignment(Qt_AlignCenter)
+        call self%progress%setProperty('studioProgressDetail',.true.)
+        call self%progress_label%setProperty('studioProgressDetail',.true.)
+        call self%progress_value%setProperty('studioProgressDetail',.true.)
+        call layout%addWidget(self%progress_value)
+        self%cancel_progress=status_button(self%content,'studioCancelProgress','Cancel operation',icon_close)
+        call self%cancel_progress%setFixedWidth(28)
+        call layout%addWidget(self%cancel_progress)
+        self%progress_timer=QTimer(self%widget)
+        call self%progress_timer%timeout%connect(on_progress_tick,self)
+        call hide_progress(self)
 
         self%scene=QLabel('')
         call self%scene%setObjectName('studioStatusScene')
@@ -208,28 +248,167 @@ contains
         call button%setFocusPolicy(Qt_StrongFocus)
     end function status_button
 
-    subroutine set_progress(self,label,percent)
+    ! Only the GUI thread publishes progress. Workers expose counters to the
+    ! existing collection callbacks, never a pointer to a widget.
+    subroutine begin_progress(self,source,label,job,cancellable,started)
         class(studio_status_t),intent(inout) :: self
+        integer,intent(in) :: source
         character(*),intent(in) :: label
-        integer,intent(in),optional :: percent
-        integer :: value
+        integer,intent(out) :: job
+        logical,optional,intent(in) :: cancellable
+        integer(int64),optional,intent(in) :: started
 
+        job=0
         if(self%widget%isNull())return
-        self%progress_label=label
-        if(len(label)>0)then
-            call self%progress%setAccessibleName(label)
-            if(present(percent))then
-                value=max(0,min(percent,100))
-                call self%progress%setRange(0,100)
-                call self%progress%setValue(value)
-                self%progress_label=label//' · '//integer_text(value)//'%'
-            else
-                call self%progress%setRange(0,0)
+        if(self%sequence==huge(self%sequence))self%sequence=0
+        self%sequence=self%sequence+1
+        job=self%sequence
+        associate(task=>self%work(source))
+            task%id=job
+            task%label=status_line(label)
+            task%detail=''
+            task%percent=-1
+            task%changed=.true.
+            task%cancellable=.false.
+            call system_clock(task%started)
+            if(present(started))task%started=started
+            if(present(cancellable))task%cancellable=cancellable
+        end associate
+        if(.not.self%progress_timer%isActive())call self%progress_timer%start(progress_interval_ms)
+    end subroutine
+
+    subroutine update_progress(self,job,percent,label,detail,cancellable)
+        class(studio_status_t),intent(inout) :: self
+        integer,intent(in) :: job
+        integer,optional,intent(in) :: percent
+        character(*),optional,intent(in) :: label,detail
+        logical,optional,intent(in) :: cancellable
+        integer :: i,value
+
+        if(job==0)return
+        i=findloc(self%work%id,job,dim=1)
+        if(i==0)return
+        associate(task=>self%work(i))
+            value=-1
+            if(present(percent))value=max(0,min(percent,100))
+            if(present(label))then
+                if(label/=task%label)then
+                    task%label=status_line(label)
+                    task%changed=.true.
+                end if
             end if
-        end if
-        call self%progress%setVisible(len(label)>0)
+            if(present(detail))then
+                if(detail/=task%detail)then
+                    task%detail=status_line(detail)
+                    task%changed=.true.
+                end if
+            end if
+            if(present(cancellable))then
+                task%changed=task%changed.or.(task%cancellable.neqv.cancellable)
+                task%cancellable=cancellable
+            end if
+            task%changed=task%changed.or.task%percent/=value
+            task%percent=value
+        end associate
+    end subroutine
+
+    subroutine end_progress(self,job)
+        class(studio_status_t),intent(inout) :: self
+        integer,intent(inout) :: job
+        integer :: i
+
+        if(job==0)return
+        i=findloc(self%work%id,job,dim=1)
+        job=0
+        if(i==0)return
+        self%work(i)%id=0
+        ! A frame can finish or be superseded inside paintEvent. Changing
+        ! QProgressBar's range or value can repaint the window synchronously.
+        ! Let the existing timer publish the next job after the painter exits.
+        if(any(self%work%id/=0))return
+        call self%progress_timer%stop()
+        if(self%shown/=0)call publish_progress(self)
+    end subroutine
+
+    subroutine clear_progress(self)
+        class(studio_status_t),intent(inout) :: self
+        if(self%widget%isNull())return
+        self%work%id=0
+        self%assistant_job=0
+        call self%progress_timer%stop()
+        if(self%shown==0)return
+        call hide_progress(self)
         call self%refresh()
-    end subroutine set_progress
+    end subroutine
+
+    integer function active_progress(self) result(source)
+        class(studio_status_t),intent(in) :: self
+        source=self%shown
+        ! Never route cancellation to a job which ended before the next tick.
+        if(source/=0)then
+            if(self%work(source)%id==0)source=0
+        end if
+    end function
+
+    subroutine hide_progress(self)
+        class(studio_status_t),intent(inout) :: self
+        self%shown=0
+        call self%progress_label%hide()
+        call self%progress%hide()
+        call self%progress_value%hide()
+        call self%cancel_progress%hide()
+    end subroutine
+
+    subroutine on_progress_tick(data)
+        class(*),intent(inout),optional :: data
+        select type(self=>data)
+        type is(studio_status_t)
+            call publish_progress(self)
+        end select
+    end subroutine
+
+    subroutine publish_progress(self)
+        class(studio_status_t),intent(inout) :: self
+        integer(int64) :: now,rate
+        integer :: i
+        character(:),allocatable :: value,description
+
+        call system_clock(now,rate)
+        do i=size(self%work),1,-1
+            if(self%work(i)%id==0)cycle
+            if(now-self%work(i)%started>=rate*progress_delay_ms/1000)exit
+        end do
+        if(i==0)then
+            if(self%shown==0)return
+            call hide_progress(self)
+        else
+            associate(task=>self%work(i))
+                if(i==self%shown.and..not.task%changed)return
+                task%changed=.false.
+                self%shown=i
+                value=task%detail
+                if(task%percent<0)then
+                    call self%progress%setRange(0,0)
+                else
+                    call self%progress%setRange(0,100)
+                    call self%progress%setValue(task%percent)
+                    if(len(value)==0)value=integer_text(task%percent)//'%'
+                end if
+                description=task%label
+                if(len(value)>0)description=description//separator//value
+                call self%progress%setAccessibleName(task%label)
+                call self%progress%setAccessibleDescription(description)
+                call self%progress%setToolTip(description)
+                call self%progress_label%setToolTip(description)
+                call self%progress_value%setToolTip(description)
+                call self%progress_label%setAccessibleDescription(description)
+                call self%cancel_progress%setAccessibleName('Cancel '//task%label)
+                call self%cancel_progress%setVisible(task%cancellable)
+                call self%progress%show()
+            end associate
+        end if
+        call self%refresh()
+    end subroutine
 
     subroutine show_message(self,text,timeout,warning,detail,record)
         class(studio_status_t),intent(inout) :: self
@@ -309,9 +488,6 @@ contains
         if(allocated(self%validation))then
             if(len(self%validation)>0)message=self%validation
         end if
-        if(allocated(self%progress_label))then
-            if(len(self%progress_label)>0)message=self%progress_label
-        end if
     end function current_message
 
     subroutine set_hint(self,text)
@@ -356,10 +532,11 @@ contains
         call self%refresh()
     end subroutine set_editor_preview
 
-    subroutine set_assistant_activity(self,text,elapsed,approval,chat)
+    subroutine set_assistant_activity(self,text,elapsed,approval,chat,cancellable)
         class(studio_status_t),intent(inout) :: self
         character(*),intent(in),optional :: text,elapsed,chat
-        logical,intent(in),optional :: approval
+        logical,intent(in),optional :: approval,cancellable
+        integer :: job
 
         if(self%widget%isNull())return
         if(present(text))self%assistant_activity=status_line(text)
@@ -372,6 +549,16 @@ contains
             end if
         end if
         if(present(chat))self%assistant_chat=chat
+        if(present(text).or.present(approval))then
+            job=self%assistant_job
+            if(self%approval.or.len(self%assistant_activity)==0)then
+                call self%endProgress(job)
+            else
+                if(job==0)call self%beginProgress(progress_assistant,'Assistant',job)
+                call self%updateProgress(job,cancellable=cancellable)
+            end if
+            self%assistant_job=job
+        end if
         call self%refresh()
     end subroutine set_assistant_activity
 
@@ -489,11 +676,9 @@ contains
         logical :: warn,progress
 
         width=self%widget%width()
-        progress=len(self%progress_label)>0
+        progress=self%shown>0
         warn=.false.
-        if(progress)then
-            feedback=self%progress_label
-        else if(len(self%validation)>0)then
+        if(len(self%validation)>0)then
             feedback=self%validation
             warn=.true.
         else if(len(self%editor_preview)>0)then
@@ -532,11 +717,11 @@ contains
             call self%unit_button%setText(self%units)
             available=available-self%performance%width()-preferred_width(self%unit_button)-2*status_gap
         end if
-        if(progress)available=available-self%progress%width()-status_gap
         if(warn)available=available-self%warning_symbol%width()-status_gap
         call fit_assistant(self,available)
+        if(progress)call fit_progress(self,available)
         reserve=self%guidance%textWidth(feedback)+2
-        if(.not.(warn.or.progress).and.len(self%activity)==0.and.len(self%editor_preview)==0)then
+        if(.not.warn.and.len(self%activity)==0.and.len(self%editor_preview)==0)then
             reserve=min(reserve,max(96,available*2/5))
         end if
         if(feedback==camera_guidance)then
@@ -546,6 +731,40 @@ contains
         call fit_selection(self,available,reserve)
         call fit_feedback(self,feedback,available)
     end subroutine refresh
+
+    subroutine fit_progress(self,available)
+        class(studio_status_t),intent(inout) :: self
+        integer,intent(inout) :: available
+        integer :: budget,width,cut
+        character(:),allocatable :: caption,value
+
+        associate(task=>self%work(self%shown))
+            value=task%detail
+            if(self%shown==progress_trace.and.self%widget%width()<compact_status_width)then
+                cut=index(value,' samples')
+                if(cut>0)value=value(:cut-1)
+            end if
+            if(len(value)==0.and.task%percent>=0)value=integer_text(task%percent)//'%'
+        end associate
+        call self%progress_value%setText(value)
+        call self%progress_value%setVisible(len(value)>0)
+        if(len(value)>0)available=available-max(self%progress_value%textWidth('100%')+2,preferred_width(self%progress_value))-status_gap
+        if(self%work(self%shown)%cancellable)available=available-preferred_width(self%cancel_progress)-status_gap
+        ! Protect space for guidance even with a warning and a pending approval.
+        budget=max(0,available-max(100,min(260,available/2)))
+        width=min(112,max(40,budget/3))
+        call self%progress%setFixedWidth(width)
+        available=available-width-status_gap
+        if(self%shown==progress_assistant)then
+            caption=''
+        else
+            call fit_label(self%progress_label,self%work(self%shown)%label,max(0,min(210,budget-width-2*status_gap)),caption)
+        end if
+        if(index(caption,'…')>0.and.self%progress_label%textWidth(caption)<56)caption=''
+        call self%progress_label%setText(caption)
+        call self%progress_label%setVisible(len(caption)>0)
+        if(len(caption)>0)available=available-preferred_width(self%progress_label)-status_gap
+    end subroutine
 
     subroutine fit_assistant(self,available)
         class(studio_status_t),intent(inout) :: self
@@ -624,9 +843,8 @@ contains
         class(studio_status_t),intent(inout) :: self
         character(*),intent(in) :: feedback
         integer,intent(in) :: available
-        character(:),allocatable :: caption,suffix,label
-        type(QFontMetrics) :: metrics
-        integer :: cut,width,budget,excess
+        character(:),allocatable :: caption,short
+        integer :: cut,width
 
         caption=feedback
         width=max(0,available-2)
@@ -637,24 +855,29 @@ contains
                 caption=caption(:cut-1)
             end do
         end if
-        if(self%guidance%textWidth(caption)>width)then
-            suffix=''
-            ! Keep a measured percentage visible even when the operation name must shrink.
-            if(len(self%progress_label)>0.and.self%progress%maximum()>0)then
-                cut=index(caption,separator,back=.true.)
-                suffix=caption(cut:)
-                caption=caption(:cut-1)
-                width=width-self%guidance%textWidth(suffix)
-                cut=index(caption,separator,back=.true.)
-                if(cut>0.and.self%guidance%textWidth(caption)>width)caption=caption(cut+len(separator):)
-            end if
+        call fit_label(self%guidance,caption,width,short)
+        call self%guidance%setText(short)
+        call self%guidance%setAccessibleDescription(feedback)
+    end subroutine fit_feedback
+
+    subroutine fit_label(widget,text,width,caption)
+        type(QLabel),intent(in) :: widget
+        character(*),intent(in) :: text
+        integer,intent(in) :: width
+        character(:),allocatable,intent(out) :: caption
+        character(:),allocatable :: label
+        type(QFontMetrics) :: metrics
+        integer :: cut,budget,excess
+
+        caption=text
+        if(widget%textWidth(caption)>width)then
             ! The binding reconstructs a point-size font. Check its elision against the styled widget's pixel font.
-            metrics=QFontMetrics(self%guidance%font())
+            metrics=QFontMetrics(widget%font())
             label=caption
             budget=max(0,width)
             do
                 caption=metrics%elidedText(label,Qt_ElideRight,budget)
-                excess=self%guidance%textWidth(caption)-width
+                excess=widget%textWidth(caption)-width
                 if(excess<=0.or.budget==0)exit
                 budget=max(0,budget-excess)
             end do
@@ -669,16 +892,14 @@ contains
                     caption=caption(:cut-1)//'…'
                 end if
             end if
-            caption=caption//suffix
         end if
-        call self%guidance%setText(caption)
-        call self%guidance%setAccessibleDescription(feedback)
-    end subroutine fit_feedback
+    end subroutine fit_label
 
     subroutine take_log(self,log)
         class(studio_status_t),intent(inout) :: self
         type(studio_status_log),intent(out) :: log
 
+        call self%clearProgress()
         call move_log(self%log,log)
         call self%setSceneSummary('')
         call self%setValidation('')
@@ -815,10 +1036,8 @@ contains
             call self%content%raise()
             if(self%widget%width()<compact_status_width)then
                 call self%unit_button%setToolButtonStyle(Qt_ToolButtonTextOnly)
-                call self%progress%setFixedWidth(48)
             else
                 call self%unit_button%setToolButtonStyle(Qt_ToolButtonTextBesideIcon)
-                call self%progress%setFixedWidth(120)
             end if
             call update_performance(self,resize=.true.)
             call self%refresh()

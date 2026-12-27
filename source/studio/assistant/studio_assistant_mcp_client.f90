@@ -1,7 +1,9 @@
 module studio_assistant_mcp_client
     use, intrinsic :: iso_fortran_env, only: int64
-    use qt, only: QProcess,QProcess_NotRunning,QThread_isInterruptionRequested,QCoreApplication_applicationFilePath, &
+    use qt, only: QProcess,QProcess_NotRunning,QCoreApplication_applicationFilePath, &
         QJsonObject,QJsonValue_Object
+    use studio_mcp_mailbox, only: max_mcp_request_bytes,max_mcp_frame_bytes,mcp_tool_timeout_seconds
+    use studio_assistant_process, only: worker_stop_requested
     use studio_assistant_local_http, only: parse_json_object
     use studio_presentation_text, only: studio_version
     implicit none(type,external)
@@ -9,7 +11,7 @@ module studio_assistant_mcp_client
     public :: assistant_mcp_client_t,connect_assistant_mcp,request_assistant_mcp,close_assistant_mcp
 
     character(*),parameter :: newline=new_line('a')
-    integer,parameter :: connect_timeout=8000,tool_timeout=600000,response_limit=16777216
+    integer,parameter :: connect_timeout=8000
 
     type :: assistant_mcp_client_t
         private
@@ -102,7 +104,11 @@ contains
             error='The ForCAD Studio connection is unavailable.'
             return
         end if
-        timeout=tool_timeout
+        if(worker_stop_requested())then
+            error='The ForCAD Studio tool request was stopped before it was sent.'
+            return
+        end if
+        timeout=mcp_tool_timeout_seconds*1000
         if(present(timeout_ms))timeout=timeout_ms
         client%next_id=client%next_id+1
         request=QJsonObject()
@@ -112,30 +118,36 @@ contains
         call request%insert('params',params)
         frame=request%toJson(.true.)//newline
         call request%delete()
+        ! Account for UTF-8 bytes and JSON escaping. The newline is the frame delimiter.
+        if(len(frame)-1>max_mcp_request_bytes)then
+            error='The encoded MCP request exceeds 4 MiB. Split it into smaller requests.'
+            return
+        end if
         if(client%process%write(frame)/=len(frame))then
             error='The ForCAD Studio tool process did not accept the request.'
             return
         end if
         call system_clock(started,rate)
         do
-            if(QThread_isInterruptionRequested())then
-                call cancel_assistant_request(client)
-                error='The ForCAD Studio tool request was stopped.'
-                return
-            end if
-            if(client%process%bytesAvailable()>response_limit)then
-                error='The ForCAD Studio tool response exceeds the transport size limit.'
+            if(client%process%bytesAvailable()>max_mcp_frame_bytes)then
+                call close_assistant_mcp(client)
+                error='The MCP reply exceeds the transport limit. Inspect the design before requesting further edits.'
                 return
             end if
             if(client%process%canReadLine())exit
+            if(worker_stop_requested())then
+                call cancel_assistant_request(client)
+                error='Stopped waiting for ForCAD Studio. Check the design for completed changes.'
+                return
+            end if
             if(client%process%state()==QProcess_NotRunning)then
-                error='The ForCAD Studio connection closed while a tool was running.'
+                error='The ForCAD Studio connection closed while a tool was running. Inspect the design before continuing.'
                 return
             end if
             call system_clock(now)
             if(now-started>=int(timeout,int64)*rate/1000_int64)then
                 call cancel_assistant_request(client)
-                error='The ForCAD Studio tool request timed out.'
+                error='The tool timed out. The command may have completed. Inspect the design before continuing.'
                 return
             end if
             ready=client%process%waitForReadyRead(25)
@@ -146,7 +158,7 @@ contains
         response=parse_json_object(frame,valid)
         if(.not.valid.or.response%stringValue('jsonrpc')/='2.0'.or.response%intValue('id',-1)/=client%next_id.or. &
             (.not.response%contains('result').and..not.response%contains('error'))) then
-          error='The ForCAD Studio tool process returned an invalid response.'
+          error='Invalid ForCAD Studio reply. Inspect the design before continuing.'
         end if
     end subroutine request_assistant_mcp
 

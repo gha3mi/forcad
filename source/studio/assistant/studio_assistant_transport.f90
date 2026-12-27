@@ -2,9 +2,12 @@
 module studio_assistant_transport
     use, intrinsic :: iso_c_binding, only: c_int,c_int64_t,c_size_t,c_ptr,c_associated
     use studio_assistant_system, only: start_agent_worker,poll_agent_worker,close_agent_worker,seek_agent_file
+    use studio_assistant_events, only: reply_limit,event_frame_limit
     use qt, only: QThread_isInterruptionRequested, QThread_msleep, QSaveFile, &
         QDir_removeRecursively, QCoreApplication_applicationFilePath, QDir_entryList, QDir_Dirs, qt_string
-    use studio_chat_attachment, only: studio_attachment
+    use studio_chat_attachment, only: studio_attachment, attachment_bytes, attachment_budget, attachment_budget_error, &
+        attachment_image_limit=>max_encoded_image_bytes, attachment_text_limit=>max_text_bytes
+    use studio_chat_history, only: provider_limit=>model_limit, agent_model_limit, agent_effort_limit
     use studio_presentation_text, only: integer_text
     use studio_project_folder, only: canonical_project_file
     use studio_storage_paths, only: studio_work_directory
@@ -20,10 +23,12 @@ module studio_assistant_transport
     public :: register_assistant_worker
     public :: assistant_worker_t, assistant_worker_count, read_text, write_text
     public :: valid_provider_session, write_assistant_attachments, read_assistant_attachments
+    public :: write_chat_input, write_agent_choice, read_agent_choice, worker_files, message_limit
     character(:),allocatable :: worker_executable
     integer, parameter :: assistant_worker_count=2
+    integer, parameter :: message_limit=8000
+    integer, parameter, public :: history_limit=1024*1024, provider_idle_seconds=900
     integer, parameter :: attachment_name_limit=255, attachment_path_limit=4096
-    integer, parameter :: attachment_image_limit=5592408, attachment_text_limit=24576
     character(20), parameter :: worker_files(assistant_worker_count)=[character(20)::'team-worker-1','team-worker-2']
     type :: assistant_worker_t
         character(:), allocatable :: provider, model, effort
@@ -87,7 +92,7 @@ contains
         integer :: i,n,last
         text=''
         if (.not.allocated(request%stream_directory)) return
-        frames=read_text(request%stream_directory//'/progress',32768)
+        frames=read_text(request%stream_directory//'/progress',2*reply_limit)
         last=index(frames,achar(0),back=.true.)
         if (last==0) return
         ! Frames contain complete UTF-8 deltas. Ignore a partial last write.
@@ -109,7 +114,7 @@ contains
 
         text=''
         if(.not.allocated(request%stream_directory))return
-        text=read_text(request%stream_directory//'/agent-events',16000,after)
+        text=read_text(request%stream_directory//'/agent-events',event_frame_limit,after)
         complete=index(text,new_line('a'),back=.true.)
         text=text(:complete)
     end function read_agent_events
@@ -206,7 +211,7 @@ contains
             prepared=write_chat_input(request,directory)
         end if
         if (prepared) then
-            call run_worker(worker_executable,directory,successful,request%cancelled)
+            call run_worker(worker_executable,directory,successful,request%cancelled,request%error)
             if (.not.request%list_only) then
                 session_id=read_text(directory//'/provider-session',256)
                 if(valid_provider_session(session_id))request%provider_session=session_id
@@ -218,10 +223,10 @@ contains
                         request%models=read_text(directory//'/models',1048576)
                         request%agent_catalog=read_text(directory//'/agent-catalog.json',4194304)
                     else
-                        request%reply=read_text(directory//'/reply',16000)
+                        request%reply=read_text(directory//'/reply',reply_limit)
                         if (len_trim(request%reply)==0) request%error='The assistant did not return an answer.'
                     end if
-                else
+                else if(len(request%error)==0)then
                     request%error=read_text(directory//'/error',2000)
                     if (len_trim(request%error)==0) request%error='The Assistant worker could not run.'
                 end if
@@ -233,18 +238,21 @@ contains
     logical function write_chat_input(request,directory) result(ok)
         type(assistant_request_t), intent(inout) :: request
         character(*), intent(in) :: directory
-        character(:), allocatable :: history,model,session_id
+        character(:), allocatable :: history,session_id
+        type(assistant_worker_t) :: lead
+
         ok=.false.
+        request%error=''
         if (.not.allocated(request%question).or..not.allocated(request%context).or..not.allocated(request%model)) then
             request%error='The assistant request is incomplete.'
             return
         end if
-        if (len_trim(request%question)==0.or.len(request%question)>8000) then
+        if (len_trim(request%question)==0.or.len(request%question)>message_limit.or.index(request%question,achar(0))>0) then
             request%error='Enter a question of up to 8,000 bytes.'
             return
         end if
-        if (len(request%context)>8000) then
-            request%error='The workspace context is too large.'
+        if (len(request%context)>message_limit.or.index(request%context,achar(0))>0) then
+            request%error='The attached selection is invalid or too large. Attach a smaller selection.'
             return
         end if
         session_id=''
@@ -256,63 +264,137 @@ contains
                 return
             end if
         else if(allocated(request%history))then
+            if(len(request%history)>history_limit)then
+                request%error='This conversation is too large to replay. Start a new chat.'
+                return
+            end if
             history=request%history
         end if
-        model=trim(adjustl(request%model))
-        if (len(model)==0.or.len(model)>160) then
-            request%error='Choose an available Assistant provider.'
+        lead=assistant_worker_t(request%model,'','')
+        if(allocated(request%agent_model))lead%model=request%agent_model
+        if(allocated(request%agent_effort))lead%effort=request%agent_effort
+        if(.not.write_agent_choice(directory//'/agent',lead%provider,lead%model,lead%effort))then
+            request%error='Could not prepare the selected agent, model and effort. Check the Assistant settings.'
             return
         end if
-        ok=write_text(directory//'/model',model).and. &
-            write_text(directory//'/question',request%question).and. &
-            write_text(directory//'/context',request%context).and. &
-            write_text(directory//'/history',history)
-        if(ok.and.allocated(request%working_directory)) then
-          ok=write_text(directory//'/project-directory',request%working_directory)
+        ok=write_text(directory//'/question',request%question)
+        if(ok)ok=write_text(directory//'/context',request%context)
+        if(ok)ok=write_text(directory//'/history',history)
+        if(ok)then
+            ok=allocated(request%working_directory)
+            if(ok)ok=write_text(directory//'/project-directory',request%working_directory)
         end if
         if(ok.and.allocated(request%mcp_session))then
             if(len(request%mcp_session)>0)ok=write_text(directory//'/mcp-session',request%mcp_session)
         end if
         if(ok.and.len(session_id)>0)ok=write_text(directory//'/resume-session',session_id)
-        if(ok.and.request%team_mode)ok=write_team_settings(directory,request%team_workers)
-        if(ok.and.allocated(request%agent_model))then
-            if(len(request%agent_model)>0)ok=write_text(directory//'/agent-model',request%agent_model)
-        end if
-        if(ok.and.allocated(request%agent_effort))then
-            if(len(request%agent_effort)>0)ok=write_text(directory//'/agent-effort',request%agent_effort)
+        if(ok.and.request%team_mode)then
+            ok=write_team_settings(directory,request%team_workers,lead,request%question)
+            if(.not.ok)request%error='Could not prepare the selected reviewers. Check Team settings.'
         end if
         if(ok.and.allocated(request%attachments))then
-            call write_assistant_attachments(directory,request%attachments,request%working_directory,request%error)
+            call write_assistant_attachments(directory,request%attachments,request%working_directory,request%error, &
+                request%attachment_reference_only)
             ok=len(request%error)==0
         end if
-        if(ok.and.request%attachment_reference_only)ok=write_text(directory//'/attachment-mode','reference')
+        if(ok)ok=write_text(directory//'/attachment-mode',trim(merge('reference','inline   ',request%attachment_reference_only)))
         if (.not.ok.and.len(request%error)==0) request%error='Could not prepare the local assistant request.'
     end function write_chat_input
 
-    logical function write_team_settings(directory,workers) result(ok)
-        character(*),intent(in) :: directory
-        type(assistant_worker_t),intent(in) :: workers(assistant_worker_count)
-        character,parameter :: line_break=new_line('a')
+    ! Resolve "Same as lead" before launching. Only the current question and
+    ! the resolved agent choice cross into a reviewer's private exchange.
+    logical function write_team_settings(directory,workers,lead,question) result(ok)
+        character(*),intent(in) :: directory,question
+        type(assistant_worker_t),intent(in) :: workers(assistant_worker_count),lead
+        type(assistant_worker_t) :: choice
+        character(:),allocatable :: path
         integer :: i
 
-        ok=write_text(directory//'/team-enabled','1')
+        ok=.false.
         do i=1,size(workers)
-            if(.not.ok)return
-            if(.not.allocated(workers(i)%provider))cycle
-            if(len(workers(i)%provider)==0)cycle
-            ok=write_text(directory//'/'//trim(worker_files(i)),workers(i)%provider//line_break// &
-                workers(i)%model//line_break//workers(i)%effort//line_break)
+            choice=workers(i)
+            if(.not.allocated(choice%provider))return
+            if(.not.allocated(choice%model).or..not.allocated(choice%effort))return
+            if(len(choice%provider)==0)then
+                if(len(choice%model)>0.or.len(choice%effort)>0)return
+                choice=lead
+            end if
+            path=directory//'/'//trim(worker_files(i))
+            if(.not.create_private_directory(path))return
+            if(.not.write_agent_choice(path//'/agent',choice%provider,choice%model,choice%effort))return
+            if(.not.write_text(path//'/question',question))return
         end do
+        ok=write_text(directory//'/team-enabled','1')
     end function write_team_settings
 
-    subroutine write_assistant_attachments(directory,attachments,project,error)
+    ! A single, mandatory record distinguishes explicit provider defaults
+    ! (empty fields) from a missing, oversized or incomplete choice.
+    logical function write_agent_choice(path,provider,model,effort) result(ok)
+        character(*),intent(in) :: path,provider,model,effort
+        character,parameter :: lf=new_line('a')
+
+        ok=valid_agent_choice(provider,model,effort)
+        if(ok)ok=write_text(path,provider//lf//model//lf//effort//lf)
+    end function write_agent_choice
+
+    logical function read_agent_choice(path,choice) result(ok)
+        character(*),intent(in) :: path
+        type(assistant_worker_t),intent(out) :: choice
+        character(:),allocatable :: record
+        character,parameter :: lf=new_line('a')
+        integer :: first,second,last
+
+        ok=.false.
+        record=read_text(path,provider_limit+agent_model_limit+agent_effort_limit+3)
+        last=len(record)
+        if(last<4)return
+        if(record(last:)/=lf)return
+        first=index(record,lf)
+        if(first<2.or.first>last-2)return
+        second=index(record(first+1:last-1),lf)+first
+        if(second==first)return
+        ok=valid_agent_choice(record(:first-1),record(first+1:second-1),record(second+1:last-1))
+        if(ok)choice=assistant_worker_t(record(:first-1),record(first+1:second-1),record(second+1:last-1))
+    end function read_agent_choice
+
+    logical function valid_agent_choice(provider,model,effort) result(valid)
+        character(*),intent(in) :: provider,model,effort
+
+        valid=len_trim(provider)>0.and.valid_field(provider,provider_limit).and. &
+            valid_field(model,agent_model_limit).and.valid_field(effort,agent_effort_limit)
+    end function valid_agent_choice
+
+    pure logical function valid_field(text,limit) result(valid)
+        character(*),intent(in) :: text
+        integer,intent(in) :: limit
+        integer :: i,code
+
+        valid=.false.
+        if(len(text)>limit.or.len_trim(text)/=len(text))return
+        if(index(text,'-')==1.or.index(text,' ')==1)return
+        do i=1,len(text)
+            code=iachar(text(i:i))
+            if(code<32.or.code==127)return
+        end do
+        valid=.true.
+    end function valid_field
+
+    subroutine write_assistant_attachments(directory,attachments,project,error,reference_only)
         character(*),intent(in) :: directory
         type(studio_attachment),intent(in) :: attachments(:)
         character(*),intent(in),optional :: project
         character(:),allocatable,intent(out) :: error
+        logical,optional,intent(in) :: reference_only
         character(:),allocatable :: root,item,path
+        logical :: include_images
         integer :: i
 
+        include_images=.true.
+        if(present(reference_only))include_images=.not.reference_only
+        if(sum(attachment_bytes(attachments))>attachment_budget)then
+            error=attachment_budget_error
+            return
+        end if
         error=''
         if(size(attachments)==0)return
         error='Could not prepare the attached files.'
@@ -335,7 +417,12 @@ contains
                         if(.not.write_text(item//'/path',path))return
                     end if
                 end if
-                if(.not.write_attachment_field(item//'/image',attachment%image))return
+                if(include_images)then
+                    if(.not.write_attachment_field(item//'/image',attachment%image))return
+                else if(allocated(attachment%image))then
+                    if(.not.allocated(attachment%path))return
+                    if(len(attachment%path)==0)return
+                end if
                 if(.not.write_attachment_field(item//'/text',attachment%text))return
             end associate
         end do
@@ -349,6 +436,7 @@ contains
         type(qt_string),allocatable :: entries(:)
         character(:),allocatable :: root,count_text,item,path
         integer :: count,i,io
+        integer(c_int64_t) :: bytes
 
         error='Could not read the attached files.'
         root=directory//'/attachments'
@@ -365,6 +453,7 @@ contains
         if(count<1)return
         entries=QDir_entryList(root,QDir_Dirs)
         if(count>size(entries))return
+        bytes=0
         allocate(attachments(count),stat=io)
         if(io/=0)return
         do i=1,count
@@ -372,11 +461,16 @@ contains
             if(.not.private_directory(item))return
             associate(attachment=>attachments(i))
                 attachment%name=read_text(item//'/name',attachment_name_limit)
-                attachment%path=read_text(item//'/path',attachment_path_limit)
-                attachment%image=read_text(item//'/image',attachment_image_limit)
-                attachment%text=read_text(item//'/text',attachment_text_limit)
+                if(.not.read_attachment_field(item//'/path',attachment_path_limit,attachment%path))return
+                if(.not.read_attachment_field(item//'/image',attachment_image_limit,attachment%image))return
+                if(.not.read_attachment_field(item//'/text',attachment_text_limit,attachment%text))return
                 attachment%relative_path=''
                 if(.not.valid_attachment(attachment))return
+                bytes=bytes+attachment_bytes(attachment)
+                if(bytes>attachment_budget)then
+                    error=attachment_budget_error
+                    return
+                end if
                 if(len(attachment%path)>0)then
                     path=canonical_project_file(project,attachment%path)
                     if(path/=attachment%path.or..not.regular_attachment_path(path))then
@@ -389,6 +483,16 @@ contains
         end do
         error=''
     end subroutine read_assistant_attachments
+
+    logical function read_attachment_field(path,limit,value) result(ok)
+        character(*),intent(in) :: path
+        integer,intent(in) :: limit
+        character(:),allocatable,intent(out) :: value
+
+        value=read_text(path,limit,readable=ok)
+        if(.not.ok)ok=.not.attachment_entry_exists(path)
+        if(index(value,achar(0))>0)ok=.false.
+    end function read_attachment_field
 
     logical function valid_attachment(attachment) result(valid)
         type(studio_attachment),intent(in) :: attachment
@@ -434,18 +538,28 @@ contains
         if(inspect_path(path,metadata))valid=is_regular_file(metadata)
     end function regular_attachment_path
 
-    subroutine run_worker(program,directory,successful,cancelled)
+    subroutine run_worker(program,directory,successful,cancelled,error)
         character(*),intent(in) :: program,directory
         logical,intent(out) :: successful,cancelled
+        character(:),allocatable,intent(out) :: error
         type(c_ptr) :: worker
         integer(c_int) :: status,completed
+        integer(c_int64_t) :: now,rate,checked,active,bytes
+        type(file_metadata) :: metadata
+        logical :: stopped
         integer :: retry
 
+        error=''
         successful=.false.
         cancelled=QThread_isInterruptionRequested()
         if(cancelled)return
         worker=start_agent_worker(program,directory)
         if(.not.c_associated(worker))return
+        ! Allow the adapter time to explain its own timeout first. A stalled
+        ! worker must also be interruptible when its adapter stops responding.
+        call system_clock(active,rate)
+        checked=active
+        bytes=0
         do
             if(QThread_isInterruptionRequested())exit
             status=poll_agent_worker(worker,completed)
@@ -453,10 +567,23 @@ contains
                 successful=status>0.and.completed==1
                 exit
             end if
+            call system_clock(now)
+            if(now-checked>=rate)then
+                checked=now
+                if(inspect_path(directory//'/agent-events',metadata))then
+                    if(metadata%bytes>bytes)active=now
+                    bytes=metadata%bytes
+                end if
+                if(now-active>=(provider_idle_seconds+60)*rate)then
+                    error='The Assistant worker stopped reporting progress. Check the current project before continuing.'
+                    exit
+                end if
+            end if
             call QThread_msleep(25)
         end do
         cancelled=QThread_isInterruptionRequested()
-        if(cancelled)then
+        stopped=cancelled.or.len(error)>0
+        if(stopped)then
             successful=.false.
             if(write_text(directory//'/stop-requested',''))then
                 do retry=1,40
@@ -466,7 +593,7 @@ contains
                 end do
             end if
         end if
-        call close_agent_worker(worker,merge(1_c_int,0_c_int,cancelled))
+        call close_agent_worker(worker,merge(1_c_int,0_c_int,stopped))
     end subroutine run_worker
 
     logical function write_text(path,value) result(ok)

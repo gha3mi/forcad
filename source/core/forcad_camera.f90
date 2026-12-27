@@ -9,7 +9,7 @@ module forcad_camera
     public :: viewport_camera,camera_lens,camera_pose,configure_perspective,field_of_view,focal_length
     public :: project_vertex,project_vertices,project_view,view_position,unproject_vertex,camera_ray,output_ray
     public :: projection_weight,camera_visible,projected_fraction,projected_bounds
-    public :: clip_projected_segment,clip_projected_polygon,projected_axes,drag_in_frame
+    public :: projected_hull,clip_projected_segment,clip_projected_polygon,projected_axes,drag_in_frame
     real(dp),parameter :: degrees=180.0_dp/acos(-1.0_dp)
 
     type :: viewport_camera
@@ -273,35 +273,58 @@ contains
         end do
     end subroutine
 
+    pure subroutine projected_hull(camera,points,hull,n)
+        !! Candidates for the projected convex hull of a near-clipped quad or box.
+        !! Include diagonal intersections to enclose warped bilinear faces.
+        !! With k visible corners out of m, allow k*(1+m-k) columns (6 for a quad, 20 for a box).
+        type(viewport_camera),intent(in) :: camera
+        real(dp),intent(in) :: points(:,:)
+        real(dp),intent(out) :: hull(:,:)
+        integer,intent(out) :: n
+        integer :: i,j
+        real(dp) :: a(3),b(3)
+        logical :: visible
+
+        n=0
+        if(size(points,1)<3.or.size(hull,1)<2)return
+        do i=1,size(points,2)
+            if(.not.camera_visible(camera,points(3,i)))cycle
+            if(n>=size(hull,2))then
+                n=0
+                return
+            end if
+            a=points(:3,i)
+            n=n+1
+            hull(:2,n)=a(:2)
+            do j=1,size(points,2)
+                if(camera_visible(camera,points(3,j)))cycle
+                b=points(:3,j)
+                call clip_projected_segment(camera,a,b,visible)
+                if(n>=size(hull,2))then
+                    n=0
+                    return
+                end if
+                n=n+1
+                hull(:2,n)=b(:2)
+            end do
+        end do
+    end subroutine
+
     pure function projected_bounds(camera,points) result(bounds)
         type(viewport_camera),intent(in) :: camera
         real(dp),intent(in) :: points(:,:)
-        real(dp) :: bounds(4),a(3),b(3),delta(2),far,lo(2),hi(2),margin(2)
-        integer :: i,j
-        logical :: visible
+        real(dp) :: bounds(4),hull(2,20),delta(2),far,lo(2),hi(2),margin(2)
+        integer :: i,n
 
         bounds=[huge(1.0_dp),huge(1.0_dp),-huge(1.0_dp),-huge(1.0_dp)]
         if(size(points,2)==0)return
         if(camera%distance>0)then
             if(.not.camera_visible(camera,minval(points(3,:))))return
             if(.not.camera_visible(camera,maxval(points(3,:))))then
-                ! A clipped quad or box is contained in the clipped convex hull
-                ! of its vertices. Include crossings of diagonals as well as
-                ! edges so a warped bilinear face cannot escape the bounds.
                 if(size(points,2)<=8)then
-                    do i=1,size(points,2)
-                        if(.not.camera_visible(camera,points(3,i)))cycle
-                        a=points(:3,i)
-                        bounds(:2)=min(bounds(:2),a(:2))
-                        bounds(3:)=max(bounds(3:),a(:2))
-                        do j=1,size(points,2)
-                            if(camera_visible(camera,points(3,j)))cycle
-                            b=points(:3,j)
-                            call clip_projected_segment(camera,a,b,visible)
-                            bounds(:2)=min(bounds(:2),b(:2))
-                            bounds(3:)=max(bounds(3:),b(:2))
-                        end do
-                    end do
+                    call projected_hull(camera,points,hull,n)
+                    bounds(:2)=minval(hull(:,:n),dim=2)
+                    bounds(3:)=maxval(hull(:,:n),dim=2)
                 else
                     ! Bound a whole grid in linear time. Undo perspective,
                     ! then bound each signed offset at both ends of the visible

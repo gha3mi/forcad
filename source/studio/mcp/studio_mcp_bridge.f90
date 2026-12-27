@@ -1,7 +1,7 @@
 ! Dispatch local MCP mailbox requests on ForCAD Studio's Qt event thread.
 module studio_mcp_bridge
     use, intrinsic :: iso_fortran_env, only: int64
-    use, intrinsic :: iso_c_binding, only: c_char,c_int,c_int64_t,c_size_t
+    use, intrinsic :: iso_c_binding, only: c_int
     use qt, only: QApplication_activeModalWidget, QDir_Dirs, QDir_entryList, QDir_NoDotAndDotDot, &
         QJsonDocument, QJsonDocument_fromJson, QJsonObject, QJsonValue_Object, QJsonValue_String, qt_string, &
         QDir_removeRecursively, QTimer, QWidget
@@ -17,16 +17,17 @@ module studio_mcp_bridge
     use studio_mcp_dimension_inputs, only: read_dimension_change
     use fordebug, only: debug
     use studio_mcp_controls, only: control_approval_summary
-    use studio_mcp_mailbox, only: max_mcp_request_bytes
+    use studio_mcp_mailbox, only: mcp_approval_seconds, mcp_running_seconds, mark_capture_wait, &
+        request_file, running_file, approval_file, read_request, publish_response
     use studio_edit_history, only: document_undo_stamp
     use studio_knot_interaction, only: knot_edit_in_progress
     use studio_live_viewport, only: transform_dragging
     use studio_selection, only: selection_set_t
     use studio_exchange, only: studio_exchange_suffix
     use studio_operations, only: execute_operation,prepare_operation,dispatch_operation,requires_approval,reject_request
-    use studio_platform_files, only: file_metadata,current_directory,open_directory,open_regular,close_file, &
-        inspect_file,inspect_entry,inspect_path,is_regular_file,same_file,create_private_file,rename_child,remove_child, &
-        read_file,write_file,temporary_private_directory
+    use studio_platform_files, only: file_metadata,current_directory,open_directory,close_file, &
+        inspect_file,inspect_entry,is_regular_file,same_file,create_private_file,rename_child,remove_child, &
+        temporary_private_directory
     implicit none(type, external)
     private
     public :: bind_studio_mcp, start_studio_mcp, stop_studio_mcp, finish_studio_mcp
@@ -34,9 +35,7 @@ module studio_mcp_bridge
     public :: pending_studio_mcp_approval, decide_studio_mcp_approval, rebind_assistant_mcp_project
 
     integer,parameter :: calls_per_tick=2
-    integer,parameter :: approval_waiting=0, approval_allowed=1, approval_denied=2, approval_seconds=120
-    character(*),parameter :: request_file='request.json', running_file='running.json', &
-        response_file='response.json', temporary_file='.response.tmp', approval_file='awaiting-approval'
+    integer,parameter :: approval_waiting=0, approval_allowed=1, approval_denied=2
     abstract interface
         subroutine tool_start_observer(name,args)
             import QJsonObject
@@ -45,13 +44,15 @@ module studio_mcp_bridge
             type(QJsonObject),intent(in) :: args
         end subroutine tool_start_observer
 
-        subroutine tool_observer(name,result,args,from_assistant,committed)
-            import QJsonObject
+        subroutine tool_observer(name,result,args,from_assistant,committed,retry,before)
+            import QJsonObject,int64
             implicit none(type, external)
             character(*),intent(in) :: name
-            type(QJsonObject),intent(in) :: result
+            type(QJsonObject),intent(inout) :: result
             type(QJsonObject),intent(in) :: args
             logical,intent(in) :: from_assistant,committed
+            integer,intent(in) :: retry
+            integer(int64),intent(in) :: before
         end subroutine tool_observer
     end interface
 
@@ -61,8 +62,9 @@ module studio_mcp_bridge
     type(QTimer) :: timer
     type :: mailbox_session
         character(:),allocatable :: path, project_directory
+        type(qt_string),allocatable :: previous_mailboxes(:)
         integer(int64) :: document_revision=-1
-        integer(c_int) :: root_fd=-1
+        integer(c_int) :: root_fd=-1,project_fd=-1
     end type mailbox_session
 
     type :: studio_approval
@@ -71,14 +73,13 @@ module studio_mcp_bridge
         integer(int64) :: started=0, ticket=0
         integer(int64) :: lattice_revision=-1_int64
         integer :: units(2)=0, focus(6)=0
-        logical :: selection_dependent=.false.
+        logical :: selection_dependent=.false.,preparing_frame=.false.
         type(selection_set_t) :: selection=selection_set_t()
         type(studio_tool_effect) :: effect=studio_tool_effect()
-        character(:),allocatable :: payload,project_path
+        character(:),allocatable :: payload,project_path,mailbox
     end type studio_approval
 
     type(mailbox_session) :: external_session,assistant_session
-    type(file_metadata) :: external_project_identity
     type(studio_approval) :: pending
     integer(int64) :: next_ticket=0
     logical :: dispatching=.false.,assistant_requires_approval=.false.,assistant_switching_project=.false.
@@ -124,52 +125,43 @@ contains
         if(.not.associated(workspace))return
         if(present(for_assistant))then
             if(for_assistant)then
+                ! Each turn has its own mailbox, even when only the approval mode changes.
+                call stop_studio_mcp(.true.)
                 if(workspace%home_active.or..not.allocated(workspace%document%project_directory))return
-                if(.not.assistant_session_current())call stop_studio_mcp(.true.)
                 path=open_session(assistant_session,workspace%document%project_directory)
                 if(len(path)>0)then
                     assistant_session%document_revision=workspace%document%document_revision
-                    assistant_session%project_directory=workspace%document%project_directory
-                    assistant_requires_approval=.false.
                     if(present(require_approval))assistant_requires_approval=require_approval
                 end if
                 return
             end if
         end if
-        if(allocated(external_session%path))then
-            path=external_session%path
-            return
-        end if
         path=open_session(external_session,workspace%document%project_directory)
-        if(len(path)>0.and.allocated(workspace%document%project_directory))then
-            if(inspect_path(workspace%document%project_directory,external_project_identity))then
-                external_session%project_directory=workspace%document%project_directory
-            end if
-        end if
     end function start_studio_mcp
 
     function open_session(session,project) result(path)
         type(mailbox_session),intent(inout) :: session
         character(*),intent(in),optional :: project
         character(:),allocatable :: path
-        type(file_metadata) :: metadata
-        integer(c_int) :: status
 
         if(allocated(session%path))then
             path=session%path
             return
         end if
+        path=''
+        if(present(project))then
+            session%project_fd=open_directory(current_directory,project)
+            if(session%project_fd<0)return
+            session%project_directory=project
+        end if
         path=temporary_private_directory(studio_work_directory(project),'mcp.')
-        if(len(path)==0)return
-        session%path=path
-        session%root_fd=open_directory(current_directory,path)
-        status=inspect_file(session%root_fd,metadata)
-        if(status/=0)then
+        if(len(path)==0)then
             call close_session(session)
-            path=''
             return
         end if
-        if(metadata%is_private/=1)then
+        session%path=path
+        session%root_fd=open_directory(current_directory,path)
+        if(.not.session_path_current(session).or.(present(project).and..not.project_current(session)))then
             call close_session(session)
             path=''
             return
@@ -205,40 +197,49 @@ contains
             if(session_path_current(session))removed=QDir_removeRecursively(session%path)
             status=close_file(session%root_fd)
         end if
-        session%root_fd=-1
-        if(allocated(session%path))deallocate(session%path)
-        if(allocated(session%project_directory))deallocate(session%project_directory)
-        session%document_revision=-1
+        if(session%project_fd>=0)status=close_file(session%project_fd)
+        session=mailbox_session()
     end subroutine close_session
 
-    logical function session_path_current(session) result(current)
-        type(mailbox_session),intent(in) :: session
+    logical function directory_current(parent,name,fd,require_private) result(current)
+        integer(c_int),intent(in) :: parent,fd
+        character(*),intent(in) :: name
+        logical,intent(in) :: require_private
         type(file_metadata) :: original,entry
 
         current=.false.
+        if(fd<0)return
+        if(inspect_file(fd,original)/=0)return
+        if(require_private.and.original%is_private/=1)return
+        if(inspect_entry(parent,name,entry)/=0)return
+        current=same_file(original,entry)
+    end function directory_current
+
+    logical function session_path_current(session) result(current)
+        type(mailbox_session),intent(in) :: session
+
+        current=.false.
         if(.not.allocated(session%path))return
-        if(inspect_file(session%root_fd,original)/=0)return
-        if(.not.inspect_path(session%path,entry))return
-        current=same_file(original,entry).and.original%is_private==1
+        current=directory_current(current_directory,session%path,session%root_fd,.true.)
     end function session_path_current
+
+    logical function project_current(session) result(current)
+        type(mailbox_session),intent(in) :: session
+
+        current=.false.
+        if(.not.allocated(session%project_directory).or..not.allocated(workspace%document%project_directory))return
+        if(len(workspace%document%project_directory)/=len(session%project_directory))return
+        if(workspace%document%project_directory/=session%project_directory)return
+        current=directory_current(current_directory,session%project_directory,session%project_fd,.false.)
+    end function project_current
 
     logical function assistant_session_current() result(current)
         current=.false.
         if(workspace%home_active.or.assistant_session%root_fd<0)return
         if(workspace%document%document_revision/=assistant_session%document_revision)return
-        if(.not.allocated(workspace%document%project_directory).or..not.allocated(assistant_session%project_directory))return
-        current=workspace%document%project_directory==assistant_session%project_directory
+        if(.not.project_current(assistant_session))return
+        current=session_path_current(assistant_session)
     end function assistant_session_current
-
-    logical function external_project_current() result(current)
-        type(file_metadata) :: identity
-
-        current=.false.
-        if(.not.allocated(external_session%project_directory).or..not.allocated(workspace%document%project_directory))return
-        if(workspace%document%project_directory/=external_session%project_directory)return
-        if(.not.inspect_path(workspace%document%project_directory,identity))return
-        current=same_file(identity,external_project_identity)
-    end function external_project_current
 
     subroutine finish_studio_mcp()
         call stop_studio_mcp(.true.)
@@ -252,8 +253,8 @@ contains
 
         rebound=.false.
         if(.not.assistant_switching_project.or..not.associated(workspace,s%callback%workspace).or.assistant_session%root_fd<0)return
-        if(.not.allocated(s%document%project_directory).or..not.allocated(assistant_session%project_directory))return
-        if(s%document%project_directory/=assistant_session%project_directory)return
+        if(s%home_active.or..not.project_current(assistant_session))return
+        if(.not.session_path_current(assistant_session))return
         assistant_session%document_revision=s%document%document_revision
         rebound=.true.
     end function rebind_assistant_mcp_project
@@ -270,7 +271,8 @@ contains
         type(QJsonObject),intent(in) :: args
         type(QJsonObject),intent(out) :: result
         logical,intent(in) :: from_assistant
-        logical :: external_cursor
+        logical :: external_cursor,rebound
+        integer(int64) :: revision
 
         if(.not.associated(workspace))then
             result=failed('ForCAD Studio is still starting.')
@@ -282,9 +284,15 @@ contains
             external_cursor=.not.from_assistant.and.assistant_session%root_fd<0
             if(from_assistant.and.associated(observe_start))call observe_start(name,args)
             if(external_cursor)call set_studio_ai_tool_cursor(workspace,name,args)
+            revision=workspace%document%document_revision
             call dispatch_operation(workspace,name,args,result)
             if(assistant_switching_project.and.result%boolValue('ok'))then
-                call result%insert('assistant_session_current',rebind_assistant_mcp_project(workspace))
+                rebound=rebind_assistant_mcp_project(workspace)
+                if(rebound.and.revision/=workspace%document%document_revision)then
+                    ! Reject old calls, including any queued during the switch, before considering fresh requests.
+                    assistant_session%previous_mailboxes=QDir_entryList(assistant_session%path,ior(QDir_Dirs,QDir_NoDotAndDotDot))
+                end if
+                call result%insert('assistant_session_current',rebound)
             end if
             if(external_cursor)call set_studio_ai_tool_cursor(workspace,name,args,result)
             assistant_switching_project=.false.
@@ -323,8 +331,9 @@ contains
         integer(c_int) :: fd,status
         type(file_metadata) :: metadata
         integer :: i,count
-        logical :: require_approval
+        logical :: require_approval,stale
         type(debug) :: diagnostic
+        type(QJsonObject) :: result
         character(:),allocatable :: name,payload,rejection
 
         if(.not.session_path_current(session))return
@@ -342,16 +351,23 @@ contains
                     status=close_file(fd)
                     cycle
                 end if
-                if(require_approval)then
-                    payload=read_request(fd,request_file)
-                    if(queue_approval(fd,payload,rejection,diagnostic))return
+                stale=previous_mailbox(session,name)
+                if(stale)then
+                    rejection='The active project changed while this request was queued. Inspect the active project and ask again.'
+                else if(require_approval)then
+                    call read_request(fd,request_file,payload)
+                    if(queue_approval(fd,name,payload,rejection,diagnostic))return
                 else if(wait_for_capture(fd))then
                     status=close_file(fd)
                     return
                 end if
                 status=rename_child(fd,request_file,fd,running_file,0_c_int)
                 if(status==0)then
-                    if(require_approval)then
+                    if(stale)then
+                        result=failed(rejection)
+                        call publish_response(fd,result,.false.)
+                        call result%delete()
+                    else if(require_approval)then
                         call deliver_request(fd,from_assistant,payload,rejection,diagnostic=diagnostic)
                     else
                         call deliver_request(fd,from_assistant)
@@ -364,12 +380,27 @@ contains
         end do
     end subroutine poll_session
 
-    logical function wait_for_capture(directory) result(waiting)
+    logical function previous_mailbox(session,name) result(previous)
+        type(mailbox_session),intent(in) :: session
+        character(*),intent(in) :: name
+        integer :: i
+
+        previous=.false.
+        if(.not.allocated(session%previous_mailboxes))return
+        do i=1,size(session%previous_mailboxes)
+            if(session%previous_mailboxes(i)%s/=name)cycle
+            previous=.true.
+            return
+        end do
+    end function previous_mailbox
+
+    logical function wait_for_capture(directory,approved_payload) result(waiting)
         use studio_display_refinement, only: display_refinement_pending
         use studio_command_registry, only: commands,command_index
         integer(c_int),intent(in) :: directory
+        character(*),optional,intent(in) :: approved_payload
         type(QJsonObject) :: args
-        character(:),allocatable :: name
+        character(:),allocatable :: name,payload
         integer :: i
 
         ! Leave a PNG request unclaimed until the normal paint loop settles.
@@ -380,7 +411,16 @@ contains
         if(.not.display_refinement_pending(workspace).and..not.workspace%surface%boolProperty('studioSceneNeedsPaint'))return
         ! Inspect the envelope only. Validation and dispatch still happen
         ! on the claimed payload, without rebuilding the schema on every tick.
-        call read_envelope(read_request(directory,request_file),name,args)
+        if(present(approved_payload))then
+            if(pending%preparing_frame)then
+                waiting=.true.
+                return
+            end if
+            call read_envelope(approved_payload,name,args)
+        else
+            call read_request(directory,request_file,payload)
+            call read_envelope(payload,name,args)
+        end if
         if(len(name)==0)return
         select case(name)
         case('export_file')
@@ -392,6 +432,7 @@ contains
             waiting=.false.
         end select
         call args%delete()
+        if(waiting)call mark_capture_wait(directory)
     end function wait_for_capture
 
     function pending_studio_mcp_approval(ticket,details,effect) result(summary)
@@ -404,6 +445,7 @@ contains
         if(present(ticket))ticket=0
         if(present(details))details=''
         if(pending%directory<0.or.pending%decision/=approval_waiting)return
+        if(.not.approval_current())return
         summary=pending%effect%summary
         if(present(details))details=pending%payload
         if(present(effect))effect=pending%effect
@@ -418,14 +460,25 @@ contains
         if(present(ticket))then
             if(ticket/=pending%ticket)return
         end if
+        if(.not.approval_current())return
         pending%decision=merge(approval_allowed,approval_denied,allowed)
     end subroutine decide_studio_mcp_approval
 
-    logical function queue_approval(directory,payload,rejection,diagnostic) result(queued)
+    logical function approval_current() result(current)
+        type(file_metadata) :: metadata
+
+        current=.false.
+        if(.not.assistant_session_current())return
+        if(.not.directory_current(assistant_session%root_fd,pending%mailbox,pending%directory,.true.))return
+        if(inspect_entry(pending%directory,request_file,metadata)/=0)return
+        current=is_regular_file(metadata).and.metadata%is_private==1.and.metadata%links==1
+    end function approval_current
+
+    logical function queue_approval(directory,mailbox,payload,rejection,diagnostic) result(queued)
         use studio_operations,only: validate_light_change
         type(debug),intent(out) :: diagnostic
         integer(c_int),intent(in) :: directory
-        character(*),intent(in) :: payload
+        character(*),intent(in) :: mailbox,payload
         character(:),allocatable,intent(out) :: rejection
         type(QJsonObject) :: args
         character(:),allocatable :: name,summary,formula
@@ -472,10 +525,19 @@ contains
             call args%delete()
             return
         end if
+        marker=create_private_file(directory,approval_file)
+        status=-1
+        if(marker>=0)status=close_file(marker)
+        if(status/=0)then
+            rejection='Could not start private review. The requested action was not applied.'
+            call args%delete()
+            return
+        end if
         call system_clock(pending%started)
         next_ticket=next_ticket+1
         pending%ticket=next_ticket
         pending%directory=directory
+        pending%mailbox=mailbox
         pending%payload=payload
         call review_studio_change(workspace,name,args,summary,pending%effect)
         if(name=='deform_selection')pending%lattice_revision=workspace%deformation%revision
@@ -487,12 +549,11 @@ contains
             pending%selection=workspace%selection
         end if
         call args%delete()
-        marker=create_private_file(directory,approval_file)
-        if(marker>=0)status=close_file(marker)
         queued=.true.
     end function queue_approval
 
     logical function uses_selection(name,args) result(dependent)
+        use studio_scene,only: project_material_action
         character(*),intent(in) :: name
         type(QJsonObject),intent(in) :: args
         character(:),allocatable :: suffix
@@ -502,7 +563,7 @@ contains
         case('pattern_selection')
             dependent=.not.args%contains('targets')
         case('set_material')
-            dependent=args%stringValue('action')/='lighting'.and.args%stringValue('action')/='texture'
+            dependent=.not.project_material_action(args%stringValue('action'))
         case('transform_selection','deform_selection','inspect_lattice')
             dependent=.true.
         case('delete')
@@ -527,21 +588,11 @@ contains
     end function selection_focus
 
     logical function selection_current() result(current)
-        integer :: i
-
-        current=.false.
-        if(any(selection_focus()/=pending%focus))return
-        if(workspace%selection%count()/=pending%selection%count())return
-        do i=1,pending%selection%count()
-            associate(a=>workspace%selection%items(i),b=>pending%selection%items(i))
-                if(any([a%category,a%id,a%rank,a%part,a%item,a%feature]/=[b%category,b%id,b%rank,b%part,b%item,b%feature]))return
-            end associate
-        end do
-        current=.true.
+        current=all(selection_focus()==pending%focus)
+        if(current)current=workspace%selection%matches(pending%selection)
     end function selection_current
 
     subroutine process_pending_approval()
-        type(file_metadata) :: metadata
         integer(c_int) :: directory,status
         integer(int64) :: now,rate
         character(:),allocatable :: rejection
@@ -549,18 +600,18 @@ contains
 
         directory=pending%directory
         if(directory<0)return
-        status=inspect_entry(directory,request_file,metadata)
-        if(status/=0)then
+        if(.not.approval_current())then
             call clear_pending_approval()
             return
         end if
         call system_clock(now,rate)
-        expired=rate>0.and.now-pending%started>=approval_seconds*rate
+        expired=rate>0.and.now-pending%started>=merge(mcp_running_seconds,mcp_approval_seconds,pending%preparing_frame)*rate
         if(.not.expired.and.pending%decision==approval_waiting)return
 
         rejection=''
         if(expired)then
             rejection='ForCAD Studio approval expired. Ask again to make this change.'
+            if(pending%preparing_frame)rejection='The viewport did not finish drawing in time. No file was written.'
         else if(pending%decision==approval_denied)then
             rejection='The user denied this ForCAD Studio action.'
         else if(workspace%document%document_revision/=pending%effect%document_revision.or. &
@@ -573,7 +624,13 @@ contains
             if(.not.selection_current())rejection='The selection changed while waiting for approval. Inspect the selection and ask again.'
         end if
         if(len(rejection)==0)then
-            if(wait_for_capture(directory))return
+            if(wait_for_capture(directory,pending%payload))then
+                ! Review has ended. Start the frame budget once, while still
+                ! rechecking cancellation and the approved project on each tick.
+                if(.not.pending%preparing_frame)pending%started=now
+                pending%preparing_frame=.true.
+                return
+            end if
         end if
         status=rename_child(directory,request_file,directory,running_file,0_c_int)
         if(status==0)then
@@ -611,22 +668,26 @@ contains
         type(QJsonObject) :: args,result
         character(:),allocatable :: payload,name,problem
         integer(int64) :: before
+        integer :: retry
         logical :: committed,changed,refused
 
-        payload=read_request(directory,running_file)
+        call read_request(directory,running_file,payload)
         committed=.false.
-        call decode_request(payload,name,args,problem)
+        before=-1
+        call decode_request(payload,name,args,problem,retry)
         if(present(rejection))then
             if(len(rejection)>0)problem=rejection
         end if
-        if(.not.from_assistant)then
-            if(.not.external_project_current())problem='This MCP session does not have access to the active project.'// &
+        if(from_assistant)then
+            if(.not.assistant_session_current())problem='This Assistant session no longer has access to the active project.'
+        else
+            if(.not.project_current(external_session))problem='This MCP session does not have access to the active project.'// &
                 ' Start ForCAD Studio with --project and --mcp for the project you want to use.'
         end if
         changed=.false.
         refused=.false.
         if(present(reviewed_payload))then
-            changed=payload/=reviewed_payload
+            changed=len(payload)/=len(reviewed_payload).or.payload/=reviewed_payload
             if(changed)problem='The ForCAD Studio request changed while waiting.'
             if(present(denied))then
                 refused=denied.and..not.changed
@@ -644,14 +705,15 @@ contains
             committed=document_undo_stamp(workspace%document)/=before
         end if
         if(len(name)>0)then
-            if(associated(observe))call observe(name,result,args,from_assistant,committed)
+            if(associated(observe))call observe(name,result,args,from_assistant,committed,retry,before)
             call args%delete()
         end if
-        call publish_response(directory,result%toJson(.true.))
+        call publish_response(directory,result,committed)
         call result%delete()
     end subroutine deliver_request
 
-    subroutine decode_request(payload,name,args,problem)
+    subroutine decode_request(payload,name,args,problem,retry)
+        integer,optional,intent(out) :: retry
         character(*),intent(in) :: payload
         character(:),allocatable,intent(out) :: problem
         character(:),allocatable,intent(out) :: name
@@ -659,6 +721,10 @@ contains
 
         problem=''
         call read_envelope(payload,name,args)
+        if(present(retry))then
+            retry=0
+            if(len(name)>0)retry=args%intValue('retry_of')
+        end if
         if(len(name)>0)call prepare_operation(workspace,name,args,problem)
     end subroutine decode_request
 
@@ -682,53 +748,6 @@ contains
         end if
         call document%delete()
     end subroutine read_envelope
-
-    function read_request(directory,file) result(payload)
-        integer(c_int),intent(in) :: directory
-        character(*),intent(in) :: file
-        character(kind=c_char,len=:),allocatable :: payload
-        type(file_metadata) :: metadata
-        integer(c_int) :: fd,status
-        integer(c_int64_t) :: count
-        integer :: offset
-
-        payload=''
-        fd=open_regular(directory,file)
-        if(fd<0)return
-        status=inspect_file(fd,metadata)
-        if(status==0)then
-            if(metadata%is_private==1.and. &
-                is_regular_file(metadata).and. &
-                metadata%links==1.and.metadata%bytes>0.and.metadata%bytes<=max_mcp_request_bytes)then
-                payload=repeat(' ',int(metadata%bytes))
-                offset=0
-                do while(offset<len(payload))
-                    count=read_file(fd,payload(offset+1:),int(len(payload)-offset,c_size_t))
-                    if(count<=0)exit
-                    offset=offset+int(count)
-                end do
-                if(offset/=len(payload))payload=''
-            end if
-        end if
-        status=close_file(fd)
-    end function read_request
-
-    subroutine publish_response(directory,text)
-        integer(c_int),intent(in) :: directory
-        character(kind=c_char,len=*),intent(in) :: text
-        integer(c_int) :: fd,status
-        integer(c_int64_t) :: count
-
-        fd=create_private_file(directory,temporary_file)
-        if(fd<0)return
-        count=write_file(fd,text,len(text,kind=c_size_t))
-        status=close_file(fd)
-        if(status==0.and.count==len(text,kind=c_size_t))then
-            status=rename_child(directory,temporary_file,directory,response_file,0_c_int)
-            if(status==0)return
-        end if
-        status=remove_child(directory,temporary_file,0_c_int)
-    end subroutine publish_response
 
     function failed(message) result(result)
         character(*),intent(in) :: message

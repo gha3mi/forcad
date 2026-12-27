@@ -72,7 +72,55 @@ contains
             res=exists, expected=.true.)
         ti = ti + 1
         call discard_attachment_copy(second)
+        call check_attachment_transport(ut, ti, output_dir, source)
     end subroutine run_studio_attachments_tests
+
+    subroutine check_attachment_transport(ut, ti, output_dir, source)
+        use studio_assistant_transport, only: read_assistant_attachments, write_assistant_attachments, write_text
+        use studio_chat_attachment, only: attachment_budget_error, max_encoded_image_bytes, max_text_bytes
+        use studio_platform_files, only: create_private_directory
+        use studio_project_folder, only: canonical_project_folder, canonical_project_file
+        type(unit_tests), intent(inout) :: ut
+        integer, intent(inout) :: ti
+        character(*), intent(in) :: output_dir, source
+        type(studio_attachment), allocatable :: pending(:), received(:)
+        character(:), allocatable :: path, project, error
+        logical :: valid
+        integer :: i
+
+        path = output_dir//'attachment-transport'
+        project = canonical_project_folder(output_dir)
+        if (.not.create_private_directory(path)) error stop 'Cannot prepare attachment transport'
+        allocate(pending(6))
+        do i = 1, size(pending)
+            pending(i)%name = 'image.png'
+            allocate(character(max_encoded_image_bytes) :: pending(i)%image)
+            pending(i)%image(:) = 'A'
+        end do
+        call write_assistant_attachments(path, pending, project, error)
+        call ut%test(ti)%check(name="Combined encoded image input is checked before staging", group="studio_attachments", &
+            res=error==attachment_budget_error, expected=.true.)
+        ti = ti + 1
+        deallocate(pending)
+        allocate(pending(1))
+        pending(1)%name = 'reference.png'
+        pending(1)%image = 'QUJD'
+        pending(1)%path = source
+        call write_assistant_attachments(path, pending, project, error, reference_only=.true.)
+        if (len(error)>0) error stop error
+        call read_assistant_attachments(path, project, received, error)
+        if (len(error)>0) error stop error
+        valid = size(received)==1
+        if (valid) valid = received(1)%path==canonical_project_file(project,source) .and. len(received(1)%image)==0
+        call ut%test(ti)%check(name="Reference mode excludes image bytes from worker input", group="studio_attachments", &
+            res=valid, expected=.true.)
+        ti = ti + 1
+        if (.not.write_text(path//'/attachments/1/text',repeat('x',max_text_bytes+1))) error stop 'Cannot prepare text field'
+        call read_assistant_attachments(path, project, received, error)
+        call ut%test(ti)%check(name="An oversized worker field cannot become a path-only attachment", &
+            group="studio_attachments", res=len(error)>0, expected=.true.)
+        ti = ti + 1
+    end subroutine check_attachment_transport
 
     subroutine run_studio_composer_tests(ut, ti, output_dir)
         use qt, only: QPlainTextEdit, QListWidget, qt_string
@@ -152,9 +200,146 @@ contains
         call ut%test(ti)%check(name="Dropped files keep their names and input order", group="studio_composer", &
             res=files(1)%name=='drawing.txt' .and. files(2)%name=='dimensions.csv', expected=.true.)
         ti = ti + 1
+        call check_team_request(ut, ti, output_dir, files)
+        call check_reviewer_settings(ut, ti)
         do i = 1, size(files)
             call discard_attachment_copy(files(i))
         end do
     end subroutine run_studio_composer_tests
+
+    subroutine check_team_request(ut, ti, output_dir, files)
+        use studio_assistant_transport, only: assistant_request_t, assistant_worker_t, message_limit, worker_files, &
+            read_agent_choice, write_agent_choice, write_chat_input, read_text, write_text
+        use studio_assistant_worker, only: run_studio_assistant_worker
+        use studio_platform_files, only: file_metadata, inspect_path, temporary_private_directory
+        use studio_project_folder, only: canonical_project_folder
+        type(unit_tests), intent(inout) :: ut
+        integer, intent(inout) :: ti
+        character(*), intent(in) :: output_dir
+        type(studio_attachment), intent(in) :: files(:)
+        character(20), parameter :: private_fields(*) = [character(20) :: 'history', 'context', 'project-directory', &
+            'mcp-session', 'resume-session', 'attachment-count', 'attachments', 'attachment-mode', 'team-enabled']
+        type(assistant_request_t) :: request
+        type(assistant_worker_t) :: choice
+        type(file_metadata) :: marker
+        character(:), allocatable :: directory, reviewer, path
+        integer :: i, j, status
+        logical :: ok
+
+        directory = temporary_private_directory(output_dir, 'team.')
+        if (len(directory)==0) error stop 'Cannot create Team fixture'
+        request%error = ''
+        request%working_directory = canonical_project_folder(output_dir)
+        request%model = 'test double'
+        request%agent_model = 'lead-model'
+        request%agent_effort = 'high'
+        request%team_mode = .true.
+        request%team_workers(1) = assistant_worker_t('', '', '')
+        request%team_workers(2) = assistant_worker_t('review double', 'review-model', 'low')
+        request%question = repeat('x', message_limit-len('λ'))//'λ'
+        request%context = 'private-selection'
+        request%history = 'private-question'//achar(0)//'private-answer'
+        request%mcp_session = 'private-connection'
+        request%attachments = files
+        request%attachment_reference_only = .true.
+        if (.not.write_chat_input(request, directory)) error stop 'Cannot stage Team fixture'
+        ok = read_text(directory//'/history')==request%history
+        if (ok) ok = read_text(directory//'/context')==request%context
+        if (ok) ok = read_text(directory//'/mcp-session')==request%mcp_session
+        if (ok) ok = read_text(directory//'/project-directory')==request%working_directory
+        if (ok) ok = read_text(directory//'/attachments/1/path')==files(1)%path
+        if (ok) ok = read_text(directory//'/attachments/1/text')==files(1)%text
+        if (ok) ok = read_text(directory//'/attachment-mode')=='reference'
+        call ut%test(ti)%check(name="Team lead retains the original chat, references and Studio connection", &
+            group="studio_attachments", res=ok, expected=.true.)
+        ti = ti + 1
+
+        ok = .true.
+        do i = 1, size(worker_files)
+            reviewer = directory//'/'//trim(worker_files(i))
+            if (read_text(reviewer//'/question')/=request%question) ok = .false.
+            if (.not.read_agent_choice(reviewer//'/agent', choice)) error stop 'Missing reviewer settings'
+            if (i==1) then
+                ok = ok .and. choice%provider==request%model .and. choice%model==request%agent_model .and. &
+                    choice%effort==request%agent_effort
+            else
+                ok = ok .and. choice%provider=='review double' .and. choice%model=='review-model' .and. choice%effort=='low'
+            end if
+            do j = 1, size(private_fields)
+                if (inspect_path(reviewer//'/'//trim(private_fields(j)), marker)) ok = .false.
+            end do
+        end do
+        call ut%test(ti)%check(name="Both reviewers receive the full current request and only their own agent choice", &
+            group="studio_attachments", res=ok, expected=.true.)
+        ti = ti + 1
+
+        ok = .true.
+        do i = 1, size(private_fields)
+            path = temporary_private_directory(output_dir, 'reviewer.')
+            if (len(path)==0) error stop 'Cannot create reviewer fixture'
+            if (.not.write_agent_choice(path//'/agent', 'test double', '', '')) error stop 'Cannot stage reviewer settings'
+            if (.not.write_text(path//'/question', 'Check the dimensions')) error stop 'Cannot stage reviewer request'
+            if (.not.write_text(path//'/'//trim(private_fields(i)), 'private-marker')) error stop 'Cannot stage private field'
+            status = run_studio_assistant_worker(path, 'Geometry reviewer')
+            if (status==0) ok = .false.
+            if (read_text(path//'/error')/='A reviewer can receive only the current request.') ok = .false.
+            if (inspect_path(path//'/progress', marker)) ok = .false.
+        end do
+        call ut%test(ti)%check(name="Reviewers reject private fields before opening a provider", &
+            group="studio_attachments", res=ok, expected=.true.)
+        ti = ti + 1
+
+        path = temporary_private_directory(output_dir, 'invalid-mode.')
+        if (len(path)==0) error stop 'Cannot create lead fixture'
+        if (.not.write_agent_choice(path//'/agent', 'test double', '', '')) error stop 'Cannot stage lead settings'
+        if (.not.write_text(path//'/question', 'Check the dimensions')) error stop 'Cannot stage lead request'
+        if (.not.write_text(path//'/project-directory', request%working_directory)) error stop 'Cannot stage lead folder'
+        if (.not.write_text(path//'/history', '')) error stop 'Cannot stage lead history'
+        if (.not.write_text(path//'/context', '')) error stop 'Cannot stage lead context'
+        if (.not.write_text(path//'/attachment-mode', 'unexpected')) error stop 'Cannot stage invalid mode'
+        status = run_studio_assistant_worker(path, '')
+        ok = index(read_text(path//'/error'),'attachments')>0
+        call ut%test(ti)%check(name="An unreadable attachment mode cannot enable inline sharing", &
+            group="studio_attachments", res=ok .and. status/=0, expected=.true.)
+        ti = ti + 1
+    end subroutine check_team_request
+
+    subroutine check_reviewer_settings(ut, ti)
+        use qt, only: QComboBox
+        use studio_assistant_team_settings, only: reviewer_available
+        use studio_assistant_session, only: assistant_session_t
+        use studio_assistant_transport, only: assistant_worker_t
+        type(unit_tests), intent(inout) :: ut
+        integer, intent(inout) :: ti
+        type(assistant_session_t) :: session
+        type(assistant_worker_t) :: reviewer
+        type(QComboBox) :: providers
+
+        providers = QComboBox()
+        call providers%addItem('Ollama')
+        session%model_request%agent_catalog = '{"Ollama":[{"id":"local-test","efforts":[{"id":"high"}]}]}'
+        call session%remember_model_catalog()
+        reviewer = assistant_worker_t('Ollama', 'local-test', 'high')
+        call ut%test(ti)%check(name="An explicit reviewer must match the discovered model and effort", &
+            group="studio_attachments", res=reviewer_available(session,providers,reviewer), expected=.true.)
+        ti = ti + 1
+        reviewer%effort = 'unknown'
+        call ut%test(ti)%check(name="A stale effort cannot silently select the reviewer default", &
+            group="studio_attachments", res=reviewer_available(session,providers,reviewer), expected=.false.)
+        ti = ti + 1
+        reviewer = assistant_worker_t('Ollama', '', '')
+        call ut%test(ti)%check(name="A local reviewer needs a selected model", &
+            group="studio_attachments", res=reviewer_available(session,providers,reviewer), expected=.false.)
+        ti = ti + 1
+        reviewer = assistant_worker_t('Other', '', '')
+        call ut%test(ti)%check(name="A missing reviewer cannot redirect to the lead", &
+            group="studio_attachments", res=reviewer_available(session,providers,reviewer), expected=.false.)
+        ti = ti + 1
+        reviewer = assistant_worker_t('', '', '')
+        call ut%test(ti)%check(name="Same as lead needs no independent reviewer configuration", &
+            group="studio_attachments", res=reviewer_available(session,providers,reviewer), expected=.true.)
+        ti = ti + 1
+        call providers%delete()
+    end subroutine check_reviewer_settings
 
 end module forcad_test_studio_attachments

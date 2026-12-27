@@ -91,7 +91,7 @@ module studio_display_cache
         type(raster_light) :: key
         type(progressive_image) :: image
         integer(int64) :: started=0,published=0,revision=0,stamp=0
-        integer :: packet=512,rows=0
+        integer :: packet=512,rows=0,progress=0
     end type
 
     ! Project lights are prepared once for a camera pose, never inside a raster band.
@@ -176,6 +176,7 @@ module studio_display_cache
     end type
 
     type :: viewport_display_cache
+        integer :: frame_job=0,light_job=0,refine_job=0
         type(mesh_display_buffer),allocatable :: meshes(:)
         type(display_index) :: catalog(3)
         integer(int64) :: catalog_key(2)=-1,mesh_document=-1,mesh_bytes=0
@@ -199,9 +200,13 @@ module studio_display_cache
     end type viewport_display_cache
 contains
 
-    subroutine discard_pass(self)
+    subroutine discard_pass(self,status)
+        use studio_status_bar, only: studio_status_t
         class(viewport_display_cache),intent(inout) :: self
 
+        type(studio_status_t),intent(inout) :: status
+
+        call status%endProgress(self%frame_job)
         if(.not.allocated(self%pass))return
         call self%pass%layer%delete()
         deallocate(self%pass)

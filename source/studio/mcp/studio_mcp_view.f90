@@ -12,7 +12,8 @@ module studio_mcp_view
     use studio_units, only: model_length,display_length
     use studio_state, only: studio_t, dp, studio_mesh_count, studio_mesh_valid, mesh_exterior, mesh_layer, &
         area_click, area_box, area_lasso
-    use studio_progressive, only: output_active,output_state,start_output,stop_output
+    use studio_progressive, only: output_active,output_state,set_output_settings,start_output,stop_output
+    use studio_camera_controls, only: sync_camera_bar
     use studio_quality_controls, only: set_viewport_quality
     use studio_display_sampling_policy, only: quality_settings_t
     use studio_commands, only: shaded_edges_display_command,geometry_edges_command
@@ -127,6 +128,8 @@ contains
     end subroutine select_object
 
     subroutine set_material(s,args,result,error)
+        use fordebug, only: debug,debug_error
+        use studio_mcp_inspection, only: describe_diagnostic
         type(studio_t),intent(inout),target :: s
         type(QJsonObject),intent(in) :: args
         type(QJsonObject),intent(inout) :: result
@@ -136,7 +139,8 @@ contains
         type(material_detail_edit),allocatable :: detail
         integer,allocatable :: rgb(:),opacity,metallic,roughness,face,parameter
         character(:),allocatable :: action,label,channel,new_name
-        integer :: id
+        type(debug) :: issue
+        integer :: id,patch_count
         logical :: changed
 
         ! Both direct and named operations validate the tool schema before dispatch.
@@ -144,12 +148,13 @@ contains
             call set_lighting(s,args,result,error)
             return
         end if
+        patch_count=0
         if(args%contains('face'))face=args%intValue('face')
         if(args%stringValue('action')=='texture')then
             label=args%stringValue('name')
             call set_texture_mapping(s,args,label,changed,error)
         else if(args%boolValue('reset'))then
-            call set_workspace_material(s,changed,error,reset=.true.,face=face)
+            call set_workspace_material(s,changed,error,reset=.true.,face=face,patch_count=patch_count)
         else
             if(args%contains('rgb'))then
                 channels=args%arrayValue('rgb')
@@ -168,9 +173,16 @@ contains
                 if(action=='edit'.or.action=='create')call read_material_detail(args,detail)
             end if
             call set_workspace_material(s,changed,error,rgb,opacity,metallic,roughness, &
-                action=action,name=label,face=face,channel=channel,parameter=parameter,new_name=new_name,detail=detail)
+                action=action,name=label,face=face,channel=channel,parameter=parameter,new_name=new_name,detail=detail,patch_count=patch_count)
         end if
-        if(len(error)>0)return
+        if(len(error)>0)then
+            call issue%set(code=2104,category='assistant',location='set_material',severity=debug_error, &
+                message=error,suggestion='Inspect the selection and material links. Keep the requested scope when correcting the edit.')
+            call describe_diagnostic(result,issue)
+            call result%insert('selection_count',s%selection%count())
+            return
+        end if
+        if(patch_count>0)call result%insert('patch_count',patch_count)
         call result%insert('changed',changed)
         if(allocated(new_name))label=new_name
         if(allocated(label))then
@@ -755,21 +767,33 @@ contains
     end subroutine select_mesh_cell
 
     subroutine inspect_view(s,args,result,error)
+        use studio_mcp_inspection, only: design_revision,revision_text
         type(studio_t),intent(in) :: s
         type(QJsonObject),intent(in) :: args
         type(QJsonObject),intent(inout) :: result
         character(:),allocatable,intent(out) :: error
 
         type(QJsonObject) :: pivot,warnings
+        character(:),allocatable :: expected,actual
         character(16),parameter :: modes(0:2)=[character(16)::'selection_center','frame_origin','custom']
         integer :: unit,offset,limit
 
         error='Use a nonnegative light_offset and a light_limit from 1 to 128.'
         offset=bounded_integer(args,'light_offset',0,huge(0),fallback=0)
         limit=bounded_integer(args,'light_limit',1,128,fallback=16)
-        if(offset<0.or.limit<1.or..not.only_fields(args,'|light_offset|light_limit|'))return
+        if(offset<0.or.limit<1.or..not.only_fields(args,'|light_offset|light_limit|if_revision|'))return
         error='Open a ForCAD Studio project before inspecting its view.'
         if(s%home_active.or.s%surface%isNull())return
+        if(args%contains('if_revision'))then
+            expected=args%stringValue('if_revision')
+            actual=design_revision(s)
+            if(len(expected)/=len(actual).or.expected/=actual)then
+                error='The view revision changed. Restart inspect_view with {} before paging through lights.'
+                if(offset/=0.or.index(expected,revision_text(s%document%document_revision)//'/')/=1)return
+                call result%insert('revision_changed',.true.)
+            end if
+            call result%insert('design_revision',actual)
+        end if
         call describe_parameter_view(s,result)
         call describe_view(s,result)
         call describe_workspace(s,result)
@@ -806,13 +830,13 @@ contains
         character(:),allocatable,intent(out) :: error
         type(render_settings) :: settings
 
-        error='Use trace start with output settings, or trace stop alone. Set the camera pose separately.'
+        error='Send still image settings separately from the camera pose. Use {"trace":"start"} to render or {"trace":"stop"} alone to stop.'
         if(args%stringValue('trace')=='stop'.and.args%size()==1)then
             call stop_output(s)
             error=''
             return
         end if
-        if(args%stringValue('trace')/='start')return
+        if(args%contains('trace').and.args%stringValue('trace')/='start')return
         if(.not.only_fields(args,'|trace|samples|bounces|output_scale|seed|seconds|tolerance|aperture|focus|occlusion_radius|'))return
         settings=s%output_settings
         settings%samples=bounded_integer(args,'samples',1,1000000,settings%samples)
@@ -835,7 +859,12 @@ contains
         if(args%contains('occlusion_radius'))then
             if(.not.number_arg(args,'occlusion_radius',settings%occlusion))return
         end if
-        call start_output(s,settings,error)
+        if(args%contains('trace'))then
+            call start_output(s,settings,error)
+        else
+            call set_output_settings(s,settings,error)
+        end if
+        if(len(error)==0)call sync_camera_bar(s)
     end subroutine
 
     subroutine set_camera(s,args,result,error)
@@ -851,14 +880,14 @@ contains
         integer :: reference,preset,projection
         character(14),parameter :: presets(*)=[character(14)::camera_keys,'normal_to_grid']
 
-        if(args%contains('trace'))then
+        error='Use inspect_view to read the camera. Supply camera fields or still image settings to change it.'
+        if(args%isEmpty())return
+        if(.not.only_fields(args,'|preset|reference|yaw_degrees|pitch_degrees|zoom|pan_x|pan_y|'// &
+            'projection|sensor_width_mm|focal_length_mm|fov_degrees|eye|target|up|'))then
             call trace_camera(s,args,error)
             if(len(error)==0)call describe_view(s,result)
             return
         end if
-        error='Supply a projection, lens, pose, orientation, zoom or pan. Use trace start for still image settings.'
-        if(.not.only_fields(args,'|preset|reference|yaw_degrees|pitch_degrees|zoom|pan_x|pan_y|'// &
-            'projection|sensor_width_mm|focal_length_mm|fov_degrees|eye|target|up|').or.args%isEmpty())return
         projection=workspace_choice(args,'projection',[character(12)::'orthographic','perspective'])
         error='Choose orthographic or perspective projection.'
         if(projection<0)return
@@ -1563,18 +1592,20 @@ contains
         call view%insert('focal_length_mm',focal)
         call view%insert('fov_degrees',fov)
         call view%insert('trace_state',output_state(s))
+        associate(o=>s%output_settings)
+            call view%insert('samples',o%samples)
+            call view%insert('bounces',o%bounces)
+            call view%insert('output_scale',o%scale)
+            call view%insert('seed',o%seed)
+            call view%insert('seconds',o%seconds)
+            call view%insert('tolerance',o%tolerance)
+            call view%insert('aperture',o%aperture)
+            call view%insert('focus',o%focus)
+            call view%insert('occlusion_radius',o%occlusion)
+        end associate
         if(output_active(s))then
-            associate(o=>s%output_settings,image=>s%display_cache%lights%output%image)
+            associate(image=>s%display_cache%lights%output%image)
                 call view%insert('samples_done',image%passes)
-                call view%insert('samples',o%samples)
-                call view%insert('bounces',o%bounces)
-                call view%insert('output_scale',o%scale)
-                call view%insert('seed',o%seed)
-                call view%insert('seconds',o%seconds)
-                call view%insert('tolerance',o%tolerance)
-                call view%insert('aperture',o%aperture)
-                call view%insert('focus',o%focus)
-                call view%insert('occlusion_radius',o%occlusion)
                 call view%insert('unsupported_boundary',image%unsupported)
             end associate
         end if

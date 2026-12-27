@@ -4,9 +4,15 @@ title: Review a tool request
 2. When **ForCAD Studio approval** appears, read the operation, target, and any values shown. Use **Locate** when available to frame the target without changing the selection. **Details** shows the exact tool arguments.
 3. Choose **Allow once** to run that request or **Deny** to decline it. Watch the activity stream for the result before deciding on the next request.
 
+**Approve for me** lets the agent change the project and write exports without confirmation. Both modes use the same Studio checks. An **Agent permission** prompt comes from the agent's own permission system.
+
+Studio waits up to 30 seconds for a tool to start and gives you two minutes to review an edit. Running work has a separate time budget. If a result is late or too large to display, check the project and the activity stream before repeating an edit. A completed change still counts even when Studio omits the details.
+
+## Editing examples
+
 Ask the Assistant to build a new assembly to create its patches and joins together in one approved edit. To review it on screen first, explicitly ask for a preview. The viewport shows the proposed patches and labels the joining sides. You can ask for a different profile, dimension or join while the proposal is on screen. Choose **Apply preview** in the viewport to create the geometry in one Undo step, or **Discard** to clear the proposal. You can also ask the Assistant to apply it through the approval flow.
 
-For a [shared material](../reference/studio.html), check the name and affected patches before approving a change. To keep other objects unchanged, ask for a new material on the selected object or a single volume face. For example, “Copy the current finish to a new material called Panel on the W max face. Set roughness to 35%.”
+For a [shared material](../reference/studio.html), check the name and affected patches before approving a change. To keep other objects unchanged, ask for a new material on the selected patches or multipatches, or on one volume face. One **Undo** restores the whole selection’s previous finishes. For example, “Copy the current finish to a new material called Panel on the W max face. Set roughness to 35%.”
 
 Import a local image in [View → Material → Texture](../reference/studio.html#map-a-texture) first. Then try “Use Panel’s image on Trim. Project onto World XY and repeat every 20 by 10 model units.” For a pipe, try “Wrap the image around the Pipe frame’s Z axis. Repeat four times around and every 20 model units along the axis.” To move a pattern with a patch, try “Use box projection on Trim with Patch local.” Each patch gets its own origin and axes. For a pattern that moves with an assembly, try “Project Panel across this multipatch with a shared planar frame. Use the first member as the anchor and check for seams.” The placement affects all objects using Panel.
 
@@ -21,6 +27,8 @@ For [reflections and transmission](../reference/studio.html#reflect-and-transmit
 After the viewport updates, ask “Did the last frame have any rendering warnings?” The Assistant can check for ambiguous boundaries, ray memory limits and sky display problems.
 
 To frame a screenshot, try “Switch to [perspective](../reference/studio.html#set-the-camera-lens) with a 36 mm sensor and a 60° horizontal field of view.” Camera changes leave the project and Undo history unchanged.
+
+Use `set_camera` with still image settings such as `{"samples":16}` to configure the next trace. Send pose changes separately. Start with `{"trace":"start"}` and check `inspect_view` for progress. A screenshot waiting for viewport refinement can still be cancelled.
 
 For a [still image](../reference/studio.html#trace-a-still-image), try “Turn on Geometry and Render, use Shaded and trace 16 samples per pixel with one diffuse bounce at twice the viewport size. Check progress before saving a screenshot.” The Assistant can stop a run. Reframe the view before starting another run.
 
@@ -48,13 +56,13 @@ If the model is unitless, use model units or [assign the model’s length unit](
 
 For existing geometry, you can [review the joins in an assembly](review-assembly-joins.html) or [compare mesh sizes](preview-mesh-sizing.html) before approving the edit.
 
-**Approve for me** lets the agent run Studio changes and write exports without this confirmation. An **Agent permission** prompt comes from the agent's own permission system.
-
 ## Check an available command
 
 Ask “Which commands can I use on this selection? Check their inputs without changing the model.” The Assistant can look up commands by name, shortcut or keyword. For example, `list_commands` with `{"query":"model.extrude","include_schema":true}` returns the arguments, approval requirement and Undo support for extrusion when available.
 
-Both approval modes use the same input checks. When an edit fails, read the reason in the status bar and open **Messages** for context and a suggested correction. An invalid edit leaves the previous model and Undo history intact.
+For large projects, start with `inspect` and `{"scope":"summary"}`. Use `scope` with `selection`, `objects` or `assemblies` and page through the results with `offset` and `limit`. Pass the returned `design_revision` as `if_revision` to guard an edit against intervening changes. If the revision is stale, inspect again. On the first page, `inspect_view` can return the current view of the same project with `revision_changed: true`. Restart light pagination after a revision change and verify target IDs before editing.
+
+When an edit fails, read the reason in the status bar and open **Messages** for context and a suggested correction. An invalid edit leaves the previous model and Undo history intact.
 
 For an MCP client, read the `diagnostic` object when present. Its `code`, `category`, `location`, `message`, `suggestion` and `severity` fields identify the [original ForCAD cause](../reference/api.html#diagnostics) or a Studio check. A warning can accompany a successful edit. Check the returned counts before requesting any remaining work.
 
@@ -65,8 +73,11 @@ For an inspection, check the relevant assembly, interface or probe for a nested 
 | Invalid request (2101) | Use the argument path in `error` to correct the input. |
 | Review expired or the document changed (2102) | Inspect the current selection and request approval again. |
 | Edit declined (2103) | Keep the document unchanged. |
+| Material edit rejected (2104) | Check the selected objects, face and shared material links. The whole selection keeps its previous finish. |
 
 ## Work with a result
+
+**Failed** identifies a single request. If the Assistant corrects it in the same turn and the edit succeeds, the linked failure changes to **Recovered**. The original explanation stays visible. Corrections go through the same approval checks.
 
 Hover over a linked result to mark the affected objects in the viewport. The available actions depend on the result.
 

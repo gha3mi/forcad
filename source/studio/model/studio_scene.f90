@@ -66,6 +66,11 @@ module studio_scene
     public :: studio_scene_set_visibility, project_patch_exists, project_geometry_targets
     public :: set_studio_material,get_studio_material,copy_studio_material,restore_patch_appearance
     public :: commit_studio_light,release_unused_textures
+    interface commit_studio_material
+        module procedure commit_kind_material,commit_material_targets
+    end interface
+
+    public :: project_material_action
     public :: commit_studio_material,studio_material_undo_stamp,undo_studio_material,redo_studio_material,clear_material_history
     public :: push_material_edit,stage_material_history,finish_material_history,record_appearance
     public :: snapshot_scene_properties,restore_scene_properties,move_studio_scene,scene_patch_appearance,scene_has_entry
@@ -102,30 +107,42 @@ contains
         present_in_project=(include_templates.or.variant>2).and.single_patch_available(kind,variant,patches)
     end function project_patch_exists
 
-    function project_geometry_targets(include_templates,patches) result(targets)
+    function project_geometry_targets(include_templates,patches,offset,limit,total) result(targets)
         logical, intent(in) :: include_templates
         type(studio_patch_catalog), intent(in), optional :: patches
+        integer, intent(in), optional :: offset,limit
+        integer, intent(out), optional :: total
         integer, allocatable :: targets(:,:), catalog(:,:)
-        integer :: kind,variant,n
+        integer :: kind,variant,n,first,capacity,found
 
-        allocate(catalog(2,sum([(single_patch_count(kind,patches),kind=1,3)])))
+        first=0
+        if(present(offset))first=max(0,offset)
+        capacity=sum([(single_patch_count(kind,patches),kind=1,3)])
+        if(present(limit))capacity=max(0,min(capacity,limit))
+        allocate(catalog(2,capacity))
         n=0
+        found=0
         do kind=1,3
             do variant=1,single_patch_count(kind,patches)
                 if(.not.project_patch_exists(include_templates,kind,variant,patches))cycle
+                found=found+1
+                if(found<=first.or.n==capacity)cycle
                 n=n+1
                 catalog(:,n)=[kind,variant]
             end do
         end do
-        targets=catalog(:,:n)
+        if(present(total))total=found
+        if(n==capacity)then
+            call move_alloc(catalog,targets)
+        else
+            targets=catalog(:,:n)
+        end if
     end function project_geometry_targets
 
-    pure logical function valid_material_edit(kind,rgb,opacity,metallic,roughness) result(valid)
-        integer,intent(in) :: kind
+    pure logical function valid_material_edit(rgb,opacity,metallic,roughness) result(valid)
         integer,optional,intent(in) :: rgb(3),opacity,metallic,roughness
 
         valid=.false.
-        if(kind==1.and.(present(metallic).or.present(roughness)))return
         if(present(rgb))then
             if(any(rgb<0).or.any(rgb>255))return
         end if
@@ -157,7 +174,8 @@ contains
         integer, intent(in), optional :: rgb(3),opacity,metallic,roughness
 
         if(.not.scene_has_entry(scene,kind,variant))return
-        if(.not.valid_material_edit(kind,rgb,opacity,metallic,roughness))return
+        if(kind==1.and.(present(metallic).or.present(roughness)))return
+        if(.not.valid_material_edit(rgb,opacity,metallic,roughness))return
         call apply_material(scene%catalog(kind)%entries(variant)%studio_material,rgb,opacity,metallic,roughness)
     end subroutine set_studio_material
 
@@ -352,10 +370,41 @@ contains
         end do
     end subroutine
 
-    logical function commit_studio_material(scene,kind,variants,rgb,opacity,catalog,saved,metallic,roughness,reset, &
+    pure logical function project_material_action(action) result(shared)
+        character(*),intent(in) :: action
+
+        select case(action)
+        case('edit','bind','rename','remove','lighting','texture')
+            shared=.true.
+        case default
+            shared=.false.
+        end select
+    end function
+
+    logical function commit_kind_material(scene,kind,variants,rgb,opacity,catalog,saved,metallic,roughness,reset, &
             action,name,face,channel,parameter,error,new_name,detail,model_unit) result(changed)
         type(studio_scene_t),intent(inout) :: scene
         integer,intent(in) :: kind,variants(:)
+        integer,intent(in),optional :: rgb(3),opacity,metallic,roughness,face,parameter,model_unit
+        type(studio_patch_catalog),intent(inout),optional :: catalog
+        logical,intent(out),optional :: saved
+        logical,intent(in),optional :: reset
+        character(*),intent(in),optional :: action,name,channel,new_name
+        type(material_detail_edit),intent(in),optional :: detail
+        character(:),allocatable,intent(out),optional :: error
+        integer,allocatable :: selection(:,:)
+
+        allocate(selection(2,size(variants)))
+        selection(1,:)=kind
+        selection(2,:)=variants
+        changed=commit_material_targets(scene,selection,rgb,opacity,catalog,saved,metallic,roughness,reset, &
+            action,name,face,channel,parameter,error,new_name,detail,model_unit)
+    end function
+
+    logical function commit_material_targets(scene,selection,rgb,opacity,catalog,saved,metallic,roughness,reset, &
+            action,name,face,channel,parameter,error,new_name,detail,model_unit) result(changed)
+        type(studio_scene_t),intent(inout) :: scene
+        integer,intent(in) :: selection(:,:)
         integer,intent(in),optional :: rgb(3),opacity,metallic,roughness,face,parameter,model_unit
         type(studio_patch_catalog),intent(inout),optional :: catalog
         logical,intent(out),optional :: saved
@@ -368,30 +417,41 @@ contains
         type(material_definition) :: item
         type(studio_material) :: value
         integer,allocatable :: targets(:,:),patches(:,:)
-        integer :: i,id,side,k
-        logical :: has_values,update_targets,define
+        integer :: i,id,side,k,kind,n
+        logical :: has_values,define
         character(:),allocatable :: op,problem
 
         changed=.false.
         if(present(saved))saved=.false.
-        if(present(error))error='Select a patch or multipatch.'
-        if(kind<1.or.kind>size(scene%catalog).or.size(variants)==0)return
-        if(.not.allocated(scene%catalog(kind)%entries))return
-        if(any(variants<1).or.any(variants>size(scene%catalog(kind)%entries)))return
-        do i=1,size(variants)
-            if(.not.single_patch_available(kind,variants(i),catalog))return
-        end do
-
         op='local'
         if(present(action))op=action
         if(present(reset))then
             if(reset)op='reset'
         end if
+        ! Edits to a named definition are independent of the current selection.
+        ! Validate every destination before staging any assignment or history.
+        n=0
+        if(.not.project_material_action(op))then
+            if(present(error))error='Select available patches or multipatches to change their appearance.'
+            n=size(selection,2)
+            if(size(selection,1)/=2.or.n==0)return
+            do i=1,n
+                kind=selection(1,i)
+                if(kind<1.or.kind>size(scene%catalog))return
+                if(.not.allocated(scene%catalog(kind)%entries))return
+                if(selection(2,i)<1.or.selection(2,i)>size(scene%catalog(kind)%entries))return
+                if(.not.single_patch_available(kind,selection(2,i),catalog))return
+            end do
+        end if
         side=0
         if(present(face))side=face
         has_values=present(rgb).or.present(opacity).or.present(metallic).or.present(roughness)
+        if(any(selection(1,:n)==1))then
+            if(present(error))error='Curves support only color and opacity. Select surfaces or volumes for this finish.'
+            if((op/='local'.and.op/='reset').or.present(metallic).or.present(roughness))return
+        end if
         if(present(error))error='Choose a valid material operation and channel values.'
-        if(.not.valid_material_edit(kind,rgb,opacity,metallic,roughness))return
+        if(.not.valid_material_edit(rgb,opacity,metallic,roughness))return
         if(has_values.and.op/='local'.and.op/='edit'.and.op/='create')return
         if(present(detail).and.op/='edit'.and.op/='create')return
         if(op=='edit'.and..not.has_values.and..not.present(detail))return
@@ -399,19 +459,17 @@ contains
         if(op/='bind'.and.(present(channel).or.present(parameter)))return
         if(present(face))then
             if(present(error))error='Choose one volume and a face from 1 to 6 for Create, Assign or Reset.'
-            if(kind/=3.or.size(variants)/=1.or.side<1.or.side>6)return
+            if(n/=1.or.side<1.or.side>6)return
+            if(selection(1,1)/=3)return
             if(op/='create'.and.op/='assign'.and.op/='reset')return
         end if
 
-        update_targets=.true.
         define=.false.
         id=0
         select case(op)
         case('local','reset','detach')
             if(present(name))return
         case('create','assign','edit','bind','rename','remove')
-            if(present(error))error='Select a surface or volume to use named materials.'
-            if(kind==1)return
             if(present(error))error='Enter a material name of up to 64 bytes.'
             if(.not.present(name))return
             if(.not.valid_material_name(name))return
@@ -419,13 +477,14 @@ contains
             if(op=='create')then
                 if(present(error))error='This material name is already in use.'
                 if(id>0)return
-                k=effective_material_id(scene,kind,variants(1),side)
+                kind=selection(1,1)
+                k=effective_material_id(scene,kind,selection(2,1),side)
                 if(k>0)then
                     item=scene%library%items(k)
                     item%bindings=0
                 end if
                 item%name=name
-                item%value=effective_material(scene,kind,variants(1),side)
+                item%value=effective_material(scene,kind,selection(2,1),side)
                 if(any(item%value%rgb<0))item%value%rgb=default_material_rgb(:,kind)
                 id=material_slots(scene%library)+1
             else
@@ -433,7 +492,6 @@ contains
                 if(id==0)return
                 item=scene%library%items(id)
             end if
-            update_targets=op=='assign'.or.op=='create'
             define=op/='assign'
             select case(op)
             case('edit','create')
@@ -500,14 +558,9 @@ contains
         end select
 
         ! Stage the complete edit. A shared definition changes once, irrespective of subscriber count.
-        allocate(targets(2,merge(size(variants),0,update_targets)))
-        if(update_targets)then
-            targets(1,:)=kind
-            targets(2,:)=variants
-        end if
-        before%patches=snapshot_scene_properties(scene,targets)
+        before%patches=snapshot_scene_properties(scene,selection(:,:n))
         patches=before%patches
-        do i=1,size(targets,2)
+        do i=1,n
             associate(fields=>patches(3:,i))
                 if(side>0)then
                     fields(8+side)=id
@@ -521,10 +574,10 @@ contains
                 case('detach','local')
                     if(op=='detach'.and.fields(8)==0)cycle
                     if(op=='local'.and.fields(8)>0)then
-                        if(present(error))error='Edit the shared material by name or detach it first.'
+                        if(present(error))error='Inspect materials. Edit a shared name only for all its users, or assign a new material to this selection.'
                         return
                     end if
-                    value=effective_material(scene,kind,variants(i))
+                    value=effective_material(scene,selection(1,i),selection(2,i))
                     call apply_material(value,rgb,opacity,metallic,roughness)
                     fields(2:8)=[value%rgb,value%opacity,value%metallic,value%roughness,0]
                 case default
@@ -533,11 +586,11 @@ contains
             end associate
         end do
         if(present(error))error='Closed transmission requires a whole volume without partial face overrides. Try a thin sheet.'
-        do i=1,size(targets,2)
+        do i=1,n
             if(define)then
-                if(.not.valid_boundary(next,kind,patches(3:,i)))return
+                if(.not.valid_boundary(next,selection(1,i),patches(3:,i)))return
             else
-                if(.not.valid_boundary(scene%library,kind,patches(3:,i)))return
+                if(.not.valid_boundary(scene%library,selection(1,i),patches(3:,i)))return
             end if
         end do
         if(present(error))error=''
@@ -560,10 +613,10 @@ contains
             if(op=='remove')call release_unused_textures(scene)
             if(present(detail))call refresh_data_maps(scene%library,scene%textures)
         end if
-        do i=1,size(targets,2)
-            call restore_patch_appearance(scene,kind,variants(i),patches(3:,i))
+        do i=1,n
+            call restore_patch_appearance(scene,selection(1,i),selection(2,i),patches(3:,i))
         end do
-    end function commit_studio_material
+    end function commit_material_targets
 
     logical function record_appearance(scene,catalog,before,image_changed) result(saved)
         type(studio_scene_t),intent(inout) :: scene

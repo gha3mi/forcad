@@ -24,7 +24,8 @@ module studio_project_file
     use studio_textures, only: read_textures,write_textures,texture_count,texture_exists,texture_dimensions
     use studio_multipatch, only: multipatch_draft
     use studio_multipatch_stream, only: write_group,read_group
-    use studio_multipatch_collection, only: multipatch_collection,count_multipatches,restore_multipatch_definitions,clear_multipatch_history
+    use studio_multipatch_collection, only: multipatch_collection,count_multipatches,restore_multipatch_definitions, &
+        clear_multipatch_history,move_multipatch_collection
     use studio_units, only: valid_unit_id,unitless
     use studio_document, only: studio_document_t,reset_document_session,mark_document_saved,set_document_project_directory
     use studio_mesh, only: studio_mesh_t
@@ -42,13 +43,13 @@ module studio_project_file
     public :: write_patch,read_patch
     public :: read_project_data,install_project_document,write_project_data,record_project_save
 
-    integer,parameter,public :: reading_meshes=-1,framing_geometry=-2
+    integer,parameter,public :: reading_meshes=-1,framing_geometry=-2,checking_interfaces=-3
     type,public :: project_read_t
         character(:),allocatable :: path,error
         integer :: threads=1,progress=0
         type(studio_patch_catalog),private :: patches
         type(studio_scene_t),private :: scene
-        type(multipatch_draft),allocatable,private :: definitions(:)
+        type(multipatch_collection),private :: assemblies
         type(studio_mesh_t),allocatable,private :: meshes(:)
         type(frame_collection),private :: frames
         integer,private :: units,display,templates
@@ -499,6 +500,7 @@ contains
     subroutine read_project_data(project)
         type(project_read_t),intent(inout) :: project
         integer :: unit,status,closed
+        type(multipatch_draft),allocatable :: definitions(:)
         character :: extra
 
         integer,allocatable :: light_roots(:)
@@ -507,7 +509,7 @@ contains
         if(len_trim(project%path)==0.or.index(project%path,c_null_char)/=0)return
         open(newunit=unit,file=project%path,status='old',action='read',access='stream',form='unformatted',iostat=status)
         if(status/=0)return
-        call read_document(unit,project%patches,project%scene,project%definitions,project%units,project%display, &
+        call read_document(unit,project%patches,project%scene,definitions,project%units,project%display, &
             project%templates,project%error,project%threads,project%progress)
         if(len(project%error)==0)then
             !$omp atomic write
@@ -545,6 +547,10 @@ contains
             return
         end if
         !$omp atomic write
+        project%progress=checking_interfaces
+        ! Validate the staged geometry before publishing anything on the GUI thread.
+        call restore_multipatch_definitions(project%assemblies,definitions,catalog=project%patches,meshes=project%meshes)
+        !$omp atomic write
         project%progress=framing_geometry
         call frame_studio_scene(project%scene)
     end subroutine read_project_data
@@ -558,12 +564,20 @@ contains
         type(studio_patch_catalog), intent(inout), optional :: catalog
         type(studio_mesh_t), allocatable, intent(inout), optional :: meshes(:)
         type(frame_collection),optional,intent(inout) :: frames
-        integer :: kind,variant
+        integer :: kind,variant,i,j
 
         call install_studio_patch_catalog(project%patches,catalog=catalog)
         if(allocated(project%meshes))call rebind_project_meshes(project%meshes,catalog)
         call clear_multipatch_history(collection)
-        call restore_multipatch_definitions(collection,project%definitions,catalog=catalog,meshes=project%meshes)
+        call move_multipatch_collection(project%assemblies,collection)
+        ! Installation assigns fresh revisions to the already validated patches.
+        do i=1,count_multipatches(collection)
+            associate(entry=>collection%groups(i))
+                do j=1,size(entry%revisions)
+                    entry%revisions(j)=single_patch_revision(entry%definition%kind,entry%definition%members(j),catalog)
+                end do
+            end associate
+        end do
         if(present(frames))frames=project%frames
         if(present(meshes))call move_alloc(project%meshes,meshes)
         do kind=1,size(project%scene%catalog)

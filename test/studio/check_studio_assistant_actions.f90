@@ -22,6 +22,7 @@ contains
         use studio_mcp_bridge, only: bind_studio_mcp,start_studio_mcp,finish_studio_mcp, &
             pending_studio_mcp_approval,decide_studio_mcp_approval
         use studio_mcp_mailbox, only: submit_mcp_request,close_mcp_mailbox,mcp_response_valid
+        use studio_mcp_inspection, only: design_revision
         use studio_state, only: studio_t,initialize_state
         use studio_ui, only: build_ui,invoke_command
         use studio_commands, only: inspect_design_command
@@ -37,7 +38,7 @@ contains
         type(studio_t),target :: w
         type(QJsonObject) :: args,result,reason
         type(mcp_mailbox) :: mailbox
-        character(:),allocatable :: name,error,session,review
+        character(:),allocatable :: name,error,session,review,previous_revision
         integer(int64) :: before,created
         integer :: initial
 
@@ -125,6 +126,7 @@ contains
         call result%delete()
         call bind_studio_mcp(w,append_studio_assistant_mcp_event)
         session=start_studio_mcp(for_assistant=.true.,require_approval=.true.)
+        call mailbox_tests()
         call lighting_operations()
         call source_operations()
         call submit('{"command":"model.rectangle","arguments":{"name":"Incomplete"}}')
@@ -146,13 +148,31 @@ contains
             result%boolValue('denied').and.document_undo_stamp(w%document)==before)
         call reason%delete()
         call result%delete()
-        call submit(rectangle)
+        previous_revision=design_revision(w)
+        call submit('{"if_revision":"'//previous_revision//'",'//rectangle(2:))
         call wait_for_review()
         call decide_studio_mcp_approval(.true.)
         call receive()
         call check('The approved operation commits exactly once',result%boolValue('ok').and. &
+            result%stringValue('design_revision')==design_revision(w).and. &
             single_patch_count(2,w%document%patches)==initial+1)
         call result%delete()
+        args=QJsonObject()
+        call args%insert('if_revision',previous_revision)
+        call execute_operation(w,'inspect_view',args,result)
+        call check('A fresh view of the same project reports the intervening edit',result%boolValue('ok').and. &
+            result%boolValue('revision_changed').and.result%stringValue('design_revision')==design_revision(w))
+        call result%delete()
+        call args%insert('light_offset',1)
+        call execute_operation(w,'inspect_view',args,result)
+        call check('An outdated lighting page cannot mix revisions',.not.result%boolValue('ok'))
+        call result%delete()
+        call args%remove('light_offset')
+        call args%insert('zoom',2)
+        call execute_operation(w,'set_camera',args,result)
+        call check('An outdated camera edit is still rejected',.not.result%boolValue('ok'))
+        call result%delete()
+        call args%delete()
         call check_capture(.true.)
         call material_operations()
         call submit('{"command":"model.move","arguments":{"offset":[0,0,5]}}')
@@ -179,6 +199,7 @@ contains
         call result%delete()
         call linked_operations()
         call lens_operations()
+        call project_sessions()
         call finish_studio_mcp()
         call w%window%delete()
 
@@ -192,13 +213,203 @@ contains
             ti=ti+1
         end subroutine check
 
+        subroutine mailbox_tests()
+            use studio_mcp_mailbox, only: max_mcp_request_bytes,max_mcp_response_bytes,read_request,publish_response, &
+                request_file,retract_mcp_request,mcp_request_claimed
+            character(*),parameter :: prefix='{"tool":"inspect","arguments":{"value":"é',suffix='"}}'
+            character(*),parameter :: escaped='é"'
+            character(:),allocatable :: payload,response,detail
+            type(QJsonObject) :: report
+            integer :: delta,length,status
+            logical :: valid
+
+            valid=.true.
+            do delta=-1,1
+                length=max_mcp_request_bytes+delta
+                ! Fill the JSON string in place without multi-megabyte stack temporaries.
+                allocate(character(length)::payload)
+                payload(:)=prefix
+                payload(length-len(suffix)+1:)=suffix
+                error=submit_mcp_request(mailbox,session,payload)
+                if(delta>0)then
+                    valid=valid.and.len(error)>0.and.mailbox%directory_fd<0
+                else
+                    if(len(error)>0)error stop error
+                    call read_request(mailbox%directory_fd,request_file,response)
+                    valid=valid.and.len(response)==length.and.response==payload
+                end if
+                deallocate(payload)
+                call close_mcp_mailbox(mailbox)
+            end do
+            call check('Tool requests respect the 4 MiB byte boundary including UTF-8',valid)
+
+            error=submit_mcp_request(mailbox,session,'{}'//achar(0)//'{}')
+            call check('Embedded NUL cannot hide part of a tool request',len(error)>0.and.mailbox%directory_fd<0)
+            call close_mcp_mailbox(mailbox)
+
+            ! Reuse one padded string for all reply sizes, including the oversized denial.
+            allocate(character(max_mcp_response_bytes+1)::detail)
+            detail(:)=escaped
+            valid=.true.
+            do delta=-1,1
+                call submit(rectangle)
+                report=QJsonObject()
+                call report%insert('ok',.true.)
+                call report%insert('design_revision','1/2/3/mm')
+                call report%insert('text',escaped)
+                length=max_mcp_response_bytes+delta
+                response=report%toJson(.true.)
+                call report%insert('text',detail(:len(escaped)+length-len(response)))
+                call publish_response(mailbox%directory_fd,report,.true.)
+                call read_mcp_response(mailbox,response,status)
+                call close_mcp_mailbox(mailbox)
+                if(status/=mcp_response_valid)error stop 'No bounded tool reply received'
+                if(delta<=0)then
+                    valid=valid.and.len(response)==length.and.response==report%toJson(.true.)
+                else
+                    result=object(response)
+                    valid=valid.and.len(response)<length.and.result%boolValue('ok').and.result%boolValue('committed').and. &
+                        result%boolValue('details_omitted').and.result%stringValue('design_revision')=='1/2/3/mm'.and. &
+                        index(result%stringValue('message'),'Do not repeat')>0.and..not.result%contains('text')
+                    call result%delete()
+                end if
+                call report%delete()
+            end do
+            call check('An escaped reply over 256 KiB keeps the committed edit and revision without partial JSON',valid)
+
+            call submit(rectangle)
+            report=QJsonObject()
+            call report%insert('ok',.false.)
+            call report%insert('denied',.true.)
+            call report%insert('error',detail)
+            call publish_response(mailbox%directory_fd,report,.false.)
+            call report%delete()
+            call read_mcp_response(mailbox,response,status)
+            call close_mcp_mailbox(mailbox)
+            result=object(response)
+            call check('A large error remains a denial with a bounded message',status==mcp_response_valid.and. &
+                .not.result%boolValue('ok').and.result%boolValue('denied').and.result%boolValue('details_omitted').and. &
+                len(result%stringValue('error'))>0.and.len(response)<max_mcp_response_bytes)
+            call result%delete()
+
+            call submit(rectangle)
+            call retract_mcp_request(mailbox)
+            call QThread_msleep(100)
+            call QApplication_processEvents()
+            call check('A cancelled queued request cannot reach the design',.not.mcp_request_claimed(mailbox).and. &
+                document_undo_stamp(w%document)==before.and.len(pending_studio_mcp_approval())==0)
+            call close_mcp_mailbox(mailbox)
+            call submit(rectangle)
+            call wait_for_review()
+            call retract_mcp_request(mailbox)
+            call decide_studio_mcp_approval(.true.)
+            call wait_for_revocation()
+            call check('Cancelling a review before the decision leaves no pending edit', &
+                len(pending_studio_mcp_approval())==0.and.document_undo_stamp(w%document)==before)
+        end subroutine mailbox_tests
+
+        subroutine project_sessions()
+            use studio_ui, only: activate_project_tab,new_studio_project
+            use studio_platform_files, only: temporary_private_directory,replace_file,create_private_directory, &
+                studio_platform,platform_windows
+            use studio_mcp_mailbox, only: mcp_request_waiting
+            type(mcp_mailbox) :: queued
+            character(:),allocatable :: folder,prior_session,replacement
+            integer(int64) :: original,blank,old_ticket,ticket
+            integer :: first_tab,new_tab
+
+            call new_studio_project(w,directory)
+            first_tab=w%project_tabs%active
+            if(first_tab<1)error stop 'No active tab in the Assistant fixture'
+            original=document_undo_stamp(w%document)
+            session=start_studio_mcp(for_assistant=.true.,require_approval=.true.)
+            call submit('{"command":"project.new","arguments":{"new_tab":true}}')
+            call wait_for_review()
+            error=submit_mcp_request(queued,session,'{"tool":"execute","arguments":'//rectangle//'}')
+            if(len(error)>0)error stop error
+            call decide_studio_mcp_approval(.true.)
+            call receive()
+            new_tab=w%project_tabs%active
+            blank=document_undo_stamp(w%document)
+            call check('An approved new tab in the assigned folder keeps the turn active',result%boolValue('ok').and. &
+                result%boolValue('assistant_session_current').and.new_tab/=first_tab)
+            call result%delete()
+            call receive_response(queued)
+            call check('A request queued before the tab change cannot edit the new project',.not.result%boolValue('ok').and. &
+                index(result%stringValue('error'),'queued')>0.and.document_undo_stamp(w%document)==blank)
+            call result%delete()
+
+            call submit(rectangle)
+            call wait_for_review()
+            call decide_studio_mcp_approval(.true.)
+            call activate_project_tab(w,first_tab)
+            if(w%project_tabs%active/=first_tab.or.first_tab==new_tab)error stop 'The Assistant fixture did not switch tabs'
+            call wait_for_revocation()
+            call check('A manual tab change revokes an approved edit before dispatch',w%project_tabs%active==first_tab.and. &
+                document_undo_stamp(w%document)==original)
+
+            call activate_project_tab(w,new_tab)
+            folder=temporary_private_directory(directory,'project.')
+            if(len(folder)==0)error stop 'Could not create an isolated project folder'
+            call set_document_project_directory(w%document,folder)
+            session=start_studio_mcp(for_assistant=.true.,require_approval=.true.)
+            call submit(rectangle)
+            call wait_for_review()
+            review=pending_studio_mcp_approval(old_ticket)
+            call decide_studio_mcp_approval(.true.,old_ticket)
+            ! Keep the live mailbox and document intact while changing the project folder.
+            if(studio_platform()==platform_windows)then
+                ! Windows prevents moving a directory with open child handles.
+                replacement=temporary_private_directory(directory,'project.')
+                if(len(replacement)==0.or.replacement==folder)error stop 'Could not create a second project folder'
+                call set_document_project_directory(w%document,replacement)
+            else
+                if(replace_file(folder,folder//'-old')/=0)error stop 'Could not move the original project folder'
+                if(.not.create_private_directory(folder))error stop 'Could not replace the project folder'
+                if(replace_file(folder//'-old/.forcad',folder//'/.forcad')/=0)error stop 'Could not preserve the mailbox'
+            end if
+            if(.not.mcp_request_waiting(mailbox))error stop 'The folder change lost the pending mailbox'
+            call wait_for_revocation()
+            call check('Changing the assigned project folder invalidates approval',document_undo_stamp(w%document)==blank)
+
+            session=start_studio_mcp(for_assistant=.true.,require_approval=.true.)
+            call submit(rectangle)
+            call wait_for_review()
+            call decide_studio_mcp_approval(.true.,old_ticket)
+            review=pending_studio_mcp_approval(ticket)
+            call check('An old approval ticket cannot authorize a new request',ticket/=old_ticket.and.ticket>0.and.len(review)>0)
+            prior_session=session
+            session=start_studio_mcp(for_assistant=.true.,require_approval=.false.)
+            if(mcp_request_waiting(mailbox))error stop 'The previous approval is still pending'
+            call close_mcp_mailbox(mailbox)
+            call submit('{"command":"design.inspect"}')
+            call receive()
+            call check('A new automatic turn cannot inherit an earlier request',session/=prior_session.and. &
+                result%boolValue('ok').and.document_undo_stamp(w%document)==blank)
+            call result%delete()
+        end subroutine project_sessions
+
+        subroutine wait_for_revocation()
+            use studio_mcp_mailbox, only: mcp_request_waiting,mcp_request_claimed
+            integer :: i
+
+            do i=1,500
+                call QApplication_processEvents()
+                if(.not.mcp_request_waiting(mailbox))exit
+                call QThread_msleep(10)
+            end do
+            if(mcp_request_waiting(mailbox).or.mcp_request_claimed(mailbox))error stop 'An obsolete approval was not revoked'
+            call close_mcp_mailbox(mailbox)
+        end subroutine wait_for_revocation
+
 
         subroutine check_capture(reviewed)
             use, intrinsic :: iso_c_binding, only: c_int
             use studio_platform_files, only: current_directory,remove_child
+            use studio_mcp_mailbox, only: mcp_request_waiting,capture_file,mcp_request_claimed,retract_mcp_request
             logical,intent(in) :: reviewed
             character(:),allocatable :: path
-            logical :: exists
+            logical :: exists,held,removed
             integer(int64) :: stamp
 
             stamp=document_undo_stamp(w%document)
@@ -216,12 +427,28 @@ contains
             call QThread_msleep(100)
             call QApplication_processEvents()
             inquire(file=path,exist=exists)
+            held=mcp_request_waiting(mailbox,capture_file).and..not.mcp_request_claimed(mailbox)
             call w%display_cache%timer%stop()
             call receive()
             call check(trim(merge('Reviewed ','Automatic',reviewed))//' capture waits for refinement and leaves Undo unchanged', &
-                .not.exists.and.result%boolValue('ok').and.document_undo_stamp(w%document)==stamp)
+                held.and..not.exists.and.result%boolValue('ok').and.document_undo_stamp(w%document)==stamp)
             call result%delete()
             if(remove_child(current_directory,path,0_c_int)/=0)error stop 'Could not remove the test screenshot'
+
+            if(reviewed)return
+            call w%display_cache%timer%start(60000)
+            error=submit_mcp_request(mailbox,session,'{"tool":"export_file","arguments":{"path":"settled.png"}}')
+            if(len(error)>0)error stop error
+            call QThread_msleep(100)
+            call QApplication_processEvents()
+            held=mcp_request_waiting(mailbox,capture_file)
+            call retract_mcp_request(mailbox,removed)
+            call close_mcp_mailbox(mailbox)
+            call w%display_cache%timer%stop()
+            call QThread_msleep(100)
+            call QApplication_processEvents()
+            inquire(file=path,exist=exists)
+            call check('Cancelling a capture waiting for a frame prevents a late export',held.and.removed.and..not.exists)
         end subroutine check_capture
 
         subroutine source_operations()
@@ -346,6 +573,7 @@ contains
             use studio_state, only: dp
             character(76),parameter :: invalid(*)=[character(76)::'{"focal_length_mm":24,"fov_degrees":60}', &
                 '{"eye":[1,2,3]}','{"sensor_width_mm":0}','{"fov_degrees":180}', &
+                '{"samples":9,"projection":"perspective"}','{"bounces":1,"occlusion_radius":1}', &
                 '{"trace":"start","samples":0}','{"trace":"start","bounces":1,"occlusion_radius":1}', &
                 '{"trace":"start","projection":"orthographic"}','{"trace":"stop","seed":1}', &
                 '{"eye":[0,0,3],"target":[0,0,1],"up":[0,0,2]}']
@@ -396,7 +624,13 @@ contains
             call check('Assistant tracing respects the Render toggle',.not.result%boolValue('ok').and..not.output_active(w))
             call result%delete()
             w%display%render=.true.
-            call issue('{"command":"camera.lens","arguments":{"trace":"start","bounces":2,"samples":3,"seed":51}}')
+            call issue('{"command":"camera.lens","arguments":{"samples":3,"seed":51}}')
+            camera=result%objectValue('camera')
+            call check('Still image settings can change without starting a render',result%boolValue('ok').and. &
+                .not.output_active(w).and.camera%intValue('samples')==3.and.camera%intValue('seed')==51)
+            call camera%delete()
+            call result%delete()
+            call issue('{"command":"camera.lens","arguments":{"trace":"start","bounces":2}}')
             camera=result%objectValue('camera')
             call check('Assistant schedules the same still image as Camera lens',result%boolValue('ok').and. &
                 camera%stringValue('trace_state')=='preparing'.and.camera%intValue('seed')==51.and.w%output_settings%bounces==2)
@@ -570,7 +804,12 @@ contains
                 call args%delete()
             end do
             call check('An invalid material action or field fails before review',refused)
-            call submit(finish)
+            name='set_material'
+            args=object('{"retry_of":0,"opacity":192}')
+            call prepare_operation(w,name,args,error)
+            call check('A correction requires a positive result reference',len(error)>0.and.index(error,'retry_of')>0)
+            call args%delete()
+            call submit('{"retry_of":1,'//finish(2:))
             call wait_for_review()
             call check('Review shows finish percentages before the edit',index(review,'100%')>0.and.index(review,'25%')>0.and. &
                 document_undo_stamp(w%document)==initial_stamp)
@@ -1505,19 +1744,24 @@ contains
         end subroutine wait_for_review
 
         subroutine receive()
+            call receive_response(mailbox)
+        end subroutine receive
+
+        subroutine receive_response(source)
+            type(mcp_mailbox),intent(inout) :: source
             character(:),allocatable :: response
             integer :: i,status
 
             do i=1,500
                 call QApplication_processEvents()
-                response=read_mcp_response(mailbox,status)
+                call read_mcp_response(source,response,status)
                 if(status/=mcp_response_pending)exit
                 call QThread_msleep(10)
             end do
-            call close_mcp_mailbox(mailbox)
+            call close_mcp_mailbox(source)
             if(status/=mcp_response_valid)error stop 'No operation response received'
             result=object(response)
-        end subroutine receive
+        end subroutine receive_response
 
         subroutine issue(json)
             character(*),intent(in) :: json
@@ -1640,7 +1884,7 @@ contains
         logical :: unique
         integer, allocatable :: camera(:),fill(:)
 
-        response = read_mcp_response(mailbox, response_status)
+        call read_mcp_response(mailbox, response, response_status)
         call ut%test(ti)%check(name="An unanswered Assistant request returns an empty response", group="studio_assistant_actions", &
             res=response_status==mcp_response_pending .and. len(response)==0, expected=.true.)
         ti = ti + 1

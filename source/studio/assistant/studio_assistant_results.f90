@@ -1,11 +1,12 @@
 module studio_assistant_results
     use, intrinsic :: iso_fortran_env, only: int64
-    use qt, only: QDesktopServices_openUrl,QUrl_fromLocalFile
+    use qt, only: QDesktopServices_openUrl,QUrl_fromLocalFile,QJsonObject
     use studio_mcp_bridge, only: studio_tool_effect,checked_export_path
     use studio_platform_files, only: last_path_separator
     use studio_state, only: studio_t,studio_mesh_count
     use studio_selection, only: selection_target_t,selection_patch,selection_assembly,selection_mesh
     use studio_edit_history, only: document_undo_stamp
+    use studio_presentation_text, only: integer_text
     use studio_document, only: document_has_patch
     use studio_multipatch_collection, only: count_multipatches
     implicit none(type,external)
@@ -27,9 +28,10 @@ module studio_assistant_results
         character(16) :: labels(3)=''
         integer :: count=0
         type(selection_target_t),allocatable :: targets(:)
-        character(:),allocatable :: summary,path
+        character(:),allocatable :: summary,path,retry_action
     contains
         procedure :: current
+        procedure :: allow_correction
         procedure,private :: add
     end type
 
@@ -40,6 +42,7 @@ module studio_assistant_results
     contains
         procedure :: append
         procedure :: undo_token
+        procedure :: recovered
         procedure :: clear
     end type
 
@@ -117,6 +120,60 @@ contains
             end if
         end select
         if(effect%undoable)call link%add('Undo')
+    end function
+
+    ! Keep only the operation and targets, never a copy of the user's request.
+    subroutine allow_correction(self,name,args)
+        class(result_link),intent(inout) :: self
+        character(*),intent(in) :: name
+        type(QJsonObject),intent(in) :: args
+
+        self%retry_action=edit_key(name,args)
+    end subroutine
+
+    function edit_key(name,args) result(key)
+        character(*),intent(in) :: name
+        type(QJsonObject),intent(in) :: args
+        character(:),allocatable :: key
+
+        key=name//'/'//args%stringValue('op')//'/'//args%stringValue('action')//'/'//args%stringValue('mode')
+        if(args%boolValue('reset'))key=key//'/reset'
+        if(name=='set_material'.or.name=='set_light_source')key=key//'/'//args%stringValue('name')
+        if(name=='set_material')then
+            key=key//'/'//integer_text(args%intValue('face'))//'/'//args%stringValue('channel')
+            if(args%contains('rgb'))key=key//'/rgb'
+            if(args%contains('opacity'))key=key//'/opacity'
+            if(args%contains('metallic'))key=key//'/metallic'
+            if(args%contains('roughness'))key=key//'/roughness'
+        end if
+    end function
+
+    logical function recovered(self,token,start,name,args,before,link) result(matched)
+        class(result_history),intent(inout) :: self
+        integer,intent(in) :: token,start
+        character(*),intent(in) :: name
+        type(QJsonObject),intent(in) :: args
+        integer(int64),intent(in) :: before
+        type(result_link),intent(in) :: link
+        integer :: i
+
+        matched=.false.
+        if(token<=max(0,start).or.token>self%count)return
+        associate(old=>self%items(token))
+            if(.not.allocated(old%retry_action))return
+            if(old%document/=link%document.or.old%stamp/=before.or.link%stamp==before)return
+            if(old%retry_action/=edit_key(name,args))return
+            if(size(old%targets)>0)then
+                if(size(old%targets)/=size(link%targets))return
+                do i=1,size(old%targets)
+                    associate(a=>old%targets(i),b=>link%targets(i))
+                        if(a%category/=b%category.or.a%id/=b%id.or.a%rank/=b%rank)return
+                    end associate
+                end do
+            end if
+            deallocate(old%retry_action)
+            matched=.true.
+        end associate
     end function
 
     logical function current(self,s)

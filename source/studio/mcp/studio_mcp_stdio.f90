@@ -1,23 +1,25 @@
 module studio_mcp_stdio
-    use, intrinsic :: iso_c_binding, only: c_char,c_int
+    use, intrinsic :: iso_c_binding, only: c_char,c_int,c_null_char
     use, intrinsic :: iso_fortran_env, only: output_unit,int64
     use qt, only: QJsonArray,QJsonDocument,QJsonDocument_fromJson,QJsonObject,QJsonValue, &
         QJsonValue_Object,QJsonValue_String,QJsonValue_Double,QJsonValue_Bool,QThread_msleep
     use studio_operations, only: reject_request
     use studio_mcp_schema, only: studio_mcp_catalog,studio_mcp_tool_schema,studio_mcp_valid_arguments,studio_rpc_token
     use studio_mcp_mailbox, only: mcp_mailbox,submit_mcp_request,read_mcp_response,close_mcp_mailbox,mcp_mailbox_exists, &
-        mcp_request_waiting,mcp_request_claimed,retract_mcp_request,mcp_response_pending,mcp_response_valid,max_mcp_request_bytes
+        mcp_request_waiting,mcp_request_claimed,capture_file,retract_mcp_request,mcp_response_pending,mcp_response_valid, &
+        max_mcp_request_bytes,max_mcp_response_bytes,mcp_queue_seconds,mcp_review_seconds,mcp_running_seconds
     use studio_presentation_text, only: studio_version
     implicit none(type, external)
     private
     public :: run_studio_mcp_stdio
 
     character, parameter :: newline=new_line('a')
-    integer, parameter :: max_approval_backlog=2*max_mcp_request_bytes
+    integer, parameter :: input_chunk=65536, max_input_backlog=2*max_mcp_request_bytes
     logical :: output_closed=.false.
 
     type :: rpc_input
         character(:), allocatable :: pending
+        integer :: used=0
         logical :: ended=.false.
     end type rpc_input
 
@@ -54,7 +56,7 @@ contains
 
         call open_stdio()
         output_closed=.false.
-        input%pending=''
+        allocate(character(input_chunk)::input%pending)
         initialized=.false.
         catalog=studio_mcp_catalog()
         do while(interrupted()==0.and..not.output_closed)
@@ -74,43 +76,66 @@ contains
     subroutine collect_input(input,milliseconds)
         type(rpc_input), intent(inout) :: input
         integer(c_int), intent(in) :: milliseconds
-        character(kind=c_char,len=65536) :: bytes
+        character(:), allocatable :: larger
+        integer :: capacity
         integer(c_int) :: count
 
-        if(input%ended.or.interrupted()/=0)return
-        count=read_input(bytes,len(bytes,kind=c_int),milliseconds)
+        if(input%ended.or.interrupted()/=0.or.input%used>max_input_backlog)return
+        ! Read into spare capacity. Grow only at the end of the buffer, so a
+        ! fragmented request never copies its entire prefix on each read.
+        capacity=len(input%pending)
+        if(input%used==capacity)then
+            capacity=min(2*capacity,max_input_backlog+1)
+            allocate(character(capacity)::larger)
+            larger(:input%used)=input%pending
+            call move_alloc(larger,input%pending)
+        end if
+        count=read_input(input%pending(input%used+1:),int(min(input_chunk,capacity-input%used),c_int),milliseconds)
         if(count>0)then
-            input%pending=input%pending//bytes(:count)
+            input%used=input%used+count
         else if(count<0)then
             input%ended=.true.
         end if
     end subroutine collect_input
 
+    subroutine consume_bytes(input,first,last)
+        type(rpc_input), intent(inout) :: input
+        integer, intent(in) :: first,last
+        integer :: remaining
+
+        remaining=input%used-last
+        if(remaining>0)input%pending(first:first+remaining-1)=input%pending(last+1:input%used)
+        input%used=first-1+remaining
+    end subroutine consume_bytes
+
     logical function next_frame(input,frame,oversized) result(available)
         type(rpc_input), intent(inout) :: input
         character(:), allocatable, intent(out) :: frame
         logical, intent(out) :: oversized
-        integer :: line_end
+        integer :: line_end,scanned
 
         available=.false.
         oversized=.false.
+        scanned=0
         do while(interrupted()==0)
-            line_end=index(input%pending,newline)
+            line_end=index(input%pending(scanned+1:input%used),newline)
             if(line_end>0)then
+                line_end=line_end+scanned
                 oversized=oversized.or.line_end-1>max_mcp_request_bytes
                 if(.not.oversized)frame=input%pending(:line_end-1)
-                input%pending=input%pending(line_end+1:)
+                call consume_bytes(input,1,line_end)
                 available=.true.
                 return
             end if
-            if(len(input%pending)>max_mcp_request_bytes)oversized=.true.
-            if(oversized)input%pending=''
+            if(input%used>max_mcp_request_bytes)oversized=.true.
+            if(oversized)input%used=0
             if(input%ended)then
-                available=oversized.or.len(input%pending)>0
-                call move_alloc(input%pending,frame)
-                input%pending=''
+                available=oversized.or.input%used>0
+                if(available.and..not.oversized)frame=input%pending(:input%used)
+                input%used=0
                 return
             end if
+            scanned=input%used
             call collect_input(input,250_c_int)
         end do
     end function next_frame
@@ -121,10 +146,17 @@ contains
         logical, intent(out) :: object_value,valid
         type(QJsonDocument) :: document
         type(QJsonArray) :: values
+        character(:),allocatable :: wrapped
 
         object_value=.false.
         valid=.false.
-        document=QJsonDocument_fromJson('['//payload//']')
+        if(index(payload,c_null_char)>0)return
+        ! Distinguish invalid JSON from valid non-object JSON for JSON-RPC.
+        allocate(character(len(payload)+2)::wrapped)
+        wrapped(1:1)='['
+        wrapped(2:len(payload)+1)=payload
+        wrapped(len(wrapped):)=']'
+        document=QJsonDocument_fromJson(wrapped)
         if(document%isArray())then
             values=document%array()
             valid=values%size()==1
@@ -286,7 +318,11 @@ contains
             end if
             request=QJsonObject()
             call reject_request(request,name//' rejected the request. '//problem)
-            call send_tool_response(id,request)
+            if(len(request%toJson(.true.))>max_mcp_response_bytes)then
+                call send_tool_error(id,'Invalid tool arguments. Check the schema and send a smaller request.')
+            else
+                call send_tool_response(id,request)
+            end if
             call request%delete()
         end if
         call schema%delete()
@@ -301,40 +337,41 @@ contains
         character(:), allocatable :: problem,payload
         integer(int64) :: now,clock_rate,deadline
         integer :: response_status,scan_start
-        logical :: awaiting_approval,claimed
+        logical :: awaiting_approval,preparing_frame,claimed,removed
 
+        scan_start=1
+        if(cancelled_by_client(id,input,scan_start))return
+        if(interrupted()/=0)return
         problem=submit_mcp_request(mailbox,session,request)
         if(len(problem)>0)then
             call send_tool_error(id,problem)
             return
         end if
+
+        ! Only forward transitions renew the budget. A toggling marker must
+        ! never prolong a stalled request or spend the user's review time twice.
         awaiting_approval=.false.
-        scan_start=1
+        preparing_frame=.false.
+        claimed=.false.
         call system_clock(now,clock_rate)
-        deadline=now+30*clock_rate
-        do while(now<deadline.and.interrupted()==0)
+        deadline=now+mcp_queue_seconds*clock_rate
+        do while(interrupted()==0)
             if(.not.mcp_mailbox_exists(mailbox))then
                 call close_mcp_mailbox(mailbox)
-                call send_tool_error(id,'The ForCAD Studio session closed before it returned a result. Check the design before retrying.')
+                call send_tool_error(id,'The ForCAD Studio session closed. Inspect the design before requesting further edits.')
                 return
             end if
-            if(.not.awaiting_approval)then
-                awaiting_approval=mcp_request_waiting(mailbox)
-                if(awaiting_approval)deadline=now+135*clock_rate
+            if(cancelled_by_client(id,input,scan_start))then
+                call close_mcp_mailbox(mailbox)
+                return
             end if
-            if(awaiting_approval)then
-                if(cancelled_by_client(id,input,scan_start))then
-                    call close_mcp_mailbox(mailbox)
-                    return
-                end if
-                if(len(input%pending)>max_approval_backlog)then
-                    call close_mcp_mailbox(mailbox)
-                    call send_tool_error(id,'The client queued too much data while waiting for ForCAD Studio approval.')
-                    output_closed=.true.
-                    return
-                end if
+            if(input%used>max_input_backlog)then
+                call close_mcp_mailbox(mailbox)
+                call send_tool_error(id,'Too much queued input. Check for completed changes before reconnecting.')
+                output_closed=.true.
+                return
             end if
-            payload=read_mcp_response(mailbox,response_status)
+            call read_mcp_response(mailbox,payload,response_status)
             if(response_status/=mcp_response_pending)then
                 call close_mcp_mailbox(mailbox)
                 if(response_status==mcp_response_valid)then
@@ -344,19 +381,40 @@ contains
                 end if
                 return
             end if
-            call QThread_msleep(50)
             call system_clock(now)
+            if(.not.claimed)then
+                claimed=mcp_request_claimed(mailbox)
+                if(.not.preparing_frame)then
+                    ! Preparing a requested image and writing it share one
+                    ! execution budget. Never renew it when the file is claimed.
+                    if(.not.claimed)preparing_frame=mcp_request_waiting(mailbox,capture_file)
+                    if(claimed.or.preparing_frame)then
+                        deadline=now+mcp_running_seconds*clock_rate
+                    else if(.not.awaiting_approval)then
+                        awaiting_approval=mcp_request_waiting(mailbox)
+                        if(awaiting_approval)deadline=now+mcp_review_seconds*clock_rate
+                    end if
+                end if
+            end if
+            if(now>=deadline)exit
+            call QThread_msleep(50)
         end do
-        call retract_mcp_request(mailbox)
-        claimed=mcp_request_claimed(mailbox)
+
+        ! Retract an unclaimed edit before reporting that it did not run.
+        call retract_mcp_request(mailbox,removed)
+        call read_mcp_response(mailbox,payload,response_status)
         call close_mcp_mailbox(mailbox)
         if(interrupted()/=0)return
-        if(claimed)then
-            call send_tool_error(id,'ForCAD Studio did not reply in time. The command might have completed. Inspect the design before retrying.')
+        if(response_status==mcp_response_valid)then
+            call forward_response(id,payload)
+        else if(claimed.or..not.removed)then
+            call send_tool_error(id,'The command may have completed. Do not repeat this edit. Inspect the design first.')
+        else if(preparing_frame)then
+            call send_tool_error(id,'The viewport did not finish drawing in time. No file was written. Check inspect_view before retrying.')
         else if(awaiting_approval)then
-            call send_tool_error(id,'ForCAD Studio did not receive approval in time. The action was not applied.')
+            call send_tool_error(id,'The review period ended before dispatch. The action was not applied.')
         else
-            call send_tool_error(id,'ForCAD Studio did not claim the request in time. It may be busy or the MCP session may be closed.')
+            call send_tool_error(id,'ForCAD Studio did not claim the queued request in time. No action was applied.')
         end if
     end subroutine relay_tool
 
@@ -368,16 +426,16 @@ contains
 
         cancelled=.false.
         call collect_input(input,0_c_int)
-        length=len(input%pending)
+        length=input%used
         do while(scan_start<=length)
-            relative_end=index(input%pending(scan_start:),newline)
+            relative_end=index(input%pending(scan_start:length),newline)
             if(relative_end==0.and..not.input%ended)return
             line_end=length+1
             if(relative_end>0)line_end=scan_start+relative_end-1
             if(line_end-scan_start<=max_mcp_request_bytes)then
                 cancelled=is_cancellation(input%pending(scan_start:line_end-1),id)
                 if(cancelled)then
-                    input%pending=input%pending(:scan_start-1)//input%pending(min(length+1,line_end+1):)
+                    call consume_bytes(input,scan_start,min(length,line_end))
                     return
                 end if
             end if
@@ -394,12 +452,14 @@ contains
         cancelled=.false.
         call parse_frame(payload,frame,object_value,valid)
         if(.not.object_value)return
-        if(frame%stringValue('jsonrpc')=='2.0'.and.frame%stringValue('method')=='notifications/cancelled')then
+        if(.not.frame%contains('id').and.frame%stringValue('jsonrpc')=='2.0'.and. &
+            frame%stringValue('method')=='notifications/cancelled')then
             params=frame%objectValue('params')
             if(id%isDouble().and.params%valueType('requestId')==QJsonValue_Double)then
                 cancelled=id%toDouble()==params%doubleValue('requestId')
             else if(id%isString().and.params%valueType('requestId')==QJsonValue_String)then
-                cancelled=id%toString()==params%stringValue('requestId')
+                cancelled=len(id%toString())==len(params%stringValue('requestId')).and. &
+                    id%toString()==params%stringValue('requestId')
             end if
             call params%delete()
         end if
@@ -429,7 +489,8 @@ contains
 
         if(response%valueType('ok')/=QJsonValue_Bool)then
             call send_invalid_response(id)
-        else if(response%boolValue('ok').or.response%valueType('diagnostic')==QJsonValue_Object)then
+        else if(response%boolValue('ok').or.response%valueType('diagnostic')==QJsonValue_Object.or. &
+                response%contains('retry_of').or.response%boolValue('details_omitted'))then
             if(.not.response%contains('result'))then
                 data=response%copy()
                 call data%remove('ok')
@@ -458,7 +519,7 @@ contains
     subroutine send_invalid_response(id)
         type(QJsonValue), intent(in) :: id
 
-        call send_tool_error(id,'ForCAD Studio returned an unreadable MCP tool result. Check the design before retrying.')
+        call send_tool_error(id,'Unreadable ForCAD Studio tool result. Inspect the design before requesting further edits.')
     end subroutine send_invalid_response
 
     function text_content(text) result(contents)

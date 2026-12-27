@@ -334,7 +334,7 @@ contains
         panel%team_mode=QPushButton('')
         call panel%team_mode%setObjectName('studioAssistantTeamMode')
         call panel%team_mode%setAccessibleName('Parallel agent team')
-        call set_status_hint(panel%team_mode,studio_tooltip('Team','Run agents in parallel while the lead applies approved edits in order.'))
+        call set_status_hint(panel%team_mode,studio_tooltip('Team','Share each new message in this chat with two reviewers. Only the lead can edit.'))
         call panel%team_mode%setCheckable(.true.)
         call set_assistant_button_icon(panel%team_mode,icon_assistant_team,18)
         call panel%team_mode%setFixedSize(option_height,option_height)

@@ -1689,7 +1689,8 @@ contains
         real(real64) :: view(3,4),face(3,4),section(3,5),weight(4),w(5),depth,colors(3,4)
         real(real64),allocatable :: lit(:,:)
         integer(int32) :: pixels(32)
-        integer :: i
+        integer :: i,x,y,covered
+        real(real64) :: xy(2)
         logical :: hit,ok
 
         ! At the face center the true u and v are both 1/2. Ignoring perspective
@@ -1775,6 +1776,35 @@ contains
         call shade_grid_colors(face(:,[1,2,4,3]),[2,2],lighting,lit)
         call ut%test(ti)%check(name='Perspective highlights follow the eye on both directional and point lit faces', &
             group='forcad_raster',res=ok.and.all(lit(:,1)>lit(:,2)),expected=.true.)
+        ti=ti+1
+
+        ! A tilted, warped strip crossing the near plane. Compare every
+        ! subsample of a cropped band with the independent native pick path.
+        camera%near=0.001_real64
+        view(1,:)=[-6,9,10,-7]
+        view(2,:)=[-2,7,9,-1]
+        view(3,:)=[12,0,1,11]
+        do i=1,4
+            face(:,i)=project_view(camera,view(:,i))
+        end do
+        call buffer%initialize(64,48,3,5,pixel_step=2,rows=[2,18],sample_count=1,camera=camera)
+        call render_grid(buffer,face(:,[1,2,4,3]),2,rows=[2,18],colors=colors)
+        ok=.true.
+        covered=0
+        do y=2,18
+            do x=1,32
+                xy=[3+2*x-1,5+2*y-1]
+                call projected_face_hit(face,xy,weight,depth,hit,camera)
+                if(hit)then
+                    covered=covered+1
+                    ok=ok.and.abs(buffer%depth_at(xy(1),xy(2))-depth)<tol
+                else
+                    ok=ok.and.buffer%depth_at(xy(1),xy(2))<0
+                end if
+            end do
+        end do
+        call ut%test(ti)%check(name='Near-clipped perspective strips retain the exact picked coverage and depth', &
+            group='forcad_raster',res=ok.and.covered>0.and.covered<32*17,expected=.true.)
         ti=ti+1
     end subroutine check_perspective
 
