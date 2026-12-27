@@ -1,6 +1,6 @@
 <h1><img src="logo/logo.png" alt="ForCAD" width="320"></h1>
 
-[![ForCAD v1.2.0](https://img.shields.io/badge/ForCAD-v1.2.0-336d91)](https://github.com/gha3mi/forcad/tree/v1.2.0)
+[![ForCAD v1.3.0](https://img.shields.io/badge/ForCAD-v1.3.0-336d91)](https://github.com/gha3mi/forcad/tree/v1.3.0)
 [![Build and tests](https://github.com/gha3mi/forcad/actions/workflows/CI-CD.yml/badge.svg)](https://github.com/gha3mi/forcad/actions/workflows/CI-CD.yml)
 [![Documentation](https://img.shields.io/badge/docs-FORD-336d91)](https://gha3mi.github.io/forcad/)
 [![License](https://img.shields.io/badge/license-BSD--3--Clause-blue)](LICENSE)
@@ -106,7 +106,7 @@ Install [Pixi](https://pixi.sh/). On macOS and Windows, complete the [platform s
 ```sh
 git clone https://github.com/gha3mi/forcad.git
 cd forcad
-git switch --detach v1.2.0
+git switch --detach v1.3.0
 ```
 
 From the ForCAD folder, run the launch command for a compiler supported on your platform.
@@ -126,7 +126,7 @@ To use ForCAD without Qt, add this dependency to your project’s `fpm.toml`.
 
 ```toml
 [dependencies]
-forcad = { git = "https://github.com/gha3mi/forcad.git", tag = "v1.2.0", features = ["core"] }
+forcad = { git = "https://github.com/gha3mi/forcad.git", tag = "v1.3.0", features = ["core"] }
 ```
 
 From a checkout, build Core with `pixi run -e gnu fpm build --features core,release`. The handbook lists [build and test commands](https://gha3mi.github.io/forcad/page/reference/build.html#build-and-run) and [benchmarks](https://gha3mi.github.io/forcad/page/reference/examples.html#benchmarks).

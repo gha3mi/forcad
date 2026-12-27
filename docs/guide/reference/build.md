@@ -17,14 +17,14 @@ Clone the repository and select the release tag.
 ```sh
 git clone https://github.com/gha3mi/forcad.git
 cd forcad
-git switch --detach v1.2.0
+git switch --detach v1.3.0
 ```
 
 Run the Pixi commands below from this folder. The first build fetches the dependencies.
 
 ## Supported compilers
 
-CI runs the debug and release tests and checks Studio on the platforms below. The GNU, Intel and LLVM versions are pinned in [pixi.lock](https://github.com/gha3mi/forcad/blob/v1.2.0/pixi.lock). The NVIDIA toolchain comes from the HPC SDK.
+CI runs the debug and release tests and checks Studio on the platforms below. The GNU, Intel and LLVM versions are pinned in [pixi.lock](https://github.com/gha3mi/forcad/blob/v1.3.0/pixi.lock). The NVIDIA toolchain comes from the HPC SDK.
 
 | Fortran compiler | Version | Pixi environment | Supported platforms |
 | --- | --- | --- | --- |
@@ -57,7 +57,7 @@ See [Benchmarks](examples.html#benchmarks) for project selection, timings and co
 
 Use `debug` for development or `release` for optimized builds. With `--features`, include the build mode in the feature list and omit `--profile`. For example, `pixi run -e gnu fpm test --features core-tests,release` runs the optimized Core tests.
 
-The compiler flags for each platform and build mode are in [fpm.toml](https://github.com/gha3mi/forcad/blob/v1.2.0/fpm.toml). [pixi.toml](https://github.com/gha3mi/forcad/blob/v1.2.0/pixi.toml) defines the tool versions and Qt environment.
+The compiler flags for each platform and build mode are in [fpm.toml](https://github.com/gha3mi/forcad/blob/v1.3.0/fpm.toml). [pixi.toml](https://github.com/gha3mi/forcad/blob/v1.3.0/pixi.toml) defines the tool versions and Qt environment.
 
 ## Working precision
 
