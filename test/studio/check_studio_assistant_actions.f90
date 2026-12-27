@@ -308,10 +308,11 @@ contains
 
         subroutine project_sessions()
             use studio_ui, only: activate_project_tab,new_studio_project
-            use studio_platform_files, only: temporary_private_directory,replace_file,create_private_directory
+            use studio_platform_files, only: temporary_private_directory,replace_file,create_private_directory, &
+                studio_platform,platform_windows
             use studio_mcp_mailbox, only: mcp_request_waiting
             type(mcp_mailbox) :: queued
-            character(:),allocatable :: folder,prior_session
+            character(:),allocatable :: folder,prior_session,replacement
             integer(int64) :: original,blank,old_ticket,ticket
             integer :: first_tab,new_tab
 
@@ -354,12 +355,20 @@ contains
             call wait_for_review()
             review=pending_studio_mcp_approval(old_ticket)
             call decide_studio_mcp_approval(.true.,old_ticket)
-            ! Preserve the mailbox and its path. Only the assigned directory identity changes.
-            if(replace_file(folder,folder//'-old')/=0)error stop 'Could not move the original project folder'
-            if(.not.create_private_directory(folder))error stop 'Could not replace the project folder'
-            if(replace_file(folder//'-old/.forcad',folder//'/.forcad')/=0)error stop 'Could not preserve the mailbox'
+            ! Keep the live mailbox and document intact while changing the project folder.
+            if(studio_platform()==platform_windows)then
+                ! Windows prevents moving a directory with open child handles.
+                replacement=temporary_private_directory(directory,'project.')
+                if(len(replacement)==0.or.replacement==folder)error stop 'Could not create a second project folder'
+                call set_document_project_directory(w%document,replacement)
+            else
+                if(replace_file(folder,folder//'-old')/=0)error stop 'Could not move the original project folder'
+                if(.not.create_private_directory(folder))error stop 'Could not replace the project folder'
+                if(replace_file(folder//'-old/.forcad',folder//'/.forcad')/=0)error stop 'Could not preserve the mailbox'
+            end if
+            if(.not.mcp_request_waiting(mailbox))error stop 'The folder change lost the pending mailbox'
             call wait_for_revocation()
-            call check('Replacing a project folder at the same path invalidates approval',document_undo_stamp(w%document)==blank)
+            call check('Changing the assigned project folder invalidates approval',document_undo_stamp(w%document)==blank)
 
             session=start_studio_mcp(for_assistant=.true.,require_approval=.true.)
             call submit(rectangle)
