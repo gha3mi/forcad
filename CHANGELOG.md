@@ -1,3 +1,27 @@
+## [v1.3.0](https://github.com/gha3mi/forcad/compare/v1.2.0...v1.3.0)
+
+### ForCAD Studio
+
+- Apply a material to multiple patches and multipatches under **View → Material**. Shared patches update once, and one **Undo** restores the whole selection.
+- Track long operations in a single status bar progress indicator. Guidance and warnings stay visible, and you can cancel supported tasks.
+
+### AI Assistant
+
+- Keep conversations separate by project and provider. Team reviewers receive only the current message and their role instructions.
+- Inspect large selections and assemblies in pages. Studio checks that edits still target the intended objects before applying them.
+- See **Recovered** when the Assistant corrects a failed request in the same turn. The original explanation stays available.
+
+### Performance and fixes
+
+- Speed up perspective rendering when surfaces cross the camera’s near plane. Keep Studio responsive while screenshots wait for the final frame.
+- Prevent roundoff from stalling closest-point searches on splines without relaxing the convergence tolerance.
+
+### Benchmarks and builds
+
+- Select a project with the required `--project FILE` option in `studio_benchmark`. Use `--suite all` to run the applicable display, sampling, texture, lighting, ray tracing and thread scaling tests.
+- Compare frame times, FPS, peak memory and OpenMP scaling in one SVG or PNG. By default, `studio_plot` reads compiler CSVs from `build/benchmark/` and writes `comparison.svg` there.
+- GNU Fortran release builds use `-march=native`. Rebuild on the target machine if its CPU lacks instructions used by the build machine.
+
 ## [v1.2.0](https://github.com/gha3mi/forcad/compare/v1.1.0...v1.2.0)
 
 ### ForCAD Studio

@@ -181,4 +181,8 @@ Use `real(rk)` for geometry. Choose at most one flag supported by your compiler.
 | [Save and exchange models](https://gha3mi.github.io/forcad/page/reference/file-formats.html) | Work in FCAD project tabs with Undo and Redo. Exchange IGES curves and surfaces, export VTK geometry or meshes, or rebuild a project from generated Fortran code. |
 | [AI Assistant](https://gha3mi.github.io/forcad/page/assistant/index.html) | Ask an agent to build geometry from dimensions or reference images, edit the model, or generate a mesh. Review changes, locate results in the viewport or coordinate a team of agents. |
 
+---
+
+*Co-authored with [OpenAI’s Codex](https://openai.com/codex/) since v1.0.0.*
+
 [Report an issue](https://github.com/gha3mi/forcad/issues) · [Cite ForCAD](https://doi.org/10.5281/zenodo.10904447) · [BSD 3-Clause License](LICENSE)
