@@ -4,10 +4,10 @@ module studio_exchange
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use, intrinsic :: iso_c_binding, only: c_double
     use, intrinsic :: iso_fortran_env, only: int64
-    use studio_single_patch, only: studio_patch_catalog,publish_native_patches,copy_single_patch_geometry
+    use studio_single_patch, only: studio_patch_catalog,copy_single_patch_geometry
     use studio_mesh, only: studio_mesh_t
     use fordebug, only: debug,debug_error
-    use studio_forcad, only: rk,studio_native_patch,native_patch_kind,affine_transform_t,transform_patch, &
+    use studio_forcad, only: rk,studio_native_patch,affine_transform_t,transform_patch, &
         decode_studio_iges=>write_iges_worker_output, read_iges_worker_output, &
         write_native_iges, write_iges_units, write_native_vtk, write_native_multipatch_vtk, write_mesh_vtk, native_multipatch_vtk_path_limit
     use qt, only: QCoreApplication_applicationFilePath, QProcess, QProcess_NormalExit, &
@@ -16,16 +16,14 @@ module studio_exchange
     use studio_platform_files, only: replace_file,last_path_separator,file_metadata,inspect_path,is_regular_file
     use studio_units, only: unitless,unit_m,valid_unit_id,display_length
     use studio_storage_paths, only: studio_work_directory
-    use studio_presentation_text, only: entity_name,integer_text
     implicit none(type, external)
     private
-    public :: import_studio_iges,export_studio_patch,export_studio_multipatch,dispatch_studio_iges_worker
+    public :: read_studio_iges,export_studio_patch,export_studio_multipatch,dispatch_studio_iges_worker
     public :: studio_exchange_suffix,export_studio_mesh,missing_export_selection
 
     character(*), parameter :: decode_switch='--decode-iges',encode_switch='--encode-iges'
     character(*), parameter :: patch_payload='patch.bin',raw_iges_file='geometry.igs'
     character(*), parameter :: staged_iges_source='source.igs',decoded_patches='geometry'
-    integer, parameter :: name_length=32
 
 contains
     subroutine exchange_error(code,location,message,suggestion,error,diagnostic)
@@ -61,24 +59,22 @@ contains
         end do
     end function studio_exchange_suffix
 
-    subroutine import_studio_iges(path,kind,variant,count,skipped,error,catalog,model_unit,source_unit,needs_source_unit,project_directory,diagnostic)
+    subroutine read_studio_iges(path,geometries,skipped,error,model_unit,source_unit,needs_source_unit,project_directory,diagnostic)
         type(debug),optional,intent(out) :: diagnostic
         type(debug) :: issue
         character(*),intent(in) :: path
         character(*),intent(in),optional :: project_directory
-        integer,intent(out) :: kind,variant,count,skipped
+        integer,intent(out) :: skipped
         character(:),allocatable,intent(out) :: error
-        type(studio_patch_catalog),intent(inout),optional :: catalog
         integer,intent(in),optional :: model_unit,source_unit
         logical,intent(out),optional :: needs_source_unit
-        type(studio_native_patch),allocatable :: geometries(:)
-        character(name_length),allocatable :: names(:)
+        type(studio_native_patch),allocatable,intent(out) :: geometries(:)
         character(:),allocatable :: directory,source,decoded
         type(QTemporaryDir) :: workspace
-        integer :: destination_unit,i
+        integer :: destination_unit
         real(rk) :: file_unit_metres,file_scale
 
-        kind=0; variant=0; count=0; skipped=0
+        skipped=0
         if(present(needs_source_unit))needs_source_unit=.false.
         destination_unit=unitless
         if(present(model_unit))destination_unit=model_unit
@@ -113,22 +109,9 @@ contains
             call read_iges_worker_output(decoded,geometries,skipped,error,file_unit_metres,file_scale,issue)
             if(len(error)==0)call convert_iges_units(geometries,destination_unit,file_unit_metres,file_scale,source_unit,needs_source_unit,error,issue)
             if(present(diagnostic))diagnostic=issue
-            if(len(error)==0)then
-                allocate(names(size(geometries)))
-                do i=1,size(geometries)
-                    names(i)='Imported '//entity_name(native_patch_kind(geometries(i)%geometry))//' '//integer_text(i)
-                end do
-                call publish_native_patches(geometries,names,kind,variant,error,catalog=catalog)
-                if(len(error)==0)then
-                    count=size(geometries)
-                else if(present(diagnostic))then
-                    call diagnostic%set(code=2075,category='workspace',location='import_iges',message=error, &
-                        suggestion='Check the active project and the geometry in the source file.',severity=debug_error)
-                end if
-            end if
         end if
         call workspace%delete()
-    end subroutine import_studio_iges
+    end subroutine read_studio_iges
 
     subroutine convert_iges_units(geometries,model_unit,file_unit_metres,file_scale,source_unit,needs_source_unit,error,diagnostic)
         type(debug), intent(out) :: diagnostic

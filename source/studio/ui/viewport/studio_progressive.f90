@@ -1,5 +1,6 @@
 module studio_progressive
     use, intrinsic :: iso_fortran_env, only: int64
+    use studio_status_bar, only: progress_trace
     use qt, only: QTimer,QPainter,QPainter_SmoothPixmapTransform
     use forcad_camera, only: project_vertex
     use studio_materials, only: same_illumination
@@ -65,7 +66,7 @@ contains
             job%stamp=document_undo_stamp(s%document)
         end associate
         call s%widgets%ribbon%trace_button%setText('Stop')
-        call s%status%showMessage('Preparing still image',3000)
+        call s%status%beginProgress(progress_trace,'Preparing trace',s%display_cache%lights%output%progress,cancellable=.true.)
         call s%surface%update()
         call s%output_timer%start(10)
     end subroutine
@@ -75,6 +76,7 @@ contains
         logical,optional,intent(in) :: redraw
         if(.not.output_active(s))return
         if(.not.s%output_timer%isNull())call s%output_timer%stop()
+        call s%status%endProgress(s%display_cache%lights%output%progress)
         deallocate(s%display_cache%lights%output)
         if(.not.s%widgets%ribbon%trace_button%isNull())call s%widgets%ribbon%trace_button%setText('Trace')
         if(present(redraw))then
@@ -120,6 +122,7 @@ contains
         type(studio_t),pointer :: s
         integer(int64) :: now,rate,finish
         integer :: threads,passes,rows
+        real(dp) :: samples
         type(grid_lighting) :: light
         type(viewport_light_cache),pointer :: cache
         type(render_job),pointer :: job
@@ -205,13 +208,16 @@ contains
                 job%published=finish
                 message=integer_text(image%passes)//' / '//integer_text(image%settings%samples)//' samples'
                 if(image%finished)then
+                    call s%status%endProgress(job%progress)
                     call s%widgets%ribbon%trace_button%setText('Exit')
                     message='Still image · '//message//' · Use Screenshot to save'
                     if(image%unsupported)message=message//' · Ambiguous material boundaries'
                     call s%status%showMessage(message,8000,warning=image%unsupported)
                     return
                 end if
-                call s%status%showMessage('Tracing · '//message,1500)
+                samples=image%passes+real(image%offset,dp)/(real(size(image%rgb,2),dp)*size(image%rgb,3))
+                call s%status%updateProgress(job%progress,int(100.0_dp*samples/image%settings%samples), &
+                    label='Tracing',detail=message)
             end if
             call s%output_timer%start(1)
         end associate

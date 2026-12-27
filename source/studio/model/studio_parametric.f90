@@ -7,7 +7,7 @@ module studio_parametric
     use studio_forcad, only: point_shape,line_shape,circle_shape,arc_shape,rectangle_shape,box_shape,cylinder_shape, &
         tube_shape,revolve_operation
     use studio_dimensions, only: resolve_fields,add_parameter,rename_parameter,delete_parameter,take_design_error
-    use studio_document, only: studio_document_t,publish_changes
+    use studio_document, only: studio_document_t,publish_changes,regeneration_listener
     use studio_lights, only: light_set,move_lights,driven_lights,same_lights,resolve_lights
     use studio_materials, only: material_library,material_slots,resolve_materials,material_is_driven
     use studio_textures, only: texture_count,truncate_textures
@@ -225,7 +225,8 @@ contains
     end subroutine
 
     ! Stage the entire dependency chain before publishing any geometry or Undo entry.
-    subroutine publish_parameter_edit(document,edit,error,diagnostic)
+    subroutine publish_parameter_edit(document,edit,error,diagnostic,listener)
+        class(regeneration_listener),optional,intent(inout) :: listener
         type(studio_document_t),intent(inout) :: document
         type(dimension_edit),intent(in) :: edit
         character(:),allocatable,intent(out) :: error
@@ -241,6 +242,7 @@ contains
         integer :: divisions(3)
         real(c_double) :: target
 
+        if(present(listener))call listener%report(0,0)
         ! Validate before publishing. Retain the old values on the sampled mesh
         ! so that the normal stale check and undo continue to work.
         if(allocated(document%meshes))then
@@ -279,7 +281,7 @@ contains
             end do
             materials=i<=material_slots(library)
             if(.not.materials.and..not.allocated(before%lights))then
-                call publish_changes(document,edit,error)
+                call publish_changes(document,edit,error,listener)
                 return
             end if
 
@@ -289,6 +291,7 @@ contains
             error=''
             linked=.false.
             if(materials)then
+                if(present(listener))call listener%report(0,0)
                 pending=library
                 call resolve_materials(pending,document%patches%design,error,textures,linked,model_unit=document%model_unit)
                 if(len(error)==0)call check_material_boundaries(document%scene,pending,document%patches,error)
@@ -303,7 +306,7 @@ contains
                     error='Could not record the linked appearance change.'
                 end if
             end if
-            if(len(error)==0)call publish_changes(document,edit,error)
+            if(len(error)==0)call publish_changes(document,edit,error,listener)
             if(len(error)>0)then
                 call release_history_blob(previous%payload)
                 call truncate_textures(textures,n)
@@ -322,7 +325,8 @@ contains
 
     ! Project-wide parameter operations share the same history as patch edits.
     ! IDs are local to the active design. Copies retain their formula and unit.
-    subroutine manage_parameter(document,action,id,name,expression,quantity,display,changed,error,outputs,diagnostic)
+    subroutine manage_parameter(document,action,id,name,expression,quantity,display,changed,error,outputs,diagnostic,listener)
+        class(regeneration_listener),optional,intent(inout) :: listener
         type(studio_document_t),intent(inout) :: document
         character(*),intent(in) :: action,name,expression,quantity
         integer,intent(inout) :: id
@@ -338,7 +342,7 @@ contains
 
         changed=.false.
         if(action=='set')then
-            call edit_dimension(document,id,expression,display,changed,error,outputs,diagnostic)
+            call edit_dimension(document,id,expression,display,changed,error,outputs,diagnostic,listener)
             return
         end if
         if(.not.allocated(document%patches%design))allocate(document%patches%design)
@@ -396,7 +400,7 @@ contains
                 error=unit_error(powers,edit%angle,edit%number,diagnostic)
             end if
         end associate
-        if(len(error)==0)call publish_parameter_edit(document,edit,error,diagnostic)
+        if(len(error)==0)call publish_parameter_edit(document,edit,error,diagnostic,listener)
         if(len(error)>0)then
             call apply_design_change(document%patches%design,edit,.false.,detail)
             return
@@ -424,7 +428,8 @@ contains
             location='edit_dimension',message=error,suggestion='Use an expression with the same units as the dimension.',severity=debug_error)
     end function
 
-    subroutine edit_dimension(document,id,expression,display,changed,error,outputs,diagnostic)
+    subroutine edit_dimension(document,id,expression,display,changed,error,outputs,diagnostic,listener)
+        class(regeneration_listener),optional,intent(inout) :: listener
         type(studio_document_t),intent(inout) :: document
         integer,intent(in) :: id,display
         character(*),intent(in) :: expression
@@ -467,7 +472,7 @@ contains
                 return
             end if
         end associate
-        call publish_parameter_edit(document,edit,error,diagnostic)
+        call publish_parameter_edit(document,edit,error,diagnostic,listener)
         if(len(error)>0)then
             call apply_design_change(document%patches%design,edit,.false.,detail)
             return

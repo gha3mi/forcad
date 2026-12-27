@@ -31,6 +31,22 @@ module studio_document
     implicit none(type, external)
     private
 
+    ! Optional listener for synchronous regeneration. The document owns no UI
+    ! state and never dispatches events while an edit is being validated.
+    type,abstract,public :: regeneration_listener
+    contains
+        procedure(report_regeneration),deferred :: report
+    end type
+
+    abstract interface
+        subroutine report_regeneration(self,completed,total)
+            import regeneration_listener
+            implicit none(type,external)
+            class(regeneration_listener),intent(inout) :: self
+            integer,intent(in) :: completed,total
+        end subroutine
+    end interface
+
     type, public :: studio_mesh_edit
         integer(int64) :: stamp=0_int64
         integer :: selection=0
@@ -366,7 +382,8 @@ contains
         deallocate(document%properties_history)
     end subroutine clear_document_history
 
-    subroutine publish_changes(document,edit,error)
+    subroutine publish_changes(document,edit,error,listener)
+        class(regeneration_listener),optional,intent(inout) :: listener
         type(studio_document_t),intent(inout) :: document
         type(dimension_edit),intent(in) :: edit
         character(:),allocatable,intent(out) :: error
@@ -382,6 +399,7 @@ contains
         associate(c=>document%patches)
             selection=[(active_patch_id(i,c),i=1,3)]
             do i=1,n
+                if(present(listener))call listener%report(i-1,n)
                 j=edit%outputs(i)
                 associate(link=>c%design%links(j))
                     kind=link%kind
@@ -396,6 +414,7 @@ contains
                 call read_design_geometry(c%design,j,kind,objects(i),error)
                 if(len(error)>0)return
             end do
+            if(present(listener))call listener%report(0,0)
             call store_design_change(edit,patch_history_project(c),blob,error)
             if(len(error)>0)return
             if(n==0)then

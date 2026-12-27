@@ -1,4 +1,5 @@
 module studio_display_refinement
+    use studio_status_bar, only: progress_refine,progress_lights
     use, intrinsic :: iso_fortran_env, only: int64
     use qt, only: QTimer,QAbstractScrollArea,QScrollArea,QScrollBar,QWidget,QtfEventFilter,QThread_create,QThread_isInterruptionRequested
     use studio_state, only: callback_workspace,studio_t,dp,scene_patch_drawn
@@ -115,6 +116,8 @@ contains
 
         if(s%display_cache%timer%isNull())return
         if(refinement_paused(s))then
+            call s%status%endProgress(s%display_cache%refine_job)
+            call s%status%endProgress(s%display_cache%light_job)
             if(refinement_available(s).and.viewport_zoom_active(s).and..not.s%display_cache%timer%isActive())then
                 call s%display_cache%timer%start(settle_ms)
             end if
@@ -137,7 +140,10 @@ contains
 
         ready=refinement_available(s)
         if(ready)ready=prepare_camera(s,camera)
-        if(.not.ready)s%display_cache%view=display_view()
+        if(.not.ready)then
+            call s%status%endProgress(s%display_cache%refine_job)
+            s%display_cache%view=display_view()
+        end if
     end function prepare_refinement_view
 
     logical function refinement_paused(s) result(paused)
@@ -230,6 +236,7 @@ contains
             else
                 call cache%ray_worker%finished%connect(on_samples_finished,s)
                 call cache%ray_worker%start()
+                if(.not.refinement_paused(s))call s%status%beginProgress(progress_lights,'Computing lighting',cache%light_job)
             end if
         end associate
     end subroutine
@@ -255,6 +262,7 @@ contains
                 call cache%ray_worker%wait()
                 call cache%ray_worker%delete()
             end if
+            call s%status%endProgress(cache%light_job)
             publish=allocated(cache%lights)
             if(present(discard))publish=publish.and..not.discard
             if(publish)call move_alloc(cache%rays%shadows,cache%lights%shadows)
@@ -311,6 +319,7 @@ contains
             return
         end if
         if(refinement_paused(s))then
+            call s%status%endProgress(s%display_cache%refine_job)
             call s%display_cache%timer%start(worker_poll_ms)
             return
         end if
@@ -322,7 +331,7 @@ contains
             call collect_samples(s,changed)
             if(changed)then
                 ! A batch may replace grids between two raster packets.
-                call s%display_cache%discard_pass()
+                call s%display_cache%discard_pass(s%status)
                 s%display_cache%dirty=.true.
                 if(s%canvas_gesture%frame_time_ms<settle_ms)then
                     call system_clock(now,rate)
@@ -339,12 +348,15 @@ contains
             return
         end if
         call schedule_samples(s,camera,deferred)
-        if(associated(s%display_cache%batch))return
-        if(deferred)then
-            call s%display_cache%timer%start(assessment_yield_ms)
-        else if(s%display_cache%dirty)then
-            call queue_refined_frame(s)
-        end if
+        associate(cache=>s%display_cache)
+            if(associated(cache%batch).or.deferred)then
+                if(cache%refine_job==0)call s%status%beginProgress(progress_refine,'Refining view',cache%refine_job)
+                if(deferred.and..not.associated(cache%batch))call cache%timer%start(assessment_yield_ms)
+            else
+                call s%status%endProgress(cache%refine_job)
+                if(cache%dirty)call queue_refined_frame(s)
+            end if
+        end associate
     end subroutine refine_display
 
     pure integer(int64) function grid_bytes(entry) result(bytes)
@@ -771,7 +783,8 @@ contains
                 call cache%timer%delete()
             end if
             if(.not.cache%panel_scroll_timer%isNull())call cache%panel_scroll_timer%delete()
-            call cache%discard_pass()
+            call s%status%endProgress(cache%refine_job)
+            call cache%discard_pass(s%status)
             cache%redraw_requested=.false.
             call collect_visibility(s,discard=.true.)
             if(.not.associated(cache%batch))return

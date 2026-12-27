@@ -387,7 +387,9 @@ For an unjoined pair, choose **Multipatch → Edit…** to review the boundaries
 | Toggle fullscreen | F11 |
 | Previous or next project tab | Ctrl+Shift+Tab or Ctrl+Tab |
 
-The status bar shows progress, warnings and command guidance. Click the selection to open **Inspector**, the unit symbol to change project units, or **Review** to see a pending Assistant request. **Messages** opens at the latest entry for the current project. Scroll up to read older entries without losing your place as new ones arrive.
+The status bar keeps command guidance and warnings visible while work runs. A single progress bar shows the current task, with a percentage when the total is known or sample counts during tracing. Hover over the bar for details. Use **×** beside the bar to stop a task when cancellation is available.
+
+Click the selection to open **Inspector**, the unit symbol to change project units, or **Review** to see a pending Assistant request. **Messages** opens at the latest entry for the current project. Scroll up to read older entries without losing your place as new ones arrive.
 
 Choose **About ForCAD Studio** at the right end of the ribbon’s top row to check the running version, see the author and license, or open the GitHub repository and handbook.
 

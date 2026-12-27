@@ -41,7 +41,7 @@ module studio_assistant
     public :: studio_assistant_is_docked, studio_assistant_is_visible, finish_studio_assistant
     public :: ask_studio_diagnostic,sync_result_history
     public :: begin_studio_assistant_mcp_event, append_studio_assistant_mcp_event
-    public :: studio_assistant_text, stop_assistant_for_document_change
+    public :: studio_assistant_text, stop_assistant_for_document_change, cancel_studio_assistant
 
     integer, parameter :: stream_interval_ms = 120
     integer, parameter :: cursor_feedback_ms = 4500
@@ -272,7 +272,8 @@ contains
         if(len_trim(text)==0)then
             call state%workspace%status%setAssistantActivity('',approval=approval)
         else
-            call state%workspace%status%setAssistantActivity('Assistant · '//text,approval=approval)
+            call state%workspace%status%setAssistantActivity('Assistant · '//text,approval=approval, &
+                cancellable=state%busy.and..not.state%stop_requested)
         end if
     end subroutine show_assistant_progress
 
@@ -1322,6 +1323,11 @@ contains
             call show_assistant_status(state,'Review your draft and send when ready.')
         end select
     end subroutine on_continue_scene
+
+    subroutine cancel_studio_assistant(s)
+        type(studio_t),intent(in) :: s
+        if(assistant_owns_workspace(s))call on_stop(assistant)
+    end subroutine
 
     subroutine on_stop(data)
         class(*), intent(inout), optional :: data

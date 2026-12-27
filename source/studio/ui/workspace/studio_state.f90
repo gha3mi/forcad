@@ -151,6 +151,7 @@ module studio_state
     end type
 
     type :: material_controls
+        integer :: progress=0
         type(QWidget) :: bar,pages(11)
         type(QComboBox) :: detail_property,detail_channel
         type(QCheckBox) :: albedo
@@ -333,6 +334,7 @@ module studio_state
     end type
 
     type :: mesh_update_queue
+        integer :: progress=0
         type(QTimer) :: idle,collect
         type(QThread) :: worker
         type(mesh_update_batch),pointer :: job=>null()
@@ -341,6 +343,7 @@ module studio_state
     end type
 
     type :: canvas_mesh_sizing
+        integer :: progress=0
         procedure(qt_slot),pointer,nopass :: leave=>null()
         type(QWidget) :: bar
         type(QLabel) :: axes(3),caption,counts_label

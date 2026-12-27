@@ -1,4 +1,5 @@
 submodule(studio_ui) studio_ui_model_tools
+    use studio_status_bar, only: progress_texture,progress_mesh,progress_updates
     use studio_view_options, only: opt_rotate,opt_scale
     use studio_mesh,only: mesh_rule_t,resolve_mesh_rule,set_mesh_expression,same_mesh_rule
     use forcad, only: coordinate_frame
@@ -2086,6 +2087,7 @@ contains
         if(.not.associated(s))return
         if(associated(s%material%job))then
             s%material%cancelled=.true.
+            call s%status%endProgress(s%material%progress)
             call s%status%showMessage('Texture import cancelled',3000)
         else
             call import_workspace_texture(s)
@@ -2134,7 +2136,7 @@ contains
             end if
             call m%import_image%setText('Cancel')
             call m%import_image%setAccessibleName('Cancel texture import')
-            call s%status%showMessage('Reading texture…',3000)
+            call s%status%beginProgress(progress_texture,'Reading texture',m%progress,cancellable=.true.)
         end associate
     end procedure import_workspace_texture
 
@@ -2230,6 +2232,7 @@ contains
                     if(changed.and.backup_pending(job%image))then
                         job%compressing=.true.
                         if(start_texture_worker(s,job))then
+                            call s%status%updateProgress(m%progress,label='Compressing texture',cancellable=.false.)
                             call m%import_image%setEnabled(.false.)
                         else
                             call publish_texture_backup(s,job)
@@ -2241,6 +2244,7 @@ contains
                 call m%import_image%setAccessibleName('Import texture image')
                 if(associated(m%job))return
             end if
+            call s%status%endProgress(m%progress)
             deallocate(job)
         end associate
     end procedure finish_texture_import
@@ -2750,6 +2754,7 @@ contains
     end subroutine
 
     module procedure generate_workspace_mesh
+        type(document_mesh_job) :: job
         type(debug) :: diagnostic
         type(mesh_source_t) :: source
         type(mesh_publication_t) :: published
@@ -2819,8 +2824,14 @@ contains
         end if
         if(.not.allocated(cells))allocate(cells(0))
         if(present(patch_cells))member_counts=patch_cells
-        call generate_document_mesh(s%document,source,cells,connected,s%selected_mesh,published,error,member_counts, &
-            sizing%target_size,sizing%synchronize,diagnostic,sizing%rule)
+        call prepare_document_mesh(s%document,source,cells,connected,job,error,member_counts, &
+            sizing%target_size,sizing%synchronize,sizing%rule)
+        if(len(error)==0)then
+            call run_workspace_worker(s,'Generating mesh',build_mesh_offscreen,job)
+            error=job%error
+        end if
+        if(len(error)==0)call publish_document_mesh(s%document,source,job%sample%mesh,s%selected_mesh,published,error,job%diagnostic)
+        diagnostic=job%diagnostic
         if(len(error)>0)then
             if(present(failure))failure=error
             if(present(issue))issue=diagnostic
@@ -3016,7 +3027,7 @@ contains
                 call r%update_meshes%setEnabled(.false.)
                 call q%worker%start()
                 call q%collect%start(40)
-                call s%status%showMessage('Updating meshes…',3000)
+                call s%status%beginProgress(progress_updates,'Updating meshes',q%progress)
             end associate
         end select
     end subroutine
@@ -3042,7 +3053,15 @@ contains
         type is(studio_t)
             associate(q=>s%mesh_updates,r=>s%widgets%ribbon)
                 if(.not.associated(q%job))return
-                if(q%worker%isRunning())return
+                if(q%worker%isRunning())then
+                    if(size(q%job%ids)>1)then
+                        !$omp atomic read
+                        i=q%job%completed
+                        call s%status%updateProgress(q%progress,int(100.0_dp*i/size(q%job%ids)))
+                    end if
+                    return
+                end if
+                call s%status%endProgress(q%progress)
                 if(mesh_updates_paused(s))return
                 call q%worker%wait()
                 call q%worker%delete()
@@ -3579,6 +3598,7 @@ contains
 
     module procedure close_mesh_sizing
         associate(t=>s%mesh_tool)
+            call s%status%endProgress(t%progress)
             if(t%active.and..not.present(shutdown))call s%surface%update()
             t%active=.false.
             t%handle_patch=0
@@ -3593,6 +3613,7 @@ contains
             if(present(shutdown))then
                 if(shutdown)then
                     associate(q=>s%mesh_updates)
+                        call s%status%endProgress(q%progress)
                         if(.not.q%idle%isNull())call q%idle%stop()
                         if(associated(q%job))then
                             call q%collect%stop()
@@ -3682,7 +3703,7 @@ contains
             end if
             call t%worker%start()
             call t%collect%start(40)
-            call s%status%showMessage('Generating mesh…',3000)
+            call s%status%beginProgress(progress_mesh,'Generating mesh',t%progress,cancellable=.true.)
         end associate
     end subroutine
 
@@ -3705,6 +3726,7 @@ contains
             associate(t=>s%mesh_tool)
                 if(s%project_io_busy.or..not.associated(t%job))return
                 if(t%worker%isRunning())return
+                call s%status%endProgress(t%progress)
                 call t%worker%wait()
                 call t%worker%delete()
                 call t%collect%stop()
@@ -3789,7 +3811,7 @@ contains
             call refresh_studio_diagnostics(s)
             return
         end if
-        call export_studio_mesh(s%document%meshes(id),path,error,issue)
+        call export_workspace_file(s,path,error,issue,id)
         call show_studio_diagnostic(s,issue,7000,'export_mesh')
         call refresh_studio_diagnostics(s)
         if(len(error)==0)call s%status%showMessage('Exported mesh',6000)

@@ -27,6 +27,9 @@ submodule(studio_ui) studio_ui_project
     type :: project_write_t
         type(studio_document_t),pointer :: document=>null()
         character(:),allocatable :: path,error
+        type(debug) :: issue
+        integer :: kind=0,patch=0,group=0,mesh=0
+        logical :: fortran_source=.false.
     end type project_write_t
 
 contains
@@ -40,6 +43,9 @@ contains
         s%material%active=.false.
         call close_unit_tool(s)
         s%home_active=.true.
+        call s%status%endProgress(s%display_cache%frame_job)
+        call s%status%endProgress(s%display_cache%refine_job)
+        call s%status%endProgress(s%display_cache%light_job)
         call s%widgets%resume_button%setVisible(s%document%document_started)
         call s%pages%setCurrentWidget(s%home_page)
         call s%widgets%find_command_button%hide()
@@ -288,7 +294,6 @@ contains
     end procedure save_workspace_project
 
     subroutine save_tab_file(s,index,path,remember_path,error)
-        use qt,only: QThread,QThread_create
         use studio_textures,only: uses_pending_texture,stage_import_backup
         use studio_project_file,only: record_project_save
         type(studio_t),intent(inout),target :: s
@@ -297,38 +302,25 @@ contains
         logical,intent(in) :: remember_path
         character(:),allocatable,intent(out) :: error
         type(project_write_t),target :: project
-        type(QThread) :: worker
-        logical :: linked,collect
+        logical :: collect
 
         error='A project file operation is already in progress.'
         if(s%project_io_busy)return
         project%document=>tab_document(s,index)
         associate(scene=>project%document%scene)
-            linked=allocated(scene%library%items)
-            if(linked)linked=any(scene%library%items%texture>0)
-            if(.not.linked)then
-                call save_project_document(project%document,path,error,remember_path)
-                return
-            end if
             collect=.false.
-            if(associated(s%material%job))then
+            if(associated(s%material%job).and.allocated(scene%library%items))then
                 if(s%material%job%compressing)collect=uses_pending_texture(scene%textures,scene%library%items%texture)
             end if
             if(collect)then
-                call wait_project_worker(s,s%material%worker)
+                call wait_project_worker(s,s%material%worker,'Saving textures')
                 call stage_import_backup(scene%textures,s%material%job%image)
             end if
         end associate
         ! Other linked images may lack backups under memory pressure.
         ! Encode one at a time in the existing atomic writer, off the UI thread.
         project%path=path
-        worker=QThread_create(write_project_worker,project)
-        if(worker%isNull())then
-            call write_project_worker(project)
-        else
-            call wait_project_worker(s,worker,start_write=.true.)
-            call worker%delete()
-        end if
+        call run_workspace_worker(s,'Saving project',write_project_worker,project,borrow=.true.)
         if(collect)call finish_texture_import(s,shutdown=.false.)
         call move_alloc(project%error,error)
         if(len(error)==0.and.remember_path)call record_project_save(project%document,path)
@@ -340,7 +332,15 @@ contains
 
         select type(project=>data)
         type is(project_write_t)
-            call write_project_data(project%document,project%path,project%error)
+            if(project%fortran_source)then
+                call export_project_fortran(project%document,project%path,project%error)
+            else if(project%mesh>0)then
+                call export_studio_mesh(project%document%meshes(project%mesh),project%path,project%error,project%issue)
+            else if(project%kind>0)then
+                call export_document_geometry(project%document,project%kind,project%patch,project%group,project%path,project%error,project%issue)
+            else
+                call write_project_data(project%document,project%path,project%error)
+            end if
         end select
     end subroutine write_project_worker
 
@@ -377,19 +377,53 @@ contains
         end select
     end subroutine read_project_worker
 
+    ! Detached jobs can start immediately. Read-only document borrows must
+    ! wait for editing signals from the focused control to finish first.
+    module subroutine run_workspace_worker(s,label,work,data,borrow)
+        use qt_core, only: qt_slot
+        use qt,only: QThread,QThread_create
+        type(studio_t),intent(inout) :: s
+        character(*),intent(in) :: label
+        procedure(qt_slot) :: work
+        class(*),intent(inout),target :: data
+        logical,optional,intent(in) :: borrow
+        type(QThread) :: worker
+        logical :: borrowed
+
+        borrowed=.false.
+        if(present(borrow))borrowed=borrow
+        if(s%window%isNull())then
+            call work(data)
+            return
+        end if
+        worker=QThread_create(work,data)
+        if(worker%isNull())then
+            call work(data)
+            return
+        end if
+        if(.not.borrowed)call worker%start()
+        call wait_project_worker(s,worker,label,start_write=borrowed)
+        call worker%delete()
+    end subroutine
+
     ! Keep repaints and status updates flowing without admitting another
     ! project operation, tab switch, mesh publication or import callback.
-    subroutine wait_project_worker(s,worker,reading,start_write)
+    subroutine wait_project_worker(s,worker,label,reading,start_write)
         use qt,only: QThread,QApplication_processEvents
-        use studio_project_file,only: reading_meshes,framing_geometry
+        use studio_project_file,only: reading_meshes,framing_geometry,checking_interfaces
+        use studio_status_bar,only: progress_project
+        use, intrinsic :: iso_fortran_env,only: int64
         type(studio_t),intent(inout) :: s
         type(QThread),intent(in) :: worker
+        character(*),intent(in) :: label
         integer,optional,intent(in) :: reading
         logical,optional,intent(in) :: start_write
-        integer :: progress,previous
+        integer :: progress,previous,job
+        integer(int64) :: started
         logical :: enabled,changing,writing
 
         s%project_io_busy=.true.
+        call system_clock(started)
         writing=.false.
         if(present(start_write))writing=start_write
         if(.not.writing)call worker%wait(merge(150,30,present(reading)))
@@ -405,7 +439,7 @@ contains
                 call worker%wait(30)
             end if
             previous=-huge(1)
-            if(.not.present(reading))call s%status%setProgress('Saving project · Textures')
+            call s%status%beginProgress(progress_project,label,job,started=started)
             do while(.not.worker%isFinished())
                 if(present(reading))then
                     !$omp atomic read
@@ -413,11 +447,13 @@ contains
                     if(progress/=previous)then
                         select case(progress)
                         case(reading_meshes)
-                            call s%status%setProgress('Reading meshes')
+                            call s%status%updateProgress(job,label='Reading meshes')
+                        case(checking_interfaces)
+                            call s%status%updateProgress(job,label='Checking interfaces')
                         case(framing_geometry)
-                            call s%status%setProgress('Fitting the view')
+                            call s%status%updateProgress(job,label='Fitting view')
                         case default
-                            call s%status%setProgress('Opening project · Geometry',progress)
+                            call s%status%updateProgress(job,progress)
                         end select
                         previous=progress
                     end if
@@ -425,7 +461,7 @@ contains
                 call QApplication_processEvents()
                 call worker%wait(30)
             end do
-            call s%status%setProgress('')
+            call s%status%endProgress(job)
             call s%window%setEnabled(enabled)
             s%project_tabs%changing=changing
         end if
@@ -449,7 +485,7 @@ contains
             return
         end if
         call worker%start()
-        call wait_project_worker(s,worker,project%progress)
+        call wait_project_worker(s,worker,'Reading geometry',project%progress)
         call worker%delete()
         error=project%error
         if(len(error)>0)return
@@ -2415,13 +2451,20 @@ contains
     end procedure run_geometry_import
 
     module procedure import_document_geometry
+        use studio_document_exchange,only: iges_import,read_iges_import,publish_iges_import
+        type(iges_import) :: job
         character(:),allocatable::summary
 
         if(.not.s%document%document_started.and.s%home_active)then
             call reset_document(s,.false.)
             call mark_project_saved(s)
         end if
-        call import_document_iges(s%document,path,kind,variant,count,skipped,error,source_unit,needs_source_unit,diagnostic)
+        job%path=path
+        if(allocated(s%document%project_directory))job%directory=s%document%project_directory
+        job%model_unit=s%document%model_unit
+        if(present(source_unit))job%source_unit=source_unit
+        call run_workspace_worker(s,'Importing IGES',read_iges_import,job)
+        call publish_iges_import(s%document,job,kind,variant,count,skipped,error,needs_source_unit,diagnostic)
         if(len(error)>0)return
 
         if(s%home_active)call enter_workspace(s,.true.)
@@ -2468,7 +2511,7 @@ contains
             path=choose_export_path(s,'Export IGES','geometry','IGES geometry (*.igs *.iges)','.igs','.iges')
         end if
         if(len(path)==0)return
-        call export_document_geometry(s%document,kind,variants(1),id,path,error,issue)
+        call export_workspace_file(s,path,error,issue)
         call show_studio_diagnostic(s,issue,7000,'export_geometry')
         call refresh_studio_diagnostics(s)
         if(len(error)==0)call s%status%showMessage('Exported geometry',6000)
@@ -2483,7 +2526,7 @@ contains
         if(allocated(s%document%project_directory))base=s%document%project_directory//'/'//base
         path=choose_export_path(s,'Export Fortran',base,'Fortran source (*.f90)','.f90')
         if(len(path)==0)return
-        call export_project_fortran(s%document,path,error)
+        call export_workspace_file(s,path,error)
         if(len(error)>0)then
             call s%status%showMessage(error,7000,warning=.true.)
         else
@@ -2491,16 +2534,34 @@ contains
         end if
     end procedure run_fortran_export
 
-    module procedure export_geometry_selection
-        integer,allocatable::variants(:)
-        character(:),allocatable::name
-        integer::kind
+    module procedure export_workspace_file
+        type(project_write_t) :: project
+        integer,allocatable :: variants(:)
+        character(:),allocatable :: name,label
 
-        call selected_geometry(s,kind,variants,name)
-        if(size(variants)==0)then
-            call missing_export_selection(error,diagnostic)
-            return
+        error='A project file operation is already in progress.'
+        if(s%project_io_busy)return
+        project%document=>s%document
+        project%path=path
+        project%fortran_source=studio_exchange_suffix(path)=='.f90'
+        if(present(mesh_id))project%mesh=mesh_id
+        if(project%fortran_source)then
+            label='Exporting Fortran'
+        else if(project%mesh>0)then
+            label='Exporting mesh'
+        else
+            call selected_geometry(s,project%kind,variants,name)
+            if(size(variants)==0)then
+                call missing_export_selection(error,diagnostic)
+                return
+            end if
+            project%patch=variants(1)
+            project%group=s%selected_multipatch
+            if(project%group>0)call refresh_multipatch(s%document%multipatches,project%group,.false.,catalog=s%document%patches)
+            label='Exporting geometry'
         end if
-        call export_document_geometry(s%document,kind,variants(1),s%selected_multipatch,path,error,diagnostic)
-    end procedure export_geometry_selection
+        call run_workspace_worker(s,label,write_project_worker,project,borrow=.true.)
+        call move_alloc(project%error,error)
+        if(present(diagnostic))diagnostic=project%issue
+    end procedure export_workspace_file
 end submodule studio_ui_project

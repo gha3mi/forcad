@@ -513,8 +513,9 @@ contains
             'QLabel#studioStatusScene,QLabel#studioViewportPerformance { color:'//studio_secondary_text//';'// &
             'border-left:1px solid '//studio_frame_edge//'; padding:0 6px; }'// &
             'QLabel#studioViewportPerformance { color:#80dcd3; }'// &
-            'QProgressBar#studioStatusProgress { background:#283d4c; border:0; }'// &
-            'QProgressBar#studioStatusProgress::chunk { background:'//studio_active_edge//'; }'// &
+            'QProgressBar#studioStatusProgress { background:#314755; border:0; border-radius:3px; }'// &
+            'QProgressBar#studioStatusProgress::chunk { background:'//studio_active_edge//'; border-radius:3px; }'// &
+            'QLabel#studioProgressLabel { color:#d4e4ef; }QLabel#studioProgressValue { color:#80dcd3; }'// &
             'QLabel#studioStatusGuidance { color:#d4e4ef; }'// &
             'QLabel#studioStatusGuidance[warning="true"] { color:#ffcd89; }'// &
             'QWidget#studioStatusContent QToolButton { color:#c1d5e1; background:transparent; border:1px solid transparent;'// &

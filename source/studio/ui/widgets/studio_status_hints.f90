@@ -269,7 +269,9 @@ contains
     subroutine clear_widget_tooltip(widget)
         class(QWidget), intent(in) :: widget
 
-        if(len(widget%toolTip())>0)call widget%setToolTip('')
+        if(len(widget%toolTip())>0)then
+            if(.not.widget%boolProperty('studioProgressDetail'))call widget%setToolTip('')
+        end if
     end subroutine clear_widget_tooltip
 
     subroutine clear_watched_tooltip(data)
@@ -425,6 +427,11 @@ contains
             position=host%mapFromGlobal(global)
             child=host%childAt(position)
             if(child%isNull())child=host
+            ! Full task details are available on hover without replacing guidance.
+            if(child%boolProperty('studioProgressDetail'))then
+                call publish_site_hint(site,'')
+                return
+            end if
             call clear_widget_tooltip(child)
         end if
         if(host%inherits('QMenu').and..not.site%menu_status%isNull())then

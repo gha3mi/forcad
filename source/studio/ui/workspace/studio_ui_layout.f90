@@ -265,6 +265,8 @@ contains
         call s%status%context%clicked%connect(on_status_selection,s%callback)
         call s%status%unit_button%clicked%connect(on_status_units,s%callback)
         call s%status%assistant%clicked%connect(on_status_assistant,s%callback)
+        call s%status%cancel_progress%clicked%connect(on_status_cancel,s%callback)
+        call set_status_hint(s%status%cancel_progress,'Cancel operation')
         call set_status_hint(s%status%context,'Inspect selection')
         call set_status_hint(s%status%unit_button,'Change project units')
         call set_status_hint(s%status%assistant,'Open Assistant · Ctrl+Shift+A')
@@ -378,6 +380,31 @@ contains
         if(.not.associated(s))return
         call invoke_command(s,units_command)
     end subroutine on_status_units
+
+    subroutine on_status_cancel(data)
+        use studio_status_bar,only: progress_trace,progress_texture,progress_mesh,progress_assistant
+        use studio_progressive,only: stop_output
+        use studio_assistant,only: cancel_studio_assistant
+        class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        select case(s%status%activeProgress())
+        case(progress_trace)
+            call stop_output(s)
+        case(progress_texture)
+            if(associated(s%material%job))then
+                if(.not.s%material%job%compressing)call s%material%import_image%click()
+            end if
+        case(progress_mesh)
+            call close_mesh_sizing(s)
+        case(progress_assistant)
+            call cancel_studio_assistant(s)
+        case default
+            return
+        end select
+    end subroutine
 
     subroutine on_status_assistant(data)
         class(*),intent(inout),optional :: data

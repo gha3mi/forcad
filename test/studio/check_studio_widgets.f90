@@ -84,7 +84,7 @@ module forcad_test_studio_widgets
     use studio_knot_interaction, only: domain_knot_anchor
     use,intrinsic :: iso_fortran_env, only: int64
     use studio_status_hints, only: status_hint_text
-    use studio_status_bar, only: studio_status_log
+    use studio_status_bar, only: studio_status_log,progress_project,progress_frame,progress_trace
     use studio_project_file, only: reset_project_document, save_project_document
     use studio_tool_style, only: exit_construction, exit_control
     use studio_mcp_view, only: set_workspace, inspect_view, set_mesh_view
@@ -978,7 +978,9 @@ contains
         end subroutine
 
         subroutine compact_status()
-            type(QLabel) :: guidance,summary
+            type(QLabel) :: guidance,summary,value
+            integer :: job,height
+            integer(int64) :: now,rate
             type(QPlainTextEdit) :: history
             type(QScrollBar) :: scroll
             type(studio_status_log) :: saved
@@ -1014,11 +1016,18 @@ contains
                 ok=ok.and.s%assistant%isVisible().and.index(s%assistant%text(),'Review')>0
                 if(s%context%isVisible())ok=ok.and.len_trim(s%context%text())>0.and.s%context%text()/='…'
                 call check('Warnings take priority without a blank selection button',ok.and.s%messages%x()+s%messages%width()<=s%widget%width())
-                call s%setProgress('Reading project geometry and connected meshes',42)
+                call w%window%findChild('studioProgressValue',value)
+                height=w%surface%height()
+                call system_clock(now,rate)
+                call s%beginProgress(progress_project,'Reading project geometry and connected meshes',job,started=now-rate)
+                call s%updateProgress(job,42)
+                call s%refreshProgress()
                 call QApplication_processEvents()
-                call check('A compact progress update preserves the percentage and performance position', &
-                    index(guidance%text(),'42%')>0.and.guidance%textWidth(guidance%text())<=guidance%width().and.s%performance%x()==anchor)
-                call s%setProgress('')
+                call check('Compact progress preserves warnings, viewport height and the performance position', &
+                    value%isVisible().and.value%text()=='42%'.and.guidance%accessibleDescription()==warning.and. &
+                    len(guidance%text())>0.and.guidance%textWidth(guidance%text())<=guidance%width().and. &
+                    s%performance%x()==anchor.and.height==w%surface%height().and.s%assistant%isVisible())
+                call s%endProgress(job)
                 call s%setAssistantActivity('','',.false.)
                 do i=1,36
                     call s%showMessage('Completed step '//integer_text(i))
@@ -1052,8 +1061,9 @@ contains
             type(studio_native_patch) :: patches(n)
             character(16) :: names(n)
             character(:),allocatable :: path,error
-            integer :: i,kind,last,tab,unit,anchor
-            integer(int64) :: before
+            integer :: i,kind,last,tab,unit,anchor,job,frame,old
+            integer(int64) :: before,now,rate
+            character(:),allocatable :: guidance
 
             call w%window%findChild('studioStatusProgress',progress)
             call w%window%findChild('studioStatusMessages',messages)
@@ -1065,17 +1075,41 @@ contains
             call check('A redraw reports timing and cache size without enabling an option',performance%isVisible().and. &
                 index(performance%text(),' fps')>0.and.index(performance%text(),' ms · Cache ')>0.and.index(performance%text(),' MiB')>0)
             anchor=performance%x()
-            call w%status%setProgress('Opening project',37)
-            call check('Opening progress occupies the existing status bar',progress%isVisible().and.progress%value()==37.and. &
-                w%status%currentMessage()=='Opening project · 37%')
+            guidance=w%status%currentMessage()
+            call w%status%beginProgress(progress_frame,'Drawing view',frame)
+            call check('A short frame does not flash progress',.not.progress%isVisible())
+            call system_clock(now,rate)
+            call w%status%beginProgress(progress_project,'Opening project',job,started=now-rate)
+            call w%status%updateProgress(job,37)
+            call w%status%refreshProgress()
+            call check('Opening progress occupies the status bar alongside guidance',progress%isVisible().and.progress%value()==37.and. &
+                w%status%currentMessage()==guidance.and.progress%accessibleName()=='Opening project')
             call w%status%setAssistantActivity('Assistant · Editing the project',elapsed='1:32')
             call QApplication_processEvents()
             call check('Progress and Assistant activity keep performance anchored on the right', &
                 performance%isVisible().and.performance%x()==anchor.and.performance%x()>w%status%assistant%x())
             call w%status%setAssistantActivity('',elapsed='')
-            call w%status%setProgress('Reading meshes')
-            call check('Unknown work has no estimated percentage',progress%maximum()==0.and.w%status%currentMessage()=='Reading meshes')
-            call w%status%setProgress('')
+            call w%status%updateProgress(job,label='Reading meshes')
+            call w%status%refreshProgress()
+            call check('Unknown work has no estimated percentage',progress%maximum()==0.and.progress%accessibleName()=='Reading meshes')
+            old=frame
+            call w%status%beginProgress(progress_frame,'Drawing view',frame,started=now-rate)
+            call w%status%updateProgress(frame,62)
+            call w%status%updateProgress(old,98)
+            call w%status%endProgress(old)
+            call w%status%refreshProgress()
+            call check('The foreground task keeps priority',w%status%activeProgress()==progress_project)
+            call w%status%endProgress(job)
+            call check('A new frame survives stale progress and completion',progress%value()==62.and.w%status%activeProgress()==progress_frame)
+            call w%status%beginProgress(progress_trace,'Tracing',job,cancellable=.true.,started=now-rate)
+            call w%status%updateProgress(job,25,detail='4 / 16 samples')
+            call w%status%refreshProgress()
+            call check('A cancellable trace exposes sample counts',w%status%cancel_progress%isVisible().and. &
+                index(progress%accessibleDescription(),'4 / 16 samples')>0)
+            call w%status%clearProgress()
+            call w%status%updateProgress(frame,83)
+            call w%status%refreshProgress()
+            call check('Old jobs cannot reappear in another tab',.not.progress%isVisible().and..not.w%status%cancel_progress%isVisible())
 
             call reset_project_document(source,.false.)
             do i=1,n
@@ -1794,6 +1828,13 @@ contains
                 ready=output_active(w)
                 call c%trace_button%click()
                 call check('Stop releases a pending render and its timer',ready.and..not.output_active(w).and..not.w%output_timer%isActive())
+                call c%trace_button%click()
+                call QThread_msleep(280)
+                call w%status%refreshProgress()
+                ready=w%status%cancel_progress%isVisible().and.w%status%activeProgress()==progress_trace
+                call w%status%cancel_progress%click()
+                call check('The status bar stops the active trace without an edit',ready.and..not.output_active(w).and. &
+                    .not.w%output_timer%isActive().and.document_undo_stamp(w%document)==stamp.and.w%status%activeProgress()/=progress_trace)
                 w%display%render=render
                 call c%lens_page%setCurrentIndex(0)
                 call c%quality_button%click()
