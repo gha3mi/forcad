@@ -8,10 +8,12 @@ program studio_benchmark
         projection_uv,projection_uvw,raster_light
     use forcad_texture, only: max_ray_depth
     use forcad_lights, only: max_area_samples
+    use studio_benchmark_suite, only: run_suite,default_suite_threads
     use studio_state, only: studio_t,dp,initialize_state,scene_patch_drawn
     use studio_presentation_text, only: studio_version,integer_text,number_text
     use studio_ui, only: build_ui,load_project_workspace,has_visible_meshes
     use studio_commands, only: viewport_shaded
+    use studio_command_registry, only: lowercase
     use studio_display_sampling_policy, only: quality_settings_t
     use studio_viewport_camera, only: viewport_sample_count,viewport_raster_step,zoom_live_viewport, &
         sync_viewport_orientation,set_viewport_lens
@@ -32,6 +34,8 @@ program studio_benchmark
     end interface
 
     integer,parameter :: frames=9,columns=9,rows=6
+    integer,parameter :: single_repeats=3,suite_repeats=5,default_ray_depth=2
+    character(*),parameter :: output_folder='build/benchmark'
     type(studio_t),target :: scene
     type(quality_settings_t) :: quality
     integer :: still_samples
@@ -45,7 +49,8 @@ program studio_benchmark
     logical :: started,shadows,mesh_visible,field,patch_local,hdr,perspective
     logical :: sky,detail,closed,render,meshes,meshes_only
     integer :: reflection,transmission,ray_depth
-    character(:),allocatable :: light,panorama
+    character(:),allocatable :: light,panorama,suite,counts,snapshot
+    logical :: listing
 
     started=.false.
     call options()
@@ -55,10 +60,25 @@ program studio_benchmark
     if(status/=0)threads='runtime-default'
     directory=QTemporaryDir()
     if(.not.directory%isValid())error stop 'Cannot create benchmark workspace'
-    call stage_project()
+    snapshot=''
+    if(.not.listing)then
+        snapshot=directory%path()//'/'//project(last_path_separator(project)+1:)
+        call stage_project()
+        call prepare_outputs()
+    end if
     if(set_process_environment('FORCAD_STUDIO_CONFIG_DIR',directory%path()//'/config')/=0)call fail('Cannot isolate Studio settings')
     if(set_process_environment('QT_QPA_PLATFORM','offscreen')/=0)call fail('Cannot use the offscreen Qt platform')
     if(set_process_environment('QT_SCALE_FACTOR','1')/=0)call fail('Cannot set Qt display scale')
+
+    if(len(suite)>0)then
+        app=QApplication()
+        call run_suite(suite,listing,snapshot,directory%path(),filter,repeats,threads,counts,panorama,csv,stages, &
+            quoted(measurement_arguments()),error)
+        call app%delete()
+        if(len(error)>0)call fail(error)
+        call directory%delete()
+        stop 0,quiet=.true.
+    end if
 
     call initialize_state(scene)
     app=QApplication()
@@ -66,7 +86,7 @@ program studio_benchmark
     started=.true.
     call scene%window%resize(1536,900)
     call scene%window%show()
-    call load_project_workspace(scene,directory%path()//'/input.fcad',error,project_directory=directory%path())
+    call load_project_workspace(scene,snapshot,error,project_directory=directory%path())
     if(len(error)>0)call fail(error)
     if(projection>=0.or.len(light)>0.or.reflection+transmission>0)call apply_finish()
     if(hdr)scene%document%scene%light%hdr=.true.
@@ -75,7 +95,7 @@ program studio_benchmark
     scene%display%geometry=.not.meshes_only
     scene%display%meshes=meshes
     if(meshes)then
-        if(.not.has_visible_meshes(scene))call fail('The project has no visible meshes')
+        if(.not.has_visible_meshes(scene))call unavailable('no visible meshes')
     end if
     scene%display%render=render.or.hdr.or.sky.or.len(panorama)>0.or.projection>=0.or.len(light)>0.or. &
         source_count>0.or.reflection+transmission>0
@@ -83,6 +103,10 @@ program studio_benchmark
     still_samples=viewport_sample_count(scene)
     scene%viewport_style=viewport_shaded
     scene%geometry_edges=.true.
+    call describe_project()
+    if(.not.meshes_only.and.sum(patches)==0)call unavailable('no visible geometry')
+    if(closed.and.patches(3)==0)call unavailable('no visible volumes')
+    if(scene%display%render.and.sum(patches(2:))==0.and..not.meshes_only)call unavailable('no visible surfaces or volumes')
     call settle()
     if(perspective)then
         call set_viewport_lens(scene,error,perspective=.true.)
@@ -92,7 +116,6 @@ program studio_benchmark
     width=scene%surface%width()
     height=scene%surface%height()
     camera=[scene%yaw,scene%pitch,scene%zoom,scene%pan_x,scene%pan_y]
-    call describe_project()
     call open_outputs()
     print '(a)',compiler_version(),'OMP_NUM_THREADS='//trim(threads)
     print '(a)', 'Spacing '//number_text(quality%spacing)//' px, tolerance '//number_text(quality%tolerance)// &
@@ -104,7 +127,10 @@ program studio_benchmark
     flush(output_unit)
     if(filter/='close')call run_view('fit')
     if(filter/='fit')call run_view('close')
-    if(len(csv)>0)close(unit)
+    if(len(csv)>0)then
+        close(unit)
+        print '(a)','Results saved to '//csv
+    end if
     if(len(stages)>0)close(stage_unit)
     peak=benchmark_peak_bytes()
     if(peak>=0)print '(a,f0.1,a)','Peak resident memory ',real(peak,dp)/1048576,' MiB'
@@ -112,11 +138,108 @@ program studio_benchmark
 
 contains
 
+    subroutine show_help()
+        use forcad_raster, only: raster_sample_counts
+        type(quality_settings_t) :: defaults
+        character(:),allocatable :: samples
+        integer :: i
+
+        samples=integer_text(raster_sample_counts(1))
+        do i=2,size(raster_sample_counts)
+            samples=samples//', '//integer_text(raster_sample_counts(i))
+        end do
+        print '(a)', &
+            'ForCAD Studio | Viewport benchmark', &
+            'Measure orbit and zoom on a temporary copy of a project.', &
+            '', &
+            'Usage', &
+            '  studio_benchmark --project FILE [--suite LIST] [OPTIONS]', &
+            '  studio_benchmark --list [--suite LIST] [--threads LIST]', &
+            '', &
+            'Run settings', &
+            '  --project FILE       Input .fcad file, required for every run.', &
+            '  --case VIEW          fit (opening view), close (zoomed) or all (default).', &
+            '  --repeat N           Passes after warm-up ('//integer_text(single_repeats)// &
+                ' for one run, '//integer_text(suite_repeats)//' per suite case).', &
+            '  --environment FILE   Use a Radiance .hdr panorama in a single run or', &
+            '                       include the panorama case in lighting tests.', &
+            '  --list               List configuration IDs without opening a project.', &
+            '  -h, --help           Show this help and exit.', &
+            '', &
+            'Suites', &
+            '  --suite LIST         Run all or a comma-separated mix of groups and IDs.', &
+            '                       Choose from display, quality, aa, spacing, tolerance,', &
+            '                       texture, lighting, rays, depth, scaling.', &
+            '  --threads LIST       Extra thread counts for scaling, e.g. 1,2,4.', &
+            '                       Defaults to powers of two below the reference count.', &
+            '  OMP_NUM_THREADS      Reference thread count (default '//integer_text(default_suite_threads)// &
+                ' for suites).', &
+            '', &
+            'Output', &
+            '  --csv FILE           Frame timings (default '//output_folder//'/<compiler>.csv).', &
+            '  --stages FILE        Stage timings. Suites profile each case separately.', &
+            '                       For a single run, add --csv to save both files.', &
+            '  Use new filenames. Existing CSVs are never overwritten.', &
+            '', &
+            'Single run (omit --suite for the options below)', &
+            '  Geometry uses basic shading by default. Texture, lighting and ray', &
+            '  effects enable rendering automatically.', &
+            '  --render             Use project materials and lighting.', &
+            '  --meshes             Overlay visible meshes on geometry.', &
+            '  --meshes-only        Show only visible meshes.', &
+            '  --perspective        Use a perspective camera.', &
+            '  --capture DIR        Save warm-up PNGs and pick IDs in a new directory.', &
+            '', &
+            'Sampling', &
+            '  --spacing PX         Target point spacing (default '//number_text(defaults%spacing)//' px).', &
+            '  --tolerance PX       Curvature tolerance (default '//number_text(defaults%tolerance)//' px).', &
+            '  --aa N               Choose '//samples//' samples per pixel.', &
+            '                       Defaults to '//integer_text(defaults%samples)//' for geometry and '// &
+                integer_text(defaults%render_samples)//' for rendering.', &
+            '  --no-adaptive        Disable curvature-based refinement.', &
+            '  --auto-fps FPS       Adjust detail during navigation to target this rate.', &
+            '', &
+            'Textures', &
+            '  --texture MODE       uv, planar, cylindrical, spherical, box, triplanar', &
+            '                       or uvw (volume field).', &
+            '  --patch-local        Anchor spatial mapping to each patch (excludes uv, uvw).', &
+            '  --field              Generate a procedural texture (uv by default).', &
+            '  --detail             Add surface detail, anisotropy and clearcoat.', &
+            '', &
+            'Lighting and shadows', &
+            '  --light TYPE         Set the benchmark light to camera or point.', &
+            '  --lights N           Add N point lights with fixed total intensity.', &
+            '  --hdr                Resolve shading in linear light.', &
+            '  --sky                Use a procedural sky. Incompatible with --environment.', &
+            '  --shadows            Enable cast shadows. Adds one light if needed.', &
+            '  --area-samples N     Enable disk shadows with 1 to '//integer_text(max_area_samples)//' samples.', &
+            '', &
+            'Ray tracing', &
+            '  --reflection PCT     Reflection strength (1 to 100 percent).', &
+            '  --transmission PCT   Transmission strength (1 to 100 percent).', &
+            '  --closed             Apply --transmission to closed volumes only.', &
+            '  --ray-depth N        Maximum ray depth (1 to '//integer_text(max_ray_depth)// &
+                ', default '//integer_text(default_ray_depth)//').', &
+            '', &
+            'Examples', &
+            '  studio_benchmark --list --suite display,scaling', &
+            '  studio_benchmark --project examples/studio/chess.fcad --suite all', &
+            '  studio_benchmark --project model.fcad --suite display,reflection-3', &
+            '  studio_benchmark --project model.fcad --case close --render --aa 4'
+    end subroutine show_help
+
     subroutine options()
         integer :: i,io,n
         character(:),allocatable :: key,value
 
-        project='examples/studio/chess.fcad'
+        logical :: specific,explicit_repeat
+
+        specific=.false.
+        explicit_repeat=.false.
+        suite=''
+        counts=''
+        listing=.false.
+        project=''
         filter='all'
         projection=-1
         field=.false.
@@ -124,13 +247,13 @@ contains
         perspective=.false.
         patch_local=.false.
         light=''
-        repeats=3
+        repeats=single_repeats
         source_count=0
         sky=.false.
         detail=.false.
         reflection=0
         transmission=0
-        ray_depth=2
+        ray_depth=default_ray_depth
         closed=.false.
         panorama=''
         shadows=.false.
@@ -144,6 +267,19 @@ contains
         i=1
         do while(i<=command_argument_count())
             key=argument(i)
+            select case(key)
+            case('-h','--help')
+                call show_help()
+                stop
+            case('--list')
+                listing=.true.
+                i=i+1
+                cycle
+            case('--suite','--threads','--project','--case','--repeat','--environment','--csv','--stages')
+                ! Common selection and output options.
+            case default
+                specific=.true.
+            end select
             if(key=='--render'.or.key=='--meshes'.or.key=='--meshes-only')then
                 if(key=='--render')then
                     render=.true.
@@ -155,19 +291,7 @@ contains
                 i=i+1
                 cycle
             end if
-            if(key=='--help')then
-                print '(a)', 'studio_benchmark [--project FILE] [--case all|fit|close] [--repeat N]', &
-                    '                 [--csv NEW_FILE] [--stages NEW_FILE] [--capture NEW_DIRECTORY] [--render] [--meshes|--meshes-only]', &
-                    '                 [--spacing PX] [--tolerance PX] [--aa 1|2|4|8|16|32|64] [--no-adaptive] [--auto-fps FPS]', &
-                    '                 [--texture uv|planar|cylindrical|spherical|box|triplanar|uvw]', &
-                    '                 [--detail] [--field] [--patch-local] [--light camera|point] [--lights N] [--hdr] [--perspective]', &
-                    '                 [--reflection 1..100] [--transmission 1..100] [--closed] [--ray-depth 1..8]', &
-                    '                 [--shadows] [--area-samples 1..256] [--sky | --environment FILE.hdr]', &
-                    'Defaults to Chess, both views, three measured passes after warm-up.', &
-                    'Geometry is shown by default. Use --meshes to overlay meshes or --meshes-only to hide geometry.', &
-                    'Stage CSV reports wall times and separate band_* totals summed across concurrent workers.'
-                stop
-            end if
+
             if(key=='--no-adaptive')then
                 quality%adaptive=.false.
                 i=i+1
@@ -177,12 +301,7 @@ contains
                 if(key=='--closed')closed=.true.
                 if(key=='--detail')detail=.true.
                 if(key=='--sky')sky=.true.
-                if(key=='--no-adaptive')then
-                quality%adaptive=.false.
-                i=i+1
-                cycle
-            end if
-            if(key=='--shadows')shadows=.true.
+                if(key=='--shadows')shadows=.true.
                 i=i+1
                 cycle
             end if
@@ -194,9 +313,9 @@ contains
                 i=i+1
                 cycle
             end if
-            if(i==command_argument_count())error stop 'Missing option value'
+            if(i==command_argument_count())call fail('Missing value for '//key)
             value=argument(i+1)
-            if(len(value)==0.or.index(value,'--')==1)error stop 'Missing option value'
+            if(len(value)==0.or.index(value,'--')==1)call fail('Missing value for '//key)
             select case(key)
             case('--spacing','--tolerance','--auto-fps','--aa')
                 if(verify(value,'0123456789.eE+-')/=0)error stop 'Expected a numeric quality setting'
@@ -247,7 +366,12 @@ contains
             case('--case')
                 if(value/='all'.and.value/='fit'.and.value/='close')error stop 'Expected all, fit or close'
                 filter=value
+            case('--suite')
+                suite=value
+            case('--threads')
+                counts=value
             case('--repeat')
+                explicit_repeat=.true.
                 if(verify(value,'0123456789')/=0)error stop 'Expected a positive repeat count'
                 read(value,*,iostat=io)repeats
                 if(io/=0)error stop 'Invalid repeat count'
@@ -263,11 +387,18 @@ contains
             end select
             i=i+2
         end do
+        if(.not.listing.and.len_trim(project)==0)call fail('Specify a project with --project FILE.fcad.')
+        if(listing.and.len(suite)==0)suite='all'
+        if(len(suite)>0)then
+            if(specific)error stop 'Choose suite IDs or a single custom benchmark'
+            if(.not.explicit_repeat)repeats=suite_repeats
+        else if(len(counts)>0)then
+            error stop 'Use --threads with --suite'
+        end if
         if(sky.and.len(panorama)>0)error stop 'Choose either --sky or --environment'
         if(closed.and.transmission==0)error stop 'Use --closed with --transmission on volumes'
         if(shadows)source_count=max(source_count,1)
         if(projection==projection_uvw)field=.true.
-        if(len(stages)>0.and.stages==csv)error stop 'Choose separate files for --stages and --csv'
         if((field.or.detail).and.projection<0)projection=projection_uv
         if(patch_local.and.(projection<=projection_uv.or.projection==projection_uvw)) then
           error stop 'Use --patch-local with a spatial --texture projection'
@@ -284,6 +415,32 @@ contains
         call get_command_argument(i,text(:))
     end function argument
 
+    ! Keep the measurement options, without copying private paths or output
+    ! destinations into the command shown in a published figure.
+    function measurement_arguments() result(args)
+        character(:),allocatable :: args,token
+        integer :: i
+
+        args=''
+        i=1
+        do while(i<=command_argument_count())
+            token=argument(i)
+            i=i+1
+            select case(token)
+            case('--project','--csv','--stages','--capture')
+                i=i+1
+                cycle
+            case('--environment')
+                token='--environment "$environment"'
+                i=i+1
+            case default
+                ! Preserve the option or its value as supplied.
+            end select
+            if(len(args)>0)args=args//' '
+            args=args//token
+        end do
+    end function measurement_arguments
+
     subroutine stage_project()
         integer(c_int) :: input,rc
         character(:),allocatable :: path
@@ -292,7 +449,7 @@ contains
         if(len(path)==0)call fail('Cannot find project file')
         input=open_regular(current_directory,path)
         if(input<0)call fail('Cannot open project file')
-        rc=copy_open_file(input,directory%path()//'/input.fcad')
+        rc=copy_open_file(input,snapshot)
         if(close_file(input)/=0)rc=-1
         if(rc/=0)call fail('Cannot copy project into the benchmark workspace')
     end subroutine stage_project
@@ -481,6 +638,38 @@ contains
         end do
     end subroutine describe_project
 
+    subroutine prepare_outputs()
+        character(:),allocatable :: compiler,stem
+        logical :: exists
+
+        ! Standalone profiling passes, including those started by the suite,
+        ! only write the requested stage file.
+        if(len(csv)==0.and.(len(suite)>0.or.len(stages)==0))then
+            compiler=lowercase(compiler_version())
+            stem=compiler(:verify(compiler//' ','abcdefghijklmnopqrstuvwxyz0123456789_-')-1)
+            select case(stem)
+            case('gcc','gfortran')
+                stem='gnu'
+            case('ifx','ifort')
+                stem='intel'
+            case('nvfortran','nvidia')
+                stem='nvhpc'
+            case('flang')
+                if(index(compiler,'nvidia')>0)stem='nvhpc'
+            case default
+                if(len(stem)==0)stem='studio'
+            end select
+            csv=output_folder//'/'//stem//'.csv'
+        end if
+        if(len(stages)>0.and.stages==csv)call fail('Choose separate files for --stages and --csv')
+        if(index(csv,output_folder//'/')==1.or.index(stages,output_folder//'/')==1)then
+            if(.not.QDir_mkpath(output_folder))call fail('Cannot create '//output_folder)
+        end if
+        if(len(csv)==0)return
+        inquire(file=csv,exist=exists)
+        if(exists)call fail(csv//' already exists. Choose a new path with --csv FILE.')
+    end subroutine prepare_outputs
+
     subroutine open_outputs()
         integer :: io
 
@@ -498,11 +687,12 @@ contains
         end if
         if(len(csv)==0)return
         open(newunit=unit,file=csv,status='new',action='write',iostat=io)
-        if(io/=0)call fail('Cannot create a new CSV file')
+        if(io/=0)call fail('Cannot create CSV file '//csv)
         csv_prefix=quoted(compiler_version())//','//quoted(threads)//','
-        csv_suffix=','//quoted(compiler_options())//','//quoted(studio_version)//','//quoted(project_name)//','
+        csv_suffix=','//quoted(compiler_options())//','//quoted(studio_version)//','//quoted(project_name)//','// &
+            quoted(measurement_arguments())//','
         write(unit,'(a)')'compiler,omp_num_threads,width,height,view,action,rep,frame,elapsed_ms,render_ms,peak_mib,'// &
-            'options,studio_version,project,visible_curves,visible_surfaces,visible_volumes,'// &
+            'options,studio_version,project,arguments,visible_curves,visible_surfaces,visible_volumes,'// &
             'mesh_visible,repeats,frames_per_action,samples_per_pixel,start_scale,projected_points,display_quads,'// &
             'spacing_px,tolerance_px,adaptive,target_fps,frame_samples_per_pixel,pixel_step'
     end subroutine open_outputs
@@ -599,9 +789,9 @@ contains
             if(.not.allocated(scene%display_cache%lights))call fail('No prepared lighting')
             associate(cache=>scene%display_cache%lights)
                 if(allocated(cache%visibility_warning))call fail(cache%visibility_warning)
-                if(cache%unsupported_boundary)call fail('Ambiguous volume boundary in benchmark')
+                if(cache%unsupported_boundary)call unavailable('ambiguous volume boundary')
                 if(.not.allocated(cache%shadows))call fail('No visibility cache')
-                if(cache%shadows%index%count()==0)call fail('No visible quads to trace')
+                if(cache%shadows%index%count()==0)call unavailable('no visible quads to trace')
             end associate
         end if
     end subroutine settle
@@ -765,6 +955,14 @@ contains
         end if
         call directory%delete()
     end subroutine finish
+
+    subroutine unavailable(message)
+        character(*),intent(in) :: message
+
+        write(error_unit,'(a)')'studio_benchmark: skip '//message
+        call finish()
+        stop 2,quiet=.true.
+    end subroutine
 
     subroutine fail(message)
         character(*),intent(in) :: message

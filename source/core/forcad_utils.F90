@@ -1841,7 +1841,8 @@ contains
                         if (power<=maxexponent(1.0_rk)/2) then
                             norm_=scale(fraction(norm_),power)
                             trial_objective=0.5_rk*norm_*norm_
-                            if (trial_objective<=objective+1.0e-4_rk*alpha*slope) then
+                            ! Account for roundoff in both squared distances without relaxing the gradient tolerance.
+                            if (trial_objective<=objective*(1.0_rk+8.0_rk*epsilon(1.0_rk))+1.0e-4_rk*alpha*slope) then
                                 accepted=.true.
                                 exit
                             end if

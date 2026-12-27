@@ -1,12 +1,10 @@
-!> Pattern matching for compiler identification, version extraction, and flag filtering.
+!> Pattern matching for compiler identification and version extraction.
 module studio_plot_re
     use studio_plot_str, only: to_lower
     implicit none
     private
 
-    character(len=3), parameter :: U_EMDASH = achar(226)//achar(128)//achar(148)
-
-    public :: extract_version, detect_compiler, filter_display_flags
+    public :: detect_compiler
 
 contains
 
@@ -35,13 +33,16 @@ contains
         do while (i <= n)
             if (is_digit(text(i:i))) then
                 j = i
-                do while (j <= n .and. is_digit(text(j:j)))
+                do while (j <= n)
+                    if (.not. is_digit(text(j:j))) exit
                     j = j + 1
                 end do
-                found_dot = (j < n .and. text(j:j) == "." .and. is_digit(text(j+1:j+1)))
+                found_dot = .false.
+                if (j < n) found_dot = text(j:j) == "." .and. is_digit(text(j+1:j+1))
                 if (found_dot) then
                     k = j + 1
-                    do while (k <= n .and. is_ver_char(text(k:k)))
+                    do while (k <= n)
+                        if (.not. is_ver_char(text(k:k))) exit
                         k = k + 1
                     end do
                     ver = text(i:k-1)
@@ -100,75 +101,5 @@ contains
             end if
         end if
     end subroutine detect_compiler
-
-    subroutine filter_display_flags(options, out_flags)
-        character(len=*), intent(in) :: options
-        character(len=1024), intent(out) :: out_flags
-        integer :: i, j, k, n, m
-        character(len=256) :: tok, next_tok
-
-        out_flags = ""
-        n = len_trim(options)
-        i = 1
-        do while (i <= n)
-            do while (i <= n .and. options(i:i) <= " ")
-                i = i + 1
-            end do
-            if (i > n) exit
-            j = i
-            do while (j <= n .and. options(j:j) > " ")
-                j = j + 1
-            end do
-            tok = options(i:j-1)
-            i = j
-
-            ! Handle two-token "-fp-model <mode>"
-            if (trim(tok) == "-fp-model") then
-                k = i
-                do while (k <= n .and. options(k:k) <= " ")
-                    k = k + 1
-                end do
-                if (k <= n) then
-                    m = k
-                    do while (m <= n .and. options(m:m) > " ")
-                        m = m + 1
-                    end do
-                    next_tok = options(k:m-1)
-                    tok = trim(tok)//" "//trim(next_tok)
-                    i = m
-                end if
-            end if
-
-            if (flag_matches(trim(tok))) then
-                if (len_trim(out_flags) == 0) then
-                    out_flags = trim(tok)
-                else
-                    out_flags = trim(out_flags)//" "//trim(tok)
-                end if
-            end if
-        end do
-
-        if (len_trim(out_flags) == 0) out_flags = U_EMDASH
-    end subroutine filter_display_flags
-
-    pure logical function flag_matches(tok)
-        character(len=*), intent(in) :: tok
-        integer :: i, l
-        character(len=16), parameter :: prefixes(20) = [ &
-            "-O        ", "/O        ", "-g        ", "-ipo      ", "-flto     ", &
-            "-march    ", "-mcpu     ", "-mtune    ", "-K        ", "-fast     ", &
-            "--fast    ", "-fp-      ", "/fp:      ", "-ffp-     ", "-ffast-   ", &
-            "--no-fast-", "-mp       ", "-fopenmp  ", "-qopenmp  ", "/Qopenmp  " ]
-        flag_matches = .false.
-        do i = 1, size(prefixes)
-            l = len_trim(prefixes(i))
-            if (len(tok) >= l) then
-                if (tok(1:l) == prefixes(i)(1:l)) then
-                    flag_matches = .true.
-                    return
-                end if
-            end if
-        end do
-    end function flag_matches
 
 end module studio_plot_re

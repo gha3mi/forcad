@@ -51,7 +51,7 @@ Run these commands from the checkout root. Replace `gnu` with the compiler envir
 | Test Core | `pixi run -e gnu fpm test --features core-tests,debug` |
 | Run a geometry example | `pixi run -e gnu fpm run --features examples,release --example demo_curve` |
 | Benchmark Core | `pixi run -e gnu fpm run --features benchmark,release --example forcad_benchmark` |
-| Benchmark Studio | `pixi run -e gnu fpm run --features studio-benchmark,release --example studio_benchmark` |
+| Benchmark Studio | `pixi run -e gnu fpm run --features studio-benchmark,release --example studio_benchmark -- --project examples/studio/chess.fcad` |
 
 See [Benchmarks](examples.html#benchmarks) for project selection, timings and compiler comparisons.
 
