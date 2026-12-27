@@ -17,6 +17,7 @@ module studio_assistant_guidance
     character(*),parameter :: live_fallback= &
         'Use ForCAD Studio tools for live CAD edits. Start with the requested operation. Consult studio_skill by ID when you need a specific convention or explanation. '// &
         'Use inspect with scope summary for counts and units, scope selection for paged IDs, inspect_view for viewport state, and list_commands to find available actions. '// &
+        'Read inspect_view with {} after edits. Send still settings separately from camera pose. Use set_camera with trace=start to render, then wait for camera.trace_state finished before PNG export. '// &
         'Guard paging and edits with the latest design_revision in top-level if_revision. Refresh IDs after stale results. Inspect uncertain edits before retrying. '// &
         'Use inspect_design for linked dimensions. Preserve expressions and edit the driver using edit_patch with op dimension. Use the current design_revision for linked edits and construction. '// &
         'For a named action use list_commands with include_schema=true. Pass its name as command to execute and its inputSchema fields in arguments. Set enabled explicitly for switches. '// &

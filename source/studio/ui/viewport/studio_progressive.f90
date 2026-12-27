@@ -16,7 +16,7 @@ module studio_progressive
     use studio_edit_history, only: document_undo_stamp
     implicit none(type,external)
     private
-    public :: start_output,stop_output,output_active,save_output,output_state,output_changed,redisplay_output
+    public :: set_output_settings,start_output,stop_output,output_active,save_output,output_state,output_changed,redisplay_output
 
 contains
 
@@ -38,27 +38,36 @@ contains
         end associate
     end function
 
-    subroutine start_output(s,settings,error)
-        type(studio_t),intent(inout),target :: s
+    subroutine set_output_settings(s,settings,error)
+        type(studio_t),intent(inout) :: s
         type(render_settings),value :: settings
         character(:),allocatable,intent(out) :: error
 
         error='Choose valid output limits. Ambient occlusion requires zero diffuse bounces.'
         if(.not.settings%valid())return
-        error='Turn on Geometry and Render and choose shaded faces first.'
-        if(.not.s%display%geometry.or..not.s%display%render.or.s%viewport_style==viewport_wireframe)return
         error='Choose Perspective to use an aperture.'
         if(settings%aperture>0.and..not.s%lens%perspective)return
+        if(output_active(s))call stop_output(s)
+        s%output_settings=settings
+        error=''
+    end subroutine
+
+    subroutine start_output(s,settings,error)
+        type(studio_t),intent(inout),target :: s
+        type(render_settings),value :: settings
+        character(:),allocatable,intent(out) :: error
+
+        error='Turn on Geometry and Render and choose shaded faces first.'
+        if(.not.s%display%geometry.or..not.s%display%render.or.s%viewport_style==viewport_wireframe)return
         error='Finish navigation before starting a still image.'
         if(viewport_navigation_active(s))return
-        error=''
-        if(output_active(s))call stop_output(s)
+        call set_output_settings(s,settings,error)
+        if(len(error)>0)return
         if(s%output_timer%isNull())then
             s%output_timer=QTimer(s%surface)
             call s%output_timer%setSingleShot(.true.)
             call s%output_timer%timeout%connect(sample_output,s)
         end if
-        s%output_settings=settings
         if(.not.allocated(s%display_cache%lights))allocate(s%display_cache%lights)
         allocate(s%display_cache%lights%output)
         associate(job=>s%display_cache%lights%output)

@@ -6,7 +6,7 @@ module studio_mcp_stdio
     use studio_operations, only: reject_request
     use studio_mcp_schema, only: studio_mcp_catalog,studio_mcp_tool_schema,studio_mcp_valid_arguments,studio_rpc_token
     use studio_mcp_mailbox, only: mcp_mailbox,submit_mcp_request,read_mcp_response,close_mcp_mailbox,mcp_mailbox_exists, &
-        mcp_request_waiting,mcp_request_claimed,retract_mcp_request,mcp_response_pending,mcp_response_valid, &
+        mcp_request_waiting,mcp_request_claimed,capture_file,retract_mcp_request,mcp_response_pending,mcp_response_valid, &
         max_mcp_request_bytes,max_mcp_response_bytes,mcp_queue_seconds,mcp_review_seconds,mcp_running_seconds
     use studio_presentation_text, only: studio_version
     implicit none(type, external)
@@ -337,7 +337,7 @@ contains
         character(:), allocatable :: problem,payload
         integer(int64) :: now,clock_rate,deadline
         integer :: response_status,scan_start
-        logical :: awaiting_approval,claimed,removed
+        logical :: awaiting_approval,preparing_frame,claimed,removed
 
         scan_start=1
         if(cancelled_by_client(id,input,scan_start))return
@@ -351,6 +351,7 @@ contains
         ! Only forward transitions renew the budget. A toggling marker must
         ! never prolong a stalled request or spend the user's review time twice.
         awaiting_approval=.false.
+        preparing_frame=.false.
         claimed=.false.
         call system_clock(now,clock_rate)
         deadline=now+mcp_queue_seconds*clock_rate
@@ -383,11 +384,16 @@ contains
             call system_clock(now)
             if(.not.claimed)then
                 claimed=mcp_request_claimed(mailbox)
-                if(claimed)then
-                    deadline=now+mcp_running_seconds*clock_rate
-                else if(.not.awaiting_approval)then
-                    awaiting_approval=mcp_request_waiting(mailbox)
-                    if(awaiting_approval)deadline=now+mcp_review_seconds*clock_rate
+                if(.not.preparing_frame)then
+                    ! Preparing a requested image and writing it share one
+                    ! execution budget. Never renew it when the file is claimed.
+                    if(.not.claimed)preparing_frame=mcp_request_waiting(mailbox,capture_file)
+                    if(claimed.or.preparing_frame)then
+                        deadline=now+mcp_running_seconds*clock_rate
+                    else if(.not.awaiting_approval)then
+                        awaiting_approval=mcp_request_waiting(mailbox)
+                        if(awaiting_approval)deadline=now+mcp_review_seconds*clock_rate
+                    end if
                 end if
             end if
             if(now>=deadline)exit
@@ -403,6 +409,8 @@ contains
             call forward_response(id,payload)
         else if(claimed.or..not.removed)then
             call send_tool_error(id,'The command may have completed. Do not repeat this edit. Inspect the design first.')
+        else if(preparing_frame)then
+            call send_tool_error(id,'The viewport did not finish drawing in time. No file was written. Check inspect_view before retrying.')
         else if(awaiting_approval)then
             call send_tool_error(id,'The review period ended before dispatch. The action was not applied.')
         else

@@ -1205,6 +1205,9 @@ contains
             call w%status%refreshProgress()
             call check('The foreground task keeps priority',w%status%activeProgress()==progress_project)
             call w%status%endProgress(job)
+            call check('Finishing a job defers range changes and disables stale cancellation', &
+                progress%maximum()==0.and.w%status%activeProgress()==0)
+            call w%status%refreshProgress()
             call check('A new frame survives stale progress and completion',progress%value()==62.and.w%status%activeProgress()==progress_frame)
             call w%status%beginProgress(progress_trace,'Tracing',job,cancellable=.true.,started=now-rate)
             call w%status%updateProgress(job,25,detail='4 / 16 samples')

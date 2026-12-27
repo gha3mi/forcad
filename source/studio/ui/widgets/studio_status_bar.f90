@@ -274,7 +274,6 @@ contains
             if(present(started))task%started=started
             if(present(cancellable))task%cancellable=cancellable
         end associate
-        if(self%shown==source)call publish_progress(self)
         if(.not.self%progress_timer%isActive())call self%progress_timer%start(progress_interval_ms)
     end subroutine
 
@@ -323,8 +322,12 @@ contains
         job=0
         if(i==0)return
         self%work(i)%id=0
-        if(i==self%shown)call publish_progress(self)
-        if(all(self%work%id==0))call self%progress_timer%stop()
+        ! A frame can finish or be superseded inside paintEvent. Changing
+        ! QProgressBar's range or value can repaint the window synchronously.
+        ! Let the existing timer publish the next job after the painter exits.
+        if(any(self%work%id/=0))return
+        call self%progress_timer%stop()
+        if(self%shown/=0)call publish_progress(self)
     end subroutine
 
     subroutine clear_progress(self)
@@ -341,6 +344,10 @@ contains
     integer function active_progress(self) result(source)
         class(studio_status_t),intent(in) :: self
         source=self%shown
+        ! Never route cancellation to a job which ended before the next tick.
+        if(source/=0)then
+            if(self%work(source)%id==0)source=0
+        end if
     end function
 
     subroutine hide_progress(self)

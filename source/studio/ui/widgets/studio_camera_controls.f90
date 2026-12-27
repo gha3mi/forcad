@@ -1,5 +1,5 @@
 module studio_camera_controls
-    use studio_progressive, only: start_output,stop_output,output_active
+    use studio_progressive, only: set_output_settings,start_output,stop_output,output_active
     use forcad_progressive, only: render_settings
     use qt, only: QWidget,QCheckBox,QVBoxLayout,QHBoxLayout,QComboBox,QLabel,QLineEdit,QPushButton
     use studio_commands, only: view_ribbon_tab
@@ -240,10 +240,7 @@ contains
             else if(page>=4)then
                 settings=s%output_settings
                 call set_output_field(settings,page,i,value,error)
-                if(len(error)==0)then
-                    call stop_output(s)
-                    s%output_settings=settings
-                end if
+                if(len(error)==0)call set_output_settings(s,settings,error)
             else if(page==0)then
                 select case(i)
                 case(1)
@@ -295,6 +292,6 @@ contains
         case default
             settings%occlusion=value
         end select
-        if(settings%valid())error=''
+        error=''
     end subroutine
 end module studio_camera_controls

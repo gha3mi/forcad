@@ -51,7 +51,9 @@ contains
             if(bounded_integer(args,'retry_of',1,huge(1))<1)return
             call args%remove('retry_of')
         end if
-        if(args%contains('if_revision'))then
+        ! A fresh view snapshot can report a revision change. Continuation
+        ! pages still require exactly the same design as the first page.
+        if(args%contains('if_revision').and.name/='inspect_view')then
             expected=args%stringValue('if_revision')
             actual=design_revision(s)
             error='The design revision is stale. Inspect the active design and verify the target IDs before editing.'

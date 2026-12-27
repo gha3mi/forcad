@@ -17,7 +17,8 @@ module studio_mcp_bridge
     use studio_mcp_dimension_inputs, only: read_dimension_change
     use fordebug, only: debug
     use studio_mcp_controls, only: control_approval_summary
-    use studio_mcp_mailbox, only: mcp_approval_seconds, request_file, running_file, approval_file, read_request, publish_response
+    use studio_mcp_mailbox, only: mcp_approval_seconds, mcp_running_seconds, mark_capture_wait, &
+        request_file, running_file, approval_file, read_request, publish_response
     use studio_edit_history, only: document_undo_stamp
     use studio_knot_interaction, only: knot_edit_in_progress
     use studio_live_viewport, only: transform_dragging
@@ -72,7 +73,7 @@ module studio_mcp_bridge
         integer(int64) :: started=0, ticket=0
         integer(int64) :: lattice_revision=-1_int64
         integer :: units(2)=0, focus(6)=0
-        logical :: selection_dependent=.false.
+        logical :: selection_dependent=.false.,preparing_frame=.false.
         type(selection_set_t) :: selection=selection_set_t()
         type(studio_tool_effect) :: effect=studio_tool_effect()
         character(:),allocatable :: payload,project_path,mailbox
@@ -393,10 +394,11 @@ contains
         end do
     end function previous_mailbox
 
-    logical function wait_for_capture(directory) result(waiting)
+    logical function wait_for_capture(directory,approved_payload) result(waiting)
         use studio_display_refinement, only: display_refinement_pending
         use studio_command_registry, only: commands,command_index
         integer(c_int),intent(in) :: directory
+        character(*),optional,intent(in) :: approved_payload
         type(QJsonObject) :: args
         character(:),allocatable :: name
         integer :: i
@@ -409,7 +411,15 @@ contains
         if(.not.display_refinement_pending(workspace).and..not.workspace%surface%boolProperty('studioSceneNeedsPaint'))return
         ! Inspect the envelope only. Validation and dispatch still happen
         ! on the claimed payload, without rebuilding the schema on every tick.
-        call read_envelope(read_request(directory,request_file),name,args)
+        if(present(approved_payload))then
+            if(pending%preparing_frame)then
+                waiting=.true.
+                return
+            end if
+            call read_envelope(approved_payload,name,args)
+        else
+            call read_envelope(read_request(directory,request_file),name,args)
+        end if
         if(len(name)==0)return
         select case(name)
         case('export_file')
@@ -421,6 +431,7 @@ contains
             waiting=.false.
         end select
         call args%delete()
+        if(waiting)call mark_capture_wait(directory)
     end function wait_for_capture
 
     function pending_studio_mcp_approval(ticket,details,effect) result(summary)
@@ -593,12 +604,13 @@ contains
             return
         end if
         call system_clock(now,rate)
-        expired=rate>0.and.now-pending%started>=mcp_approval_seconds*rate
+        expired=rate>0.and.now-pending%started>=merge(mcp_running_seconds,mcp_approval_seconds,pending%preparing_frame)*rate
         if(.not.expired.and.pending%decision==approval_waiting)return
 
         rejection=''
         if(expired)then
             rejection='ForCAD Studio approval expired. Ask again to make this change.'
+            if(pending%preparing_frame)rejection='The viewport did not finish drawing in time. No file was written.'
         else if(pending%decision==approval_denied)then
             rejection='The user denied this ForCAD Studio action.'
         else if(workspace%document%document_revision/=pending%effect%document_revision.or. &
@@ -611,7 +623,13 @@ contains
             if(.not.selection_current())rejection='The selection changed while waiting for approval. Inspect the selection and ask again.'
         end if
         if(len(rejection)==0)then
-            if(wait_for_capture(directory))return
+            if(wait_for_capture(directory,pending%payload))then
+                ! Review has ended. Start the frame budget once, while still
+                ! rechecking cancellation and the approved project on each tick.
+                if(.not.pending%preparing_frame)pending%started=now
+                pending%preparing_frame=.true.
+                return
+            end if
         end if
         status=rename_child(directory,request_file,directory,running_file,0_c_int)
         if(status==0)then

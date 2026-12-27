@@ -107,6 +107,7 @@ module studio_mcp_schema
         '{"name":"inspect_view","description":"Read the exact camera, transform pivot, drawable viewport bounds, ribbon tab, panel '// &
         'visibility, Scene search, lighting and display options. Read lighting.sources with zero-based light_offset and '// &
         'light_limit (default 16). See lighting.environment for sky settings and last_frame_warnings for rendering problems. '// &
+        'Use {} for the latest camera and trace_state. Use if_revision for later light pages only. '// &
         'Pixel positions are relative to the canvas.",'// &
         '"inputSchema":{"type":"object","properties":{"light_offset":{"type":"integer","minimum":0,"maximum":2147483647},'// &
         '"light_limit":{"type":"integer","minimum":1,"maximum":128}},"required":[],"additionalProperties":false},'// &
@@ -153,12 +154,15 @@ module studio_mcp_schema
         '"display":{"type":"string","enum":["same","mm","cm","m","in","ft"]}},"required":[],'// &
         '"additionalProperties":false,"minProperties":1},"annotations":{"openWorldHint":false}}'
 
+    character(*), parameter :: output_fields = &
+        '"samples","bounces","output_scale","seed","seconds","tolerance","aperture","focus","occlusion_radius"'
     character(*), parameter :: tool_set_camera = &
         '{"name":"set_camera","description":"Set one or more exact camera fields. Yaw and pitch are absolute '// &
         'World angles. Choose a preset with world or working reference, or normal_to_grid. Pan is in pixels. '// &
         'For perspective set sensor width and either focal length or horizontal FOV. Supply eye and target in World model units '// &
-        'with an up direction instead of a preset, reference or angles. Send trace separately with Render on. '// &
-        'Poll inspect_view for trace_state finished before saving a screenshot. No geometry change or Undo.","inputSchema":{"type":"object","properties":{'// &
+        'with an up direction instead of a preset, reference or angles. Send still image settings separately from the pose. '// &
+        'Settings alone configure the next image. Add trace=start with Render on to render it. Send trace=stop alone. '// &
+        'Poll inspect_view with {} for camera.trace_state finished before saving a screenshot. No geometry change or Undo.","inputSchema":{"type":"object","properties":{'// &
         '"trace":{"type":"string","enum":["start","stop"]},'// &
         '"samples":{"type":"integer","minimum":1,"maximum":1000000},"bounces":{"type":"integer","minimum":0,"maximum":8},'// &
         '"output_scale":{"type":"integer","minimum":1,"maximum":8},"seed":{"type":"integer","minimum":0},'// &
@@ -175,7 +179,11 @@ module studio_mcp_schema
         '"pan_x":{"type":"number"},"pan_y":{"type":"number"}},"required":[],'// &
         '"not":{"required":["focal_length_mm","fov_degrees"]},'// &
         '"dependentRequired":{"target":["eye"],"up":["eye"]},'// &
-        '"allOf":[{"if":{"required":["eye"]},'// &
+        '"allOf":[{"if":{"required":["trace"],"properties":{"trace":{"enum":["stop"]}}},'// &
+        '"then":{"propertyNames":{"enum":["trace"]},"description":"Send trace=stop alone."}},'// &
+        '{"if":{"required":["trace"],"properties":{"trace":{"enum":["start"]}}},'// &
+        '"then":{"propertyNames":{"enum":["trace",'//output_fields//']},"description":"Set the pose before trace=start."}},'// &
+        '{"if":{"required":["eye"]},'// &
         '"then":{"required":["eye","target","up"],"propertyNames":{"enum":["eye","target","up","projection",'// &
         '"sensor_width_mm","focal_length_mm","fov_degrees","zoom","pan_x","pan_y"]}}}],'// &
         '"additionalProperties":false,"minProperties":1},"annotations":{"openWorldHint":false}}'
@@ -1192,8 +1200,19 @@ contains
             tool=document%object()
             schema=tool%objectValue('inputSchema')
             fields=schema%objectValue('properties')
-            call fields%insert('if_revision',precondition)
             route=tool%stringValue('name')
+            if(route=='inspect_view')then
+                block
+                    type(QJsonObject) :: comparison
+                    comparison=precondition%copy()
+                    call comparison%insert('description','On the first page a newer edit in this document returns revision_changed=true. '// &
+                        'Later light pages require the exact design_revision from the first page.')
+                    call fields%insert('if_revision',comparison)
+                    call comparison%delete()
+                end block
+            else
+                call fields%insert('if_revision',precondition)
+            end if
             editable=route=='execute'.or.operation_records_edit(route)
             if(editable)call fields%insert('retry_of',retry)
             call schema%insert('properties',fields)

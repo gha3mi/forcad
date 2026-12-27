@@ -10,7 +10,7 @@ module forcad_raster
         projection_uvw,valid_uvw_extent,patch_texture_frame
     use forcad_utils, only: quad_grid_offsets
     use forcad_camera, only: viewport_camera,default_camera,view_position,projection_weight,camera_visible, &
-        camera_ray,projected_bounds,unproject_vertex, &
+        camera_ray,projected_bounds,projected_hull,unproject_vertex, &
         clip_projected_segment,clip_projected_polygon,projected_fraction
     use, intrinsic :: iso_fortran_env, only: int8,int32,int64,real32,dp=>real64
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
@@ -2169,6 +2169,37 @@ contains
         end select
     end subroutine textured_fill
 
+    pure subroutine hull_span(hull,ymin,ymax,lo,hi)
+        ! A clipped, possibly folded quad is contained in the convex hull of
+        ! its projected candidates. Every extreme in this row is a vertex or
+        ! the intersection of a segment between two candidates with a row edge.
+        real(dp),intent(in) :: hull(:,:),ymin,ymax
+        real(dp),intent(out) :: lo,hi
+        integer :: i,j
+        real(dp) :: x,y,dy,other,t
+
+        lo=huge(lo)
+        hi=-huge(hi)
+        do i=1,size(hull,2)
+            y=hull(2,i)
+            if(y>=ymin.and.y<=ymax)then
+                lo=min(lo,hull(1,i))
+                hi=max(hi,hull(1,i))
+                cycle
+            end if
+            other=merge(ymin,ymax,y<ymin)
+            do j=1,size(hull,2)
+                if(y<ymin.and.hull(2,j)<ymin)cycle
+                if(y>ymax.and.hull(2,j)>ymax)cycle
+                dy=hull(2,j)-y
+                t=(other-y)/dy
+                x=(1-t)*hull(1,i)+t*hull(1,j)
+                lo=min(lo,x)
+                hi=max(hi,x)
+            end do
+        end do
+    end subroutine
+
     subroutine fill_quad(self,pos,lo_bounds,hi_bounds,first,last,alpha,rgb,overlay,colors,order,pattern,texels,lighting,surface,data,images)
         type(raster_texture),optional,intent(in) :: images(:)
         integer(int32),optional,contiguous,intent(in) :: data(:,:)
@@ -2190,7 +2221,9 @@ contains
         logical :: use_strip,perspective,crossing,planar
         real(dp) :: lower(2),upper(2),padding(2)
         real(dp) :: t(4),span(4),sy,lo,hi
-        integer :: edges(4),ix,jx,k,scan_rows,count
+        integer :: edges(4),ix,jx,k,scan_rows,count,n
+        type(viewport_camera) :: local
+        real(dp) :: hull(2,6)
         integer :: x,y,s
         integer(int32) :: fragment
         logical :: hit,smooth,per_pixel,lit,detailed,recording,resolve,stored
@@ -2300,7 +2333,14 @@ contains
         lower=lower-padding
         upper=upper+padding
         scan_rows=0
-        if(last(1)-first(1)>12.and..not.crossing)then
+        n=0
+        ! A near-plane crossing can span the whole screen while covering
+        ! only a few samples. Bound the row, leaving hit and depth tests intact.
+        if(last(1)-first(1)>12.and.crossing)then
+            local=self%camera
+            local%screen=self%principal
+            call projected_hull(local,pos,hull,n)
+        else if(last(1)-first(1)>12)then
             vdet=cross2(map%uv(:2),map%v(:2))
             jac=[map%det,map%det-map%a,map%det+vdet,map%det-map%a+vdet]
             if(all(jac>=0).or.all(jac<=0))scan_rows=self%sample_rows
@@ -2319,7 +2359,12 @@ contains
         do y=first(2),last(2)
             ix=first(1)
             jx=last(1)
-            if(scan_rows>0)then
+            if(n>0)then
+                call hull_span(hull(:,:n),y-1-padding(2),y+padding(2),lo,hi)
+                if(lo>hi.or.lo-padding(1)>jx.or.hi+padding(1)<ix-1)cycle
+                ix=max(ix,1+floor(max(0.0_dp,lo-padding(1))))
+                jx=min(jx,1+ceiling(min(real(jx,dp),hi+padding(1))))
+            else if(scan_rows>0)then
                 lo=huge(lo)
                 hi=-huge(hi)
                 do k=1,scan_rows

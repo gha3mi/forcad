@@ -10,7 +10,7 @@ module studio_mcp_mailbox
     public :: mcp_mailbox, submit_mcp_request, read_mcp_response, close_mcp_mailbox
     public :: mcp_mailbox_exists, mcp_request_waiting, mcp_request_claimed, retract_mcp_request
     public :: mcp_response_pending, mcp_response_valid, mcp_response_invalid
-    public :: read_request, publish_response, request_file, running_file, approval_file
+    public :: read_request, publish_response, request_file, running_file, approval_file, capture_file, mark_capture_wait
     public :: max_mcp_request_bytes, max_mcp_response_bytes, max_mcp_frame_bytes
     public :: mcp_queue_seconds, mcp_approval_seconds, mcp_review_seconds, mcp_running_seconds, mcp_tool_timeout_seconds
 
@@ -22,7 +22,7 @@ module studio_mcp_mailbox
     integer, parameter :: mcp_tool_timeout_seconds=mcp_queue_seconds+mcp_review_seconds+mcp_running_seconds+15
     integer, parameter :: mcp_response_pending=0, mcp_response_valid=1, mcp_response_invalid=2
     character(*), parameter :: request_file='request.json', temporary_file='.request.tmp', running_file='running.json', &
-        approval_file='awaiting-approval', response_file='response.json', reply_tmp='.response.tmp'
+        approval_file='awaiting-approval', capture_file='awaiting-frame', response_file='response.json', reply_tmp='.response.tmp'
 
     type :: mcp_mailbox
         integer(c_int) :: root_fd=-1, directory_fd=-1
@@ -126,13 +126,29 @@ contains
         exists=metadata%is_private==1.and.same_file(metadata,mailbox%identity)
     end function mcp_mailbox_exists
 
-    logical function mcp_request_waiting(mailbox) result(waiting)
+    subroutine mark_capture_wait(directory)
+        integer(c_int),intent(in) :: directory
+        integer(c_int) :: marker,status
+
+        ! Leave request.json retractable until the actual export. Avoid a
+        ! write on every paint tick while refinement or tracing continues.
+        if(file_present(directory,capture_file))return
+        marker=create_private_file(directory,capture_file)
+        if(marker>=0)status=close_file(marker)
+    end subroutine
+
+    logical function mcp_request_waiting(mailbox,marker) result(waiting)
+        character(*),optional,intent(in) :: marker
         type(mcp_mailbox), intent(in) :: mailbox
         type(file_metadata) :: metadata
 
         waiting=.false.
         if(mailbox%directory_fd<0)return
-        if(inspect_entry(mailbox%directory_fd,approval_file,metadata)/=0)return
+        if(present(marker))then
+            if(inspect_entry(mailbox%directory_fd,marker,metadata)/=0)return
+        else
+            if(inspect_entry(mailbox%directory_fd,approval_file,metadata)/=0)return
+        end if
         waiting=is_regular_file(metadata).and.metadata%is_private==1.and.metadata%links==1.and.metadata%bytes==0
     end function mcp_request_waiting
 
@@ -277,6 +293,7 @@ contains
             status=remove_child(mailbox%directory_fd,reply_tmp,0_c_int)
             status=remove_child(mailbox%directory_fd,response_file,0_c_int)
             status=remove_child(mailbox%directory_fd,approval_file,0_c_int)
+            status=remove_child(mailbox%directory_fd,capture_file,0_c_int)
             if(mcp_mailbox_exists(mailbox))status=remove_child(mailbox%root_fd,mailbox%name,1_c_int)
             status=close_file(mailbox%directory_fd)
         end if

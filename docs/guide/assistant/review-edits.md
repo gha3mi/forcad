@@ -28,6 +28,8 @@ After the viewport updates, ask “Did the last frame have any rendering warning
 
 To frame a screenshot, try “Switch to [perspective](../reference/studio.html#set-the-camera-lens) with a 36 mm sensor and a 60° horizontal field of view.” Camera changes leave the project and Undo history unchanged.
 
+Use `set_camera` with still image settings such as `{"samples":16}` to configure the next trace. Send pose changes separately. Start with `{"trace":"start"}` and check `inspect_view` for progress. A screenshot waiting for viewport refinement can still be cancelled.
+
 For a [still image](../reference/studio.html#trace-a-still-image), try “Turn on Geometry and Render, use Shaded and trace 16 samples per pixel with one diffuse bounce at twice the viewport size. Check progress before saving a screenshot.” The Assistant can stop a run. Reframe the view before starting another run.
 
 [Lighting](../reference/studio.html#adjust-project-lighting) affects the entire project. Try “Add a rectangular light called Panel in the World frame, 500 mm above the origin, facing down the Z axis. Set its width to twice the length parameter Span, height to 400 mm and luminance to 30 cd/m².” Check the frame, units and expression before approval. Ask for the evaluated width after changing Span.
@@ -58,7 +60,7 @@ For existing geometry, you can [review the joins in an assembly](review-assembly
 
 Ask “Which commands can I use on this selection? Check their inputs without changing the model.” The Assistant can look up commands by name, shortcut or keyword. For example, `list_commands` with `{"query":"model.extrude","include_schema":true}` returns the arguments, approval requirement and Undo support for extrusion when available.
 
-For large projects, start with `inspect` and `{"scope":"summary"}`. Use `scope` with `selection`, `objects` or `assemblies` and page through the results with `offset` and `limit`. Pass the returned `design_revision` as `if_revision` to guard an edit against intervening changes. If the revision is stale, inspect again.
+For large projects, start with `inspect` and `{"scope":"summary"}`. Use `scope` with `selection`, `objects` or `assemblies` and page through the results with `offset` and `limit`. Pass the returned `design_revision` as `if_revision` to guard an edit against intervening changes. If the revision is stale, inspect again. On the first page, `inspect_view` can return the current view of the same project with `revision_changed: true`. Restart light pagination after a revision change and verify target IDs before editing.
 
 When an edit fails, read the reason in the status bar and open **Messages** for context and a suggested correction. An invalid edit leaves the previous model and Undo history intact.
 
