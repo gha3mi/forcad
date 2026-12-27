@@ -104,8 +104,8 @@
       </a>
       <div id="inters-0" class="collapse">
         <div class="list-group list-group-flush">
-            <a class="list-group-item" href="../module/forcad_nurbs_volume.html#interface-compute_tgc">compute_Tgc</a>
-            <a class="list-group-item" href="../module/forcad_nurbs_volume.html#interface-compute_dtgc">compute_dTgc</a>
+            <a class="list-group-item" href="../module/forcad_nurbs_volume.html#interface-compute_tgc~2">compute_Tgc</a>
+            <a class="list-group-item" href="../module/forcad_nurbs_volume.html#interface-compute_dtgc~2">compute_dTgc</a>
         </div>
       </div>
     </div>
@@ -186,7 +186,7 @@ Every nonconstant positive weight list uses rational normalization.</p>
 spline-space invariants, including uniform or nonuniform, clamped,
 one-sided clamped, unclamped, and periodic-form vectors. A complete cyclic
 knot extension together with repeated control and weight layers is verified
-directionally by <a href="../type/nurbs_volume.html#boundprocedure-get_parameter_topology">get_parameter_topology</a>; malformed
+directionally by <a href="../type/nurbs_volume.html#boundprocedure-get_parameter_topology~2">get_parameter_topology</a>; malformed
 periodic-form data remain valid bounded splines. The active interval
 in direction <code>d</code> is <code>[knot_d(degree(d)+1),knot_d(nc(d)+1)]</code>. Parameter
 wrapping is only an evaluation policy and does not create periodic geometry.
@@ -215,8 +215,8 @@ For the square physical Jacobian
 and face data, directional refinement, volume quadrature, fitting, discrete
 and local continuous nearest-point searches, transformations, and legacy VTK
 export. IGES has no implemented trivariate export path in this API;
-<a href="../type/nurbs_volume.html#boundprocedure-export_iges">export_iges</a> reports that condition through
-<a href="../type/nurbs_volume.html#variable-err">err</a>.</p>
+<a href="../type/nurbs_volume.html#boundprocedure-export_iges~2">export_iges</a> reports that condition through
+<a href="../type/nurbs_volume.html#variable-err~102">err</a>.</p>
 <p><strong>Primary reference:</strong> L. Piegl and W. Tiller, <em>The NURBS Book</em>, 2nd ed.,
 Springer, 1997.
 <a href="https://doi.org/10.1007/978-3-642-59223-2">doi:10.1007/978-3-642-59223-2</a>.
@@ -229,11 +229,11 @@ Arithmetic</em>, IEEE Std 754-2019, 2019.
         <ul class="list-group list-group-flush">
             <li class="list-group-item">
               <ul class="list-inline">
-                  <li class="list-inline-item"><a href='forcad_nurbs_surface.html'>forcad_nurbs_surface</a></li>
-                  <li class="list-inline-item"><a href='http://fortranwiki.org/fortran/show/ieee_arithmetic'>ieee_arithmetic</a></li>
                   <li class="list-inline-item">fordebug</li>
                   <li class="list-inline-item"><a href='forcad_kinds.html'>forcad_kinds</a></li>
+                  <li class="list-inline-item"><a href='http://fortranwiki.org/fortran/show/ieee_arithmetic'>ieee_arithmetic</a></li>
                   <li class="list-inline-item"><a href='forcad_utils.html'>forcad_utils</a></li>
+                  <li class="list-inline-item"><a href='forcad_nurbs_surface.html'>forcad_nurbs_surface</a></li>
               </ul>
             </li>
         </ul>
@@ -250,8 +250,8 @@ Arithmetic</em>, IEEE Std 754-2019, 2019.
           <h2>Interfaces</h2>
               <div class="card">
     <div class="card-header bg-light codesum">
-      <span class="anchor" id="interface-compute_tgc"></span>
-      <h3>public        interface <a href='../interface/compute_tgc.html'>compute_Tgc</a> 
+      <span class="anchor" id="interface-compute_tgc~2"></span>
+      <h3>public        interface <a href='../interface/compute_tgc~2.html'>compute_Tgc</a> 
       </h3>
     </div>
       <div class="card-body">
@@ -282,7 +282,7 @@ For <script type="math/tex">B_{ijk}=N_{i,p}(u)M_{j,q}(v)L_{k,r}(w)</script>,
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-xt~25"></span>
+              <span class="anchor" id="variable-xt~79"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -297,7 +297,7 @@ For <script type="math/tex">B_{ijk}=N_{i,p}(u)M_{j,q}(v)L_{k,r}(w)</script>,
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot1~10"></span>
+              <span class="anchor" id="variable-knot1~45"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -312,7 +312,7 @@ For <script type="math/tex">B_{ijk}=N_{i,p}(u)M_{j,q}(v)L_{k,r}(w)</script>,
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot2~10"></span>
+              <span class="anchor" id="variable-knot2~45"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -327,7 +327,7 @@ For <script type="math/tex">B_{ijk}=N_{i,p}(u)M_{j,q}(v)L_{k,r}(w)</script>,
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot3~10"></span>
+              <span class="anchor" id="variable-knot3~26"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -342,7 +342,7 @@ For <script type="math/tex">B_{ijk}=N_{i,p}(u)M_{j,q}(v)L_{k,r}(w)</script>,
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-degree~19"></span>
+              <span class="anchor" id="variable-degree~115"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -357,7 +357,7 @@ For <script type="math/tex">B_{ijk}=N_{i,p}(u)M_{j,q}(v)L_{k,r}(w)</script>,
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-nc~16"></span>
+              <span class="anchor" id="variable-nc~127"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -372,7 +372,7 @@ For <script type="math/tex">B_{ijk}=N_{i,p}(u)M_{j,q}(v)L_{k,r}(w)</script>,
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-ng~8"></span>
+              <span class="anchor" id="variable-ng~16"></span>
               integer,
             </td>
 <td>intent(in),</td>
@@ -387,7 +387,7 @@ For <script type="math/tex">B_{ijk}=N_{i,p}(u)M_{j,q}(v)L_{k,r}(w)</script>,
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-wc~27"></span>
+              <span class="anchor" id="variable-wc~82"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -402,7 +402,7 @@ For <script type="math/tex">B_{ijk}=N_{i,p}(u)M_{j,q}(v)L_{k,r}(w)</script>,
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-wrap_parameters~8"></span>
+              <span class="anchor" id="variable-wrap_parameters~24"></span>
               logical,
             </td>
 <td>intent(in),</td>
@@ -445,7 +445,7 @@ For <script type="math/tex">B_{ijk}=N_{i,p}(u)M_{j,q}(v)L_{k,r}(w)</script>,
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-xt~27"></span>
+              <span class="anchor" id="variable-xt~81"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -460,7 +460,7 @@ For <script type="math/tex">B_{ijk}=N_{i,p}(u)M_{j,q}(v)L_{k,r}(w)</script>,
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot1~12"></span>
+              <span class="anchor" id="variable-knot1~47"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -475,7 +475,7 @@ For <script type="math/tex">B_{ijk}=N_{i,p}(u)M_{j,q}(v)L_{k,r}(w)</script>,
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot2~12"></span>
+              <span class="anchor" id="variable-knot2~47"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -490,7 +490,7 @@ For <script type="math/tex">B_{ijk}=N_{i,p}(u)M_{j,q}(v)L_{k,r}(w)</script>,
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot3~12"></span>
+              <span class="anchor" id="variable-knot3~28"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -505,7 +505,7 @@ For <script type="math/tex">B_{ijk}=N_{i,p}(u)M_{j,q}(v)L_{k,r}(w)</script>,
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-degree~21"></span>
+              <span class="anchor" id="variable-degree~117"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -520,7 +520,7 @@ For <script type="math/tex">B_{ijk}=N_{i,p}(u)M_{j,q}(v)L_{k,r}(w)</script>,
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-nc~18"></span>
+              <span class="anchor" id="variable-nc~129"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -535,7 +535,7 @@ For <script type="math/tex">B_{ijk}=N_{i,p}(u)M_{j,q}(v)L_{k,r}(w)</script>,
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-ng~9"></span>
+              <span class="anchor" id="variable-ng~17"></span>
               integer,
             </td>
 <td>intent(in),</td>
@@ -550,7 +550,7 @@ For <script type="math/tex">B_{ijk}=N_{i,p}(u)M_{j,q}(v)L_{k,r}(w)</script>,
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-wrap_parameters~10"></span>
+              <span class="anchor" id="variable-wrap_parameters~26"></span>
               logical,
             </td>
 <td>intent(in),</td>
@@ -594,7 +594,7 @@ Local weights normalize the supplied list; global weights normalize full support
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-xt~26"></span>
+              <span class="anchor" id="variable-xt~80"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -609,7 +609,7 @@ Local weights normalize the supplied list; global weights normalize full support
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot1~11"></span>
+              <span class="anchor" id="variable-knot1~46"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -624,7 +624,7 @@ Local weights normalize the supplied list; global weights normalize full support
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot2~11"></span>
+              <span class="anchor" id="variable-knot2~46"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -639,7 +639,7 @@ Local weights normalize the supplied list; global weights normalize full support
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot3~11"></span>
+              <span class="anchor" id="variable-knot3~27"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -654,7 +654,7 @@ Local weights normalize the supplied list; global weights normalize full support
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-degree~20"></span>
+              <span class="anchor" id="variable-degree~116"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -669,7 +669,7 @@ Local weights normalize the supplied list; global weights normalize full support
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-nc~17"></span>
+              <span class="anchor" id="variable-nc~128"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -684,7 +684,7 @@ Local weights normalize the supplied list; global weights normalize full support
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-wc~28"></span>
+              <span class="anchor" id="variable-wc~83"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -699,7 +699,7 @@ Local weights normalize the supplied list; global weights normalize full support
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-elem~11"></span>
+              <span class="anchor" id="variable-elem~31"></span>
               integer,
             </td>
 <td>intent(in),</td>
@@ -714,7 +714,7 @@ Local weights normalize the supplied list; global weights normalize full support
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-wrap_parameters~9"></span>
+              <span class="anchor" id="variable-wrap_parameters~25"></span>
               logical,
             </td>
 <td>intent(in),</td>
@@ -757,7 +757,7 @@ Local weights normalize the supplied list; global weights normalize full support
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-xt~28"></span>
+              <span class="anchor" id="variable-xt~82"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -772,7 +772,7 @@ Local weights normalize the supplied list; global weights normalize full support
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot1~13"></span>
+              <span class="anchor" id="variable-knot1~48"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -787,7 +787,7 @@ Local weights normalize the supplied list; global weights normalize full support
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot2~13"></span>
+              <span class="anchor" id="variable-knot2~48"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -802,7 +802,7 @@ Local weights normalize the supplied list; global weights normalize full support
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot3~13"></span>
+              <span class="anchor" id="variable-knot3~29"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -817,7 +817,7 @@ Local weights normalize the supplied list; global weights normalize full support
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-degree~22"></span>
+              <span class="anchor" id="variable-degree~118"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -832,7 +832,7 @@ Local weights normalize the supplied list; global weights normalize full support
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-nc~19"></span>
+              <span class="anchor" id="variable-nc~130"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -847,7 +847,7 @@ Local weights normalize the supplied list; global weights normalize full support
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-elem~12"></span>
+              <span class="anchor" id="variable-elem~32"></span>
               integer,
             </td>
 <td>intent(in),</td>
@@ -862,7 +862,7 @@ Local weights normalize the supplied list; global weights normalize full support
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-wrap_parameters~11"></span>
+              <span class="anchor" id="variable-wrap_parameters~27"></span>
               logical,
             </td>
 <td>intent(in),</td>
@@ -890,8 +890,8 @@ Local weights normalize the supplied list; global weights normalize full support
 
               <div class="card">
     <div class="card-header bg-light codesum">
-      <span class="anchor" id="interface-compute_dtgc"></span>
-      <h3>public        interface <a href='../interface/compute_dtgc.html'>compute_dTgc</a> 
+      <span class="anchor" id="interface-compute_dtgc~2"></span>
+      <h3>public        interface <a href='../interface/compute_dtgc~2.html'>compute_dTgc</a> 
       </h3>
     </div>
       <div class="card-body">
@@ -927,7 +927,7 @@ R_{ijk,\alpha}
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-xt~29"></span>
+              <span class="anchor" id="variable-xt~83"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -942,7 +942,7 @@ R_{ijk,\alpha}
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot1~14"></span>
+              <span class="anchor" id="variable-knot1~49"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -957,7 +957,7 @@ R_{ijk,\alpha}
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot2~14"></span>
+              <span class="anchor" id="variable-knot2~49"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -972,7 +972,7 @@ R_{ijk,\alpha}
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot3~14"></span>
+              <span class="anchor" id="variable-knot3~30"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -987,7 +987,7 @@ R_{ijk,\alpha}
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-degree~23"></span>
+              <span class="anchor" id="variable-degree~119"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -1002,7 +1002,7 @@ R_{ijk,\alpha}
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-nc~20"></span>
+              <span class="anchor" id="variable-nc~131"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -1017,7 +1017,7 @@ R_{ijk,\alpha}
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-ng~10"></span>
+              <span class="anchor" id="variable-ng~18"></span>
               integer,
             </td>
 <td>intent(in),</td>
@@ -1032,7 +1032,7 @@ R_{ijk,\alpha}
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-wc~29"></span>
+              <span class="anchor" id="variable-wc~84"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -1047,7 +1047,7 @@ R_{ijk,\alpha}
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-dtgc~10"></span>
+              <span class="anchor" id="variable-dtgc~23"></span>
               real(kind=rk),
             </td>
 <td>intent(out),</td>
@@ -1062,7 +1062,7 @@ R_{ijk,\alpha}
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-tgc~18"></span>
+              <span class="anchor" id="variable-tgc~39"></span>
               real(kind=rk),
             </td>
 <td>intent(out),</td>
@@ -1077,7 +1077,7 @@ R_{ijk,\alpha}
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-wrap_parameters~12"></span>
+              <span class="anchor" id="variable-wrap_parameters~28"></span>
               logical,
             </td>
 <td>intent(in),</td>
@@ -1115,7 +1115,7 @@ R_{ijk,\alpha}
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-xt~31"></span>
+              <span class="anchor" id="variable-xt~85"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -1130,7 +1130,7 @@ R_{ijk,\alpha}
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot1~16"></span>
+              <span class="anchor" id="variable-knot1~51"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -1145,7 +1145,7 @@ R_{ijk,\alpha}
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot2~16"></span>
+              <span class="anchor" id="variable-knot2~51"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -1160,7 +1160,7 @@ R_{ijk,\alpha}
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot3~16"></span>
+              <span class="anchor" id="variable-knot3~32"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -1175,7 +1175,7 @@ R_{ijk,\alpha}
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-degree~25"></span>
+              <span class="anchor" id="variable-degree~121"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -1190,7 +1190,7 @@ R_{ijk,\alpha}
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-nc~22"></span>
+              <span class="anchor" id="variable-nc~133"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -1205,7 +1205,7 @@ R_{ijk,\alpha}
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-ng~11"></span>
+              <span class="anchor" id="variable-ng~19"></span>
               integer,
             </td>
 <td>intent(in),</td>
@@ -1220,7 +1220,7 @@ R_{ijk,\alpha}
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-dtgc~12"></span>
+              <span class="anchor" id="variable-dtgc~25"></span>
               real(kind=rk),
             </td>
 <td>intent(out),</td>
@@ -1235,7 +1235,7 @@ R_{ijk,\alpha}
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-tgc~20"></span>
+              <span class="anchor" id="variable-tgc~41"></span>
               real(kind=rk),
             </td>
 <td>intent(out),</td>
@@ -1250,7 +1250,7 @@ R_{ijk,\alpha}
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-wrap_parameters~14"></span>
+              <span class="anchor" id="variable-wrap_parameters~30"></span>
               logical,
             </td>
 <td>intent(in),</td>
@@ -1289,7 +1289,7 @@ Local weights normalize the supplied list; global weights normalize full support
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-xt~30"></span>
+              <span class="anchor" id="variable-xt~84"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -1304,7 +1304,7 @@ Local weights normalize the supplied list; global weights normalize full support
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot1~15"></span>
+              <span class="anchor" id="variable-knot1~50"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -1319,7 +1319,7 @@ Local weights normalize the supplied list; global weights normalize full support
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot2~15"></span>
+              <span class="anchor" id="variable-knot2~50"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -1334,7 +1334,7 @@ Local weights normalize the supplied list; global weights normalize full support
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot3~15"></span>
+              <span class="anchor" id="variable-knot3~31"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -1349,7 +1349,7 @@ Local weights normalize the supplied list; global weights normalize full support
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-degree~24"></span>
+              <span class="anchor" id="variable-degree~120"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -1364,7 +1364,7 @@ Local weights normalize the supplied list; global weights normalize full support
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-nc~21"></span>
+              <span class="anchor" id="variable-nc~132"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -1379,7 +1379,7 @@ Local weights normalize the supplied list; global weights normalize full support
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-wc~30"></span>
+              <span class="anchor" id="variable-wc~85"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -1394,7 +1394,7 @@ Local weights normalize the supplied list; global weights normalize full support
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-dtgc~11"></span>
+              <span class="anchor" id="variable-dtgc~24"></span>
               real(kind=rk),
             </td>
 <td>intent(out),</td>
@@ -1409,7 +1409,7 @@ Local weights normalize the supplied list; global weights normalize full support
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-tgc~19"></span>
+              <span class="anchor" id="variable-tgc~40"></span>
               real(kind=rk),
             </td>
 <td>intent(out),</td>
@@ -1424,7 +1424,7 @@ Local weights normalize the supplied list; global weights normalize full support
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-elem~13"></span>
+              <span class="anchor" id="variable-elem~33"></span>
               integer,
             </td>
 <td>intent(in),</td>
@@ -1439,7 +1439,7 @@ Local weights normalize the supplied list; global weights normalize full support
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-wrap_parameters~13"></span>
+              <span class="anchor" id="variable-wrap_parameters~29"></span>
               logical,
             </td>
 <td>intent(in),</td>
@@ -1477,7 +1477,7 @@ Local weights normalize the supplied list; global weights normalize full support
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-xt~32"></span>
+              <span class="anchor" id="variable-xt~86"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -1492,7 +1492,7 @@ Local weights normalize the supplied list; global weights normalize full support
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot1~17"></span>
+              <span class="anchor" id="variable-knot1~52"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -1507,7 +1507,7 @@ Local weights normalize the supplied list; global weights normalize full support
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot2~17"></span>
+              <span class="anchor" id="variable-knot2~52"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -1522,7 +1522,7 @@ Local weights normalize the supplied list; global weights normalize full support
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot3~17"></span>
+              <span class="anchor" id="variable-knot3~33"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -1537,7 +1537,7 @@ Local weights normalize the supplied list; global weights normalize full support
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-degree~26"></span>
+              <span class="anchor" id="variable-degree~122"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -1552,7 +1552,7 @@ Local weights normalize the supplied list; global weights normalize full support
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-nc~23"></span>
+              <span class="anchor" id="variable-nc~134"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -1567,7 +1567,7 @@ Local weights normalize the supplied list; global weights normalize full support
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-dtgc~13"></span>
+              <span class="anchor" id="variable-dtgc~26"></span>
               real(kind=rk),
             </td>
 <td>intent(out),</td>
@@ -1582,7 +1582,7 @@ Local weights normalize the supplied list; global weights normalize full support
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-tgc~21"></span>
+              <span class="anchor" id="variable-tgc~42"></span>
               real(kind=rk),
             </td>
 <td>intent(out),</td>
@@ -1597,7 +1597,7 @@ Local weights normalize the supplied list; global weights normalize full support
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-elem~14"></span>
+              <span class="anchor" id="variable-elem~34"></span>
               integer,
             </td>
 <td>intent(in),</td>
@@ -1612,7 +1612,7 @@ Local weights normalize the supplied list; global weights normalize full support
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-wrap_parameters~15"></span>
+              <span class="anchor" id="variable-wrap_parameters~31"></span>
               logical,
             </td>
 <td>intent(in),</td>
@@ -1664,7 +1664,7 @@ Local weights normalize the supplied list; global weights normalize full support
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-volume"></span>
+              <span class="anchor" id="variable-volume~7"></span>
               type(<a href='../type/nurbs_volume.html'>nurbs_volume</a>),
             </td>
               <td>public</td>
@@ -1695,17 +1695,17 @@ Local weights normalize the supplied list; global weights normalize full support
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_control_lattice.html#boundprocedure-evaluate'>evaluate</a></strong> => evaluate_lattice</td>
+  <strong><a href='../type/nurbs_control_lattice.html#boundprocedure-evaluate~2'>evaluate</a></strong> => evaluate_lattice</td>
                   <td></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_control_lattice.html#boundprocedure-fit'>fit</a></strong> => fit_lattice</td>
+  <strong><a href='../type/nurbs_control_lattice.html#boundprocedure-fit~2'>fit</a></strong> => fit_lattice</td>
                   <td></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_control_lattice.html#boundprocedure-get_frame'>get_frame</a></strong> => get_lattice_frame</td>
+  <strong><a href='../type/nurbs_control_lattice.html#boundprocedure-get_frame~2'>get_frame</a></strong> => get_lattice_frame</td>
                   <td></td>
               </tr>
               <tr>
@@ -1748,7 +1748,7 @@ Local weights normalize the supplied list; global weights normalize full support
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-err"></span>
+              <span class="anchor" id="variable-err~102"></span>
               type(debug),
             </td>
               <td>public</td>
@@ -1774,38 +1774,38 @@ Local weights normalize the supplied list; global weights normalize full support
           <tbody>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_volume.html#boundprocedure-ansatz'>ansatz</a></strong></td>
-                  <td><p>Evaluate element-local physical basis data and differential volume.</p><a href="../type/nurbs_volume.html#boundprocedure-ansatz" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_volume.html#boundprocedure-ansatz~2'>ansatz</a></strong></td>
+                  <td><p>Evaluate element-local physical basis data and differential volume.</p><a href="../type/nurbs_volume.html#boundprocedure-ansatz~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_volume.html#boundprocedure-ansatz_element'>ansatz_element</a></strong></td>
-                  <td><p>Evaluate all quadrature data for one analysis element.</p><a href="../type/nurbs_volume.html#boundprocedure-ansatz_element" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_volume.html#boundprocedure-ansatz_element~2'>ansatz_element</a></strong></td>
+                  <td><p>Evaluate all quadrature data for one analysis element.</p><a href="../type/nurbs_volume.html#boundprocedure-ansatz_element~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  generic, public ::
-  <strong><a href='../type/nurbs_volume.html#boundprocedure-basis'>basis</a></strong> => basis_vector, basis_scalar</td>
-                  <td><p>Evaluate the dense rational or polynomial basis.</p><a href="../type/nurbs_volume.html#boundprocedure-basis" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_volume.html#boundprocedure-basis~35'>basis</a></strong> => basis_vector, basis_scalar</td>
+                  <td><p>Evaluate the dense rational or polynomial basis.</p><a href="../type/nurbs_volume.html#boundprocedure-basis~35" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  generic, public ::
-  <strong><a href='../type/nurbs_volume.html#boundprocedure-bezier'>bezier</a></strong> => bezier_element, bezier_all</td>
-                  <td><p>Extract one exact Bezier element or decompose the patch.</p><a href="../type/nurbs_volume.html#boundprocedure-bezier" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_volume.html#boundprocedure-bezier~2'>bezier</a></strong> => bezier_element, bezier_all</td>
+                  <td><p>Extract one exact Bezier element or decompose the patch.</p><a href="../type/nurbs_volume.html#boundprocedure-bezier~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  generic, public ::
-  <strong><a href='../type/nurbs_volume.html#boundprocedure-cmp_xg'>cmp_Xg</a></strong> => cmp_Xg_scalar, cmp_Xg_vector</td>
-                  <td><p>Evaluate one point or paired parameter rows.</p><a href="../type/nurbs_volume.html#boundprocedure-cmp_xg" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_volume.html#boundprocedure-cmp_xg~2'>cmp_Xg</a></strong> => cmp_Xg_scalar, cmp_Xg_vector</td>
+                  <td><p>Evaluate one point or paired parameter rows.</p><a href="../type/nurbs_volume.html#boundprocedure-cmp_xg~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_volume.html#boundprocedure-cmp_xth_in_xg'>cmp_Xth_in_Xg</a></strong></td>
-                  <td><p>Build embedded active isoparametric grid surfaces.</p><a href="../type/nurbs_volume.html#boundprocedure-cmp_xth_in_xg" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_volume.html#boundprocedure-cmp_xth_in_xg~2'>cmp_Xth_in_Xg</a></strong></td>
+                  <td><p>Build embedded active isoparametric grid surfaces.</p><a href="../type/nurbs_volume.html#boundprocedure-cmp_xth_in_xg~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_volume.html#boundprocedure-cmp_degree'>cmp_degree</a></strong></td>
-                  <td><p>Infer all degrees from knots and control-lattice dimensions.</p><a href="../type/nurbs_volume.html#boundprocedure-cmp_degree" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_volume.html#boundprocedure-cmp_degree~2'>cmp_degree</a></strong></td>
+                  <td><p>Infer all degrees from knots and control-lattice dimensions.</p><a href="../type/nurbs_volume.html#boundprocedure-cmp_degree~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
@@ -1814,13 +1814,13 @@ Local weights normalize the supplied list; global weights normalize full support
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_volume.html#boundprocedure-cmp_dof_map'>cmp_dof_map</a></strong></td>
-                  <td><p>Map stored periodic controls to independent cyclic degrees of freedom.</p><a href="../type/nurbs_volume.html#boundprocedure-cmp_dof_map" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_volume.html#boundprocedure-cmp_dof_map~2'>cmp_dof_map</a></strong></td>
+                  <td><p>Map stored periodic controls to independent cyclic degrees of freedom.</p><a href="../type/nurbs_volume.html#boundprocedure-cmp_dof_map~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_volume.html#boundprocedure-cmp_elem'>cmp_elem</a></strong></td>
-                  <td><p>Build nonzero-span tensor-product IGA connectivity.</p><a href="../type/nurbs_volume.html#boundprocedure-cmp_elem" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_volume.html#boundprocedure-cmp_elem~2'>cmp_elem</a></strong></td>
+                  <td><p>Build nonzero-span tensor-product IGA connectivity.</p><a href="../type/nurbs_volume.html#boundprocedure-cmp_elem~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
@@ -1839,23 +1839,23 @@ Local weights normalize the supplied list; global weights normalize full support
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_volume.html#boundprocedure-cmp_elem_xc_vis'>cmp_elem_Xc_vis</a></strong></td>
-                  <td><p>Build hexahedral connectivity for the control lattice.</p><a href="../type/nurbs_volume.html#boundprocedure-cmp_elem_xc_vis" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_volume.html#boundprocedure-cmp_elem_xc_vis~2'>cmp_elem_Xc_vis</a></strong></td>
+                  <td><p>Build hexahedral connectivity for the control lattice.</p><a href="../type/nurbs_volume.html#boundprocedure-cmp_elem_xc_vis~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_volume.html#boundprocedure-cmp_elem_xg_vis'>cmp_elem_Xg_vis</a></strong></td>
-                  <td><p>Build hexahedral connectivity for cached samples.</p><a href="../type/nurbs_volume.html#boundprocedure-cmp_elem_xg_vis" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_volume.html#boundprocedure-cmp_elem_xg_vis~2'>cmp_elem_Xg_vis</a></strong></td>
+                  <td><p>Build hexahedral connectivity for cached samples.</p><a href="../type/nurbs_volume.html#boundprocedure-cmp_elem_xg_vis~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_volume.html#boundprocedure-cmp_elem_xth'>cmp_elem_Xth</a></strong></td>
-                  <td><p>Build hexahedral connectivity for the parameter grid.</p><a href="../type/nurbs_volume.html#boundprocedure-cmp_elem_xth" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_volume.html#boundprocedure-cmp_elem_xth~2'>cmp_elem_Xth</a></strong></td>
+                  <td><p>Build hexahedral connectivity for the parameter grid.</p><a href="../type/nurbs_volume.html#boundprocedure-cmp_elem_xth~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_volume.html#boundprocedure-cmp_nc'>cmp_nc</a></strong></td>
-                  <td><p>Compute control-point counts implied by knots and degrees.</p><a href="../type/nurbs_volume.html#boundprocedure-cmp_nc" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_volume.html#boundprocedure-cmp_nc~2'>cmp_nc</a></strong></td>
+                  <td><p>Compute control-point counts implied by knots and degrees.</p><a href="../type/nurbs_volume.html#boundprocedure-cmp_nc~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
@@ -1864,198 +1864,198 @@ Local weights normalize the supplied list; global weights normalize full support
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_volume.html#boundprocedure-create'>create</a></strong></td>
-                  <td><p>Sample a tensor grid and cache parameters, points, and connectivity.</p><a href="../type/nurbs_volume.html#boundprocedure-create" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_volume.html#boundprocedure-create~2'>create</a></strong></td>
+                  <td><p>Sample a tensor grid and cache parameters, points, and connectivity.</p><a href="../type/nurbs_volume.html#boundprocedure-create~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  generic, public ::
-  <strong><a href='../type/nurbs_volume.html#boundprocedure-derivative'>derivative</a></strong> => derivative_vector, derivative_scalar</td>
-                  <td><p>Evaluate first parametric derivatives.</p><a href="../type/nurbs_volume.html#boundprocedure-derivative" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_volume.html#boundprocedure-derivative~6'>derivative</a></strong> => derivative_vector, derivative_scalar</td>
+                  <td><p>Evaluate first parametric derivatives.</p><a href="../type/nurbs_volume.html#boundprocedure-derivative~6" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  generic, public ::
-  <strong><a href='../type/nurbs_volume.html#boundprocedure-derivative2'>derivative2</a></strong> => derivative2_vector, derivative2_scalar</td>
-                  <td><p>Evaluate complete parametric Hessians.</p><a href="../type/nurbs_volume.html#boundprocedure-derivative2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_volume.html#boundprocedure-derivative2~2'>derivative2</a></strong> => derivative2_vector, derivative2_scalar</td>
+                  <td><p>Evaluate complete parametric Hessians.</p><a href="../type/nurbs_volume.html#boundprocedure-derivative2~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  generic, public ::
-  <strong><a href='../type/nurbs_volume.html#boundprocedure-derivative_order'>derivative_order</a></strong> => derivative_order_vector, derivative_order_scalar</td>
-                  <td><p>Evaluate dense mixed derivatives.</p><a href="../type/nurbs_volume.html#boundprocedure-derivative_order" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_volume.html#boundprocedure-derivative_order~2'>derivative_order</a></strong> => derivative_order_vector, derivative_order_scalar</td>
+                  <td><p>Evaluate dense mixed derivatives.</p><a href="../type/nurbs_volume.html#boundprocedure-derivative_order~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  generic, public ::
-  <strong><a href='../type/nurbs_volume.html#boundprocedure-derivative_order_active'>derivative_order_active</a></strong> => derivative_order_active_vector, derivative_order_active_scalar</td>
+  <strong><a href='../type/nurbs_volume.html#boundprocedure-derivative_order_active~2'>derivative_order_active</a></strong> => derivative_order_active_vector, derivative_order_active_scalar</td>
                   <td><p>Evaluate active mixed derivatives.</p></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_volume.html#boundprocedure-elevate_degree'>elevate_degree</a></strong></td>
-                  <td><p>Elevate degree while preserving active-domain geometry in one direction.</p><a href="../type/nurbs_volume.html#boundprocedure-elevate_degree" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_volume.html#boundprocedure-elevate_degree~2'>elevate_degree</a></strong></td>
+                  <td><p>Elevate degree while preserving active-domain geometry in one direction.</p><a href="../type/nurbs_volume.html#boundprocedure-elevate_degree~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_volume.html#boundprocedure-export_xc'>export_Xc</a></strong></td>
-                  <td><p>Export the control lattice in legacy VTK format.</p><a href="../type/nurbs_volume.html#boundprocedure-export_xc" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_volume.html#boundprocedure-export_xc~2'>export_Xc</a></strong></td>
+                  <td><p>Export the control lattice in legacy VTK format.</p><a href="../type/nurbs_volume.html#boundprocedure-export_xc~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_volume.html#boundprocedure-export_xg'>export_Xg</a></strong></td>
-                  <td><p>Export cached volume samples in legacy VTK format.</p><a href="../type/nurbs_volume.html#boundprocedure-export_xg" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_volume.html#boundprocedure-export_xg~2'>export_Xg</a></strong></td>
+                  <td><p>Export cached volume samples in legacy VTK format.</p><a href="../type/nurbs_volume.html#boundprocedure-export_xg~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_volume.html#boundprocedure-export_xth'>export_Xth</a></strong></td>
-                  <td><p>Export the sampled parameter volume in legacy VTK format.</p><a href="../type/nurbs_volume.html#boundprocedure-export_xth" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_volume.html#boundprocedure-export_xth~2'>export_Xth</a></strong></td>
+                  <td><p>Export the sampled parameter volume in legacy VTK format.</p><a href="../type/nurbs_volume.html#boundprocedure-export_xth~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_volume.html#boundprocedure-export_xth_in_xg'>export_Xth_in_Xg</a></strong></td>
-                  <td><p>Export parameter-grid cells embedded in physical space.</p><a href="../type/nurbs_volume.html#boundprocedure-export_xth_in_xg" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_volume.html#boundprocedure-export_xth_in_xg~2'>export_Xth_in_Xg</a></strong></td>
+                  <td><p>Export parameter-grid cells embedded in physical space.</p><a href="../type/nurbs_volume.html#boundprocedure-export_xth_in_xg~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_volume.html#boundprocedure-export_iges'>export_iges</a></strong></td>
-                  <td><p>Report that trivariate IGES export is unsupported.</p><a href="../type/nurbs_volume.html#boundprocedure-export_iges" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_volume.html#boundprocedure-export_iges~2'>export_iges</a></strong></td>
+                  <td><p>Report that trivariate IGES export is unsupported.</p><a href="../type/nurbs_volume.html#boundprocedure-export_iges~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_volume.html#boundprocedure-fill_boundary'>fill_boundary</a></strong></td>
+  <strong><a href='../type/nurbs_volume.html#boundprocedure-fill_boundary~2'>fill_boundary</a></strong></td>
                   <td></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_volume.html#boundprocedure-finalize'>finalize</a></strong></td>
-                  <td><p>Release all owned and derived volume data while preserving diagnostics.</p><a href="../type/nurbs_volume.html#boundprocedure-finalize" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_volume.html#boundprocedure-finalize~2'>finalize</a></strong></td>
+                  <td><p>Release all owned and derived volume data while preserving diagnostics.</p><a href="../type/nurbs_volume.html#boundprocedure-finalize~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  generic, public ::
-  <strong><a href='../type/nurbs_volume.html#boundprocedure-get_wc'>get_Wc</a></strong> => get_Wc_all, get_Wci</td>
-                  <td><p>Query control weights.</p><a href="../type/nurbs_volume.html#boundprocedure-get_wc" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_volume.html#boundprocedure-get_wc~2'>get_Wc</a></strong> => get_Wc_all, get_Wci</td>
+                  <td><p>Query control weights.</p><a href="../type/nurbs_volume.html#boundprocedure-get_wc~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  generic, public ::
-  <strong><a href='../type/nurbs_volume.html#boundprocedure-get_xc'>get_Xc</a></strong> => get_Xc_all, get_Xci, get_Xcid</td>
-                  <td><p>Query control-point data.</p><a href="../type/nurbs_volume.html#boundprocedure-get_xc" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_volume.html#boundprocedure-get_xc~2'>get_Xc</a></strong> => get_Xc_all, get_Xci, get_Xcid</td>
+                  <td><p>Query control-point data.</p><a href="../type/nurbs_volume.html#boundprocedure-get_xc~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  generic, public ::
-  <strong><a href='../type/nurbs_volume.html#boundprocedure-get_xg'>get_Xg</a></strong> => get_Xg_all, get_Xgi, get_Xgid</td>
-                  <td><p>Query cached geometry points.</p><a href="../type/nurbs_volume.html#boundprocedure-get_xg" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_volume.html#boundprocedure-get_xg~2'>get_Xg</a></strong> => get_Xg_all, get_Xgi, get_Xgid</td>
+                  <td><p>Query cached geometry points.</p><a href="../type/nurbs_volume.html#boundprocedure-get_xg~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_volume.html#boundprocedure-get_xt'>get_Xt</a></strong></td>
-                  <td><p>Return cached parameter samples in one direction.</p><a href="../type/nurbs_volume.html#boundprocedure-get_xt" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_volume.html#boundprocedure-get_xt~2'>get_Xt</a></strong></td>
+                  <td><p>Return cached parameter samples in one direction.</p><a href="../type/nurbs_volume.html#boundprocedure-get_xt~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_volume.html#boundprocedure-get_continuity'>get_continuity</a></strong></td>
-                  <td><p>Return <script type="math/tex">p_d-s</script> metadata for each distinct stored knot.</p><a href="../type/nurbs_volume.html#boundprocedure-get_continuity" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_volume.html#boundprocedure-get_continuity~2'>get_continuity</a></strong></td>
+                  <td><p>Return <script type="math/tex">p_d-s</script> metadata for each distinct stored knot.</p><a href="../type/nurbs_volume.html#boundprocedure-get_continuity~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  generic, public ::
-  <strong><a href='../type/nurbs_volume.html#boundprocedure-get_degree'>get_degree</a></strong> => get_degree_all, get_degree_dir</td>
-                  <td><p>Query polynomial degrees.</p><a href="../type/nurbs_volume.html#boundprocedure-get_degree" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_volume.html#boundprocedure-get_degree~2'>get_degree</a></strong> => get_degree_all, get_degree_dir</td>
+                  <td><p>Query polynomial degrees.</p><a href="../type/nurbs_volume.html#boundprocedure-get_degree~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_volume.html#boundprocedure-get_dof_shape'>get_dof_shape</a></strong></td>
-                  <td><p>Independent control counts after identifying periodic layers.</p><a href="../type/nurbs_volume.html#boundprocedure-get_dof_shape" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_volume.html#boundprocedure-get_dof_shape~2'>get_dof_shape</a></strong></td>
+                  <td><p>Independent control counts after identifying periodic layers.</p><a href="../type/nurbs_volume.html#boundprocedure-get_dof_shape~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_volume.html#boundprocedure-get_elem'>get_elem</a></strong></td>
-                  <td><p>Return IGA element-to-control-point connectivity.</p><a href="../type/nurbs_volume.html#boundprocedure-get_elem" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_volume.html#boundprocedure-get_elem~2'>get_elem</a></strong></td>
+                  <td><p>Return IGA element-to-control-point connectivity.</p><a href="../type/nurbs_volume.html#boundprocedure-get_elem~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_volume.html#boundprocedure-get_elem_xc_vis'>get_elem_Xc_vis</a></strong></td>
-                  <td><p>Return control-lattice visualization connectivity.</p><a href="../type/nurbs_volume.html#boundprocedure-get_elem_xc_vis" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_volume.html#boundprocedure-get_elem_xc_vis~2'>get_elem_Xc_vis</a></strong></td>
+                  <td><p>Return control-lattice visualization connectivity.</p><a href="../type/nurbs_volume.html#boundprocedure-get_elem_xc_vis~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_volume.html#boundprocedure-get_elem_xg_vis'>get_elem_Xg_vis</a></strong></td>
-                  <td><p>Return sampled-volume visualization connectivity.</p><a href="../type/nurbs_volume.html#boundprocedure-get_elem_xg_vis" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_volume.html#boundprocedure-get_elem_xg_vis~2'>get_elem_Xg_vis</a></strong></td>
+                  <td><p>Return sampled-volume visualization connectivity.</p><a href="../type/nurbs_volume.html#boundprocedure-get_elem_xg_vis~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  generic, public ::
-  <strong><a href='../type/nurbs_volume.html#boundprocedure-get_knot'>get_knot</a></strong> => get_knoti, get_knot_all</td>
-                  <td><p>Query directional knot-vector data.</p><a href="../type/nurbs_volume.html#boundprocedure-get_knot" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_volume.html#boundprocedure-get_knot~2'>get_knot</a></strong> => get_knoti, get_knot_all</td>
+                  <td><p>Query directional knot-vector data.</p><a href="../type/nurbs_volume.html#boundprocedure-get_knot~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_volume.html#boundprocedure-get_multiplicity'>get_multiplicity</a></strong></td>
-                  <td><p>Return multiplicities of all distinct stored knots in one direction.</p><a href="../type/nurbs_volume.html#boundprocedure-get_multiplicity" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_volume.html#boundprocedure-get_multiplicity~2'>get_multiplicity</a></strong></td>
+                  <td><p>Return multiplicities of all distinct stored knots in one direction.</p><a href="../type/nurbs_volume.html#boundprocedure-get_multiplicity~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  generic, public ::
-  <strong><a href='../type/nurbs_volume.html#boundprocedure-get_nc'>get_nc</a></strong> => get_nc_all, get_nc_dir</td>
-                  <td><p>Query directional control-point counts.</p><a href="../type/nurbs_volume.html#boundprocedure-get_nc" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_volume.html#boundprocedure-get_nc~2'>get_nc</a></strong> => get_nc_all, get_nc_dir</td>
+                  <td><p>Query directional control-point counts.</p><a href="../type/nurbs_volume.html#boundprocedure-get_nc~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_volume.html#boundprocedure-get_ng'>get_ng</a></strong></td>
-                  <td><p>Return cached sample counts by direction.</p><a href="../type/nurbs_volume.html#boundprocedure-get_ng" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_volume.html#boundprocedure-get_ng~2'>get_ng</a></strong></td>
+                  <td><p>Return cached sample counts by direction.</p><a href="../type/nurbs_volume.html#boundprocedure-get_ng~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_volume.html#boundprocedure-get_parameter_topology'>get_parameter_topology</a></strong></td>
-                  <td><p>Classify one stored parameter topology.</p><a href="../type/nurbs_volume.html#boundprocedure-get_parameter_topology" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_volume.html#boundprocedure-get_parameter_topology~2'>get_parameter_topology</a></strong></td>
+                  <td><p>Classify one stored parameter topology.</p><a href="../type/nurbs_volume.html#boundprocedure-get_parameter_topology~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_volume.html#boundprocedure-get_parameter_wrapping'>get_parameter_wrapping</a></strong></td>
-                  <td><p>Report modulo parameter mapping in one direction.</p><a href="../type/nurbs_volume.html#boundprocedure-get_parameter_wrapping" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_volume.html#boundprocedure-get_parameter_wrapping~2'>get_parameter_wrapping</a></strong></td>
+                  <td><p>Report modulo parameter mapping in one direction.</p><a href="../type/nurbs_volume.html#boundprocedure-get_parameter_wrapping~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_volume.html#boundprocedure-insert_knots'>insert_knots</a></strong></td>
-                  <td><p>Insert knots while preserving active-domain geometry.</p><a href="../type/nurbs_volume.html#boundprocedure-insert_knots" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_volume.html#boundprocedure-insert_knots~2'>insert_knots</a></strong></td>
+                  <td><p>Insert knots while preserving active-domain geometry.</p><a href="../type/nurbs_volume.html#boundprocedure-insert_knots~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_volume.html#boundprocedure-is_rational'>is_rational</a></strong></td>
-                  <td><p>Report whether nonuniform weights affect the current basis.</p><a href="../type/nurbs_volume.html#boundprocedure-is_rational" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_volume.html#boundprocedure-is_rational~2'>is_rational</a></strong></td>
+                  <td><p>Report whether nonuniform weights affect the current basis.</p><a href="../type/nurbs_volume.html#boundprocedure-is_rational~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_volume.html#boundprocedure-is_valid'>is_valid</a></strong></td>
-                  <td><p>Report whether complete, internally consistent volume geometry is stored.</p><a href="../type/nurbs_volume.html#boundprocedure-is_valid" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_volume.html#boundprocedure-is_valid~2'>is_valid</a></strong></td>
+                  <td><p>Report whether complete, internally consistent volume geometry is stored.</p><a href="../type/nurbs_volume.html#boundprocedure-is_valid~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_volume.html#boundprocedure-lsq_fit_bspline'>lsq_fit_bspline</a></strong></td>
-                  <td><p>Fit polynomial control points by structured least squares.</p><a href="../type/nurbs_volume.html#boundprocedure-lsq_fit_bspline" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_volume.html#boundprocedure-lsq_fit_bspline~2'>lsq_fit_bspline</a></strong></td>
+                  <td><p>Fit polynomial control points by structured least squares.</p><a href="../type/nurbs_volume.html#boundprocedure-lsq_fit_bspline~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_volume.html#boundprocedure-lsq_fit_nurbs'>lsq_fit_nurbs</a></strong></td>
-                  <td><p>Fit control points and positive weights by damped nonlinear least squares.</p><a href="../type/nurbs_volume.html#boundprocedure-lsq_fit_nurbs" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_volume.html#boundprocedure-lsq_fit_nurbs~2'>lsq_fit_nurbs</a></strong></td>
+                  <td><p>Fit control points and positive weights by damped nonlinear least squares.</p><a href="../type/nurbs_volume.html#boundprocedure-lsq_fit_nurbs~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  generic, public ::
-  <strong><a href='../type/nurbs_volume.html#boundprocedure-modify_wc'>modify_Wc</a></strong> => modify_Wc_scalar, modify_Wc_all</td>
-                  <td><p>Edit one weight or the complete weight vector.</p><a href="../type/nurbs_volume.html#boundprocedure-modify_wc" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_volume.html#boundprocedure-modify_wc~2'>modify_Wc</a></strong> => modify_Wc_scalar, modify_Wc_all</td>
+                  <td><p>Edit one weight or the complete weight vector.</p><a href="../type/nurbs_volume.html#boundprocedure-modify_wc~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  generic, public ::
-  <strong><a href='../type/nurbs_volume.html#boundprocedure-modify_xc'>modify_Xc</a></strong> => modify_Xc_scalar, modify_Xc_all</td>
-                  <td><p>Edit one coordinate or the complete control array.</p><a href="../type/nurbs_volume.html#boundprocedure-modify_xc" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_volume.html#boundprocedure-modify_xc~2'>modify_Xc</a></strong> => modify_Xc_scalar, modify_Xc_all</td>
+                  <td><p>Edit one coordinate or the complete control array.</p><a href="../type/nurbs_volume.html#boundprocedure-modify_xc~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_volume.html#boundprocedure-modify_knots'>modify_knots</a></strong></td>
-                  <td><p>Move interior knot groups without changing the controls or weights.</p><a href="../type/nurbs_volume.html#boundprocedure-modify_knots" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_volume.html#boundprocedure-modify_knots~2'>modify_knots</a></strong></td>
+                  <td><p>Move interior knot groups without changing the controls or weights.</p><a href="../type/nurbs_volume.html#boundprocedure-modify_knots~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_volume.html#boundprocedure-nearest_point'>nearest_point</a></strong></td>
-                  <td><p>Select the nearest cached geometry sample.</p><a href="../type/nurbs_volume.html#boundprocedure-nearest_point" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_volume.html#boundprocedure-nearest_point~2'>nearest_point</a></strong></td>
+                  <td><p>Select the nearest cached geometry sample.</p><a href="../type/nurbs_volume.html#boundprocedure-nearest_point~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_volume.html#boundprocedure-nearest_point2'>nearest_point2</a></strong></td>
-                  <td><p>Minimize squared distance with bounded Newton iterations and backtracking.</p><a href="../type/nurbs_volume.html#boundprocedure-nearest_point2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_volume.html#boundprocedure-nearest_point2~2'>nearest_point2</a></strong></td>
+                  <td><p>Minimize squared distance with bounded Newton iterations and backtracking.</p><a href="../type/nurbs_volume.html#boundprocedure-nearest_point2~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
@@ -2064,78 +2064,78 @@ Local weights normalize the supplied list; global weights normalize full support
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_volume.html#boundprocedure-put_to_nurbs'>put_to_nurbs</a></strong></td>
-                  <td><p>Map structured points to the current parameter domain and cache them.</p><a href="../type/nurbs_volume.html#boundprocedure-put_to_nurbs" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_volume.html#boundprocedure-put_to_nurbs~2'>put_to_nurbs</a></strong></td>
+                  <td><p>Map structured points to the current parameter domain and cache them.</p><a href="../type/nurbs_volume.html#boundprocedure-put_to_nurbs~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_volume.html#boundprocedure-reduce_degree'>reduce_degree</a></strong></td>
-                  <td><p>Reduce degree under one physical geometry-error budget.</p><a href="../type/nurbs_volume.html#boundprocedure-reduce_degree" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_volume.html#boundprocedure-reduce_degree~2'>reduce_degree</a></strong></td>
+                  <td><p>Reduce degree under one physical geometry-error budget.</p><a href="../type/nurbs_volume.html#boundprocedure-reduce_degree~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_volume.html#boundprocedure-refine'>refine</a></strong></td>
-                  <td><p>Subdivide active knot spans with an optional degree increase.</p><a href="../type/nurbs_volume.html#boundprocedure-refine" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_volume.html#boundprocedure-refine~3'>refine</a></strong></td>
+                  <td><p>Subdivide active knot spans with an optional degree increase.</p><a href="../type/nurbs_volume.html#boundprocedure-refine~3" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_volume.html#boundprocedure-remove_knots'>remove_knots</a></strong></td>
-                  <td><p>Remove directional knots that pass an internal geometry test.</p><a href="../type/nurbs_volume.html#boundprocedure-remove_knots" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_volume.html#boundprocedure-remove_knots~2'>remove_knots</a></strong></td>
+                  <td><p>Remove directional knots that pass an internal geometry test.</p><a href="../type/nurbs_volume.html#boundprocedure-remove_knots~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  generic, public ::
-  <strong><a href='../type/nurbs_volume.html#boundprocedure-reparameterize'>reparameterize</a></strong> => reparameterize_interval, reparameterize_axes</td>
-                  <td><p>Rescale or reorder parameter axes.</p><a href="../type/nurbs_volume.html#boundprocedure-reparameterize" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_volume.html#boundprocedure-reparameterize~2'>reparameterize</a></strong> => reparameterize_interval, reparameterize_axes</td>
+                  <td><p>Rescale or reorder parameter axes.</p><a href="../type/nurbs_volume.html#boundprocedure-reparameterize~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_volume.html#boundprocedure-restrict'>restrict</a></strong></td>
-                  <td><p>Extract an independent bounded patch on one parameter interval.</p><a href="../type/nurbs_volume.html#boundprocedure-restrict" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_volume.html#boundprocedure-restrict~2'>restrict</a></strong></td>
+                  <td><p>Extract an independent bounded patch on one parameter interval.</p><a href="../type/nurbs_volume.html#boundprocedure-restrict~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_volume.html#boundprocedure-reverse'>reverse</a></strong></td>
-                  <td><p>Reverse one parameter direction without changing its active interval.</p><a href="../type/nurbs_volume.html#boundprocedure-reverse" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_volume.html#boundprocedure-reverse~13'>reverse</a></strong></td>
+                  <td><p>Reverse one parameter direction without changing its active interval.</p><a href="../type/nurbs_volume.html#boundprocedure-reverse~13" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_volume.html#boundprocedure-rotate_xc'>rotate_Xc</a></strong></td>
-                  <td><p>Rotate control points in three-dimensional physical space.</p><a href="../type/nurbs_volume.html#boundprocedure-rotate_xc" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_volume.html#boundprocedure-rotate_xc~2'>rotate_Xc</a></strong></td>
+                  <td><p>Rotate control points in three-dimensional physical space.</p><a href="../type/nurbs_volume.html#boundprocedure-rotate_xc~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_volume.html#boundprocedure-rotate_xg'>rotate_Xg</a></strong></td>
-                  <td><p>Rotate cached geometry points in three-dimensional physical space.</p><a href="../type/nurbs_volume.html#boundprocedure-rotate_xg" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_volume.html#boundprocedure-rotate_xg~2'>rotate_Xg</a></strong></td>
+                  <td><p>Rotate cached geometry points in three-dimensional physical space.</p><a href="../type/nurbs_volume.html#boundprocedure-rotate_xg~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  generic, public ::
-  <strong><a href='../type/nurbs_volume.html#boundprocedure-set'>set</a></strong> => set1, set2, set3, set4</td>
-                  <td><p>Replace volume geometry or initialize a fitting space.</p><a href="../type/nurbs_volume.html#boundprocedure-set" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_volume.html#boundprocedure-set~2'>set</a></strong> => set1, set2, set3, set4</td>
+                  <td><p>Replace volume geometry or initialize a fitting space.</p><a href="../type/nurbs_volume.html#boundprocedure-set~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_volume.html#boundprocedure-set_c'>set_C</a></strong></td>
-                  <td><p>Construct the predefined C-shaped volume.</p><a href="../type/nurbs_volume.html#boundprocedure-set_c" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_volume.html#boundprocedure-set_c~2'>set_C</a></strong></td>
+                  <td><p>Construct the predefined C-shaped volume.</p><a href="../type/nurbs_volume.html#boundprocedure-set_c~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_volume.html#boundprocedure-set_elem'>set_elem</a></strong></td>
-                  <td><p>Replace stored IGA connectivity.</p><a href="../type/nurbs_volume.html#boundprocedure-set_elem" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_volume.html#boundprocedure-set_elem~2'>set_elem</a></strong></td>
+                  <td><p>Replace stored IGA connectivity.</p><a href="../type/nurbs_volume.html#boundprocedure-set_elem~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_volume.html#boundprocedure-set_elem_xc_vis'>set_elem_Xc_vis</a></strong></td>
-                  <td><p>Replace control-lattice visualization connectivity.</p><a href="../type/nurbs_volume.html#boundprocedure-set_elem_xc_vis" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_volume.html#boundprocedure-set_elem_xc_vis~2'>set_elem_Xc_vis</a></strong></td>
+                  <td><p>Replace control-lattice visualization connectivity.</p><a href="../type/nurbs_volume.html#boundprocedure-set_elem_xc_vis~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_volume.html#boundprocedure-set_elem_xg_vis'>set_elem_Xg_vis</a></strong></td>
-                  <td><p>Replace sampled-volume visualization connectivity.</p><a href="../type/nurbs_volume.html#boundprocedure-set_elem_xg_vis" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_volume.html#boundprocedure-set_elem_xg_vis~2'>set_elem_Xg_vis</a></strong></td>
+                  <td><p>Replace sampled-volume visualization connectivity.</p><a href="../type/nurbs_volume.html#boundprocedure-set_elem_xg_vis~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_volume.html#boundprocedure-set_half_ring'>set_half_ring</a></strong></td>
-                  <td><p>Construct an exact rational half-annular volume.</p><a href="../type/nurbs_volume.html#boundprocedure-set_half_ring" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_volume.html#boundprocedure-set_half_ring~2'>set_half_ring</a></strong></td>
+                  <td><p>Construct an exact rational half-annular volume.</p><a href="../type/nurbs_volume.html#boundprocedure-set_half_ring~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
@@ -2144,33 +2144,33 @@ Local weights normalize the supplied list; global weights normalize full support
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_volume.html#boundprocedure-set_ring'>set_ring</a></strong></td>
-                  <td><p>Construct an exact rational annular volume.</p><a href="../type/nurbs_volume.html#boundprocedure-set_ring" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_volume.html#boundprocedure-set_ring~2'>set_ring</a></strong></td>
+                  <td><p>Construct an exact rational annular volume.</p><a href="../type/nurbs_volume.html#boundprocedure-set_ring~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_volume.html#boundprocedure-slice'>slice</a></strong></td>
-                  <td><p>Extract an exact unsampled surface at one fixed parameter.</p><a href="../type/nurbs_volume.html#boundprocedure-slice" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_volume.html#boundprocedure-slice~2'>slice</a></strong></td>
+                  <td><p>Extract an exact unsampled surface at one fixed parameter.</p><a href="../type/nurbs_volume.html#boundprocedure-slice~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_volume.html#boundprocedure-split'>split</a></strong> => split_volume</td>
-                  <td><p>Split into two bounded patches at one interior parameter.</p><a href="../type/nurbs_volume.html#boundprocedure-split" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_volume.html#boundprocedure-split~3'>split</a></strong> => split_volume</td>
+                  <td><p>Split into two bounded patches at one interior parameter.</p><a href="../type/nurbs_volume.html#boundprocedure-split~3" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_volume.html#boundprocedure-transform'>transform</a></strong></td>
-                  <td><p>Apply one affine map to control points and cached geometry.</p><a href="../type/nurbs_volume.html#boundprocedure-transform" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_volume.html#boundprocedure-transform~3'>transform</a></strong></td>
+                  <td><p>Apply one affine map to control points and cached geometry.</p><a href="../type/nurbs_volume.html#boundprocedure-transform~3" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_volume.html#boundprocedure-translate_xc'>translate_Xc</a></strong></td>
-                  <td><p>Translate the control lattice by a physical-space vector.</p><a href="../type/nurbs_volume.html#boundprocedure-translate_xc" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_volume.html#boundprocedure-translate_xc~2'>translate_Xc</a></strong></td>
+                  <td><p>Translate the control lattice by a physical-space vector.</p><a href="../type/nurbs_volume.html#boundprocedure-translate_xc~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_volume.html#boundprocedure-translate_xg'>translate_Xg</a></strong></td>
-                  <td><p>Translate cached geometry points by a physical-space vector.</p><a href="../type/nurbs_volume.html#boundprocedure-translate_xg" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_volume.html#boundprocedure-translate_xg~2'>translate_Xg</a></strong></td>
+                  <td><p>Translate cached geometry points by a physical-space vector.</p><a href="../type/nurbs_volume.html#boundprocedure-translate_xg~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
           </tbody>
         </table>
@@ -2203,7 +2203,7 @@ Local weights normalize the supplied list; global weights normalize full support
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-patch"></span>
+              <span class="anchor" id="variable-patch~9"></span>
               type(<a href='../type/nurbs_volume.html'>nurbs_volume</a>),
             </td>
 <td>intent(inout)</td>
@@ -2218,7 +2218,7 @@ Local weights normalize the supplied list; global weights normalize full support
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-map"></span>
+              <span class="anchor" id="variable-map~23"></span>
               type(<a href='../type/affine_map.html'>affine_map</a>),
             </td>
 <td>intent(inout)</td>
@@ -2233,7 +2233,7 @@ Local weights normalize the supplied list; global weights normalize full support
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-err~2"></span>
+              <span class="anchor" id="variable-err~103"></span>
               type(debug),
             </td>
 <td>intent(inout)</td>
@@ -2248,7 +2248,7 @@ Local weights normalize the supplied list; global weights normalize full support
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-mirror"></span>
+              <span class="anchor" id="variable-mirror~3"></span>
               logical,
             </td>
 <td>intent(in)</td>
@@ -2288,7 +2288,7 @@ Local weights normalize the supplied list; global weights normalize full support
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-patches"></span>
+              <span class="anchor" id="variable-patches~2"></span>
               type(<a href='../type/nurbs_volume.html'>nurbs_volume</a>),
             </td>
 <td>intent(inout)</td>
@@ -2303,7 +2303,7 @@ Local weights normalize the supplied list; global weights normalize full support
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-err~3"></span>
+              <span class="anchor" id="variable-err~104"></span>
               type(debug),
             </td>
 <td>intent(inout)</td>
@@ -2318,7 +2318,7 @@ Local weights normalize the supplied list; global weights normalize full support
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-linear~2"></span>
+              <span class="anchor" id="variable-linear~16"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -2333,7 +2333,7 @@ Local weights normalize the supplied list; global weights normalize full support
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-translation~2"></span>
+              <span class="anchor" id="variable-translation~10"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -2348,7 +2348,7 @@ Local weights normalize the supplied list; global weights normalize full support
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-center~2"></span>
+              <span class="anchor" id="variable-center~16"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -2363,7 +2363,7 @@ Local weights normalize the supplied list; global weights normalize full support
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-spatial~2"></span>
+              <span class="anchor" id="variable-spatial~11"></span>
               logical,
             </td>
 <td>intent(in),</td>
@@ -2378,7 +2378,7 @@ Local weights normalize the supplied list; global weights normalize full support
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-angles"></span>
+              <span class="anchor" id="variable-angles~5"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -2393,7 +2393,7 @@ Local weights normalize the supplied list; global weights normalize full support
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-samples"></span>
+              <span class="anchor" id="variable-samples~9"></span>
               logical,
             </td>
 <td>intent(in),</td>
@@ -2408,7 +2408,7 @@ Local weights normalize the supplied list; global weights normalize full support
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-invertible~2"></span>
+              <span class="anchor" id="variable-invertible~8"></span>
               logical,
             </td>
 <td>intent(in),</td>
@@ -2448,7 +2448,7 @@ Local weights normalize the supplied list; global weights normalize full support
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-patch~2"></span>
+              <span class="anchor" id="variable-patch~10"></span>
               class(<a href='../type/nurbs_volume.html'>nurbs_volume</a>),
             </td>
 <td>intent(in)</td>
@@ -2463,7 +2463,7 @@ Local weights normalize the supplied list; global weights normalize full support
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-xt~5"></span>
+              <span class="anchor" id="variable-xt~59"></span>
               real(kind=rk),
             </td>
 <td>intent(in)</td>
@@ -2478,7 +2478,7 @@ Local weights normalize the supplied list; global weights normalize full support
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-order~4"></span>
+              <span class="anchor" id="variable-order~35"></span>
               integer,
             </td>
 <td>intent(in),</td>
@@ -2493,7 +2493,7 @@ Local weights normalize the supplied list; global weights normalize full support
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-xg~5"></span>
+              <span class="anchor" id="variable-xg~27"></span>
               real(kind=rk),
             </td>
 <td>intent(out),</td>
@@ -2508,7 +2508,7 @@ Local weights normalize the supplied list; global weights normalize full support
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-side~4"></span>
+              <span class="anchor" id="variable-side~53"></span>
               integer,
             </td>
 <td>intent(in),</td>
@@ -2523,7 +2523,7 @@ Local weights normalize the supplied list; global weights normalize full support
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-row_power"></span>
+              <span class="anchor" id="variable-row_power~3"></span>
               integer,
             </td>
 <td>intent(out),</td>

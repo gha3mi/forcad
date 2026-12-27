@@ -335,13 +335,13 @@
 </tbody>
 </table>
 <h3 id="edit-a-material">Edit a material</h3>
-<p>Select a patch or multipatch in <strong>Scene</strong> and choose <strong>View → Material</strong>. Click the color swatch or enter <code>#RRGGBB</code>. <strong>Opacity</strong> ranges from 0% (transparent) to 100% (opaque).</p>
+<p>Select one or more patches or multipatches in <strong>Scene</strong> and choose <strong>View → Material</strong>. Overlapping members change once. Select a single volume to override a face. Click the color swatch or enter <code>#RRGGBB</code>. <strong>Opacity</strong> ranges from 0% (transparent) to 100% (opaque).</p>
 <p>For shaded surfaces and volumes, set <strong>Metallic</strong> from 0% (nonmetal) to 100% (metal). Lower <strong>Roughness</strong> for sharper highlights or raise it for softer reflections. With both fields set to <strong>Auto</strong>, Studio uses CAD shading until you enable <a href="#adjust-surface-detail">surface detail</a> or <a href="#adjust-hdr-output">HDR output</a>, or a <a href="#adjust-project-lighting">project light</a> or <a href="#light-the-model-with-a-sky">environment</a> contributes. Setting one uses 0% metallic or 50% roughness for the other until you edit it.</p>
 <p>Press <strong>Enter</strong> or leave a field to finish an edit. <strong>Mixed</strong> means that members have different values. Changing one field leaves the others alone. Each edit takes one <strong>Undo</strong>.</p>
 <h3 id="share-a-material">Share a material</h3>
-<p>Select a surface, volume or multipatch. Choose <strong>View → Material</strong>, then <strong>Library</strong> in the first menu. A new project starts with an empty library.</p>
+<p>Select surfaces, volumes or their multipatches. Choose <strong>View → Material</strong>, then <strong>Library</strong> in the first menu. A new project starts with an empty library.</p>
 <ul>
-<li><strong>New</strong> copies the current values into a named material and assigns it. Enter a unique name first.</li>
+<li><strong>New</strong> copies the first patch’s finish into a named material and assigns it to the whole selection. Enter a unique name first.</li>
 <li><strong>Assign</strong> uses an existing material. Editing <strong>Shared</strong> values updates every patch and face using it. For members with different links, assign a common material or detach them before editing.</li>
 <li>To rename a material, select it, enter a new name and click the pencil. Assignments and parameter links stay intact.</li>
 <li><strong>Detach</strong> keeps the current base color, opacity, metallic and roughness locally. The texture, maps and optical settings stay with the named material. <strong>Remove</strong> deletes an unused library entry.</li>
@@ -779,7 +779,8 @@
 </tr>
 </tbody>
 </table>
-<p>The status bar shows progress, warnings and command guidance. Click the selection to open <strong>Inspector</strong>, the unit symbol to change project units, or <strong>Review</strong> to see a pending Assistant request. <strong>Messages</strong> opens at the latest entry for the current project. Scroll up to read older entries without losing your place as new ones arrive.</p>
+<p>The status bar keeps command guidance and warnings visible while work runs. A single progress bar shows the current task, with a percentage when the total is known or sample counts during tracing. Hover over the bar for details. Use <strong>×</strong> beside the bar to stop a task when cancellation is available.</p>
+<p>Click the selection to open <strong>Inspector</strong>, the unit symbol to change project units, or <strong>Review</strong> to see a pending Assistant request. <strong>Messages</strong> opens at the latest entry for the current project. Scroll up to read older entries without losing your place as new ones arrive.</p>
 <p>Choose <strong>About ForCAD Studio</strong> at the right end of the ribbon’s top row to check the running version, see the author and license, or open the GitHub repository and handbook.</p>
 <h2 id="projects-and-edits">Projects and edits</h2>
 <table>

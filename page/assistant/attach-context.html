@@ -89,6 +89,9 @@
 
 <p>Select a PNG or JPEG attached as image input to see its thumbnail. Other files appear by name. Use <strong>×</strong> to remove the selected attachment. Each message includes its own attachments. While the Assistant works, prepare a follow-up with new attachments and send it when the current request finishes.</p>
 <p>For example, attach a drawing and a patch, then ask “Which dimensions in this drawing are needed to rebuild the selected patch?” Choose a vision-capable model for image interpretation. See <a href="project-data.html">Assistant project data</a> for storage and sharing details.</p>
+<h2 id="large-selections-and-files">Large selections and files</h2>
+<p>The message and selection each have an independent 8,000-byte UTF-8 limit. For a large selection, Studio attaches a summary and leaves every item selected. With <strong>Studio tools</strong> enabled, the lead can inspect the current selection in pages. Otherwise, attach a smaller group.</p>
+<p>Studio can include plain text up to 24 KiB and PNG or JPEG images up to 4 MiB and 16,777,216 pixels each. Other files travel as project references. An agent’s file permissions determine whether it can open them. If the combined attachment input exceeds 32 MiB, send smaller groups. Encoded images can take more space than the original files.</p>
     </div>
   </article>
   <nav class="guide-nav" id="guide-contents" aria-label="Guide contents" tabindex="-1">
