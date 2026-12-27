@@ -533,15 +533,6 @@ guard bounds parser stack use for malformed interactive input.</p></td>
                </tr>
 			   <tr>
                  <td><a href='../interface/compute_dtgc.html'>compute_dTgc</a></td>
-                 <td><a href='../module/forcad_nurbs_curve.html'>forcad_nurbs_curve</a></td>
-                 <td>Interface</td>
-                 <td><p>Evaluate dense first parametric derivatives of the curve basis.
-The <code>Tgc</code> output returns basis values computed in the same pass.
-Rational overloads apply the quotient rule consistently to values and
-derivatives.</p><a href="../interface/compute_dtgc.html" class="pull-right"><emph>Read more&hellip;</emph></a></td>
-               </tr>
-			   <tr>
-                 <td><a href='../interface/compute_dtgc~2.html'>compute_dTgc</a></td>
                  <td><a href='../module/forcad_nurbs_surface.html'>forcad_nurbs_surface</a></td>
                  <td>Interface</td>
                  <td><p>Evaluate dense first parametric derivatives of the surface basis.
@@ -549,7 +540,16 @@ Derivative component 1 is with respect to the first parameter and
 component 2 to the second. Values and gradients share one local pass.
 Scalar <code>elem</code> selections support either full weights or local weights
 when size(Wc)==size(elem) differs from product(nc).
-For <script type="math/tex">\alpha\in\{u,v\}</script>, rational derivatives use</p><a href="../interface/compute_dtgc~2.html" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+For <script type="math/tex">\alpha\in\{u,v\}</script>, rational derivatives use</p><a href="../interface/compute_dtgc.html" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+               </tr>
+			   <tr>
+                 <td><a href='../interface/compute_dtgc~2.html'>compute_dTgc</a></td>
+                 <td><a href='../module/forcad_nurbs_curve.html'>forcad_nurbs_curve</a></td>
+                 <td>Interface</td>
+                 <td><p>Evaluate dense first parametric derivatives of the curve basis.
+The <code>Tgc</code> output returns basis values computed in the same pass.
+Rational overloads apply the quotient rule consistently to values and
+derivatives.</p><a href="../interface/compute_dtgc~2.html" class="pull-right"><emph>Read more&hellip;</emph></a></td>
                </tr>
 			   <tr>
                  <td><a href='../interface/compute_dtgc~3.html'>compute_dTgc</a></td>
@@ -574,12 +574,6 @@ For <script type="math/tex">\alpha\in\{u,v,w\}</script>, rational derivatives us
                </tr>
 			   <tr>
                  <td><a href='../interface/compute_tgc.html'>compute_Tgc</a></td>
-                 <td><a href='../module/forcad_nurbs_curve.html'>forcad_nurbs_curve</a></td>
-                 <td>Interface</td>
-                 <td><p>Evaluate dense curve basis values from explicit spline data.</p><a href="../interface/compute_tgc.html" class="pull-right"><emph>Read more&hellip;</emph></a></td>
-               </tr>
-			   <tr>
-                 <td><a href='../interface/compute_tgc~2.html'>compute_Tgc</a></td>
                  <td><a href='../module/forcad_nurbs_surface.html'>forcad_nurbs_surface</a></td>
                  <td>Interface</td>
                  <td><p>Evaluate dense tensor-product surface basis values.
@@ -590,6 +584,12 @@ size(Wc)==size(elem) differs from product(nc), weights are local to that
 selection; otherwise normalization uses the complete active support.
 For <script type="math/tex">B_{ij}=N_{i,p}(u)M_{j,q}(v)</script>,
 <script type="math/tex">R_{ij}=B_{ij}w_{ij}/\sum_{ab}B_{ab}w_{ab}</script>.</p></td>
+               </tr>
+			   <tr>
+                 <td><a href='../interface/compute_tgc~2.html'>compute_Tgc</a></td>
+                 <td><a href='../module/forcad_nurbs_curve.html'>forcad_nurbs_curve</a></td>
+                 <td>Interface</td>
+                 <td><p>Evaluate dense curve basis values from explicit spline data.</p><a href="../interface/compute_tgc~2.html" class="pull-right"><emph>Read more&hellip;</emph></a></td>
                </tr>
 			   <tr>
                  <td><a href='../interface/compute_tgc~3.html'>compute_Tgc</a></td>
@@ -1476,7 +1476,7 @@ flags identify dependent equations in their original input order.</p></td>
                  <td></td>
                </tr>
 			   <tr>
-                 <td><a href='../proc/missing_samples.html'>missing_samples</a></td>
+                 <td><a href='../proc/missing_samples~2.html'>missing_samples</a></td>
                  <td><a href='../module/forcad_utils.html'>forcad_utils</a></td>
                  <td>Subroutine</td>
                  <td></td>

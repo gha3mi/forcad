@@ -68,7 +68,7 @@
       <div class="col">
         <nav aria-label="breadcrumb">
           <ol class="breadcrumb justify-content-end mb-0">
-                <li class="breadcrumb-item"><a href='../module/forcad_nurbs_surface.html'>forcad_nurbs_surface</a></li>
+                <li class="breadcrumb-item"><a href='../module/forcad_nurbs_curve.html'>forcad_nurbs_curve</a></li>
             <li class="breadcrumb-item active" aria-current="page">compute_Tgc</li>
           </ol>
         </nav>
@@ -114,10 +114,10 @@
       </a>
       <div id="modprocs-0" class="collapse">
         <div class="list-group list-group-flush">
-            <a class="list-group-item" href="../interface/compute_tgc~2.html#proc-compute_tgc_nurbs_2d_vector">compute_Tgc_nurbs_2d_vector</a>
-            <a class="list-group-item" href="../interface/compute_tgc~2.html#proc-compute_tgc_bspline_2d_vector">compute_Tgc_bspline_2d_vector</a>
-            <a class="list-group-item" href="../interface/compute_tgc~2.html#proc-compute_tgc_nurbs_2d_scalar">compute_Tgc_nurbs_2d_scalar</a>
-            <a class="list-group-item" href="../interface/compute_tgc~2.html#proc-compute_tgc_bspline_2d_scalar">compute_Tgc_bspline_2d_scalar</a>
+            <a class="list-group-item" href="../interface/compute_tgc~2.html#proc-compute_tgc_nurbs_1d_vector">compute_Tgc_nurbs_1d_vector</a>
+            <a class="list-group-item" href="../interface/compute_tgc~2.html#proc-compute_tgc_bspline_1d_vector">compute_Tgc_bspline_1d_vector</a>
+            <a class="list-group-item" href="../interface/compute_tgc~2.html#proc-compute_tgc_nurbs_1d_scalar">compute_Tgc_nurbs_1d_scalar</a>
+            <a class="list-group-item" href="../interface/compute_tgc~2.html#proc-compute_tgc_bspline_1d_scalar">compute_Tgc_bspline_1d_scalar</a>
         </div>
       </div>
     </div>
@@ -131,23 +131,26 @@
 
     <div class="col-md-9" id='text'>
       <h2>public interface compute_Tgc</h2>
-      <p>Evaluate dense tensor-product surface basis values.
-Scalar overloads return <code>product(nc)</code> values; vector overloads return one
-row per parameter pair. Rational overloads normalize with <code>Wc</code>.
-Scalar <code>elem</code> selections preserve ordering and repeated indices. When
-size(Wc)==size(elem) differs from product(nc), weights are local to that
-selection; otherwise normalization uses the complete active support.
-For <script type="math/tex">B_{ij}=N_{i,p}(u)M_{j,q}(v)</script>,
-<script type="math/tex">R_{ij}=B_{ij}w_{ij}/\sum_{ab}B_{ab}w_{ab}</script>.</p>
+      <p>Evaluate dense curve basis values from explicit spline data.</p>
+<p>Scalar overloads return one vector of length <code>nc</code>; vector overloads
+return one basis row per parameter. Supplying <code>Wc</code> selects rational
+normalization. Values outside the active domain are zero unless wrapping
+is enabled.</p>
+<p>For the rational overload,
+<script type="math/tex">R_i=N_{i,p}w_i/W</script>, with <script type="math/tex">W=\sum_jN_{j,p}w_j</script>. The result therefore
+has partition of unity wherever <script type="math/tex">W\ne0</script>.</p>
 <br>
 
 
         <h2>Module Procedures</h2>
             <div class="card">
-    <div class="card-header codesum"><span class="anchor" id="proc-compute_tgc_nurbs_2d_vector"></span> <h3>private pure function compute_Tgc_nurbs_2d_vector(Xt, knot1, knot2, degree, nc, ng, Wc, wrap_parameters) result(Tgc)  
+    <div class="card-header codesum"><span class="anchor" id="proc-compute_tgc_nurbs_1d_vector"></span> <h3>private pure function compute_Tgc_nurbs_1d_vector(Xt, knot, degree, nc, ng, Wc, wrap_parameters) result(Tgc)  
 </h3></div>
     <div class="card-body">
-        <p>Compatibility adapter to the shared local surface calculation.</p>
+        <p>Evaluate the dense rational curve basis at many parameters.</p>
+<p>The allocated matrix has shape <code>[ng_,nc]</code> and each row is normalized to
+partition of unity when its positive-weight denominator is nonzero.
+<code>ng_</code> defaults to <code>size(Xt)</code>.</p>
 
   <h4>Arguments</h4>
       <table class="table table-striped varlist">
@@ -170,14 +173,14 @@ For <script type="math/tex">B_{ij}=N_{i,p}(u)M_{j,q}(v)</script>,
               contiguous
             </td>
             <td>::</td>
-            <td><strong>Xt</strong>(:,:)</td>
+            <td><strong>Xt</strong>(:)</td>
             <td>
                 
             </td>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot1~16"></span>
+              <span class="anchor" id="variable-knot~28"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -185,22 +188,7 @@ For <script type="math/tex">B_{ij}=N_{i,p}(u)M_{j,q}(v)</script>,
               contiguous
             </td>
             <td>::</td>
-            <td><strong>knot1</strong>(:)</td>
-            <td>
-                
-            </td>
-        </tr>
-        <tr>
-            <td>
-              <span class="anchor" id="variable-knot2~16"></span>
-              real(kind=rk),
-            </td>
-<td>intent(in),</td>
-              <td></td>            <td>
-              contiguous
-            </td>
-            <td>::</td>
-            <td><strong>knot2</strong>(:)</td>
+            <td><strong>knot</strong>(:)</td>
             <td>
                 
             </td>
@@ -215,7 +203,7 @@ For <script type="math/tex">B_{ij}=N_{i,p}(u)M_{j,q}(v)</script>,
               
             </td>
             <td>::</td>
-            <td><strong>degree</strong>(2)</td>
+            <td><strong>degree</strong></td>
             <td>
                 
             </td>
@@ -230,7 +218,7 @@ For <script type="math/tex">B_{ij}=N_{i,p}(u)M_{j,q}(v)</script>,
               
             </td>
             <td>::</td>
-            <td><strong>nc</strong>(2)</td>
+            <td><strong>nc</strong></td>
             <td>
                 
             </td>
@@ -245,7 +233,7 @@ For <script type="math/tex">B_{ij}=N_{i,p}(u)M_{j,q}(v)</script>,
               
             </td>
             <td>::</td>
-            <td><strong>ng</strong>(2)</td>
+            <td><strong>ng</strong></td>
             <td>
                 
             </td>
@@ -271,11 +259,11 @@ For <script type="math/tex">B_{ij}=N_{i,p}(u)M_{j,q}(v)</script>,
               logical,
             </td>
 <td>intent(in),</td>
-              <td>optional,</td>            <td>
-              contiguous
+              <td>optional</td>            <td>
+              
             </td>
             <td>::</td>
-            <td><strong>wrap_parameters</strong>(:)</td>
+            <td><strong>wrap_parameters</strong></td>
             <td>
                 
             </td>
@@ -293,10 +281,13 @@ For <script type="math/tex">B_{ij}=N_{i,p}(u)M_{j,q}(v)</script>,
   </div>
 
             <div class="card">
-    <div class="card-header codesum"><span class="anchor" id="proc-compute_tgc_bspline_2d_vector"></span> <h3>private pure function compute_Tgc_bspline_2d_vector(Xt, knot1, knot2, degree, nc, ng, wrap_parameters) result(Tgc)  
+    <div class="card-header codesum"><span class="anchor" id="proc-compute_tgc_bspline_1d_vector"></span> <h3>private pure function compute_Tgc_bspline_1d_vector(Xt, knot, degree, nc, ng, wrap_parameters) result(Tgc)  
 </h3></div>
     <div class="card-body">
-        <p>Compatibility adapter to the shared local surface calculation.</p>
+        <p>Evaluate the dense polynomial curve basis at many parameters.</p>
+<p>The allocated result has shape <code>[ng_,nc]</code>, with at most <code>degree+1</code>
+nonzero entries per row. Optional wrapping maps each parameter into the
+active interval before span selection.</p>
 
   <h4>Arguments</h4>
       <table class="table table-striped varlist">
@@ -319,14 +310,14 @@ For <script type="math/tex">B_{ij}=N_{i,p}(u)M_{j,q}(v)</script>,
               contiguous
             </td>
             <td>::</td>
-            <td><strong>Xt</strong>(:,:)</td>
+            <td><strong>Xt</strong>(:)</td>
             <td>
                 
             </td>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot1~18"></span>
+              <span class="anchor" id="variable-knot~30"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -334,22 +325,7 @@ For <script type="math/tex">B_{ij}=N_{i,p}(u)M_{j,q}(v)</script>,
               contiguous
             </td>
             <td>::</td>
-            <td><strong>knot1</strong>(:)</td>
-            <td>
-                
-            </td>
-        </tr>
-        <tr>
-            <td>
-              <span class="anchor" id="variable-knot2~18"></span>
-              real(kind=rk),
-            </td>
-<td>intent(in),</td>
-              <td></td>            <td>
-              contiguous
-            </td>
-            <td>::</td>
-            <td><strong>knot2</strong>(:)</td>
+            <td><strong>knot</strong>(:)</td>
             <td>
                 
             </td>
@@ -364,7 +340,7 @@ For <script type="math/tex">B_{ij}=N_{i,p}(u)M_{j,q}(v)</script>,
               
             </td>
             <td>::</td>
-            <td><strong>degree</strong>(2)</td>
+            <td><strong>degree</strong></td>
             <td>
                 
             </td>
@@ -379,7 +355,7 @@ For <script type="math/tex">B_{ij}=N_{i,p}(u)M_{j,q}(v)</script>,
               
             </td>
             <td>::</td>
-            <td><strong>nc</strong>(2)</td>
+            <td><strong>nc</strong></td>
             <td>
                 
             </td>
@@ -394,7 +370,7 @@ For <script type="math/tex">B_{ij}=N_{i,p}(u)M_{j,q}(v)</script>,
               
             </td>
             <td>::</td>
-            <td><strong>ng</strong>(2)</td>
+            <td><strong>ng</strong></td>
             <td>
                 
             </td>
@@ -405,11 +381,11 @@ For <script type="math/tex">B_{ij}=N_{i,p}(u)M_{j,q}(v)</script>,
               logical,
             </td>
 <td>intent(in),</td>
-              <td>optional,</td>            <td>
-              contiguous
+              <td>optional</td>            <td>
+              
             </td>
             <td>::</td>
-            <td><strong>wrap_parameters</strong>(:)</td>
+            <td><strong>wrap_parameters</strong></td>
             <td>
                 
             </td>
@@ -427,10 +403,13 @@ For <script type="math/tex">B_{ij}=N_{i,p}(u)M_{j,q}(v)</script>,
   </div>
 
             <div class="card">
-    <div class="card-header codesum"><span class="anchor" id="proc-compute_tgc_nurbs_2d_scalar"></span> <h3>private pure function compute_Tgc_nurbs_2d_scalar(Xt, knot1, knot2, degree, nc, Wc, elem, wrap_parameters) result(Tgc)  
+    <div class="card-header codesum"><span class="anchor" id="proc-compute_tgc_nurbs_1d_scalar"></span> <h3>private pure function compute_Tgc_nurbs_1d_scalar(Xt, knot, degree, nc, Wc, elem, wrap_parameters) result(Tgc)  
 </h3></div>
     <div class="card-body">
-        <p>Compatibility adapter to the shared local surface calculation.</p>
+        <p>Evaluate the rational curve basis at one parameter.</p>
+<p>Without <code>elem</code>, the result is dense with length <code>nc</code>. With <code>elem</code>, its
+order follows the supplied global control indices; <code>Wc</code> may be global or
+element-local. Invalid and inactive listed indices remain zero.</p>
 
   <h4>Arguments</h4>
       <table class="table table-striped varlist">
@@ -448,19 +427,19 @@ For <script type="math/tex">B_{ij}=N_{i,p}(u)M_{j,q}(v)</script>,
               <span class="anchor" id="variable-xt~67"></span>
               real(kind=rk),
             </td>
-<td>intent(in),</td>
+<td>intent(in)</td>
               <td></td>            <td>
-              contiguous
+              
             </td>
             <td>::</td>
-            <td><strong>Xt</strong>(:)</td>
+            <td><strong>Xt</strong></td>
             <td>
                 
             </td>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot1~17"></span>
+              <span class="anchor" id="variable-knot~29"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -468,22 +447,7 @@ For <script type="math/tex">B_{ij}=N_{i,p}(u)M_{j,q}(v)</script>,
               contiguous
             </td>
             <td>::</td>
-            <td><strong>knot1</strong>(:)</td>
-            <td>
-                
-            </td>
-        </tr>
-        <tr>
-            <td>
-              <span class="anchor" id="variable-knot2~17"></span>
-              real(kind=rk),
-            </td>
-<td>intent(in),</td>
-              <td></td>            <td>
-              contiguous
-            </td>
-            <td>::</td>
-            <td><strong>knot2</strong>(:)</td>
+            <td><strong>knot</strong>(:)</td>
             <td>
                 
             </td>
@@ -498,7 +462,7 @@ For <script type="math/tex">B_{ij}=N_{i,p}(u)M_{j,q}(v)</script>,
               
             </td>
             <td>::</td>
-            <td><strong>degree</strong>(2)</td>
+            <td><strong>degree</strong></td>
             <td>
                 
             </td>
@@ -513,7 +477,7 @@ For <script type="math/tex">B_{ij}=N_{i,p}(u)M_{j,q}(v)</script>,
               
             </td>
             <td>::</td>
-            <td><strong>nc</strong>(2)</td>
+            <td><strong>nc</strong></td>
             <td>
                 
             </td>
@@ -554,11 +518,11 @@ For <script type="math/tex">B_{ij}=N_{i,p}(u)M_{j,q}(v)</script>,
               logical,
             </td>
 <td>intent(in),</td>
-              <td>optional,</td>            <td>
-              contiguous
+              <td>optional</td>            <td>
+              
             </td>
             <td>::</td>
-            <td><strong>wrap_parameters</strong>(:)</td>
+            <td><strong>wrap_parameters</strong></td>
             <td>
                 
             </td>
@@ -576,10 +540,13 @@ For <script type="math/tex">B_{ij}=N_{i,p}(u)M_{j,q}(v)</script>,
   </div>
 
             <div class="card">
-    <div class="card-header codesum"><span class="anchor" id="proc-compute_tgc_bspline_2d_scalar"></span> <h3>private pure function compute_Tgc_bspline_2d_scalar(Xt, knot1, knot2, degree, nc, elem, wrap_parameters) result(Tgc)  
+    <div class="card-header codesum"><span class="anchor" id="proc-compute_tgc_bspline_1d_scalar"></span> <h3>private pure function compute_Tgc_bspline_1d_scalar(Xt, knot, degree, nc, elem, wrap_parameters) result(Tgc)  
 </h3></div>
     <div class="card-body">
-        <p>Compatibility adapter to the shared local surface calculation.</p>
+        <p>Evaluate the polynomial curve basis at one parameter.</p>
+<p>The result is dense with length <code>nc</code> unless <code>elem</code> requests an ordered
+element-local subset. Listed controls outside the active support, and
+invalid listed indices, retain zero values.</p>
 
   <h4>Arguments</h4>
       <table class="table table-striped varlist">
@@ -597,19 +564,19 @@ For <script type="math/tex">B_{ij}=N_{i,p}(u)M_{j,q}(v)</script>,
               <span class="anchor" id="variable-xt~69"></span>
               real(kind=rk),
             </td>
-<td>intent(in),</td>
+<td>intent(in)</td>
               <td></td>            <td>
-              contiguous
+              
             </td>
             <td>::</td>
-            <td><strong>Xt</strong>(:)</td>
+            <td><strong>Xt</strong></td>
             <td>
                 
             </td>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot1~19"></span>
+              <span class="anchor" id="variable-knot~31"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -617,22 +584,7 @@ For <script type="math/tex">B_{ij}=N_{i,p}(u)M_{j,q}(v)</script>,
               contiguous
             </td>
             <td>::</td>
-            <td><strong>knot1</strong>(:)</td>
-            <td>
-                
-            </td>
-        </tr>
-        <tr>
-            <td>
-              <span class="anchor" id="variable-knot2~19"></span>
-              real(kind=rk),
-            </td>
-<td>intent(in),</td>
-              <td></td>            <td>
-              contiguous
-            </td>
-            <td>::</td>
-            <td><strong>knot2</strong>(:)</td>
+            <td><strong>knot</strong>(:)</td>
             <td>
                 
             </td>
@@ -647,7 +599,7 @@ For <script type="math/tex">B_{ij}=N_{i,p}(u)M_{j,q}(v)</script>,
               
             </td>
             <td>::</td>
-            <td><strong>degree</strong>(2)</td>
+            <td><strong>degree</strong></td>
             <td>
                 
             </td>
@@ -662,7 +614,7 @@ For <script type="math/tex">B_{ij}=N_{i,p}(u)M_{j,q}(v)</script>,
               
             </td>
             <td>::</td>
-            <td><strong>nc</strong>(2)</td>
+            <td><strong>nc</strong></td>
             <td>
                 
             </td>
@@ -688,11 +640,11 @@ For <script type="math/tex">B_{ij}=N_{i,p}(u)M_{j,q}(v)</script>,
               logical,
             </td>
 <td>intent(in),</td>
-              <td>optional,</td>            <td>
-              contiguous
+              <td>optional</td>            <td>
+              
             </td>
             <td>::</td>
-            <td><strong>wrap_parameters</strong>(:)</td>
+            <td><strong>wrap_parameters</strong></td>
             <td>
                 
             </td>
