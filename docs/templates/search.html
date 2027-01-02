@@ -1,0 +1,38 @@
+{% extends 'base.html' %}
+{% block title %}Search · ForCAD{% endblock %}
+{% block body %}
+<article class="search-results">
+  <h1>Search the handbook</h1>
+  <p role="status" id="match-count"></p>
+  <ol id="matches"></ol>
+  <noscript>Search needs JavaScript. <a href="{{ project_url }}/page/index.html">Browse all guides</a>.</noscript>
+</article>
+<script src="{{ project_url }}/search/catalog.js"></script>
+<script>
+  const query = new URLSearchParams(location.search).get('q')?.trim() || '';
+  document.querySelector('.doc-search input').value = query;
+  const terms = query.toLowerCase().split(/[\s%]+/).filter(Boolean);
+  const hits = [];
+  if (terms.length) {
+    for (const page of tipuesearch.pages) {
+      const title = page.title.toLowerCase();
+      const text = page.text.toLowerCase();
+      if (!terms.every(term => text.includes(term) || title.includes(term))) continue;
+      const score = terms.reduce((n,term) => n + (title.includes(term) ? 5 : 0), 0);
+      hits.push({page, score, start: Math.max(0, text.indexOf(terms[0]) - 40)});
+    }
+  }
+  document.querySelector('#match-count').textContent = query ?
+    hits.length + ' results for “' + query + '”' : 'Enter an operation, a type or a diagnostic code.';
+  for (const {page, start} of hits.sort((a,b) => b.score - a.score)) {
+    const item = document.createElement('li');
+    const link = document.createElement('a');
+    link.href = page.url;
+    link.textContent = page.title;
+    const excerpt = document.createElement('p');
+    excerpt.textContent = (start ? '…' : '') + page.text.slice(start, start+175) + (page.text.length > start+175 ? '…' : '');
+    item.append(link, excerpt);
+    document.querySelector('#matches').append(item);
+  }
+</script>
+{% endblock %}

@@ -1,0 +1,65 @@
+{% set facades = ['forcad_core','forcad_render','forcad_studio'] %}
+{% macro catalog(project) %}
+  {% for name in facades %}
+    {% for module in project.modules if module.name == name %}
+      <section class="api-module">
+        <h2 id="{{ name }}">{{ name }}</h2>
+        <div class="api-list">
+        {% for alias, item in module.pub_types|dictsort %}
+          <a data-type="{{ alias }}" href="../../{{ item.get_url() }}"><code>{{ alias }}</code></a>
+        {% endfor %}
+        </div>
+        {% if name == 'forcad_core' %}
+        <p>The <a href="diagnostics.html"><code>diagnostic</code></a> type is imported from ForDebug.</p>
+        {% endif %}
+        {% if module.pub_vars %}
+        <details><summary>Constants and shared objects</summary>
+          {% for alias in module.pub_vars|sort %}<code>{{ alias }}</code>{{ ', ' if not loop.last }}{% endfor %}
+        </details>
+        {% endif %}
+      </section>
+    {% endfor %}
+  {% endfor %}
+{% endmacro %}
+
+{# Render the public call, omitting the passed object even for explicit PASS(name). #}
+{% macro binding(member) %}
+  <section class="binding" id="{{ member.anchor }}">
+    <h3>%{{ member.name }}</h3>
+    {{ member.doc }}
+    {% for specific in member.bindings %}
+      {% set method = specific if specific.obj == 'boundprocedure' else member %}
+      {% set target = specific.bindings[0] if specific.obj == 'boundprocedure' else specific %}
+      {% set proc = target.procedure if target.obj == 'interface' else target %}
+      {% if proc.args is defined %}
+        {% set receiver = namespace(name='') %}
+        {% if proc.args and 'nopass' not in method.attribs %}
+          {% set receiver.name = proc.args[0].name %}
+          {% for attr in method.attribs if attr.startswith('pass(') %}
+            {% set receiver.name = attr[5:-1] | trim %}
+          {% endfor %}
+        {% endif %}
+        {% set args = proc.args | rejectattr('name', 'equalto', receiver.name) | list %}
+        <pre><code>{{ 'result = ' if proc.retvar else 'call ' }}object%{{ member.name }}({{ args | map(attribute='name') | join(', ') }})</code></pre>
+        {% if target.obj == 'interface' %}{{ target.doc }}{% endif %}
+        {{ proc.doc }}
+        {% if args %}
+        {% set notes = args|selectattr('attribs')|list or args|selectattr('doc')|list %}
+        <table>
+          <thead><tr><th>Argument</th><th>Type</th><th>Intent</th><th>Optional</th>{% if notes %}<th>Attributes and notes</th>{% endif %}</tr></thead>
+          <tbody>
+            {% for arg in args %}
+              <tr><td><code>{{ arg.name }}{{ arg.dimension }}</code></td>
+                  <td>{{ arg.full_type }}</td><td>{{ arg.intent }}</td><td>{{ 'Yes' if arg.optional else 'No' }}</td>
+                  {% if notes %}<td>{{ arg.attribs|join(', ') }} {{ arg.doc }}</td>{% endif %}</tr>
+            {% endfor %}
+          </tbody>
+        </table>
+        {% endif %}
+        {% if proc.retvar %}
+          <p>Returns {{ proc.retvar.full_type }}{{ proc.retvar.dimension }}.</p>{{ proc.retvar.doc }}
+        {% endif %}
+      {% elif specific.doc %}{{ specific.doc }}{% endif %}
+    {% endfor %}
+  </section>
+{% endmacro %}

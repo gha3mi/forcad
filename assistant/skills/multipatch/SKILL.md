@@ -1,17 +1,31 @@
 ---
 name: multipatch
-description: Design, join, inspect, and refine native assemblies while preserving interface orientation and continuity.
+description: Plan oriented endpoint, edge or face joins, distinguish positional and derivative continuity and validate a multipatch.
 ---
 
-# Assemble and validate patches
+# Connect native patches
 
-**New construction.** In one `build_model` request, specify the patch steps, final `outputs` and the `assembly` name. The same command validates the joins and creates the assembly. Use the returned assembly ID directly for mesh sizing.
+## Establish topology
 
-**Existing geometry**
+A Studio assembly here is a multipatch of one rank. Preserve gaps or separate moving parts unless the user wants a connection. Endpoint joins connect curves, oriented edges connect surfaces and oriented faces connect volumes. Coincidence alone does not establish a saved join or a mechanical constraint.
 
-1. For a rigid move or remesh, use the assembly ID. For an existing assembly, read validation and join counts with `inspect_assembly`. Request `detail: "members"` for patch IDs, `"joins"` for interfaces or `"controls"` for shared controls. Each list has a zero-based offset. For example, while `members_have_more` is true, use `next_member_offset` as `member_offset` and keep the original `design_revision` as `if_revision`.
-2. When member IDs and the complete oriented joins are known, call `assemble` directly with them. To discover, verify or review interfaces first, call `preview_interfaces` with the assembly’s `id`, or with `kind` and `members` for a new assembly. Use `expected` to add or update specific joins while retaining the other saved joins. Use `joins` to review a complete replacement, including an empty list to remove every join. Omit orientation flags to discover the mapping, or supply them to verify it. Set `continuity: -1` for an explicitly unconstrained pair, even when its boundaries are apart.
-3. Check `can_apply`, `proposed_join_count` and any `apply_issue`. Use the same `preview_revision` with a filter, offset and limit to read another page. An open boundary can be a legitimate exterior. Once reviewed, call `assemble` with the name and revision. It applies the whole reviewed plan in one Undo step.
-4. Read validation from the edit result. Inspect the definition if it leaves an interface question open. Report unjoined members or unconstrained interfaces as such. When changing a connected assembly, preview control or refinement adjustments before applying them and verify the affected member IDs afterward. Check the linked mesh state when the edit affects its source.
+Use `inspect_assembly` by ID. Start with validation and counts. Page `members`, `joins` or shared `controls` separately. For example, follow `next_member_offset` as `member_offset` while `members_have_more`. Preserve the A/B order. Check reversals on edges and both tangential axes, swaps and reversals on faces.
 
-Discovery checks positional continuity across the whole boundary. For a smooth join, add `continuity` to an expected pair in `preview_interfaces` or `preview_model`. For geometric continuity of order `n > 0`, also set `geometric: true`. Supply the first `n` normal derivatives of patch B’s normalized parameter with respect to patch A’s in `reparameterization`. A `continuity_mismatch` means the boundaries meet but fail the requested smoothness. Review the geometry and transition data before Apply. Preserve the verified join's A/B order and continuity fields. If the project changes or a different interface plan is previewed, request a fresh preview before applying.
+## Define the joins
+
+1. For new geometry use `build_model` with an assembly name, retained outputs and intended joins. Member references in this plan are one-based output positions. For existing patches use `assemble` directly with name, kind, member IDs and complete oriented joins when known. A replacement needs the existing ID.
+2. Use `preview_interfaces` with an existing ID or kind and members to discover or diagnose interfaces. Supply `expected` for specific expectations while retaining other joins. Use `joins` for a complete replacement. An empty list removes all joins. Supply orientation flags for verification or omit them for discovery.
+3. Check positional continuity over the whole boundary. For parametric continuity Cⁿ verify matching derivatives to order n. For geometric Gⁿ with n positive set `geometric: true` and supply the n normal transition derivatives of normalized B with respect to A in `reparameterization`. Continuity −1 records an unconstrained pair. Never weaken a failed requirement to obtain a successful edit.
+4. Read `can_apply`, `proposed_join_count` and `apply_issue`. Keep the same `preview_revision` when paging. Commit a reviewed plan through `assemble` with name and ticket. A changed project or superseding preview requires a fresh review.
+
+## Check
+
+Identify intentional exteriors, missing pairs, ambiguous orientation and continuity mismatches separately. Verify actual saved joins, affected members and stale meshes. Use `patch-editing` for connected refinement, `structured-meshing` for shared nodes.
+
+## Example
+
+The two-surface panel in `geometry-construction` should have one shared edge. Use its returned assembly ID.
+
+```json
+{"name":"inspect_assembly","arguments":{"id":1,"detail":"joins"}}
+```

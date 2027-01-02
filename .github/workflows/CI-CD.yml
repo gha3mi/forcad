@@ -57,16 +57,22 @@ jobs:
           environments: ${{ matrix.compiler }}
 
       - name: Test Core (debug)
-        run: pixi run -e "$COMPILER" fpm test --features core-tests,debug --verbose
+        run: pixi run -e "$COMPILER" fpm test --features test-core,debug --verbose
 
       - name: Test Core (release)
-        run: pixi run -e "$COMPILER" fpm test --features core-tests,release --verbose
+        run: pixi run -e "$COMPILER" fpm test --features test-core,release --verbose
+
+      - name: Test Render (debug)
+        run: pixi run -e "$COMPILER" fpm test --features test-render,debug --verbose
+
+      - name: Test Render (release)
+        run: pixi run -e "$COMPILER" fpm test --features test-render,release --verbose
 
       - name: Test Studio (debug)
-        run: pixi run -e "$COMPILER" fpm test --features studio-tests,debug --verbose
+        run: pixi run -e "$COMPILER" fpm test --features test-studio,debug --verbose
 
       - name: Test Studio (release)
-        run: pixi run -e "$COMPILER" fpm test --features studio-tests,release --verbose
+        run: pixi run -e "$COMPILER" fpm test --features test-studio,release --verbose
 
       - name: Test Studio CLI
         env:
@@ -79,10 +85,10 @@ jobs:
 
           studio --screenshot build/ci-home.png
           studio --sample chess --view top --viewport-only --screenshot build/ci-chess.png
-          studio examples/studio/chess.fcad examples/studio/head.fcad --screenshot build/ci-head.png
+          studio examples/studio/chess.fcad examples/studio/robot.fcad --screenshot build/ci-robot.png
           test -s build/ci-home.png
           test -s build/ci-chess.png
-          test -s build/ci-head.png
+          test -s build/ci-robot.png
 
           status=0
           studio build/missing.fcad --screenshot build/ci-missing.png >build/ci-missing.log 2>&1 || status=$?
@@ -90,14 +96,24 @@ jobs:
           grep -Fq 'Could not read the selected project file' build/ci-missing.log
           test ! -e build/ci-missing.png
 
-      - name: Build examples
-        run: pixi run -e "$COMPILER" fpm build --features examples,release --verbose
+      - name: Build Core and Studio examples
+        run: |
+          pixi run -e "$COMPILER" fpm build --features example-core,release --verbose
+          pixi run -e "$COMPILER" fpm build --features example-studio,release --verbose
 
       - name: Build core benchmarks
-        run: pixi run -e "$COMPILER" fpm build --features benchmark,release --verbose
+        run: pixi run -e "$COMPILER" fpm build --features benchmark-core,release --verbose
+
+      - name: Test headless Render example and benchmark
+        run: |
+          pixi run -e "$COMPILER" fpm run --features example-render,release --example example-render
+          test -s build/quad.hdr
+          pixi run -e "$COMPILER" fpm run --features benchmark-render,release --example benchmark-render -- \
+            --width 80 --height 48 --grid 16 --threads 1 --repeat 1 --csv build/ci-trace.csv
+          test -s build/ci-trace.csv
 
       - name: Build Studio benchmark
-        run: pixi run -e "$COMPILER" fpm build --features studio-benchmark,release --verbose
+        run: pixi run -e "$COMPILER" fpm build --features benchmark-studio,release --verbose
 
   doc_ford:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'

@@ -1,42 +1,33 @@
-<div class="doc-intro" id="model-and-mesh-spline-geometry">
+<div class="doc-intro">
 <div class="intro-copy">
-<h1 id="nurbs-geometry-and-meshing"><span>NURBS</span> geometry and meshing</h1>
-<p>Model curves, surfaces and volumes in ForCAD Studio or from Fortran. Connect patches for structured meshing and use the same spline basis for analysis.</p>
+<span class="kicker">ForCAD engineering handbook</span>
+<h1>From a NURBS curve<br>to a <em>working model</em></h1>
+<p>Build geometry in Fortran or Studio. Connect patches, check a mesh and render a scene from the same model.</p>
 <div class="intro-actions">
-<a href="page/tutorials/first-curve.html">First curve in Fortran <span aria-hidden="true">→</span></a>
-<a href="page/tutorials/first-mesh.html">First mesh in Studio <span aria-hidden="true">→</span></a>
+<a href="page/getting-started/first-mesh.html">Start in Studio →</a>
+<a href="page/getting-started/first-curve.html">Write Fortran →</a>
 </div>
 </div>
-<fieldset class="model-browser">
-<legend class="visually-hidden">Preview a bundled model</legend>
-<input class="model-choice" type="radio" name="preview-model" id="preview-chess" checked>
-<label for="preview-chess">Chess</label>
-<input class="model-choice" type="radio" name="preview-model" id="preview-head">
-<label for="preview-head">Head</label>
-<figure class="model-preview chess">
-<img src="media/chess.webp" width="1664" height="1040" alt="Chessboard and ranks of light and dark NURBS pieces" fetchpriority="high">
-<figcaption>Chess pieces assembled from NURBS volumes</figcaption>
+<figure>
+<a href="page/examples/index.html#studio-projects"><img src="media/studio/robot.png" width="800" height="500" alt="Five-axis industrial arm and parallel gripper from the Studio examples" fetchpriority="high"></a>
+<figcaption><span>Robotic arm</span> <a href="page/examples/index.html#studio-projects">Explore six projects →</a></figcaption>
 </figure>
-<figure class="model-preview head">
-<img src="media/head.webp" width="1664" height="1040" alt="Two heads modeled with surface patches, one wearing a cap and the other glasses">
-<figcaption>Facial features modeled with freeform surface patches</figcaption>
-</figure>
-</fieldset>
 </div>
 
-<h2 id="browse-the-documentation">Explore the handbook</h2>
+<h2 id="browse-the-documentation">Choose a task</h2>
 <nav class="doc-paths" aria-label="Handbook sections">
-<a href="page/how-to/index.html"><i class="fas fa-cube" aria-hidden="true"></i><strong>ForCAD Studio</strong><span>Create and edit geometry, join patches, and inspect meshes in the viewport.</span></a>
-<a href="page/fortran/index.html"><i class="fas fa-code" aria-hidden="true"></i><strong>Fortran guides</strong><span>Construct and fit patches, evaluate the basis, and compute sensitivities with worked examples.</span></a>
-<a href="page/assistant/index.html"><i class="fas fa-comments" aria-hidden="true"></i><strong>AI Assistant</strong><span>Generate geometry from a description or reference, review edits, and manage conversations.</span></a>
-<a href="page/iga/index.html"><i class="fas fa-wave-square" aria-hidden="true"></i><strong>Isogeometric analysis</strong><span>Solve Poisson problems on one patch or across interfaces with shared degrees of freedom.</span></a>
+<a href="page/core/index.html"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 7 12 2l10 5v10l-10 5-10-5ZM2 7l10 5 10-5M12 12v10"/></svg><strong>Core</strong><span>Define and evaluate splines. Build conforming meshes and integrate over the original geometry.</span></a>
+<a href="page/render/index.html"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="5"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2"/></svg><strong>Render</strong><span>Pick a native cell, set the camera and lights, and write an image on the CPU without Qt.</span></a>
+<a href="page/studio/index.html"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="1"/><path d="M2 9h20M8 9v11"/></svg><strong>Studio</strong><span>Use the ribbon and viewport to edit a part, adjust parameters and inspect mesh quality.</span></a>
+<a href="page/assistant/index.html"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3q0 9 9 9-9 0-9 9 0-9-9-9 9 0 9-9ZM19 2v6m-3-3h6"/></svg><strong>Assistant</strong><span>Connect an agent, choose what to share and review a proposed edit before it changes the project.</span></a>
 </nav>
 
-<h2 id="worked-problems">Quick reference</h2>
-<div class="doc-shortcuts">
-<a href="page/reference/studio-fortran.html">Studio and Fortran equivalents</a>
-<a href="page/reference/api.html">Public API</a>
-<a href="page/reference/file-formats.html">File formats</a>
-<a href="page/reference/build.html">Platforms and compilers</a>
-<a href="page/reference/studio.html">Viewport shortcuts</a>
-</div>
+<h2 id="worked-problems">Find a reference</h2>
+<nav class="doc-shortcuts" aria-label="Quick reference">
+<a href="page/api/index.html">Public Fortran API</a>
+<a href="page/api/studio-fortran.html">Studio commands in Fortran</a>
+<a href="page/api/diagnostics.html">Diagnostic codes</a>
+<a href="page/examples/simulation.html">FEM and IGA results</a>
+<a href="page/studio/file-formats.html">File formats</a>
+<a href="page/benchmarks/index.html">Run benchmarks</a>
+</nav>

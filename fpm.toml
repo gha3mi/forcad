@@ -13,7 +13,7 @@ test = []
 [build]
 auto-executables = false
 auto-tests = false
-auto-examples = true
+auto-examples = false
 
 [install]
 library = true
@@ -33,112 +33,175 @@ forIGES = { git = "https://github.com/rweed/forIGES.git" }
 fordebug = { git = "https://github.com/gha3mi/fordebug.git", tag = "v0.3.0", preprocess.cpp.macros = ["FOR_DEBUG", "NOPURE_DEBUG"] }
 
 [features.core]
-library.source-dir = "source/core"
+library.source-dir = "source/library/core"
 
+[features.render]
+library.source-dir = "source/library"
+dependencies.ForColormap = { git = "https://github.com/vmagnin/forcolormap.git", tag = "v0.9" }
+dependencies.openmp = "*"
+
+# Pin the QModelIndex initialization fix until jacobwilliams/qt-fortran#5 is released.
 [features.studio]
 library.source-dir = "source"
+dependencies.ForColormap = { git = "https://github.com/vmagnin/forcolormap.git", tag = "v0.9" }
 dependencies.openmp = "*"
-dependencies.qt-fortran = { git = "https://github.com/jacobwilliams/qt-fortran", tag = "0.1.0" }
+dependencies.qt-fortran = { git = "https://github.com/gha3mi/qt-fortran", rev = "84d4410c642eb46469b2e34f14e6169ce039da85" }
 preprocess.cpp.macros = ["FORCAD_RELEASE_VERSION={version}"]
-linux.executable = [{ name = "forcad-studio", source-dir = "app", main = "forcad-studio.f90" }]
-macos.executable = [{ name = "forcad-studio", source-dir = "app", main = "forcad-studio.f90" }]
-windows.executable = [{ name = "forcad-studio", source-dir = "app", main = "forcad-studio.f90", link = ["qtf", "advapi32", "bcrypt"] }]
+linux.executable = [{ name = "forcad-studio", source-dir = "app", main = "forcad_studio_app.f90" }]
+macos.executable = [{ name = "forcad-studio", source-dir = "app", main = "forcad_studio_app.f90" }]
+windows.executable = [{ name = "forcad-studio", source-dir = "app", main = "forcad_studio_app.f90", link = ["qtf", "advapi32", "bcrypt"] }]
 
-[features.core-tests]
-library.source-dir = "source/core"
+[features.test-core]
+library.source-dir = "source/library/core"
 dependencies.openmp = "*"
 dev-dependencies.forunittest = { git = "https://github.com/gha3mi/forunittest", tag = "v0.3.2" }
-test = [{ name = "check-core", source-dir = "test/core", main = "check_core.F90" }]
+test = [{ name = "test-core", source-dir = "test/core", main = "test_core.F90" }]
 
-[features.studio-tests]
-library.source-dir = "source"
+[features.test-render]
+library.source-dir = "source/library"
+dependencies.ForColormap = { git = "https://github.com/vmagnin/forcolormap.git", tag = "v0.9" }
 dependencies.openmp = "*"
-dependencies.qt-fortran = { git = "https://github.com/jacobwilliams/qt-fortran", tag = "0.1.0" }
+dev-dependencies.forunittest = { git = "https://github.com/gha3mi/forunittest", tag = "v0.3.2" }
+test = [{ name = "test-render", source-dir = "test/render", main = "test_render.F90" }]
+
+[features.test-studio]
+library.source-dir = "source"
+dependencies.ForColormap = { git = "https://github.com/vmagnin/forcolormap.git", tag = "v0.9" }
+dependencies.openmp = "*"
+dependencies.qt-fortran = { git = "https://github.com/gha3mi/qt-fortran", rev = "84d4410c642eb46469b2e34f14e6169ce039da85" }
 preprocess.cpp.macros = ["FORCAD_RELEASE_VERSION={version}"]
 dev-dependencies.forunittest = { git = "https://github.com/gha3mi/forunittest", tag = "v0.3.2" }
-linux.test = [{ name = "check-studio", source-dir = "test/studio", main = "check_studio.f90" }]
-macos.test = [{ name = "check-studio", source-dir = "test/studio", main = "check_studio.f90" }]
-windows.test = [{ name = "check-studio", source-dir = "test/studio", main = "check_studio.f90", link = ["qtf", "advapi32", "bcrypt"] }]
+linux.test = [{ name = "test-studio", source-dir = "test/studio", main = "test_studio.f90" }]
+macos.test = [{ name = "test-studio", source-dir = "test/studio", main = "test_studio.f90" }]
+windows.test = [{ name = "test-studio", source-dir = "test/studio", main = "test_studio.f90", link = ["qtf", "advapi32", "bcrypt"] }]
 
-[features.examples]
-library.source-dir = "source/core"
+[features.example-core]
+library.source-dir = "source/library/core"
 dependencies.openmp = "*"
+example = [
+    { name = "example-curve", source-dir = "examples/core", main = "example_curve.f90" },
+    { name = "example-surface", source-dir = "examples/core", main = "example_surface.f90" },
+    { name = "example-volume", source-dir = "examples/core", main = "example_volume.f90" },
+    { name = "example-periodic-curve", source-dir = "examples/core", main = "example_periodic_curve.f90" },
+    { name = "example-working-frame", source-dir = "examples/core", main = "example_working_frame.f90" },
+    { name = "example-constrained-profile", source-dir = "examples/core", main = "example_constrained_profile.f90" },
+    { name = "example-loft-extrude", source-dir = "examples/core", main = "example_loft_extrude.f90" },
+    { name = "example-revolve", source-dir = "examples/core", main = "example_revolve.f90" },
+    { name = "example-sweep", source-dir = "examples/core", main = "example_sweep.f90" },
+    { name = "example-boundary-fill", source-dir = "examples/core", main = "example_boundary_fill.f90" },
+    { name = "example-deformation", source-dir = "examples/core", main = "example_deformation.f90" },
+    { name = "example-parametric-design", source-dir = "examples/core", main = "example_parametric_design.f90" },
+    { name = "example-fit-curve", source-dir = "examples/core", main = "example_fit_curve.f90" },
+    { name = "example-fit-surface", source-dir = "examples/core", main = "example_fit_surface.f90" },
+    { name = "example-fit-volume", source-dir = "examples/core", main = "example_fit_volume.f90" },
+    { name = "example-measure", source-dir = "examples/core", main = "example_measure.f90" },
+    { name = "example-closest-point", source-dir = "examples/core", main = "example_closest_point.f90" },
+    { name = "example-multipatch-surface", source-dir = "examples/core", main = "example_multipatch_surface.f90" },
+    { name = "example-multipatch-volume", source-dir = "examples/core", main = "example_multipatch_volume.f90" },
+    { name = "example-mesh-mapping", source-dir = "examples/core", main = "example_mesh_mapping.f90" },
+    { name = "example-solver-interface", source-dir = "examples/core", main = "example_solver_interface.f90" },
+    { name = "example-poisson-surface", source-dir = "examples/core", main = "example_poisson_surface.f90" },
+    { name = "example-poisson-volume", source-dir = "examples/core", main = "example_poisson_volume.f90" },
+]
 
-[[features.examples.example]]
-name = "logo"
-source-dir = "logo"
-main = "logo.f90"
-
-[[features.examples.example]]
-name = "example_ppm1"
-source-dir = "examples/core"
-main = "example_ppm1.f90"
-[features.examples.example.dependencies]
-forimage = { git = "https://github.com/gha3mi/forimage.git" }
-forcolormap = { git = "https://github.com/vmagnin/forcolormap.git" }
-fortime = { git = "https://github.com/gha3mi/fortime.git" }
-
-[[features.examples.example]]
-name = "example_ppm2"
-source-dir = "examples/core"
-main = "example_ppm2.f90"
-[features.examples.example.dependencies]
-forimage = { git = "https://github.com/gha3mi/forimage.git" }
-forcolormap = { git = "https://github.com/vmagnin/forcolormap.git" }
-fortime = { git = "https://github.com/gha3mi/fortime.git" }
-
-[[features.examples.example]]
-name = "example_ppm3"
-source-dir = "examples/core"
-main = "example_ppm3.f90"
-[features.examples.example.dependencies]
-forimage = { git = "https://github.com/gha3mi/forimage.git" }
-forcolormap = { git = "https://github.com/vmagnin/forcolormap.git" }
-fortime = { git = "https://github.com/gha3mi/fortime.git" }
-
-[[features.examples.example]]
-name = "poisson_iga_solver_2d"
-source-dir = "examples/core"
-main = "poisson_iga_solver_2d.f90"
-[features.examples.example.dependencies]
-fortime = { git = "https://github.com/gha3mi/fortime.git" }
-
-[[features.examples.example]]
-name = "poisson_iga_solver_3d"
-source-dir = "examples/core"
-main = "poisson_iga_solver_3d.f90"
-[features.examples.example.dependencies]
-fortime = { git = "https://github.com/gha3mi/fortime.git" }
-
-[features.benchmark]
-library.source-dir = "source/core"
+[features.example-render]
+library.source-dir = "source/library"
+dependencies.ForColormap = { git = "https://github.com/vmagnin/forcolormap.git", tag = "v0.9" }
 dependencies.openmp = "*"
+example = [
+    { name = "example-render", source-dir = "examples/render", main = "example_render.f90" },
+    { name = "example-direct-nurbs", source-dir = "examples/render", main = "example_direct_nurbs.f90" },
+    { name = "example-material", source-dir = "examples/render", main = "example_material.f90" },
+    { name = "example-texture", source-dir = "examples/render", main = "example_texture.f90" },
+    { name = "example-lighting", source-dir = "examples/render", main = "example_lighting.f90" },
+    { name = "example-progressive", source-dir = "examples/render", main = "example_progressive.f90" },
+    { name = "example-field-render", source-dir = "examples/render", main = "example_field_render.f90" },
+]
 
-[[features.benchmark.example]]
-name = "forcad_benchmark"
-source-dir = "benchmark/core"
-main = "forcad_benchmark.f90"
-
-[[features.benchmark.example]]
-name = "nearest_point_2d_bench"
-source-dir = "benchmark/core"
-main = "nearest_point_2d_bench.f90"
-[features.benchmark.example.dependencies]
-fortime = { git = "https://github.com/gha3mi/fortime.git" }
-
-[features.studio-benchmark]
+[features.example-studio]
 library.source-dir = "source"
+dependencies.ForColormap = { git = "https://github.com/vmagnin/forcolormap.git", tag = "v0.9" }
 dependencies.openmp = "*"
-dependencies.qt-fortran = { git = "https://github.com/jacobwilliams/qt-fortran", tag = "0.1.0" }
+dependencies.qt-fortran = { git = "https://github.com/gha3mi/qt-fortran", rev = "84d4410c642eb46469b2e34f14e6169ce039da85" }
 preprocess.cpp.macros = ["FORCAD_RELEASE_VERSION={version}"]
-linux.example = [{ name = "studio_benchmark", source-dir = "benchmark/studio", main = "studio_benchmark.f90" }]
-macos.example = [{ name = "studio_benchmark", source-dir = "benchmark/studio", main = "studio_benchmark.f90" }]
-windows.example = [{ name = "studio_benchmark", source-dir = "benchmark/studio", main = "studio_benchmark.f90", link = ["qtf", "advapi32", "bcrypt", "psapi"] }]
+linux.example = [
+    { name = "example-document", source-dir = "examples/studio", main = "example_document.f90" },
+    { name = "example-application", source-dir = "examples/studio", main = "example_application.f90" },
+    { name = "example-parametric-project", source-dir = "examples/studio", main = "example_parametric_project.f90" },
+    { name = "example-simulation", source-dir = "examples/studio", main = "example_simulation.f90" },
+    { name = "example-pressure-cylinder", source-dir = "examples/studio", main = "example_pressure_cylinder.f90" },
+    { name = "example-barrel-vault", source-dir = "examples/studio", main = "example_barrel_vault.f90" },
+    { name = "example-thermal-stack", source-dir = "examples/studio", main = "example_thermal_stack.f90" },
+    { name = "example-aerodynamic-floor", source-dir = "examples/studio", main = "example_aerodynamic_floor.f90" },
+    { name = "example-chess", source-dir = "examples/studio", main = "example_chess.f90" },
+    { name = "forcad_logo", source-dir = "examples/studio", main = "forcad_logo.f90" },
+    { name = "example-robot", source-dir = "examples/studio", main = "example_robot.f90" },
+    { name = "example-formula", source-dir = "examples/studio", main = "example_formula.f90" },
+    { name = "example-villa", source-dir = "examples/studio", main = "example_villa.f90" },
+    { name = "example-guitar", source-dir = "examples/studio", main = "example_guitar.f90" },
+    { name = "example-station", source-dir = "examples/studio", main = "example_station.f90" },
+]
+macos.example = [
+    { name = "example-document", source-dir = "examples/studio", main = "example_document.f90" },
+    { name = "example-application", source-dir = "examples/studio", main = "example_application.f90" },
+    { name = "example-parametric-project", source-dir = "examples/studio", main = "example_parametric_project.f90" },
+    { name = "example-simulation", source-dir = "examples/studio", main = "example_simulation.f90" },
+    { name = "example-pressure-cylinder", source-dir = "examples/studio", main = "example_pressure_cylinder.f90" },
+    { name = "example-barrel-vault", source-dir = "examples/studio", main = "example_barrel_vault.f90" },
+    { name = "example-thermal-stack", source-dir = "examples/studio", main = "example_thermal_stack.f90" },
+    { name = "example-aerodynamic-floor", source-dir = "examples/studio", main = "example_aerodynamic_floor.f90" },
+    { name = "example-chess", source-dir = "examples/studio", main = "example_chess.f90" },
+    { name = "forcad_logo", source-dir = "examples/studio", main = "forcad_logo.f90" },
+    { name = "example-robot", source-dir = "examples/studio", main = "example_robot.f90" },
+    { name = "example-formula", source-dir = "examples/studio", main = "example_formula.f90" },
+    { name = "example-villa", source-dir = "examples/studio", main = "example_villa.f90" },
+    { name = "example-guitar", source-dir = "examples/studio", main = "example_guitar.f90" },
+    { name = "example-station", source-dir = "examples/studio", main = "example_station.f90" },
+]
+windows.example = [
+    { name = "example-document", source-dir = "examples/studio", main = "example_document.f90", link = ["qtf", "advapi32", "bcrypt"] },
+    { name = "example-application", source-dir = "examples/studio", main = "example_application.f90", link = ["qtf", "advapi32", "bcrypt"] },
+    { name = "example-parametric-project", source-dir = "examples/studio", main = "example_parametric_project.f90", link = ["qtf", "advapi32", "bcrypt"] },
+    { name = "example-simulation", source-dir = "examples/studio", main = "example_simulation.f90", link = ["qtf", "advapi32", "bcrypt"] },
+    { name = "example-pressure-cylinder", source-dir = "examples/studio", main = "example_pressure_cylinder.f90", link = ["qtf", "advapi32", "bcrypt"] },
+    { name = "example-barrel-vault", source-dir = "examples/studio", main = "example_barrel_vault.f90", link = ["qtf", "advapi32", "bcrypt"] },
+    { name = "example-thermal-stack", source-dir = "examples/studio", main = "example_thermal_stack.f90", link = ["qtf", "advapi32", "bcrypt"] },
+    { name = "example-aerodynamic-floor", source-dir = "examples/studio", main = "example_aerodynamic_floor.f90", link = ["qtf", "advapi32", "bcrypt"] },
+    { name = "example-chess", source-dir = "examples/studio", main = "example_chess.f90", link = ["qtf", "advapi32", "bcrypt"] },
+    { name = "forcad_logo", source-dir = "examples/studio", main = "forcad_logo.f90", link = ["qtf", "advapi32", "bcrypt"] },
+    { name = "example-robot", source-dir = "examples/studio", main = "example_robot.f90", link = ["qtf", "advapi32", "bcrypt"] },
+    { name = "example-formula", source-dir = "examples/studio", main = "example_formula.f90", link = ["qtf", "advapi32", "bcrypt"] },
+    { name = "example-villa", source-dir = "examples/studio", main = "example_villa.f90", link = ["qtf", "advapi32", "bcrypt"] },
+    { name = "example-guitar", source-dir = "examples/studio", main = "example_guitar.f90", link = ["qtf", "advapi32", "bcrypt"] },
+    { name = "example-station", source-dir = "examples/studio", main = "example_station.f90", link = ["qtf", "advapi32", "bcrypt"] },
+]
 
-[features.studio-plot]
-library.source-dir = "source/core"
+[features.benchmark-core]
+preprocess.cpp.macros = ["FORCAD_RELEASE_VERSION={version}"]
+library.source-dir = "source/library/core"
+dependencies.openmp = "*"
+example = [{ name = "benchmark-core", source-dir = "benchmark/core", main = "benchmark_core.f90" }]
+
+[features.benchmark-render]
+preprocess.cpp.macros = ["FORCAD_RELEASE_VERSION={version}"]
+library.source-dir = "source/library"
+dependencies.ForColormap = { git = "https://github.com/vmagnin/forcolormap.git", tag = "v0.9" }
+dependencies.openmp = "*"
+example = [{ name = "benchmark-render", source-dir = "benchmark/render", main = "benchmark_render.f90" }]
+
+[features.benchmark-studio]
+library.source-dir = "source"
+dependencies.ForColormap = { git = "https://github.com/vmagnin/forcolormap.git", tag = "v0.9" }
+dependencies.openmp = "*"
+dependencies.qt-fortran = { git = "https://github.com/gha3mi/qt-fortran", rev = "84d4410c642eb46469b2e34f14e6169ce039da85" }
+preprocess.cpp.macros = ["FORCAD_RELEASE_VERSION={version}"]
+linux.example = [{ name = "benchmark-studio", source-dir = "benchmark/studio", main = "benchmark_studio.f90" }]
+macos.example = [{ name = "benchmark-studio", source-dir = "benchmark/studio", main = "benchmark_studio.f90" }]
+windows.example = [{ name = "benchmark-studio", source-dir = "benchmark/studio", main = "benchmark_studio.f90", link = ["qtf", "advapi32", "bcrypt", "psapi"] }]
+
+[features.plot-benchmark]
 dependencies.fplotlib = { git = "https://github.com/fortran-lang/fplotlib", rev = "3c16b024707dbcdccd56e73437a8b8c675bf86ec" }
-example = [{ name = "studio_plot", source-dir = "benchmark/studio/plot", main = "studio_plot.f90" }]
+example = [{ name = "plot-benchmark", source-dir = "benchmark/plot", main = "plot_benchmark.f90" }]
 
 [features.debug]
 gfortran.linux.flags = "-O0 -g -Wall -Wimplicit-interface -fcheck=bounds -fbacktrace -ffree-line-length-none"
@@ -181,7 +244,7 @@ nvfortran.linux.flags = "-O3 -Kieee"
 
 [extra.ford]
 project             = "ForCAD"
-src_dir             = ["source/core"]
+src_dir             = ["source/library", "source/studio"]
 display             = ["public"]
 output_dir          = "docs/ford"
 page_dir            = "docs/guide"
@@ -190,10 +253,15 @@ css                 = "docs/ford.css"
 html_template_dir   = ["docs/templates"]
 md_extensions       = ["markdown.extensions.toc"]
 incl_src            = false
+externalize         = false
 search              = true
 sort                = "alpha"
-favicon             = "logo/logo.png"
+favicon             = "logo/ForCAD-vertical.png"
 
 
 [extra.fortitude.check]
-ignore = ["C003", "C051", "C061", "C143", "C191", "S001", "S061", "S081", "S241"]
+line-length = 132
+
+# Apply all default rules to Core and Render. Keep existing exceptions scoped to other targets.
+[extra.fortitude.check.per-file-ignores]
+"{app,source/studio,test}/**" = ["C003", "C051", "C061", "C143", "C191", "S001", "S061", "S081", "S241"]

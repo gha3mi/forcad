@@ -91,7 +91,8 @@ dependencies.pkg-config = "*"
 activation.env.FPM_FC = "nvfortran"
 activation.env.FPM_CC = "nvc"
 activation.env.FPM_CXX = "nvc++"
-activation.env.FPM_CXXFLAGS = "-std=c++17 -fPIC $(pkg-config --cflags Qt6OpenGLWidgets Qt6Svg Qt6Network gl)"
+# Match Qt's std::optional calling convention for QDir::mkpath with nvc++.
+activation.env.FPM_CXXFLAGS = "-std=c++17 -fPIC $(pkg-config --cflags Qt6OpenGLWidgets Qt6Svg Qt6Network gl | sed 's/-I/-isystem /g')"
 activation.env.FPM_LDFLAGS = "-L'$CONDA_PREFIX/lib' -Wl,-rpath,'$CONDA_PREFIX/lib' -Wl,-rpath-link,'$CONDA_PREFIX/lib'"
 
 # GNU - macOS
@@ -172,7 +173,7 @@ activation.env.FPM_CXXFLAGS = '-DQTF_EXTERNAL_SHIM -std=c++17 -fms-runtime-lib=s
 activation.env.LIB = "%CONDA_PREFIX%/build/qtf;%CONDA_PREFIX%/Library/lib;%LIB%"
 activation.env.PATH = "%CONDA_PREFIX%/build/qtf;%PATH%"
 
-# qt-fortran 0.1.0 uses "ifx" for Windows linker settings. QTF_CXX selects the C++ compiler.
+# qt-fortran uses "ifx" for Windows linker settings. QTF_CXX selects the C++ compiler.
 [target.win-64.tasks.fpm]
 cmd = '''
 "$CONDA_PREFIX/Library/usr/bin/bash.exe" -ec '
@@ -186,7 +187,7 @@ cmd = '''
     [[ $previous == --features ]] && features=$arg
     previous=$arg
   done
-  if [[ $1 =~ ^(build|run|test|install)$ && ,$features, == *,studio* ]]; then
+  if [[ $1 =~ ^(build|run|test|install)$ && ,$features, =~ ,(studio|test-studio|example-studio|benchmark-studio), ]]; then
     fpm.exe build --profile release --list > /dev/null
     (cd "$CONDA_PREFIX" && QTF_CXX="$FPM_CXX" python "$PIXI_PROJECT_ROOT/build/dependencies/qt-fortran/tools/fpm_qt.py" --env --compiler ifx)
   fi
@@ -198,7 +199,7 @@ cmd = '''
 # Documentation
 [feature.docs]
 dependencies.ford = "7.*"
-tasks.docs = 'ford --revision "$(cat VERSION)" --no-externalize - < docs/index.md'
+tasks.docs = 'python docs/build.py'
 
 # Linting
 [feature.lint]

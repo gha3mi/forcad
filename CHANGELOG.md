@@ -1,3 +1,42 @@
+## Unreleased
+
+### Breaking changes
+
+- Studio requires **FCAD format 20**. It cannot open projects from v1.3.0 or earlier. Project views are saved in `.fcad` files and personal preferences in `studio.ini`.
+- Replace `use forcad` with imports from `forcad_core`, `forcad_render` or `forcad_studio`. All three use type-bound procedures.
+- In Fortran, `set_camera(fov=...)` takes radians. Studio and the Assistant use degrees.
+- Semicircles and half-rings now use the specified radii. Halve the old radius arguments to reproduce v1.3.0 geometry.
+- Update fpm commands to use names such as `test-core`, `example-render`, `benchmark-studio` and `plot-benchmark`.
+
+### Geometry and meshing
+
+- Link sketches, sweeps and lofts to parameters. Vary multiple dimensions in one study.
+- Generate conforming meshes with shared nodes across joined curves, surfaces and volumes.
+- Compute lengths, areas and volumes more accurately for rational geometry.
+
+### FEM and IGA
+
+- Connect external solvers to existing meshes and splines. Name regions and exchange fields through Fortran.
+- Stream results into Studio, probe values over time and save recordings for playback.
+- Studio flags outdated results. Rerun simulations manually, automatically or after editing pauses.
+
+### Rendering and performance
+
+- Use the CPU renderer without Qt. Trace rays and pick faces directly on NURBS surfaces. Export transparent PNGs.
+- Geometry construction uses fewer allocations and copies. CPU ray tracing and viewport navigation are faster.
+- Update selections and guides without restarting progressive rendering.
+
+### Studio and AI Assistant
+
+- Fit B-splines and NURBS, extract Bézier elements and build radial solids in Studio or through the Assistant.
+- Ask the Assistant to run design studies, inspect mesh quality and explore simulation results.
+- Studio saves screenshots in the background and protects existing source files from incomplete Fortran exports.
+
+### Examples, documentation and benchmarks
+
+- Explore six editable Home projects and standalone examples in the searchable handbook. Run `forcad_logo` to generate both new logos.
+- Compare Core, Render and Studio benchmarks with one Fortran plotter.
+
 ## [v1.3.0](https://github.com/gha3mi/forcad/compare/v1.2.0...v1.3.0)
 
 ### ForCAD Studio
@@ -60,7 +99,7 @@
 ### Compatibility
 
 - Studio opens `.fcad` formats 1–19 and saves the oldest format that preserves the project. Format 1 opens as independent patches. Use **Save as** to keep the original file.
-- ForCAD now uses ForDebug v0.3.0. If you check error numbers, see the [diagnostic code changes](https://gha3mi.github.io/forcad/page/reference/api.html#updating-code-that-used-earlier-diagnostics).
+- ForCAD now uses ForDebug v0.3.0. If you check error numbers, see the [diagnostic code changes](https://gha3mi.github.io/forcad/page/development/migration.html#updating-code-that-used-earlier-diagnostics).
 - The experimental LFortran environment accepts newer compiler versions on Linux, macOS and Windows.
 
 ## [v1.1.0](https://github.com/gha3mi/forcad/compare/v1.0.0...v1.1.0)
@@ -92,7 +131,7 @@
 ### Build and benchmarks
 
 - Studio remains the default fpm target. Use `features = ["core"]` in a Fortran dependency to build without Qt.
-- Update build scripts for the new `source/`, `examples/` and `benchmark/` directories. Select `core-tests` or `studio-tests` when running `fpm test`. See the [build commands](https://gha3mi.github.io/forcad/page/reference/build.html#build-and-run).
+- Update build scripts for the new `source/`, `examples/` and `benchmark/` directories. Select `core-tests` or `studio-tests` when running `fpm test`. See the [build commands](https://gha3mi.github.io/forcad/page/getting-started/build.html#build-and-run).
 - Compare Studio builds using frame times, peak memory, projected points and display quads for overview and close-up navigation.
 - Add experimental LFortran 0.70 configurations for Linux, macOS and Windows. These builds do not yet pass the full test suite.
 

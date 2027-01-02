@@ -1,58 +1,60 @@
 <!doctype html>
 <html lang="en">
+{% set route = page_url.relative_to(output_dir).as_posix() %}
+{% set section = route.split('/')[1] if route.startswith('page/') else ('api' if '/' in route else '') %}
+{% set links = [('getting-started','Start'),('core','Core'),('render','Render'),('studio','Studio'),('assistant','Assistant'),('examples','Examples'),('api','API'),('benchmarks','Benchmarks'),('development','Development')] %}
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  {% if page_url == output_dir / 'search.html' %}
-  <meta http-equiv="Content-Security-Policy" content="script-src-attr 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'">
-  {% endif %}
   <meta name="color-scheme" content="light dark">
-  <meta name="description" content="{{ (summary or 'NURBS geometry and meshing with the public ForCAD API and ForCAD Studio.') | striptags | e }}">
-  <title>{% block title %}ForCAD documentation{% endblock %}</title>
+  <meta name="description" content="{{ (summary or 'Model, mesh and render NURBS geometry with ForCAD in Fortran and Studio.') | striptags | e }}">
+  <title>{% block title %}ForCAD handbook{% endblock %}</title>
   <link rel="icon" href="{{ project_url }}/favicon.png">
+  <script>
+    try { document.documentElement.dataset.theme = localStorage.getItem('forcad-theme') || 'system' } catch {}
+  </script>
+  {% if section == 'api' and not route.startswith('page/') %}
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet"
           integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"
-            integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
-  {% for filename in ['fontawesome.min', 'brands.min', 'regular.min', 'solid.min', 'v4-font-face.min', 'v4-shims.min', 'local', 'pygments'] %}
-    <link rel="stylesheet" href="{{ project_url }}/css/{{ filename }}.css">
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"
+          integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous" defer></script>
+  {% for filename in ['fontawesome.min','solid.min','local'] %}
+  <link rel="stylesheet" href="{{ project_url }}/css/{{ filename }}.css">
   {% endfor %}
-  {% if css %}<link rel="stylesheet" href="{{ project_url }}/css/user.css">{% endif %}
-  <script src="https://cdn.jsdelivr.net/npm/mathjax@2.7.9/MathJax.js?config=TeX-AMS-MML_HTMLorMML" async
-            integrity="sha256-DViIOMYdwlM/axqoGDPeUyf0urLoHMN4QACBKyB58Uw=" crossorigin="anonymous"></script>
+  {% endif %}
+  <link rel="stylesheet" href="{{ project_url }}/css/user.css">
   {% if graph %}<script src="{{ project_url }}/js/svg-pan-zoom.min.js"></script>{% endif %}
 </head>
 <body>
-  {% set route = page_url.relative_to(output_dir).as_posix() %}
-  {% set generated_api = '/' in route and not route.startswith('page/') %}
   <a class="doc-skip" href="#main-content">Skip to content</a>
   <header class="doc-header">
     <div class="doc-header-inner">
-      <a class="doc-brand" href="{{ project_url }}/index.html"{% if route == 'index.html' %} aria-current="page"{% endif %}><img src="{{ project_url }}/favicon.png" width="108" height="46" alt="ForCAD"><span class="doc-brand-label">Documentation</span></a>
-      <nav class="doc-primary" aria-label="Primary">
-        <a href="{{ project_url }}/page/index.html"{% if route == 'page/index.html' %} aria-current="page"{% elif route.startswith('page/') and route not in ['page/reference/examples.html', 'page/reference/api.html'] %} aria-current="location"{% endif %}>Handbook</a>
-        <a href="{{ project_url }}/page/reference/api.html"{% if route == 'page/reference/api.html' %} aria-current="page"{% elif generated_api %} aria-current="location"{% endif %}>API reference</a>
-        <a href="{{ project_url }}/page/reference/examples.html"{% if route == 'page/reference/examples.html' %} aria-current="page"{% endif %}>Examples</a>
-      </nav>
+      <a class="doc-brand" href="{{ project_url }}/index.html">
+        <img src="{{ project_url }}/media/ForCAD-horizontal.png" width="1024" height="215" alt="ForCAD">
+        <span class="doc-brand-label">Handbook</span>
+      </a>
+      <span class="revision">{{ revision | e }}</span>
       {% if search %}
       <form class="doc-search" action="{{ project_url }}/search.html" method="get" role="search">
-        <input type="search" name="q" aria-label="Search documentation" placeholder="Search docs" required>
+        <input type="search" name="q" aria-label="Search documentation" placeholder="Search the handbook" required>
+        <button aria-label="Search" type="submit"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 7 7"/></svg></button>
       </form>
       {% endif %}
-      <label class="doc-theme" title="Theme for this page">
-        <span>Theme</span>
-        <select id="doc-theme">
-          <option value="system">System</option>
-          <option value="light">Light</option>
-          <option value="dark">Dark</option>
-        </select>
-      </label>
+      <select aria-label="Color theme" id="doc-theme">
+        <option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option>
+      </select>
+      <a class="repo" href="https://github.com/gha3mi/forcad">GitHub ↗</a>
     </div>
+    <nav class="doc-primary" aria-label="Handbook sections">
+      {% for folder, label in links %}
+        <a href="{{ project_url }}/page/{{ folder }}/index.html"{% if section == folder %} aria-current="{{ 'page' if route.endswith('/index.html') else 'location' }}"{% endif %}>{{ label }}</a>
+      {% endfor %}
+    </nav>
   </header>
-  <main id="main-content" class="container" tabindex="-1">
+  <main id="main-content" tabindex="-1">
     {% set content %}{% block body %}{% endblock %}{% endset %}
     {% set rendered = namespace(html=content) %}
-    {# FORD's interface sidebar names the binding, while the page anchors its procedure. #}
+    {# FORD anchors the procedure behind an interface binding. #}
     {% if interface is defined %}
       {% for binding in interface.modprocs %}
         {% set source = interface.get_url() ~ '#' ~ binding.anchor ~ '"' %}
@@ -60,21 +62,23 @@
         {% set rendered.html = rendered.html | replace(source, target) %}
       {% endfor %}
     {% endif %}
-    {# FORD includes the native build path in some binding links and module signatures. #}
     {{ rendered.html
        | replace("href='" ~ output_dir ~ path.sep, "href='" ~ project_url ~ "/")
        | replace("module procedure " ~ page_url ~ " ", "module procedure ") }}
+    {% if 'math/tex' in rendered.html %}
+    <script onerror="document.documentElement.classList.add('math-unavailable')" src="https://cdn.jsdelivr.net/npm/mathjax@2.7.9/MathJax.js?config=TeX-AMS-MML_HTMLorMML" async
+            integrity="sha256-DViIOMYdwlM/axqoGDPeUyf0urLoHMN4QACBKyB58Uw=" crossorigin="anonymous"></script>
+    {% endif %}
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>{{ project }}{% if revision %} v{{ revision | e }}{% endif %} · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD · © 2026 Seyed Ali Ghasemi</span>
       <a href="{{ project_url }}/page/index.html">All guides</a>
-      <a href="{{ project_url }}/page/reference/api.html">Public API</a>
-      <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v{{ revision | e }}/LICENSE">BSD 3-Clause license</a>
+      <a href="{{ project_url }}/page/api/index.html">Public API</a>
+      <a href="https://github.com/gha3mi/forcad/blob/main/LICENSE">BSD 3-Clause</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
-      {% if print_creation_date %}<time datetime="{{ creation_date[:10] }}">{{ creation_date[:10] }}</time>{% endif %}
     </div>
   </footer>
+  <script src="{{ project_url }}/page/handbook.js"></script>
 </body>
 </html>

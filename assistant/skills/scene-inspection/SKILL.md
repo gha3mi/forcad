@@ -1,20 +1,31 @@
 ---
 name: scene-inspection
-description: Read the live design, identify exact patch or mesh features, and inspect or adjust the ForCAD Studio viewport and selection.
+description: Find, select, organize or isolate objects, subfeatures and mesh cells in the active Studio tab.
 ---
 
-# Inspect the scene
+# Identify the live target
 
-For dimensions and feature relationships, call `inspect_design`. A `target` accepts a patch kind and patch ID. A `node` accepts a design name or design ID. These IDs belong to different lists. Use `scope: "inputs"` for direct dependencies or `scope: "users"` for direct dependents. Each record lists up to eight links in each direction. Follow `next_offset` to page through larger sets. A patch with no linked feature has no stored design dimensions.
+## Identify
 
-1. Use `inspect` with `scope` set to `summary` for counts, `selection` for selected IDs, or `objects`, `assemblies` or `meshes` for one collection. Use `mesh_parts` with `mesh_id` for per-patch sizing. Follow `next_offset` only until the target is identified. If a batch result sets `selection_has_more`, continue with `scope: "selection"` and `offset` equal to `next_selected_offset`. Guard pages and edits with the latest `design_revision` as top-level `if_revision`. Use `inspect_patch` and `inspect_assembly` for details and `measure` for physical measurements.
-2. Read `inspect_view` for the actual camera, drawable bounds, panels, and display settings. Use `select` for one object or `set_selection` for exact collections and subfeatures. Use `select_region` only when selecting by viewport position. Its points are canvas-relative, and box drag direction changes the selection rule.
-3. Use `set_workspace` to choose the working grid (XY, XZ or YZ). With `set_camera`, use a named preset with a World or Working reference, or `normal_to_grid` to face that plane. Inspect the screen-right, screen-up and toward-camera vectors to verify orientation. Use `set_parameter_view` for parameter-space changes. Find an action with `list_commands` using `query` and `include_schema: true`. Pass its name as `command` to `execute` and supply its `inputSchema` fields inside `arguments`. For switches, request the intended state explicitly, for example `{"command":"display.edges","arguments":{"enabled":true}}`. Omit `arguments` for a button with no inputs. Inspect again to verify the resulting view or selection. Keep viewport selection and camera changes separate from geometry edits.
+Start with known IDs in the active tab. Use `inspect` with `scope` set to `summary`, `selection`, `objects`, `assemblies`, `meshes`, `mesh_parts` with `mesh_id`, or `frames`. Names and tree positions can change. Keep the kind with each ID. Design nodes, assembly members, shared controls and mesh cells have distinct identifiers.
 
-Use `closest_point` when you have physical coordinates. Supply the patch kind, ID and XYZ `point` in model units. For a volume, omit `face` to search the exterior or choose a specific face (1/2 U min/max, 3/4 V min/max, 5/6 W min/max). The result identifies the numerical candidate, its distance and native parameters. Follow with `select` and `set_probe` at those parameters if you need the local derivatives. Each U/V/W entry in `probe.derivatives` is an XYZ vector per unit of that native parameter, even when the input was normalized. The probe also reports the containing knot spans, the strongest basis function’s support and any local Jacobian diagnostic.
+Follow `next_offset` while `has_more` when necessary. For a batch with `selection_has_more`, resume the selection at `next_selected_offset`. Pin later pages with `if_revision`. Ask for knots, controls, joins or individual mesh parts only to resolve a specific question.
 
-For a selected patch or assembly, rotate 90 degrees about world X with `transform_selection` and `{"op":"rotate","angles":[90,0,0]}`. For a whole-scene rotation, `transform_scene` takes `{"steps":[{"op":"rotate","axis":"X","value":90}]}`. Move uses a length and rotation uses degrees. Use top-level `working_frame: true` for the active axes or `frame` for a named or explicit frame. The default is World. Rotate and scale about the frame origin by default. Choose `pivot: "selection_center"` for a selected assembly, `"scene_center"` for the whole scene, or supply XYZ in the requested frame and unit. Scale uses nonzero dimensionless factors. A scene scale step takes one axis and factor. Results report the resolved frame and world pivot in model units. One Undo reverses the batch. For a local closest-point query, supply the same `frame` with the XYZ point. The returned position uses that frame and the patch parameters stay in U/V/W.
+## Act
 
-For an exact affine edit, read `inspect_view.transform_pivot` when matching the user's pivot. Pass the reported frame and pivot mode, or supply `custom_point` as `pivot` in its reported unit (omit `unit` for unitless projects). The matrix is dimensionless, with output axes in rows and input axes in columns. The offset is applied after the linear map about the pivot.
+- `select` replaces the selection with one patch, assembly or mesh. Use `set_selection` with `replace` or `add` for exact groups, faces, edges, vertices, controls or cells. An empty replacement clears the selection. Use `toggle` only to invert known state.
+- Feature indices start at one. Use the assembly's own control numbering for shared controls. A cell needs its mesh ID, part, part-local index and current `mesh_revision`. Include the hex face only for a real boundary hit.
+- Use `select_region` for a screen request. Read drawable bounds with `inspect_view`. Use canvas-relative logical pixels. A left-to-right box encloses, a right-to-left box crosses, and a lasso touches. Prefer IDs for occluded or overlapping parts.
+- Use `rename_patch`, `copy_patch` and `set_visibility` within the requested scope. Find isolation and reveal actions through `list_commands`. Hiding differs from deleting. Check dependents and affected membership before `delete`. Use `undo` or `redo` only for the intended history entry.
 
-To place the selected geometry between frames, use `transform_selection` with `{"op":"align","destination":"World"}`. The source defaults to the active working frame. Either endpoint can be a saved name or an explicit definition in World coordinates and model units. Alignment maps the origins and axes directly and returns both placements. Identical placements produce no Undo entry.
+## Check
+
+Compare the resulting IDs and count. A change to the selection can leave the design revision unchanged. For an ambiguous hit, resolve it with the user or a more specific query before editing.
+
+## Example
+
+Identify the first page of selected targets without modifying them.
+
+```json
+{"name":"inspect","arguments":{"scope":"selection","offset":0,"limit":8}}
+```

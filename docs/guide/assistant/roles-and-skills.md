@@ -1,28 +1,47 @@
 title: Agent roles and skills
+category: Team
 
-The **Agent** selector chooses the provider that answers your request. A **role** gives that agent a responsibility. A **skill** is a workflow the agent can consult for a particular modeling task. You can use skills with a single agent or a team. In the checkout, role briefs live in `assistant/agents/` and each skill has an `assistant/skills/<id>/SKILL.md` file.
+Choose an **Agent** to answer your request. A role assigns responsibility within a team. A skill gives the agent a short guide to a particular task. You can use skills with one agent or a team.
 
 ## Who does what?
 
-With **Studio tools** enabled, the Assistant receives the shared [Studio instructions](https://github.com/gha3mi/forcad/blob/v1.3.0/assistant/AGENTS.md). They direct it to check the active tab, units, selection, and object IDs, preview edits where available, follow the chosen approval policy, and inspect the result.
+With **Studio tools** enabled, the active agent receives the [shared instructions](https://github.com/gha3mi/forcad/blob/main/assistant/AGENTS.md). They cover project scope, units, approvals, revision checks and recovery. The agent can request an individual guide when it needs details. Loading a guide leaves the model and its Undo history unchanged.
 
-| Role brief | Responsibility |
+In [Team mode](configure-team.html), the two reviewers receive your current message and their role instructions. Only the lead receives the project context and can use live Studio tools. Keep private details out of the message you share with reviewers. See [where Assistant data goes](project-data.html).
+
+| Role | Expected contribution |
 | --- | --- |
-| [Lead](https://github.com/gha3mi/forcad/blob/v1.3.0/assistant/agents/lead.md) | Checks the live design, considers the team’s findings, carries out edits in order, and reports what changed and what you can undo. |
-| [Geometry reviewer](https://github.com/gha3mi/forcad/blob/v1.3.0/assistant/agents/geometry-reviewer.md) | Reviews the dimensions and constraints in the request. Flags missing information or continuity risks and proposes checks for the lead. |
-| [Modeling planner](https://github.com/gha3mi/forcad/blob/v1.3.0/assistant/agents/modeling-planner.md) | Proposes construction steps, prerequisites, patch layout, and verification. |
-
-In [Team mode](configure-team.html), the reviewer and planner work from the current message. Only the lead can use Studio tools and make edits under your approval settings.
+| [Geometry reviewer](https://github.com/gha3mi/forcad/blob/main/assistant/agents/geometry-reviewer.md) | Identifies missing dimensions, critical interfaces and measurable checks. |
+| [Modeling planner](https://github.com/gha3mi/forcad/blob/main/assistant/agents/modeling-planner.md) | Proposes drivers, part boundaries, dependencies and an order of construction. |
+| [Lead](https://github.com/gha3mi/forcad/blob/main/assistant/agents/lead.md) | Verifies proposals against the project, makes authorized changes and reports results and Undo scope. |
 
 ## Which skill fits my task?
 
-| Skill | When to use it |
-| --- | --- |
-| [`scene-inspection`](https://github.com/gha3mi/forcad/blob/v1.3.0/assistant/skills/scene-inspection/SKILL.md) | Identify objects or mesh cells, measure geometry, or check the current selection and camera. |
-| [`geometry-construction`](https://github.com/gha3mi/forcad/blob/v1.3.0/assistant/skills/geometry-construction/SKILL.md) | Build curves, surfaces, or volumes from dimensions or a reference. Identify any inferred dimensions. |
-| [`patch-editing`](https://github.com/gha3mi/forcad/blob/v1.3.0/assistant/skills/patch-editing/SKILL.md) | Edit controls, weights, knots, degrees, or parameter ranges and preview dependent changes. |
-| [`multipatch`](https://github.com/gha3mi/forcad/blob/v1.3.0/assistant/skills/multipatch/SKILL.md) | Check face orientation, join members, or refine a connected assembly. |
-| [`structured-meshing`](https://github.com/gha3mi/forcad/blob/v1.3.0/assistant/skills/structured-meshing/SKILL.md) | Preview cell counts, mesh by target size, or check that a hex mesh conforms across interfaces. |
-| [`project-exchange`](https://github.com/gha3mi/forcad/blob/v1.3.0/assistant/skills/project-exchange/SKILL.md) | Import geometry, work across project tabs, save or export a model, or capture the viewport. |
+Ask in your own words. For example, “Check whether these two panels share an edge. If they do, generate a conforming mesh with four cells in U and eight in V on each panel. Report the node count.” The Assistant can combine the inspection, join and mesh guides for that request.
 
-To see which skills your copy of Studio provides, ask the Assistant to list its skills. The read-only `studio_skill` tool lists available guides when called with `{}`. With `{"id":"structured-meshing"}` it returns that guide’s text. Reading a skill leaves the model untouched.
+| Workflow | What to check | Studio tools |
+| --- | --- | --- |
+| [Scene inspection](https://github.com/gha3mi/forcad/blob/main/assistant/skills/scene-inspection/SKILL.md) | Active tab, kind, ID and selection scope | `inspect`, `select`, `set_selection`, `select_region`, `rename_patch`, `copy_patch`, `set_visibility`, `delete`, `undo`, `redo` |
+| [Project exchange](https://github.com/gha3mi/forcad/blob/main/assistant/skills/project-exchange/SKILL.md) | Units, file contents and destination | `list_project_tabs`, `new_project`, `open_project`, `switch_project_tab`, `close_project_tab`, `set_project_units`, `import_file`, `save_project`, `export_file` |
+| [Parametric design](https://github.com/gha3mi/forcad/blob/main/assistant/skills/parametric-design/SKILL.md) | [Expressions and dependent measurements](linked-dimensions.html) | `inspect_design`, `edit_patch` |
+| [Geometry construction](https://github.com/gha3mi/forcad/blob/main/assistant/skills/geometry-construction/SKILL.md) | Profiles, orientations and retained outputs | `preview_model`, `build_model`, `build_curved_volume`, `construct` |
+| [Patch editing](https://github.com/gha3mi/forcad/blob/main/assistant/skills/patch-editing/SKILL.md) | Propagation to neighbors and continued validity | `inspect_patch`, `edit_patch`, `preview_controls`, `preview_refinement`, `inspect_lattice`, `deform_selection` |
+| [Transformations](https://github.com/gha3mi/forcad/blob/main/assistant/skills/transformations/SKILL.md) | [Working axes](../studio/working-frame.html), pivot and copies | `set_working_frame`, `transform_selection`, `transform_scene`, `pattern_selection` |
+| [Multipatch](https://github.com/gha3mi/forcad/blob/main/assistant/skills/multipatch/SKILL.md) | [Orientation and continuity](review-assembly-joins.html) | `inspect_assembly`, `preview_interfaces`, `assemble` |
+| [Structured meshing](https://github.com/gha3mi/forcad/blob/main/assistant/skills/structured-meshing/SKILL.md) | [Mesh quality](preview-mesh-sizing.html), [regions and solver results](simulation.html) | `preview_mesh`, `mesh`, `inspect_mesh_quality`, `pick_mesh_cell`, `set_mesh_view`, `inspect_sets`, `inspect_fields`, `inspect_simulation` |
+| [Measurement](https://github.com/gha3mi/forcad/blob/main/assistant/skills/measurement/SKILL.md) | Physical units and native parameters | `measure`, `closest_point`, `set_probe` |
+| [Visualization](https://github.com/gha3mi/forcad/blob/main/assistant/skills/visualization/SKILL.md) | Visible layers, active tool and picking | `inspect_view`, `set_workspace`, `set_parameter_view` |
+| [Materials](https://github.com/gha3mi/forcad/blob/main/assistant/skills/materials/SKILL.md) | Shared users, bindings and texture placement | `set_material` |
+| [Lighting](https://github.com/gha3mi/forcad/blob/main/assistant/skills/lighting/SKILL.md) | Direction, intensity units and shadow masks | `set_light_source`, `set_material` |
+| [Rendering](https://github.com/gha3mi/forcad/blob/main/assistant/skills/rendering/SKILL.md) | [Trace completion, warnings and export](render-a-project.html) | `set_camera`, `export_file` |
+| [Fortran API](https://github.com/gha3mi/forcad/blob/main/assistant/skills/fortran-api/SKILL.md) | [Public bindings](../api/index.html), array order and numerical checks | Fortran code only |
+
+## What can the Assistant run?
+
+Ask “Which skills are installed?” to get the available guides. The read-only `studio_skill` tool takes `{}` to list titles, descriptions and IDs. Pass `{"id":"structured-meshing"}` to read one. Each JSON example shows the `name` and `arguments` of an MCP tool call. Substitute IDs from the active project.
+
+For a specific action, [look up the command](review-edits.html#check-an-available-command) with `list_commands` and use the returned name and input schema with `execute`. The live registry determines which commands are enabled, what inputs they accept and whether approval is required. A command that activates a tool may still need a user gesture.
+
+Home, working-folder selection, interaction, appearance and snapping preference editors, About and Help are local controls. Import texture images and environment maps in Studio before asking the Assistant to use them. Fortran-only operations such as assembling an integration problem can be explained in code. Reading that code leaves the live project unchanged.
+
+If the guides are unavailable, Studio supplies brief fallback instructions. The same [approval and recovery rules](review-edits.html) apply.

@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% import "api.html" as api %}
+{% import "macros.html" as macros %}
+{% set entry = namespace(alias=dtype.name, origin='') %}
+{% for module in project.modules if module.name in api.facades %}
+  {% for alias, item in module.pub_types.items() if item == dtype %}
+    {% set entry.alias = alias %}{% set entry.origin = module.name %}
+  {% endfor %}
+{% endfor %}
+{% block title %}{{ entry.alias }} · ForCAD API{% endblock %}
+{% block body %}
+{% set body %}
+<div class="type-layout">
+  <nav class="guide-nav" aria-label="Members">
+    <a class="guide-root" href="{{ project_url }}/page/api/index.html">← Public API</a>
+    {% if dtype.variables %}<a href="#components">Components</a>{% endif %}
+    {% if dtype.boundprocs %}
+    <strong>Bindings</strong>
+    {% for member in dtype.boundprocs %}
+      <a href="#{{ member.anchor }}">%{{ member.name }}</a>
+    {% endfor %}
+    {% endif %}
+  </nav>
+  <div class="guide-article" id="text">
+    <span class="kicker">{{ entry.origin or 'Implementation detail' }}</span>
+    <h1 id="type-def-statement">{{ entry.alias }}</h1>
+    {% if entry.origin %}<pre><code>use {{ entry.origin }}, only: {{ entry.alias }}</code></pre>{% endif %}
+    {{ dtype.doc }}
+    {% if dtype.extends %}<p>Extends {{ dtype.extends | relurl(page_url) }}</p>{% endif %}
+    {% if dtype.variables %}
+      <h2 id="components">Components</h2>
+      {{ macros.variable_list(dtype.variables, permission=True) }}
+    {% endif %}
+    {% if dtype.constructor and dtype.constructor.obj == "interface" %}
+      <h2>Constructor</h2>{{ macros.interface(dtype.constructor) }}
+    {% endif %}
+    {% if dtype.finalprocs %}
+      <h2>Finalization</h2>{% for proc in dtype.finalprocs %}{{ macros.final(proc) }}{% endfor %}
+    {% endif %}
+    {% if dtype.boundprocs %}
+      <h2>Type-bound procedures</h2>
+      {% if entry.origin %}
+        <p>Replace <code>object</code> with your <code>{{ entry.alias }}</code> instance. Each signature shows one overload, including optional arguments.</p>
+        {% for member in dtype.boundprocs %}{{ api.binding(member) }}{% endfor %}
+      {% else %}
+        {% for member in dtype.boundprocs %}{{ macros.bound_info(member) }}{% endfor %}
+      {% endif %}
+    {% endif %}
+  </div>
+</div>
+{% endset %}
+{# FORD uses the defining module’s type names inside argument and return links. #}
+{% set display = namespace(html=body|replace('type(debug)', 'type(diagnostic)')) %}
+{% for module in project.modules if module.name in api.facades %}
+  {% for alias, item in module.pub_types.items() if alias != item.name %}
+    {% set display.html = display.html|replace('>' ~ item.name ~ '</a>', '>' ~ alias ~ '</a>') %}
+  {% endfor %}
+{% endfor %}
+{{ display.html }}
+{% endblock %}

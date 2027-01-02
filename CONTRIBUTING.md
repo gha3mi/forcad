@@ -38,44 +38,78 @@ If you'd like to add new features, fix bugs, or enhance existing functionality, 
 
 ### Sharing Examples
 
-Place Fortran examples in `examples/core/` and Studio projects in `examples/studio/`. Keep core benchmarks in `benchmark/core/` and Qt viewport benchmarks in `benchmark/studio/`. Declare any additional library on the program that uses it in `fpm.toml`. Write example exports under `examples/output/` and document how to run or open the example.
+Use the matching `core/`, `render/` or `studio/` directory under `examples/` and `benchmark/`. Keep geometry independent of rendering and both libraries independent of Qt. Declare any additional library on the program that uses it in `fpm.toml`.
+
+Give each example one task with a result readers can check. Use `example_task.f90` for the file, `example_task` for the program and `example-task` for its target under `features.example-<layer>`. Use the public API of the selected layer and its dependencies. When a callback needs a module, declare `example_task_callbacks` in the same file as `program example_task`. Import it only in that file. Put editable dimensions and units near the top. Each target should run without arguments, shared example modules or output from another example.
+
+Write uniquely named files under `build/`. Keep input data separate and protect editable projects from accidental replacement. Add the source link, a parameter to change and the expected result to the [example catalog](docs/guide/examples/index.md#fortran-examples). Check interactive examples on the desktop and with `QT_QPA_PLATFORM=offscreen`.
 
 ### Release version
 
-The root [VERSION](VERSION) file supplies the package versions, the Studio About dialog, Assistant handshakes, and the documentation footer. To select a release number, edit that file once and rebuild. `bash release.sh --dry-run` previews the release notes. When the file still matches the last release tag, the helper proposes a version based on the intervening commits.
+The root [VERSION](VERSION) file supplies the package versions, the Studio About dialog, Assistant handshakes, and the handbook header. To select a release number, edit that file once and rebuild. `bash release.sh --dry-run` previews the release notes. When the file still matches the last release tag, the helper proposes a version based on the intervening commits.
 
 ## Styleguides
 
 ### Code Style
 
-- Maintain consistency with the existing code style and structure.
-- Write clear, concise, and well-commented code.
-- Thoroughly test your changes before submission.
+- Match each Fortran file stem to its module, submodule or program name. Use `forcad_core_*`, `forcad_render_*` or `forcad_studio_*` for implementation modules.
+- Put the action first in fpm names. For example, `benchmark-studio` builds `benchmark_studio.f90`.
+- Use four spaces, lowercase Fortran keywords and `snake_case` names. Aim for 120 columns and keep lines within 132. Use double quotes, `::` in declarations, one statement per line and named ends for modules, types and procedures.
 
-Register each Studio action in the [command registry](source/studio/shared/studio_command_registry.f90) with its ID, stable key, label, icon and availability rules. The ribbon, Find Command and Assistant share these definitions.
+#### Core and Render
+
+- Start with a short `!>` description. Group `use, only:` imports by intrinsic, external and project modules. Import each module once per scope. Use `implicit none(type, external)` and make modules `private` by default.
+- List exports, constants, types and interfaces before `contains`. Keep related bindings together in the same order as their implementations. Use a submodule for a large group of methods that requires private state.
+- Expose types and constants through `forcad_core`, `forcad_render` and `forcad_studio`. Render uses the public Core API. Keep UI dependencies out of both libraries. Use `self` for the passed object in new code, verbs for actions and nouns for queries. Keep public keyword arguments stable.
+- Bind directly to implementations. Use generics for genuine overloads and reserve wrappers for work such as validation, adapting arguments or managing ownership. Keep private helpers close to their caller. Give a shared kernel one owner.
+- Use `rk` for Core geometry and `dp` for Render calculations. Document units, array order, ownership, failure results and any intentional precision changes. Reuse caller storage in hot loops. Check allocations, numerical errors and output pixels alongside timings.
+
+Run `pixi run lint` before debug tests. Run the affected Core and Render suites in debug and release builds. Compare benchmarks on the same machine with the same compiler, thread count and inputs.
+
+Register each Studio action in the [command registry](source/studio/shared/forcad_studio_command_registry.f90) with its ID, stable key, label, icon and availability rules. The ribbon, Find Command and Assistant share these definitions.
 
 - Use `view_action` for direct view controls and `edit_action` for direct changes requiring review. Mark switches with `switch=.true.` and expose their state in `switch_enabled`.
 - For actions with inputs, specify the tool and any fixed operation. Studio derives the named action’s schema from the tool. Use `activate_command` in the GUI and `execute(command, arguments)` through MCP.
 - Keep local dialogs and window management in the GUI. A new tool needs an input schema and a handler that calls the existing Studio or ForCAD operation. Test validation, approval and Undo through the same path.
 
-### Core and Studio unit tests
+### Public API
 
-Run both suites from the repository root. Replace `gnu` with your compiler environment and `debug` with `release` for optimized tests.
+Import modeling objects from `forcad_core` and rendering objects from `forcad_render` with `only:`.
+Prefer the exported names. If a local object shares a type name, use a short alias such as `camera_t => camera`.
+Reuse the immutable Render defaults. Keep borrowed references in the render context and pass angles in radians at the Fortran boundary.
+Add operations to the owning type. Keep numerical kernels inside the library.
+Studio, examples, benchmarks, generated Fortran and tests share the same bindings.
+Core cannot import Render or Studio. Render may import Core and remains independent of Qt.
+
+The [Studio entry module](docs/guide/api/document.md) exports `application`, `document`, `viewport`, `selection` and `target`.
+Keep Qt callbacks and transport details internal. Use a document-owned catalog and the existing edit history for every project operation.
+Exercise public behavior through the entry module. Integration tests can access internal bindings for native events, worker lifetimes and protocol checks.
+
+Check imports against the public API before debug builds.
+Keep one fixture per scenario and group independent assertions that share its setup.
+Preserve separate checks for failure, rollback, precision and cache behavior.
+
+### Core, Render and Studio unit tests
+
+Run all three suites from the repository root. Replace `gnu` with your compiler environment and `debug` with `release` for optimized tests.
 
 ```sh
-pixi run -e gnu fpm test --features core-tests,debug
-pixi run -e gnu fpm test --features studio-tests,debug
+pixi run -e gnu fpm test --features test-core,debug
+pixi run -e gnu fpm test --features test-render,debug
+pixi run -e gnu fpm test --features test-studio,debug
 ```
 
-Add assertions to the matching module under `test/core/` or `test/studio/`. Increment `ti` once per check and update `ntests` in `test/core/check_core.F90` or `test/studio/check_studio.f90`. Each suite cleans up its own temporary directory under `test/output/`.
+- Put tests in the matching `test_<layer>_<topic>` module. Keep fixtures and scenario helpers private. Expose `run_<topic>_tests` and the module's `<topic>_checks` count to the suite runner.
+- Register one ForUnitTest result per independent observation. Advance `ti` once per result. Use the existing check helpers where available. Give each check a short, distinct name and include context in the failure message.
+- When adding a topic, include its count in the runner's `ntests` sum and call `finish_topic` after the topic runs. Keep the number of registered outcomes consistent across compilers and platforms. Report a failed prerequisite before returning from a case.
+- Use the suite's temporary directory under `build/test/` for file tests. Check the content or read it back, and let the runner clean up the directory. Keep generated files out of Git.
 
 ### Documentation
 
-- Choose the Diátaxis section under `docs/guide/` that matches the reader's goal. Use tutorials for guided learning, how-to guides for tasks, reference for lookup, and explanation for concepts. [Diátaxis](https://diataxis.fr/)
+- Follow the [handbook conventions](docs/guide/development/documentation.md) for section names, examples, notation and figures.
 - Use sentence-case headings, exact Studio labels, runnable code, and expected results. Give screenshots meaningful alt text and keep them in `docs/images/`. [Google developer style guide](https://developers.google.com/style/)
-- Document interfaces exported by `use forcad` in the Fortran source. Use LaTeX for mathematical expressions and code formatting for Fortran identifiers. Where applicable, include array shapes, parameter intervals, units, and error behavior. [FORD documentation syntax](https://forddocs.readthedocs.io/en/stable/user_guide/writing_documentation.html)
-- Give each how-to guide one task and an outcome the reader can check. Put it under ForCAD Studio (`how-to/`), `fortran/`, or `assistant/`. Keep runnable public API examples in `fortran/` and link the equivalent Studio steps in both directions. In the comparison reference, use a dash for a Studio action without a direct public API.
-- Capture the relevant control in a clean practice project. Exclude accounts, personal paths, and private chat content. When a model selector is relevant, show an OpenAI model. Keep the visible control labels in the instructions.
+- Document interfaces exported by Core, Render and Studio in the Fortran source. Use LaTeX for mathematical expressions and code formatting for Fortran identifiers. Where applicable, include array shapes, parameter intervals, units, and error behavior. [FORD documentation syntax](https://forddocs.readthedocs.io/en/stable/user_guide/writing_documentation.html)
+- Capture the relevant control in a clean practice project. Exclude accounts, personal paths, and private chat content. Keep the visible control labels in the instructions.
 - Add each new guide to its section's `index.md` and link it from a related task. Keep published page paths and heading anchors usable when reorganizing topics.
 - Run the steps or compile the examples you change. Build with `pixi run docs` and open `docs/ford/index.html`. Edit the landing page in `docs/index.md`, layouts in `docs/templates/`, and colors and spacing in `docs/ford.css`.
 - For layout or theme changes, check a guide, a public API page, and search. Try the keyboard, Light and Dark, and a 320-pixel viewport. [WCAG reflow](https://www.w3.org/WAI/WCAG22/Understanding/reflow.html)

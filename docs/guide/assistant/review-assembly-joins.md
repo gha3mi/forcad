@@ -1,12 +1,29 @@
-title: Review assembly joins before applying them
+title: Check joins before creating a multipatch
+category: Design
 
-Select the patches or name an existing assembly. Enable **Studio tools** in the Assistant. For a new assembly made from existing patches, choose members of the same dimension.
+Select curve, surface or volume patches of one kind in **Scene**, or name an existing multipatch. With **Studio tools** enabled, ask for a report before editing.
 
-> Preview the joins on this assembly. Show the proposed join count, any missing or ambiguous matches, and the face orientation. Wait for me to review them.
+> Preview the joins on this assembly. Show the proposed join count, any missing or ambiguous matches and each boundary orientation. Wait for me to review them.
 
-1. State which boundaries must meet. ForCAD checks curve endpoints, surface edges or volume faces. It can discover coincident boundaries. To detect a gap between two specific faces, identify them as an expected pair.
-2. Review the report. An **open** boundary may be an intended exterior. A **missing** join means the requested boundaries fail to meet. If several patches share a boundary, name the two sides you want to join. If those two sides match in more than one orientation, specify the edge direction or face mapping as well. The report can still show **ambiguous** alternatives. Only pairs marked as proposed are included when you apply the plan. If you request smoothness, a **continuity mismatch** means the boundaries meet but fail that derivative check. An explicitly **unconstrained** pair has continuity order `-1` and may be apart.
-3. For an existing assembly, say whether you want to add or change a particular join, or replace the entire list. Check the proposed join count. Filtering the report or asking for the next page leaves the complete plan intact.
-4. Ask the Assistant to apply the reviewed joins. If the project changes or you preview a different interface plan, request a fresh preview. One **Undo** restores the previous assembly definition.
+Identify any pair that must meet, even if a gap is suspected. Automatic discovery can find coincident boundaries. Specifying an expected pair lets Studio report a missing join.
 
-For joins on geometry that has yet to be built, use the [construction preview](review-edits.html). For the underlying boundary and continuity conventions, see [Multipatch interfaces](../explanation/multipatch.html).
+## Read the report
+
+| Finding | What to check |
+| --- | --- |
+| Proposed | Confirm the two members, boundaries, direction and continuity. Only proposed pairs enter the plan. |
+| Open | An exterior boundary can be intentional. Check whether a neighbor is expected. |
+| Missing | The requested boundaries fail to meet. Inspect both positions and the dimensions driving them. |
+| Ambiguous | Name the two sides. If more than one orientation fits, specify the edge direction or face mapping. |
+| Continuity mismatch | The boundaries meet but fail the requested derivative check. Inspect the controls on both sides. |
+| Unconstrained | Order `-1` records a free pair. The two sides can be apart. |
+
+For a worked case, [split a block and join its two faces](../studio/join-volume-patches.html). The expected result is one C0 join between **U max** and **U min** with aligned V and W.
+
+## Apply the reviewed plan
+
+1. For an existing assembly, say whether to add a join, change a specific pair or replace the entire list.
+2. Check the total number of proposed joins. Filtering the report or requesting another page leaves the complete plan intact.
+3. Ask the Assistant to apply the reviewed joins. Request a fresh preview if the project or plan has changed. Choose **Multipatch → Check** and verify the resulting count. One **Undo** restores the previous assembly definition.
+
+For geometry still to be built, use the [construction preview](review-edits.html#editing-examples). See [multipatch interfaces](../core/multipatch.html) for orientation and continuity conventions.

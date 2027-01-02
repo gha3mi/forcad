@@ -3,7 +3,6 @@ build
 tmp
 mod
 *.vtk
-/test/output/run-*/
 .pixi
 .forcad/
 .forcad-studio/
