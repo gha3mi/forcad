@@ -1,7 +1,7 @@
 module forcad_studio_history_storage
     use, intrinsic :: iso_fortran_env, only: int64
     use qt, only: QDir_removeRecursively
-    use forcad_studio_platform_files, only: temporary_private_directory,file_metadata,inspect_path,same_file
+    use forcad_studio_platform_files, only: temporary_private_directory,file_metadata,inspect_path,same_file,regular_file_bytes
     use forcad_studio_storage_paths, only: studio_application_directory,studio_project_directory
     implicit none(type, external)
     private
@@ -119,14 +119,11 @@ contains
 
     integer(int64) function history_blob_bytes(blob) result(bytes)
         type(history_blob), intent(in) :: blob
-        integer :: status
         character(:), allocatable :: path
 
         bytes=0
         path=blob_path(blob)
-        if(len(path)==0)return
-        inquire(file=path,size=bytes,iostat=status)
-        if(status/=0.or.bytes<0)bytes=0
+        if(len(path)>0)bytes=max(0_int64,regular_file_bytes(path))
     end function history_blob_bytes
 
     function blob_path(blob) result(path)

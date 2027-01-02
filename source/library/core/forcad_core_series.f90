@@ -338,10 +338,23 @@ contains
         integer(int64), intent(out) :: stride
         type(debug), intent(out) :: err
         integer(int64) :: length
-        integer :: status
+        integer :: status, unit
+        logical :: connected
 
         stride = int(width, int64) * (storage_size(0.0_rk) / file_storage_size)
-        inquire(file = path, size = length, iostat = status)
+        ! A path inquiry may report an unknown size. Reuse an open project
+        ! stream without changing its position or closing the caller's unit.
+        inquire(file = path, opened = connected, number = unit, iostat = status)
+        if (status == 0) then
+            if (.not. connected) open(newunit = unit, file = path, status = "old", access = "stream", &
+                form = "unformatted", action = "read", iostat = status)
+        end if
+        if (status /= 0) then
+            call stream_error(err)
+            return
+        end if
+        inquire(unit = unit, size = length, iostat = status)
+        if (.not. connected) close(unit)
         if (status /= 0 .or. position <= 0) then
             call stream_error(err)
             return

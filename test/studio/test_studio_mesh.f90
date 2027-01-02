@@ -1,5 +1,5 @@
 module test_studio_mesh
-    use test_studio_checks, only: check_result, require_result, setup_failed, fail_case
+    use test_studio_checks, only: check_result, require_result, setup_failed, fail_case, source_text
     use forunittest, only: unit_tests
     use forcad_core, only: rk, volume_t => volume, multipatch_volume
     use forcad_studio_mesh, only: studio_mesh_t, build_studio_mesh, build_planned_volume_mesh, stitch_studio_mesh
@@ -34,7 +34,8 @@ contains
         type(selection_t) :: members
         integer,allocatable :: cells(:),patch_ids(:),requested(:,:),resolved(:,:)
         integer(int64) :: revision
-        integer :: scanned,total,inverted,near,next,original,after
+        integer :: scanned,total,inverted,near,next
+        character(:),allocatable :: original,after
         real(rk) :: ends(2,3)
         real(rk),allocatable :: metrics(:,:)
         logical :: ok
@@ -115,12 +116,12 @@ contains
         path=directory//'shared-grids.f90'
         call reopened%export_fortran(path)
         if(.not.require_result(ut,ti,check_group,'Shared grids export as replayable Fortran',reopened%err%ok))return
-        inquire(file=path,size=original)
+        original=source_text(path)
         loaded%multipatches%groups(2)%validation%valid=.false.
         call export_project_fortran(loaded,path,error)
-        inquire(file=path,size=after)
+        after=source_text(path)
         call check_result(ut,ti,check_group,'Invalid joins preserve the completed export', &
-            index(error,'Multipatch 2')>0.and.original>0.and.after==original)
+            index(error,'Multipatch 2')>0.and.len(original)>0.and.len(after)==len(original).and.after==original)
         call project%generate_mesh(group,mesh=panels,patch_cells=reshape([2,3,4,4],[2,2]),conforming=.true.,synchronize=.true.)
         ok=project%err%ok
         call project%mesh_sizing(panels,requested,resolved)

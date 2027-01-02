@@ -15,7 +15,7 @@ module forcad_studio_exchange
     use qt, only: QCoreApplication_applicationFilePath, QProcess, QProcess_NormalExit, &
         QProcess_NotRunning, QProcess_nullDevice, QTemporaryDir
     use forcad_studio_project_file, only: read_patch,write_patch
-    use forcad_studio_platform_files, only: replace_file,last_path_separator,file_metadata,inspect_path,is_regular_file
+    use forcad_studio_platform_files, only: replace_file,last_path_separator,regular_file_bytes
     use forcad_studio_units, only: unitless,unit_m,valid_unit_id,display_length
     use forcad_studio_storage_paths, only: studio_work_directory
     implicit none(type, external)
@@ -190,18 +190,21 @@ contains
         character(*),intent(in) :: path,destination
         character(65536) :: block
         integer :: input,output,status,n
-        integer(int64) :: total,remaining
+        integer(int64) :: remaining
         copied=.false.
-        inquire(file=path,size=total,iostat=status)
-        if(status/=0.or.total<=0)return
         open(newunit=input,file=path,status='old',access='stream',form='unformatted',action='read',iostat=status)
         if(status/=0)return
+        inquire(unit=input,size=remaining,iostat=status)
+        if(status/=0)remaining=0
+        if(remaining<=0)then
+            close(input)
+            return
+        end if
         open(newunit=output,file=destination,status='new',access='stream',form='unformatted',action='write',iostat=status)
         if(status/=0)then
             close(input)
             return
         end if
-        remaining=total
         do while(remaining>0)
             n=int(min(remaining,int(len(block),int64)))
             read(input,iostat=status)block(:n)
@@ -488,13 +491,10 @@ contains
         character(*),intent(in) :: output,path
         type(QTemporaryDir),intent(inout) :: workspace
         character(:),allocatable,intent(out) :: error
-        type(file_metadata) :: metadata
-
         logical :: ready
 
         ready=valid.and.issue%ok
-        if(ready)ready=inspect_path(output,metadata)
-        if(ready)ready=is_regular_file(metadata).and.metadata%bytes>0
+        if(ready)ready=regular_file_bytes(output)>0
         if(.not.issue%ok)then
             if(present(diagnostic))diagnostic=issue
             error=trim(issue%get_message())

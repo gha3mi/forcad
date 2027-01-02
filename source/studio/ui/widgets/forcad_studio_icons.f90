@@ -5,6 +5,7 @@ module forcad_studio_icons
         QPainterPath, QPen, QPixmap, QPixmap_fromImage, QSvgGenerator, QTemporaryDir, &
         Qt_DashLine, Qt_NoBrush, Qt_NoPen, Qt_transparent
     use forcad_studio_labels, only: integer_text, studio_product_name
+    use forcad_studio_platform_files, only: regular_file_bytes
     use forcad_studio_storage_paths, only: studio_work_directory, studio_resource_path
     implicit none(type, external)
     private
@@ -148,8 +149,7 @@ contains
         character(:), allocatable :: rule,path,folder
         type(QSvgGenerator) :: image
         type(QPainter) :: painter
-        integer :: length
-        logical :: exists
+        logical :: ready
 
         rule=''
         if(.not.c_associated(stylesheet_icons%ptr))then
@@ -166,8 +166,8 @@ contains
             end if
         end if
         path=stylesheet_icons%filePath(integer_text(kind)//'-'//integer_text(width)//'x'//integer_text(height)//'.svg')
-        inquire(file=path,exist=exists,size=length)
-        if(.not.exists.or.length<=0)then
+        ready=regular_file_bytes(path)>0
+        if(.not.ready)then
             image=QSvgGenerator(path,width,height)
             select case(kind)
             case(icon_chevron,icon_chevron_up)
@@ -181,9 +181,9 @@ contains
             call paint_icon(painter,kind)
             call painter%end()
             call image%delete()
-            inquire(file=path,exist=exists,size=length)
+            ready=regular_file_bytes(path)>0
         end if
-        if(exists.and.length>0)rule=property//':url("'//path//'");'
+        if(ready)rule=property//':url("'//path//'");'
     end function stylesheet_icon
 
     subroutine remove_stylesheet_icons() bind(C)

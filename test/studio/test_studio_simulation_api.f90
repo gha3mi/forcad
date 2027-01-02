@@ -1,7 +1,7 @@
 module test_studio_simulation_api
     use, intrinsic :: iso_fortran_env, only: int64
     use forcad_core, only: rk, analysis_data, simulation, surface
-    use forcad_studio, only: application, document, target
+    use forcad_studio, only: application, document_t => document, target_t => target
     use forunittest, only: unit_tests
     use qt, only: QApplication_processEvents
     use test_studio_checks, only: check_result, require_result, poll_events
@@ -17,8 +17,8 @@ contains
     ! Preparation and release run on the document thread. Workers use
     ! their own result buffer and never touch project data or test counters.
     subroutine prepare(project,item,inputs)
-        type(document), target, intent(inout) :: project
-        type(target), intent(in) :: item
+        type(document_t), target, intent(inout) :: project
+        type(target_t), intent(in) :: item
         type(analysis_data), intent(inout) :: inputs
 
         preparations=preparations+1
@@ -124,8 +124,8 @@ contains
     end function reached
 
     logical function accepted(project,item,expected) result(ok)
-        type(document), target, intent(inout) :: project
-        type(target), intent(in) :: item
+        type(document_t), target, intent(inout) :: project
+        type(target_t), intent(in) :: item
         real(rk), intent(in) :: expected
         real(rk), allocatable :: probe(:)
 
@@ -139,10 +139,10 @@ contains
         integer, intent(inout) :: ti
         character(*), intent(in) :: folder
         type(application) :: app
-        type(document), pointer :: project
+        type(document_t), pointer :: project
         type(simulation) :: solver
         type(surface) :: panel
-        type(target) :: patch,grid,rebuilt
+        type(target_t) :: patch,grid,rebuilt
         character(:), allocatable :: path
         logical :: ok
 
@@ -176,7 +176,7 @@ contains
     contains
 
         subroutine check_registration()
-            type(document), target :: loaded
+            type(document_t), target :: loaded
             type(analysis_data) :: data
             integer(int64) :: before,after
             integer :: i

@@ -2,6 +2,7 @@ module forcad_studio_fortran_text
     use, intrinsic :: iso_fortran_env, only: int64
     use forcad_core, only: rk
     use forcad_studio_labels, only: integer_text
+    use forcad_studio_platform_files, only: regular_file_bytes
     implicit none(type,external)
     private
     public :: source_writer, integer_list, real_literal, logical_literal, quoted
@@ -38,13 +39,10 @@ contains
     logical function complete_source(source,path) result(complete)
         class(source_writer),intent(in) :: source
         character(*),intent(in) :: path
-        integer(int64) :: written
-        integer :: io
 
         complete=.false.
         if(source%status/=0.or.source%bytes==0)return
-        inquire(file=path,size=written,iostat=io)
-        if(io==0)complete=written==source%bytes
+        complete=regular_file_bytes(path)==source%bytes
     end function complete_source
 
     ! Keep model data inside literals, even when a file contains a quote,

@@ -7,6 +7,7 @@ module forcad_studio_core_exchange
     use forIGES, only: IGES_t,makeGsection,makeTsection,MILLIMETERS,CENTIMETERS,METERS,INCHES,FEET,PARAM15
     use fordebug, only: debug,debug_error
     use forcad_studio_core_transforms, only: studio_native_patch
+    use forcad_studio_platform_files, only: regular_file_bytes
     use forcad_studio_core_mesh, only: forcad_mesh_samples
     use forcad_studio_units, only: unitless,unit_mm,unit_cm,unit_m,unit_in,unit_ft
     implicit none(type, external)
@@ -105,17 +106,16 @@ contains
         skipped=0; count=0; file_size=-1
         file_unit_metres=0.0_rk; file_scale=1.0_rk
         error=''
-        inquire(file=path,size=file_size,iostat=io)
-        if(io/=0.or.file_size<=0)then
-            call incomplete_exchange()
-            return
-        end if
         open(newunit=unit,file=path,status='old',access='stream',form='unformatted',action='read',iostat=io)
         if(io/=0)then
             call incomplete_exchange()
             return
         end if
-        read(unit,iostat=io)signature,count,skipped,file_unit_metres,file_scale
+        inquire(unit=unit,size=file_size,iostat=io)
+        if(io==0)then
+            if(file_size<=0)io=1
+        end if
+        if(io==0)read(unit,iostat=io)signature,count,skipped,file_unit_metres,file_scale
         if(io==0)then
             if(signature/=worker_signature.or.count<0.or.count>file_size.or.skipped<0)io=1
         end if
@@ -216,7 +216,6 @@ contains
         character(80),allocatable :: global_records(:)
         character(80) :: termination
         character(11) :: name
-        integer(int64) :: bytes
         integer :: flag,file,io,close_status
 
         written=.false.
@@ -242,9 +241,7 @@ contains
         case default
             return
         end select
-        inquire(file=source,size=bytes,iostat=io)
-        if(io/=0)return
-        if(bytes<=0)return
+        if(regular_file_bytes(source)<=0)return
         ! Preserve ForCAD's start, directory and parameter records. The
         ! Global section describes the existing coordinates in model units.
         model%filename=source

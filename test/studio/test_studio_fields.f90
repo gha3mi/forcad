@@ -80,9 +80,9 @@ contains
         integer(int8), allocatable :: partial(:)
         integer :: unit
 
-        inquire(file=source,size=bytes)
-        allocate(partial(bytes-1))
         open(newunit=unit,file=source,access='stream',form='unformatted',status='old',action='read')
+        inquire(unit=unit,size=bytes)
+        allocate(partial(bytes-1))
         read(unit)partial
         close(unit)
         open(newunit=unit,file=destination,access='stream',form='unformatted',status='replace',action='write')

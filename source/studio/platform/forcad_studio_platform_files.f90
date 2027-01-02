@@ -14,7 +14,7 @@ module forcad_studio_platform_files
     end type file_metadata
 
     public :: open_directory,open_regular,create_private_file,create_private_directory,private_directory,restrict_file
-    public :: close_file,inspect_path,inspect_file,inspect_entry,is_regular_file,same_file
+    public :: close_file,inspect_path,inspect_file,inspect_entry,is_regular_file,regular_file_bytes,same_file
     public :: read_file,write_file,rename_child,remove_child,replace_file,resolved_file_path
     public :: temporary_private_directory,make_private_child,create_private_child,copy_open_file,publish_file,last_path_separator
 
@@ -308,6 +308,15 @@ contains
 
         regular=metadata%kind==regular_file
     end function is_regular_file
+
+    integer(c_int64_t) function regular_file_bytes(path) result(bytes)
+        character(*),intent(in) :: path
+        type(file_metadata) :: metadata
+
+        bytes=-1_c_int64_t
+        if(.not.inspect_path(path,metadata))return
+        if(is_regular_file(metadata))bytes=metadata%bytes
+    end function regular_file_bytes
 
     pure logical function same_file(first,second) result(matches)
         type(file_metadata),intent(in) :: first,second

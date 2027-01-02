@@ -478,8 +478,8 @@ contains
             call block%export_samples(path, encoding="ascii")
         end if
         call m%stop()
-        inquire (file=path, size=bytes)
         open (newunit=unit, file=path, status="old", action="read")
+        inquire (unit=unit, size=bytes)
         marker = .false.
         do
             read (unit, "(a)", iostat=io) line

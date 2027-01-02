@@ -9,7 +9,7 @@ module test_core_analysis
     private
 
     public :: run_analysis_tests
-    integer, parameter, public :: analysis_checks = 45
+    integer, parameter, public :: analysis_checks = 46
     real(rk), parameter :: tolerance = 64.0_rk * epsilon(1.0_rk)
 
     logical :: received
@@ -439,7 +439,7 @@ contains
             type(analysis_data) :: source, linked, frame
             type(diagnostic) :: issue
             integer :: unit
-            integer(int64) :: pos
+            integer(int64) :: pos, current_pos, guard
             integer(int64), parameter :: token = 123456_int64
             real(rk), allocatable :: times(:), v(:), field(:, :)
             real(rk) :: a, b
@@ -475,7 +475,12 @@ contains
             call linked%read_step(frame, step = 2)
             call check("Indexed probes agree with playback and stale streams cannot mutate the target", &
                 passed .and. .not. frame%err%ok .and. frame%value(1, 2, 2) == -1.0_rk)
-            call linked%relink(path, pos, token)
+            open(newunit = unit, file = path, status = "old", access = "stream", form = "unformatted", action = "read")
+            read(unit) guard
+            call linked%relink(path, pos, guard)
+            inquire(unit = unit, pos = current_pos)
+            call check("Relinking preserves the open project stream position", linked%err%ok .and. current_pos == pos)
+            close(unit)
             ! Keep a valid guard and first step, but interrupt the second payload.
             open(newunit = unit, file = path, status = "replace", access = "stream", form = "unformatted")
             write(unit) token, [1, 3, 0, 4, 1] * 1.0_rk
