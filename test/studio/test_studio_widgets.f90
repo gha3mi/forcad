@@ -33,7 +33,7 @@ module test_studio_widgets
     implicit none(type, external)
     private
 
-    integer, parameter, public :: widgets_checks = 611
+    integer, parameter, public :: widgets_checks = 612
     public :: run_widgets_tests
 
     character(*), parameter :: check_group = 'studio_widgets'

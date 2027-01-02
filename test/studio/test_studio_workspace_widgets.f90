@@ -1,5 +1,5 @@
 module test_studio_workspace_widgets
-    use test_studio_checks, only: check_result, setup_failed, fail_case
+    use test_studio_checks, only: check_result, require_result, setup_failed, fail_case
     use forcad_studio_view_controls, only: set_view_options
     use forcad_studio_commands, only: interaction_options_command, snap_options_command, appearance_options_command, &
         undo_patch_command, canvas_command, primitive_command, units_command, select_tool_command, &
@@ -785,7 +785,8 @@ contains
         use, intrinsic :: iso_fortran_env, only: real32
         use forcad_render, only: renderer, image
         use forcad_studio_frame_output, only: frame_queue, commit_frame
-        use forcad_studio_platform_files, only: current_directory, open_directory
+        use, intrinsic :: iso_c_binding, only: c_int
+        use forcad_studio_platform_files, only: current_directory, open_directory, remove_child
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
         character(*),intent(in) :: directory
@@ -827,9 +828,12 @@ contains
             if(attempt==1)then
                 open(newunit=unit,file=base//'.csv',status='old',action='read')
                 read(unit,'(a)',iostat=stat)line
-                close(unit,status='delete')
+                close(unit)
                 call check_result(ut,ti,check_group,'A late record collision preserves the prior file and rolls back both HDRs', &
                     ready.and..not.saved.and..not.raw.and..not.spatial.and.record.and.stat==0.and.line=='prior record')
+                ! Release the read handle before removing the collision on Windows.
+                if(.not.require_result(ut,ti,check_group,'Remove the conflicting record before retrying', &
+                    remove_child(current_directory,base//'.csv',0_c_int)==0))return
             else
                 ! Starting the next worker must not change the mode of the displayed frame.
                 if(allocated(filtered))deallocate(filtered)

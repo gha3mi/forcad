@@ -1,7 +1,9 @@
 module forcad_studio_history_storage
     use, intrinsic :: iso_fortran_env, only: int64
+    use, intrinsic :: iso_c_binding, only: c_int
     use qt, only: QDir_removeRecursively
-    use forcad_studio_platform_files, only: temporary_private_directory,file_metadata,inspect_path,same_file,regular_file_bytes
+    use forcad_studio_platform_files, only: temporary_private_directory,file_metadata,inspect_path,same_file, &
+        regular_file_bytes,current_directory,remove_child
     use forcad_studio_storage_paths, only: studio_application_directory,studio_project_directory
     implicit none(type, external)
     private
@@ -107,12 +109,13 @@ contains
 
     subroutine release_history_blob(blob)
         type(history_blob), intent(inout) :: blob
-        integer :: unit,status
+        character(:), allocatable :: path
 
-        call open_history_blob(blob,unit,status)
-        if(status==0)then
-            close(unit,status='delete',iostat=status)
-            if(status/=0)return
+        path=blob_path(blob)
+        if(len(path)>0)then
+            if(remove_child(current_directory,path,0_c_int)/=0)then
+                if(regular_file_bytes(path)>=0)return
+            end if
         end if
         blob=history_blob()
     end subroutine release_history_blob
